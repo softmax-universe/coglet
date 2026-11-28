@@ -70,6 +70,10 @@ name = "generate_archive_companions"
 required-features = ["native-engine"]
 
 [[example]]
+name = "manage_preinstall_peer"
+required-features = ["device"]
+
+[[example]]
 name = "runtime_receiver_peer"
 required-features = ["native-engine"]
 

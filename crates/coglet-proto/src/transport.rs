@@ -1062,7 +1062,21 @@ impl Session {
             let received = Instant::now();
             let arrival_version = self.selected.load(Ordering::Acquire);
             let request = self.canonical_request(request)?;
-            self.validate_request(&request)?;
+            // An otherwise-valid patch envelope exceeding the encoded cap has
+            // a normative typed refusal, not a malformed-stream reset. Validate
+            // every other field using a bounded size projection; never pass the
+            // projected envelope to authority, a handler or receipt storage.
+            let oversized_patch = request["method"] == "manage.patch"
+                && request["params"]["size"]
+                    .as_u64()
+                    .is_some_and(|size| size > crate::manage_patch::MAX_PATCH);
+            if oversized_patch {
+                let mut shape = request.clone();
+                shape["params"]["size"] = json!(crate::manage_patch::MAX_PATCH);
+                self.validate_request(&shape)?;
+            } else {
+                self.validate_request(&request)?;
+            }
             // Charge both retained request and the owned handler copy. Raw frame
             // buffers are separately bounded by the two classification slots.
             let bytes = serde_json::to_vec(&request).map_err(error)?.len() * 2;
@@ -1132,6 +1146,10 @@ impl Session {
                     || !version_permits(arrival_version, &request)
                 {
                     failure(&request, "unsupported_version")
+                } else if oversized_patch {
+                    // No upload credit, quarantine allocation or durable
+                    // admission is permitted for an over-cap declaration.
+                    failure(&request, "resource_exhausted")
                 } else if streaming {
                     match handler
                         .handle_manage(

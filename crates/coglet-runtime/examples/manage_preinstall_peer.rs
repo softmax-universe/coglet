@@ -1,0 +1,205 @@
+//! Test-only raw wire bridge to either actual preinstall receiver. No patch
+//! generation, expected-result lookup or install/native qualification here.
+use coglet_mock::manage::{MockPatchConfig, MockPatchReceiver};
+use coglet_proto::{
+    authority::{Authority, Grant, Scope},
+    signing,
+    transport::{ALPN, OperationHandler, RequestContext, Role, Session},
+    wire,
+};
+use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
+use iroh::{Endpoint, SecretKey, endpoint::presets};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc, time::Duration};
+use tokio::io::AsyncWriteExt;
+type Error = Box<dyn std::error::Error + Send + Sync>;
+const NOW: u64 = 1_800_000_000;
+struct Enroll;
+impl OperationHandler for Enroll {
+    fn handle<'a>(
+        &'a self,
+        ctx: RequestContext,
+        req: Value,
+    ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
+        Box::pin(async move {
+            assert_eq!(req["method"], "hub.enroll");
+            json!({"type":"reply","correlation_id":req["correlation_id"],"result":{"selection":{"version":"2.0"},"hub":ctx.local.to_string(),"device":ctx.peer.to_string()}})
+        })
+    }
+}
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    let kind = std::env::args()
+        .nth(1)
+        .ok_or("reference or mock required")?;
+    if kind != "reference" && kind != "mock" {
+        return Err("unsupported receiver".into());
+    }
+    let root = tempfile::tempdir()?;
+    let hub = Endpoint::builder(presets::Minimal)
+        .secret_key(SecretKey::from_bytes(&[2; 32]))
+        .alpns(vec![ALPN.to_vec()])
+        .bind()
+        .await?;
+    let device = Endpoint::builder(presets::Minimal)
+        .secret_key(SecretKey::generate())
+        .bind()
+        .await?;
+    let listener = hub.clone();
+    let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
+    let device_connection = device.connect(hub.addr(), ALPN).await?;
+    let connection = accepted.await?;
+    let hub_session = Session::new(connection.clone(), hub.id(), Role::Hub)?;
+    let device_session = Session::new(device_connection, device.id(), Role::Device)?;
+    let key = SecretKey::from_bytes(&[3; 32]);
+    let target = format!("coglet:{}", key.public());
+    let authority = Authority::open(root.path().join("authority.db"))?;
+    authority.open_window(Duration::from_secs(30))?;
+    let grants: Vec<_> = ["manage.patch", "hub.receipt"]
+        .iter()
+        .map(|m| Grant {
+            method: (*m).into(),
+            target: Some(target.clone()),
+            expires: NOW + 1000,
+            generation: 7,
+        })
+        .collect();
+    let invite = authority.issue_invite(hub.id(), Duration::from_secs(30), grants.clone())?;
+    authority.enroll(hub.id(), Some(&invite))?;
+    for grant in &grants {
+        authority.provision_scope(
+            hub.id(),
+            &Scope {
+                actor: format!("hub:{}", hub.id()),
+                ticket: None,
+            },
+            grant,
+        )?;
+    }
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.receipt","manage.patch"]});
+    let signature = hex::encode(
+        key.sign(&signing::preimage("delegation", &statement)?)
+            .to_bytes(),
+    );
+    authority.accept_delegation(
+        hub.id(),
+        device.id(),
+        &target,
+        &json!({"statement":statement,"signer":key.public().to_string(),"signature":signature}),
+        || Some(NOW),
+    )?;
+    let handler: Arc<dyn OperationHandler> = if kind == "mock" {
+        Arc::new(MockPatchReceiver::open(
+            authority,
+            MockPatchConfig {
+                hub: hub.id(),
+                device: device.id(),
+                quarantine: root.path().join("quarantine"),
+                targets: BTreeMap::from([(target, (7, 9))]),
+            },
+            Arc::new(|| Some(NOW)),
+        )?)
+    } else {
+        Arc::new(DeviceHandler::new(
+            DeviceConfig {
+                hub: hub.id(),
+                device: device.id(),
+                wal_root: root.path().join("wal"),
+                quarantine: root.path().join("quarantine"),
+                catalog: json!([]),
+                grants: json!({"coglet":target,"operations":[],"resources":[]}),
+                kill_switch: None,
+                targets: BTreeMap::from([(
+                    target,
+                    TargetPin {
+                        fetch_snapshots: BTreeMap::new(),
+                        manage: Default::default(),
+                        grant_generation: 7,
+                        delegation_generation: 9,
+                        native_schedule: None,
+                    },
+                )]),
+                adapter: None,
+                profile: None,
+            },
+            authority,
+            root.path().join("never-invoked-git-validator"),
+            Arc::new(|| Some(NOW)),
+        )?)
+    };
+    let hub_task = tokio::spawn(hub_session.serve(Arc::new(Enroll)));
+    let device_task = tokio::spawn(device_session.clone().serve(handler));
+    let enrolled = device_session.request(json!({"correlation_id":"01".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000})).await?;
+    if enrolled["result"]["selection"]["version"] != "2.0" {
+        return Err("negotiation failed".into());
+    }
+    eprintln!("COGLET_CONFORMANCE_READY");
+    // Sequential raw streams. The harness sends {frame hex, finish bool} on
+    // stdin and explicitly requests each output frame with {read:true}. No
+    // Session client validation or method-specific framing hides refusals.
+    let mut input = tokio::io::stdin();
+    let mut output = tokio::io::stdout();
+    let mut stream: Option<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> = None;
+    loop {
+        let command = match wire::read_frame(&mut input).await {
+            Ok(command) => command,
+            Err(error) => return Err(error.into()),
+        };
+        if command == json!({"close":true}) {
+            break;
+        }
+        if command == json!({"open":true}) {
+            if stream.is_some() {
+                return Err("stream already open".into());
+            }
+            stream = Some(connection.open_bi().await?);
+            wire::write_frame(&mut output, &json!({"opened":true})).await?;
+        } else if command == json!({"drop":true}) {
+            stream.take().ok_or("no stream")?;
+            wire::write_frame(&mut output, &json!({"dropped":true})).await?;
+        } else {
+            let (send, recv) = stream.as_mut().ok_or("no stream")?;
+            if command == json!({"read":true}) {
+                let frame = tokio::time::timeout(Duration::from_secs(10), read_raw(recv)).await??;
+                wire::write_frame(&mut output, &json!({"hex":hex::encode(frame)})).await?;
+            } else if command == json!({"eof":true}) {
+                let end =
+                    tokio::time::timeout(Duration::from_secs(10), recv.read(&mut [0])).await??;
+                if end.is_some() {
+                    return Err("unexpected bytes after terminal reply".into());
+                }
+                wire::write_frame(&mut output, &json!({"eof":true})).await?;
+            } else {
+                let bytes = hex::decode(command["hex"].as_str().ok_or("missing hex")?)?;
+                if bytes.is_empty() || bytes.len() > 1_048_576 {
+                    return Err("invalid frame size".into());
+                }
+                send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
+                send.write_all(&bytes).await?;
+                if command["finish"] == true {
+                    send.finish()?;
+                }
+                wire::write_frame(&mut output, &json!({"sent":true})).await?;
+            }
+        }
+        output.flush().await?;
+    }
+    hub_task.abort();
+    device_task.abort();
+    let _ = hub_task.await;
+    let _ = device_task.await;
+    hub.close().await;
+    device.close().await;
+    Ok(())
+}
+async fn read_raw(recv: &mut iroh::endpoint::RecvStream) -> Result<Vec<u8>, Error> {
+    let mut size = [0; 4];
+    recv.read_exact(&mut size).await?;
+    let size = u32::from_be_bytes(size) as usize;
+    if !(1..=1_048_576).contains(&size) {
+        return Err("invalid receiver frame size".into());
+    }
+    let mut bytes = vec![0; size];
+    recv.read_exact(&mut bytes).await?;
+    Ok(bytes)
+}

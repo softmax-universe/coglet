@@ -55,6 +55,7 @@ struct Receiver {
     finished: Semaphore,
     release: Semaphore,
     unary_calls: AtomicUsize,
+    manage_calls: AtomicUsize,
 }
 struct Finished<'a>(&'a Semaphore);
 impl Drop for Finished<'_> {
@@ -84,6 +85,7 @@ impl OperationHandler for Receiver {
         mut stream: ManageStream<'a>,
     ) -> Pin<Box<dyn Future<Output = Result<Value, ManageError>> + Send + 'a>> {
         Box::pin(async move {
+            self.manage_calls.fetch_add(1, Ordering::SeqCst);
             if request["method"] != "manage.patch" {
                 return Err(ManageError::Rejected("permission_denied"));
             }
@@ -147,6 +149,7 @@ impl Fixture {
             finished: Semaphore::new(0),
             release: Semaphore::new(0),
             unary_calls: AtomicUsize::new(0),
+            manage_calls: AtomicUsize::new(0),
         });
         let serving_hub = tokio::spawn(hs.clone().serve(receiver.clone()));
         let enrolled = ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"ab".repeat(16),"timeout_ms":5000,
@@ -197,6 +200,69 @@ impl Fixture {
         self.device.close().await;
         self.hub.close().await;
     }
+}
+
+#[tokio::test]
+async fn raw_patch_oversize_is_typed_before_handler_and_other_bad_fields_still_reset() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let f = Fixture::new().await;
+        for size in [coglet_proto::manage_patch::MAX_PATCH + 1, u64::MAX] {
+            let mut request = f.request.clone();
+            request["params"]["size"] = json!(size);
+            let (mut send, mut recv) = f.connection.open_bi().await.unwrap();
+            write_frame(&mut send, &request).await.unwrap();
+            // Deliberately keep input open. Refusal needs neither upload nor FIN.
+            let reply = read_frame(&mut recv).await.unwrap();
+            assert_eq!(reply["type"], "error");
+            assert_eq!(reply["correlation_id"], request["correlation_id"]);
+            assert_eq!(reply["error"]["code"], "resource_exhausted");
+            assert!(recv.read(&mut [0]).await.unwrap().is_none());
+            assert_eq!(f.receiver.manage_calls.load(Ordering::SeqCst), 0);
+            f.empty();
+        }
+        for mutation in 0..5 {
+            let mut request = f.request.clone();
+            request["params"]["size"] = json!(u64::MAX);
+            match mutation {
+                0 => request["params"]["sha256"] = json!("bad"),
+                1 => request["target"] = json!("bad"),
+                2 => request["params"]["extra"] = json!(true),
+                3 => request["timeout_ms"] = Value::Null,
+                _ => request["params"]["size"] = json!("67108865"),
+            }
+            let (mut send, mut recv) = f.connection.open_bi().await.unwrap();
+            write_frame(&mut send, &request).await.unwrap();
+            send.finish().unwrap();
+            assert!(matches!(recv.read(&mut [0]).await,
+                Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner()==1));
+            assert_eq!(f.receiver.manage_calls.load(Ordering::SeqCst), 0);
+            f.empty();
+        }
+        // Exact cap remains a legal declaration: first response must be credit,
+        // not an over-cap refusal. No large input allocation is needed to prove it.
+        let mut request = f.request.clone();
+        request["params"]["size"] = json!(coglet_proto::manage_patch::MAX_PATCH);
+        let (mut send, mut recv) = f.connection.open_bi().await.unwrap();
+        write_frame(&mut send, &request).await.unwrap();
+        let credit = read_frame(&mut recv).await.unwrap();
+        assert_eq!(credit["type"], "credit");
+        assert!(credit["bytes"].as_u64().unwrap() <= 65536);
+        assert_eq!(f.receiver.manage_calls.load(Ordering::SeqCst), 1);
+        send.reset(1u32.into()).unwrap();
+        drop(recv);
+        // A valid bounded upload still reaches the ordinary receiver afterwards.
+        assert_eq!(
+            f.session
+                .patch(f.request.clone(), &mut f.bytes.as_slice())
+                .await
+                .unwrap()["error"]["code"],
+            "unavailable"
+        );
+        assert_eq!(f.receiver.manage_calls.load(Ordering::SeqCst), 2);
+        f.close().await;
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
