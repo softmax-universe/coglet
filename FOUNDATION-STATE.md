@@ -1,108 +1,91 @@
 # Views/focus foundation: portable acceptance ledger
 
-Owner: t_01a2212a69aa60b2. Preserved branch:
-`foundation/softmax-app-views-focus-t_01a2212a69aa60b2`.
-Not full-PR qualification. Keep immutable 13-operation catalog bytes/pin;
-installed provisioning selects only nine views/focus operations. Invocation,
-Settings writes and sensitive qualification belong to t_01a2212b62283fd6 and
- t_01a2212bcee33604. Recovered ancestry, not a restart of stale PR180.
+Owner t_01a2212a69aa60b2; PR180 `feat/softmax-app-surface` and preserved
+`foundation/softmax-app-views-focus-t_01a2212a69aa60b2` have shared ancestry.
+Never restart from stale a9d2df22. Catalog bytes/pin remain immutable/full13ops;
+installed admission is exactly9 views/focus ops. Invocation/Settings/sensitive
+qualification stays on t_01a2212b62283fd6 and t_01a2212bcee33604.
 
-## Acceptance-to-evidence map
+## Acceptance map (not full native/PR qualification)
 
-| Requirement | Status / exact source and run |
+| Requirement | Evidence / remaining gap |
 | --- | --- |
-| Catalog/registry/shared route/window/focus, nine-op installed admission | Implemented; allowlist8289f3d; real native `test_softmax_app_observe_views_and_focus` PASS20.666s at20ff41b in run46156501661. Includes real absent/closed main, focus, events, open/close, retry, Settings liveness. Not common conformance or fullPR approval. |
-| AX ordinary windows/routes/disclosures/menus/sheets | b76400f run46141056977 passes existing native tests, including menu19.924s, Signout Cancel/reopen24.649s, default fixture negative7.574s and actual omitted-registration negative24.038s. No need to recreate witnesses. |
-| AX orb owner/custom actions/full panel/remount | PASS22.243s at20ff41b run46156501661. External XCUIButton oracle plus independent native owner/id/custom-action multiset; raw AppKit getter remains diagnostic. Prior de9eab3 failure was raw AXUnknown while actual external hierarchy exposed Button. Production AX unchanged. |
-| AX passive HUD | PASS26.799s at20ff41b run46156501661: five anchored actual HUD states, zero actionable census, actual appSnapshot CBOR/revision/meters, real hide/cancellation. Private DEBUG fixture uses talkState+existing callback, no PTT/machine/audio/runtime/network/credentials. |
-| AX real Quit NSAlert Cancel-only | NOT QUALIFIED:20ff41b native run fails only two title inventory assertions at line1083 (open/reopen). Artifact6F1AD3ED-5318-4C6D-83E7-B22649E7DE3C.txt exposes Button action-button-2 title Cancel and action-button-1 title Quit Softmax, with empty labels. Bounded repair reads actual title, also asserts exact two native IDs; all role/Cancel/reopen/liveness checks retained. Native repair unqualified. |
-| Common realapp/behavioralmock wire suite | Source15aefd0c: one18-step language-neutral scenario/runner, same real compiled Rust driver against actual Python SDK mock and native SDK socket. Actual portable10tests PASS; Rust24/script38/pathselector8 PASS. Required Mac workflow wired, native common Swift compile/execution MISSING. |
-| Idle native refresh pagination | Full-foundation independent review sa-0-d8fe13ff REQUEST CHANGES at15aefd0c: unconditional polling revision invalidates cursors. Repair compares validated safe state excluding revision + effective enabled/visible; actual mutation invalidation/mount/grant fences retained. Regression with legacy unconditional bump6FAIL (conflict + revision churn), repaired full Swift6.0.3 Linux package91PASS. Shared production/DEBUG helper, native compile/execution MISSING. |
-| Release private-proof exclusion | Still UNQUALIFIED: last20ff41b run skips audit behind Quit failure; no Release pass inferred from app/RuntimeHost. See diagnosis below. |
-| Final independent full-diff exact-head review | MISSING.15aefd0c full review requested changes; prior bounded approvals do not qualify finalPR. |
-| PR180 integration / exact required CI / queue | PR180 fast-forwarded from a9d2df22 to e094b414, scoped body/title independently read back. GitHub CONFLICTING/DIRTY independently reproduced in4paths. Integrating main7c62ad9 to resolve actual conflicts, preserving ancestry and all native witnesses, not arbitrary catchup. Exact requiredCI/fullreview/queue/mergeSHA still MISSING. |
+| Catalog/registry/shared view/window/focus | allowlist8289f3d; real native `test_softmax_app_observe_views_and_focus` PASS20.666s at20ff41b run46156501661, including absent/closed main, route/focus/events, retry, Settings liveness. Integrated head still needs native qualification. |
+| AX ordinary routes/windows/disclosures/menu/sheets | b76400f run46141056977: native suites PASS, menu19.924s, Signout Cancel/reopen24.649s, default fixture negative7.574s, actual omitted-registration negative24.038s. Reuse witnesses. |
+| AX orb custom action owner/remount | PASS22.243s at20ff41b run46156501661. External XCUIButton role plus independent native owner/id/custom-action multiset; raw AXUnknown diagnostic is not external role. Production AX unchanged. |
+| AX passive HUD | PASS26.799s at20ff41b run46156501661: five anchored states, zero actions, actual CBOR/revision/meters, real hide/cancel; private DEBUG fixture touches only talkState+existing callback, no PTT/audio/runtime/network/credentials. |
+| AX real Quit NSAlert | NOT QUALIFIED:20ff41b run46156501661 fails only two empty-label title assertions. Artifact6F1AD3ED-5318-4C6D-83E7-B22649E7DE3C.txt exposes exact IDs action-button-2 Cancel / action-button-1 Quit Softmax. Repair uses actual titles and exact two IDs; Cancel-only/reopen/liveness retained. Native repair still pending. |
+| Common actualapp/behavioralmock suite | Source15aefd0c one18step scenario+runner unchanged across actual native Swift SDK and Python SDK mock, real compiled Rust driver. Current Linux common22PASS0skip after peer credential repair. Required Mac workflow wired; native common still pending. |
+| Idle pagination/focus events | Full review15aefd0c found unconditional revision bump. Shared refresh now compares validated safe snapshot excluding revision + enabled/visible; mount/grant fences retained. Legacy behavior6FAIL; repaired product91PASS, later focus dedup93PASS. Native compile/runtime pending. |
+| Release private-proof exclusion | UNQUALIFIED; audit skipped behind failures. WhollyDEBUG inputs excluded only from Release in ac38cfc/de9eab3; auditor all-images/slices/bytes/nonempty/markers/Debugpositive checks unchanged. |
+| Full independent review | Whole-source exactc5e4b8ef APPROVE sa-0-ca7fad63, report review-final-integration.md in task workspace; includes separate A/B/C and coverage supplements. Native/CI excluded. Later delta needs independent exact-head supplement. |
+| Integration/requiredCI/queue | PR180 DRAFT atc5e4b8ef before current repair. Main integrated only for actual4path conflicts (+later actual lifecycle helper conflict), both owners' changes retained. Native/common/Release, requiredCI, actualqueue and mergeSHA still missing. |
 
-Integration: RuntimeHost expected manifest now1.0 from main, original failure
-fences preserved. Native Settings selection retains main capture instrumentation
-and foundation invalidation; UI retains input metadata plus already-qualified
-Slash focus precondition before filtering. Main source-policy check initially
-failed on that extra precondition; repaired exact policy permits ONLY that one
-bounded focus witness while preserving exact key sequence/assertions. Selector
-trio now EXACT main with its matching rust.yml, eliminating inherited unrelated
-generation-policy edits. Combined Linux product91PASS, scripts49PASS, selector
-28PASS+path8PASS, rebuilt Rust peer24PASS, common mock10PASS; frontendparsePASS.
-Native combined-source qualification and full final review remain mandatory.
+## Current first failure and repair
 
-## Native evidence / failure lineage
+Exactc5e4b8ef run46167884707 COMPLETED/FAILURE (no same-head rerun).
+Artifact15273091486 `Softmax-common-mock-wire-evidence/mock-stderr.txt`:
+UnixListener.accept line135 PermissionError OS peer credentials unavailable.
+WAL tests pass, fixtures now pass private-dir check; failure occurs after accept
+before hello/grants. Common suite17tests has3socket failures; native build/UI and
+Release never ran. Consequent missing xcresult/design/Release artifacts are not
+separate native failures. All run URLs use
+https://github.com/softmax-universe/coglet/actions/runs/<id>.
 
-All URLs use https://github.com/softmax-universe/coglet/actions/runs/<id>.
+Darwin CPython lacks socket.getpeereid here. Bounded repair calls libc getpeereid
+with explicit Darwin uint32 uid/gid ABI, checks syscall success, then preserves
+kernel UID comparison and rejects required PID when unavailable. No own-UID
+substitution, unauthenticated serve, credential bypass or directory weakening.
+Missing symbol/load/syscall errors close peer. Existing Linux SO_PEERCRED and
+BSD method path unchanged. New product-local tests execute in required Mac
+common suite: simulated failure/UID/PID/close gates plus real host socket UID
+acceptance and wrongUID/PID EOF refusals. Actual regression RED then Linux
+common22PASS0skip (real compiled peer), Python SDK81PASS+1296subtests. Darwin
+native libc/socket execution is not inferred from portable simulation.
 
-- b76400f run46141056977: RuntimeHost+app/UI PASS; Release FAIL. Exact audit
-  artifact15263512502 release0016-x86_64 strings contained only two build-path
-  hits AppSurfaceWireProof.swift/.o, no matching nm symbol. Actual Release binary
-  not archived (packaging follows audit), so no raw section/offset claim.
-- ac38cfc run46147413539: two entirely DEBUG compiler inputs excluded only in
-  Release; app/UI+RuntimeHost PASS; remaining Release hit ONLY
-  AppSurfaceWireProofCredentials.swift/.o. de9eab3 excludes that third whollyDEBUG
-  input. Actual config regression RED then22auditor/38scriptPASS; bounded review
-  sa-0-8c38a2ee APPROVE. All markers, whole-file/all-image/all-slice/nonempty checks
-  and per-architecture Debug positives unchanged.
-- de9eab3 run46152312637: RuntimeHost PASS; sole orb raw-role assertion failure;
-  Release skipped.20ff41b fixes external-role oracle without productionAX change.
--20ff41b5d15ebd0c9f259e5671aee87723ddbca1 run46156501661 COMPLETED/FAILURE:
-  RuntimeHost PASS; realwire/orb/HUD PASS; sole test failure is Quit label-v-title
-  twice. Missing ReleaseEvidence artifact upload is consequent skipped audit.
-  Full failed+full logs and exported native attachments downloaded independently.
-  Fixture selector default-negative PASS4.160s. No same-head rerun/flake waiver.
+## Preserved integration and failure lineage
 
-## Common conformance / boundaries
+- b76400f run46141056977 app/UI+RuntimeHost PASS, Release artifact15263512502
+  only AppSurfaceWireProof.swift/.o paths, no matching nm symbol; actual Release
+  image not archived so no section/offset claim. ac38cfc excludes two whollyDEBUG
+  inputs; run46147413539 still has credential filename/.o. de9eab3 excludes third.
+  Actual regression RED->22auditor/38scriptPASS; every exclusion marker retained.
+- de9eab3 run46152312637 orb raw-role-only failure;20ff41b corrects external
+  XCUI oracle.20ff41b run46156501661 wire/orb/HUD PASS, Quit title-only failure;
+  Release skipped. Actual artifacts/logs preserved in prior checkpoints.
+- Integrated222cf42e hosted failures diagnosed/fixed: Rustpeer fmt, Swift burst
+  fixture hello_reply renegotiation replaced with valid health traffic, original
+  ABI query/read diagnostic strings restored with exact-read/no-retry fences.
+  Main lifecycle wal_snapshot plus foundation wal_readiness both preserved.
+  Main audio metadata/capture plus foundation focus precondition retained.
+- Python SDK WAL flock on DB conflicts with Darwin SQLite: private never-unlinked
+  sidecar lease on Darwin, Linux legacy DB flock retained. Symlink/hardlink,
+  private/owned/regular/inode, reopen/identity/concurrent owner tests retained.
+  Real macOS lease tests PASS in58328416 run46166017899 andc5 run46167884707.
+- B review found early-throw runtime leak;13c52c9a adds unconditional async LIFO
+  stop before file removal and callback cycle break, real-C-runtime earlyfailure
+  then freshhost regression. Source approved; native execution pending.
+- c5 fixes only owned /var->/private/var temp fixtures, not caller aliases;
+  positive aliased fixture and caller alias refusal retained.
+
+## Common suite and safety
 
 `apps/softmax-mac/Surface/conformance/views-focus.scenario` + `common_wire.py`
-are unchanged across actual behavioral mock/native endpoints.18steps cover
-reads/events/open/navigation, actual pagination, focus/read/event, exact retry,
-wrong-epoch and fixed wrong-schema refusal, post-refusal liveness, two advancing
-idle health frames without focus events, close/nullfocus/emptycontrols. Native AX
-is an additional independent witness, not a replacement for wire conformance.
-Python SIGTERM finally closes owned peer; Swift bounded terminate/kill/wait plus
-step-index/kind/status/count/hash and closed ledger checks retain actual artifacts.
-Shared workflow seam coordinated with merged171 owner; hotspot softmax-mac.yml.
+run unchanged for both endpoints.18steps cover read/open/navigation/events,
+pagination, focus/read/event, exactretry, wrongepoch/schema refusal then liveness,
+two idle health frames with no focus events, close/nullfocus/emptycontrols.
+AX is extra witness, not wire substitute. Python finally closes owned peer;
+Swift bounded terminate/kill/wait retains commands/step counts/hash/closed ledger.
+Shared workflow seam coordinated with merged171 owner (hub267583/267621);
+hotspot .github/workflows/softmax-mac.yml. No frozen0.1cases/catalog edits.
 
-## Integrated-head CI repairs (after 222cf42e)
+## Next executable step
 
-- Published222cf42e has real hosted failures, not current acceptance: Swift
-  run46162607305, WAMR46162607376, Rust46162607378, SoftmaxMac46162607380.
-  Native app/UI and Release did not run because the common mock step failed.
-- Sync set_focus and native radio callbacks shared no passive-poll transition
-  memory. New two-test regression reproduced6FAIL; one shared focus publisher
-  now deduplicates all three paths. Linux product93PASS. Native radio assertions
-  strengthened; native execution remains pending.
-- Restore stable ABI query/exact-read error strings (native oracle and sanitized
-  Face diagnostics depend on these); preserve exact-query/no-retry/close tests.
-  Burst mailbox fixtures now use real valid health traffic, not repeated
-  hello_reply renegotiations; negotiation refusal remains strict.
-  Swift SDK77PASS, full portable Face86PASS (worker22PASS).
-- Rustpeer required fmt failure repaired with formatter only; peer24PASS.
-- Main ac269d64 introduced actual lifecycle test conflict. Both WAL helper
-  imports and baseline assertions preserved. First compile found a second
-  unresolved block (not published); repaired and Linux lifecycle target compiles.
-- macOS common fixture failed Python SDK WAL open: DB flock conflicts with
-  SQLite's own locks on Darwin. Private never-unlinked sidecar lease avoids DB
-  inode locking there, retaining Linux DB flock for old-client compatibility.
-  Exact private/owned/regular/unaliased lease validation, concurrent-owner,
-  reopen/identity and symlink/hardlink refusal tests added. Linux common15PASS;
-  Python SDK81PASS +1296subtests. Native Darwin proof and independent review
-  remain mandatory; portable branch simulation is NOT Darwin qualification.
-
-## Next executable work
-
-1. Review and publish current repaired combined source to BOTH existing refs;
-   no catalog regeneration or ancestry rewrite. Keep PR180 DRAFT.
-2. Qualify the changed combined head via its required PR CI, including common
-   native test, Quit AX and Release audit. Inspect actual failures; no blind
-   same-head rerun, cancellation or duplicate native dispatch.
-3. Full independent exact-final-head review, every review answered, exact required
-   CIgreen, actual mergequeue, verify mergeSHA/mainancestry and attach proof.
-
-Reversal: revert bounded fix and matching regression together; original defect
-returns. No catalog regeneration, frozen-case edits, permission/security changes,
-coverage waiver or controls/settings descendant release is implied.
+Publish reviewed bounded credential repair to BOTH refs; let required PR CI
+qualify changed head once. Inspect actual first failures, no duplicate native
+runs, blind same-head rerun/cancel, or skip-as-pass. Carry fullc5 source approval
+plus independent exact-final delta review; answer all reviews, require exacthead
+CI incl named native/common/Release proofs, then actual mergequeue and verify
+mergeSHA/main ancestry. Keep card open and PR DRAFT until proofs succeed.
+Reversal: revert bounded repair+regression together; historical evidence remains
+in ancestry and task comments. No controls/settings descendant acceptance.

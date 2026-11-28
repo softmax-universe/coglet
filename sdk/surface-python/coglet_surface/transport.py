@@ -131,6 +131,23 @@ class UnixListener:
             elif hasattr(peer, 'getpeereid'):
                 uid, _ = peer.getpeereid()
                 pid = None
+            elif sys.platform == 'darwin':
+                # CPython on macOS need not expose socket.getpeereid. Query
+                # the same kernel credentials via Darwin's libc ABI instead;
+                # never replace authentication with our own UID or path owner.
+                import ctypes
+                try:
+                    getpeereid = ctypes.CDLL(None, use_errno=True).getpeereid
+                except (AttributeError, OSError) as error:
+                    raise PermissionError('OS peer credentials unavailable') from error
+                getpeereid.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_uint32),
+                                      ctypes.POINTER(ctypes.c_uint32)]
+                getpeereid.restype = ctypes.c_int
+                native_uid, native_gid = ctypes.c_uint32(), ctypes.c_uint32()
+                if getpeereid(peer.fileno(), ctypes.byref(native_uid), ctypes.byref(native_gid)) != 0:
+                    error = ctypes.get_errno()
+                    raise OSError(error, 'getpeereid failed')
+                uid, pid = native_uid.value, None
             else:
                 raise PermissionError('OS peer credentials unavailable')
             if uid != self.uid or (self.pid is not None and pid != self.pid):
