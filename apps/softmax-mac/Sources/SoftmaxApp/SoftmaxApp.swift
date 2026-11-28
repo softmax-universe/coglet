@@ -473,6 +473,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func refreshAppSurface() throws {
+        try synchronizeNativeWindowControls()
+        try model.appControls.refreshNativeState(windows: Self.appWindows, snapshot: appSnapshot())
+    }
+
     private func invalidateAppControlSnapshots() {
         do {
             try synchronizeNativeWindowControls()
@@ -632,11 +637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let adapter = model.appSurface {
             model.runtime.installAppSurface(adapter, refresh: { [weak self] in
                 guard let self else { throw AppSurfaceFailure.unavailable }
-                // A fresh sampled native revision includes transient meters and
-                // hub status too, not only SwiftUI control binding mutations.
-                try self.synchronizeNativeWindowControls()
-                try self.model.appControls.nativeStateChanged()
-                try self.model.appControls.synchronizeNativeState(windows: Self.appWindows)
+                try self.refreshAppSurface()
             }, events: { [weak self] handler in
                 self?.model.appControls.onChange = handler
             })
@@ -654,9 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 credentialFixture: args.contains(WireProofCredentialFixture.flag),
                 refresh: { [weak self] in
                     guard let self else { throw AppSurfaceFailure.unavailable }
-                    try self.synchronizeNativeWindowControls()
-                    try self.model.appControls.nativeStateChanged()
-                    try self.model.appControls.synchronizeNativeState(windows: Self.appWindows)
+                    try self.refreshAppSurface()
                 }, diagnosticContext: { [weak self] in
                     // Closed Boolean context only; never expose route strings,
                     // sheet/control text, window identity or registration values.

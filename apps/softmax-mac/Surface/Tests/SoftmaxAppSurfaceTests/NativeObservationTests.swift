@@ -84,6 +84,51 @@ final class NativeObservationTests: XCTestCase {
         }
     }
 
+    func testNativeRefreshPreservesIdlePaginationAndInvalidatesActualChanges() async throws {
+        try await MainActor.run {
+            let host = try Host()
+            var enabled = true, visible = true
+            _ = try host.registry.mount(id: "presentation", window: "settings", route: "general",
+                role: "button", label: "Presentation", verbs: ["press"],
+                value: { Host.obj(["kind": .text("none")]) }, enabled: { enabled }, visible: { visible },
+                invoke: { _ in XCTFail("observation must not invoke") })
+            @MainActor func refresh(_ snapshot: CBORValue? = nil) throws {
+                try host.registry.refreshNativeState(windows: ["settings", "menu_bar"],
+                    snapshot: try snapshot ?? host.snapshot())
+            }
+            @MainActor func first() throws -> CBORValue { try host.registry.page(window: "settings", limit: 1) }
+            @MainActor func continuation(_ page: CBORValue) throws -> CBORValue {
+                guard case .text(let cursor)? = page["next"], case .unsigned(let revision)? = page["revision"] else {
+                    XCTFail("fixture must have a real continuation"); throw ControlRegistryFailure.invalidRegistration
+                }
+                return try host.registry.page(window: "settings", after: cursor, revision: revision, limit: 1)
+            }
+            try refresh()
+            let page = try first(), revision = host.registry.revision
+            for _ in 0..<3 { try refresh() }
+            XCTAssertEqual(host.registry.revision, revision)
+            XCTAssertNoThrow(try continuation(page))
+            XCTAssertNotEqual(page["controls"], try continuation(page)["controls"])
+            // Revision-only input changes cannot make a safe snapshot look changed.
+            try refresh(host.snapshot(revision: 999))
+            XCTAssertEqual(host.registry.revision, revision)
+            XCTAssertNoThrow(try continuation(page))
+            enabled = false; try refresh()
+            XCTAssertThrowsError(try continuation(page))
+            let enabledPage = try first()
+            visible = false; try refresh()
+            XCTAssertThrowsError(try continuation(enabledPage))
+            let visiblePage = try first()
+            var fields = try host.snapshot().requireMap()
+            fields = fields.map { $0.key == "hub" ? .init("hub", .text("connecting")) : $0 }
+            try refresh(.map(fields))
+            XCTAssertThrowsError(try continuation(visiblePage))
+            let changedRevision = host.registry.revision
+            try refresh(.map(fields))
+            XCTAssertEqual(host.registry.revision, changedRevision)
+        }
+    }
+
     func testProtectedValueGetterNeverRunsDuringNativeObservation() async throws {
         try await MainActor.run {
             let registry = ControlRegistry(revision: 1) { _ in "hub" }

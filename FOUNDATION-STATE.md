@@ -1,94 +1,71 @@
 # Views/focus foundation: portable acceptance ledger
 
-Owner: t_01a2212a69aa60b2. Branch:
+Owner: t_01a2212a69aa60b2. Preserved branch:
 `foundation/softmax-app-views-focus-t_01a2212a69aa60b2`.
-This ledger is not qualification of the full PR. Preserve catalog bytes/pin and
-nine-operation provisioning. Controls/settings/sensitive action qualification
-belongs to t_01a2212b62283fd6 and t_01a2212bcee33604.
+Not full-PR qualification. Keep immutable 13-operation catalog bytes/pin;
+installed provisioning selects only nine views/focus operations. Invocation,
+Settings writes and sensitive qualification belong to t_01a2212b62283fd6 and
+ t_01a2212bcee33604. Recovered ancestry, not a restart of stale PR180.
 
-## Evidence baseline
+## Acceptance-to-evidence map
 
-Exact native source `b76400f8362bab866e4edd2a9c9890dade90f46d`:
-https://github.com/softmax-universe/coglet/actions/runs/46141056977
-Completed FAILURE; app/UI and RuntimeHost steps passed. Independently fetched
-full log and artifact inventories in the current run, not inferred from source.
-
-| Acceptance item | Status / exact evidence |
+| Requirement | Status / exact source and run |
 | --- | --- |
-| Catalog/registry/shared routing/focus/native transport | Implemented, nine-op allowlist introduced 8289f3d; native b764 run passes `test_softmax_app_observe_views_and_focus` (20.749s), including actual closed/absent main and Settings liveness assertions. Full conformance still missing. |
-| AX: onboarding/Settings/about/disclosures/palette/pairing/chat/Face/shortcuts | Existing tests passed in b764 run. See `testCoverageLedgerAccountsForEveryAppWindow` and `COVERAGE-GAPS.md`; no blanket full-AX qualification. |
-| AX: menu popup | PASS b764: `testCatalogCoverageMenuBarNativeStatusItem` 19.924s; actual status item title and Dialog popup, full descendant comparison. |
-| AX: Sign out | PASS b764: `testCatalogCoverageSignOutConfirmationCancelAndReopen` 24.649s; default fixture negative 7.574s. Cancel-only, no identity mutation. |
-| AX: independent negative | PASS b764: `testCatalogCoverageDetectsNativeOmittedRegistration` 24.038s; do not recreate it. |
-| AX: orb action owner | Implemented after ac38cfc: real AppKit root/custom-action inventory plus full panel XCUI census, strict comparator negatives and native hide/remount/right-click checks. Swift6 Debug/nonDebug parse and actual extracted comparator XCTest pass on Linux; native execution MISSING. No custom-action selector-dispatch proof claimed. |
-| AX: passive HUD / Quit Cancel | Implemented after de9eab3: distinct DEBUG presentation selector under validated catalog probe drives talkState/elapsed/level through existing callback (no PTT/machine/capture); five anchored native HUD states + zero-action census + actual appSnapshot CBOR/hide/cancellation; real status-menu Quit NSAlert inventoried and Cancel-only/reopen/liveness. Default-selector negative and pure passive comparator negatives. Native execution MISSING; selector discovery remains unqualified. |
-| Same-suite app/mock wire conformance | Source implemented in `apps/softmax-mac/Surface/conformance`: one scenario/runner over actual Rust driver + SDK behavioral mock and native UI wrapper. Actual Linux 10 tests PASS; 18 common steps include reads/events/pagination/focus/retry/schema+epoch refusal/idle health/close. Rust24 PASS; path selector new regression RED->8 PASS; script38 PASS. Required Mac workflow wired; NATIVE EXECUTION MISSING. Bounded review sa-0-46a984ca liveness gap addressed by two advancing idle health frames, null closed focus, hash/step checks and bounded cleanup; follow-up sa-0-0e506783 found no definite blocker in that delta, not full PR approval. |
-| Release private-proof exclusion | FAIL b764, diagnosis below; source repair follows b764, native qualification pending. |
-| Independent final full-diff review | MISSING. Historical bounded approvals and new source-only Release recommendation are NOT full PR approval. |
-| PR integration / exact required CI / merge queue | MISSING. PR180 still OPEN/DRAFT at a9d2df22e08ad09e80f2f20552c117861d55374b on current read. No merge SHA. |
+| Catalog/registry/shared route/window/focus, nine-op installed admission | Implemented; allowlist8289f3d; real native `test_softmax_app_observe_views_and_focus` PASS20.666s at20ff41b in run46156501661. Includes real absent/closed main, focus, events, open/close, retry, Settings liveness. Not common conformance or fullPR approval. |
+| AX ordinary windows/routes/disclosures/menus/sheets | b76400f run46141056977 passes existing native tests, including menu19.924s, Signout Cancel/reopen24.649s, default fixture negative7.574s and actual omitted-registration negative24.038s. No need to recreate witnesses. |
+| AX orb owner/custom actions/full panel/remount | PASS22.243s at20ff41b run46156501661. External XCUIButton oracle plus independent native owner/id/custom-action multiset; raw AppKit getter remains diagnostic. Prior de9eab3 failure was raw AXUnknown while actual external hierarchy exposed Button. Production AX unchanged. |
+| AX passive HUD | PASS26.799s at20ff41b run46156501661: five anchored actual HUD states, zero actionable census, actual appSnapshot CBOR/revision/meters, real hide/cancellation. Private DEBUG fixture uses talkState+existing callback, no PTT/machine/audio/runtime/network/credentials. |
+| AX real Quit NSAlert Cancel-only | NOT QUALIFIED:20ff41b native run fails only two title inventory assertions at line1083 (open/reopen). Artifact6F1AD3ED-5318-4C6D-83E7-B22649E7DE3C.txt exposes Button action-button-2 title Cancel and action-button-1 title Quit Softmax, with empty labels. Bounded repair reads actual title, also asserts exact two native IDs; all role/Cancel/reopen/liveness checks retained. Native repair unqualified. |
+| Common realapp/behavioralmock wire suite | Source15aefd0c: one18-step language-neutral scenario/runner, same real compiled Rust driver against actual Python SDK mock and native SDK socket. Actual portable10tests PASS; Rust24/script38/pathselector8 PASS. Required Mac workflow wired, native common Swift compile/execution MISSING. |
+| Idle native refresh pagination | Full-foundation independent review sa-0-d8fe13ff REQUEST CHANGES at15aefd0c: unconditional polling revision invalidates cursors. Repair compares validated safe state excluding revision + effective enabled/visible; actual mutation invalidation/mount/grant fences retained. Regression with legacy unconditional bump6FAIL (conflict + revision churn), repaired full Swift6.0.3 Linux package91PASS. Shared production/DEBUG helper, native compile/execution MISSING. |
+| Release private-proof exclusion | Still UNQUALIFIED: last20ff41b run skips audit behind Quit failure; no Release pass inferred from app/RuntimeHost. See diagnosis below. |
+| Final independent full-diff exact-head review | MISSING.15aefd0c full review requested changes; prior bounded approvals do not qualify finalPR. |
+| PR180 integration / exact required CI / queue | MISSING at ledger update; old PR180 OPEN/DRAFT a9d2df22. Need forward existing branch to preserved foundation, scope body, qualify exact native/common+requiredCI, independent review, actual queue and verified mergeSHA/main ancestry. |
 
-## Release first failure and bounded repair
+## Native evidence / failure lineage
 
-Artifact `Softmax-release-wire-proof-exclusion` id15263512502 at the exact run:
-`audit/release/0016-x86_64.strings.txt` lines1099872-3 contain only these
-AppSurfaceWireProof hits: `AppSurfaceWireProof.swift` and its
-`Objects-normal/x86_64/AppSurfaceWireProof.o` build path. Corresponding nm
-projection has no AppSurfaceWireProof match. The workflow packages the Release
-binary AFTER the failing auditor; that binary was not archived. Therefore no
-raw section/offset claim is made; the separate Softmax-macOS artifact is Debug,
-not a substitute Release image.
+All URLs use https://github.com/softmax-universe/coglet/actions/runs/<id>.
 
-Repair: target-local Release `EXCLUDED_SOURCE_FILE_NAMES` excludes the two
-entirely DEBUG-guarded proof source inputs (`AppSurfaceWireProof.swift`,
-`CatalogSignOutFixture.swift`), preserving inherited exclusions. This removes
-conditional-empty compiler inputs/filename metadata rather than permitting
-marker bytes. Debug sources, marker list, whole-image/all-slice inspection,
-nonempty checks and per-architecture Debug positives remain unchanged.
-Source regression first failed on missing configuration, then all22 auditor
-regressions and all38 script tests passed. Source configuration is not resolved
-Xcode settings or native build proof. Independent separate-session bounded
-review sa-0-c0612333 confirmed source safety and the evidence limitation.
-Reversal: revert the Release configuration and its regression together; this
-restores the diagnosed filename leak, not a passing Release build.
+- b76400f run46141056977: RuntimeHost+app/UI PASS; Release FAIL. Exact audit
+  artifact15263512502 release0016-x86_64 strings contained only two build-path
+  hits AppSurfaceWireProof.swift/.o, no matching nm symbol. Actual Release binary
+  not archived (packaging follows audit), so no raw section/offset claim.
+- ac38cfc run46147413539: two entirely DEBUG compiler inputs excluded only in
+  Release; app/UI+RuntimeHost PASS; remaining Release hit ONLY
+  AppSurfaceWireProofCredentials.swift/.o. de9eab3 excludes that third whollyDEBUG
+  input. Actual config regression RED then22auditor/38scriptPASS; bounded review
+  sa-0-8c38a2ee APPROVE. All markers, whole-file/all-image/all-slice/nonempty checks
+  and per-architecture Debug positives unchanged.
+- de9eab3 run46152312637: RuntimeHost PASS; sole orb raw-role assertion failure;
+  Release skipped.20ff41b fixes external-role oracle without productionAX change.
+-20ff41b5d15ebd0c9f259e5671aee87723ddbca1 run46156501661 COMPLETED/FAILURE:
+  RuntimeHost PASS; realwire/orb/HUD PASS; sole test failure is Quit label-v-title
+  twice. Missing ReleaseEvidence artifact upload is consequent skipped audit.
+  Full failed+full logs and exported native attachments downloaded independently.
+  Fixture selector default-negative PASS4.160s. No same-head rerun/flake waiver.
 
-## Active qualification
+## Common conformance / boundaries
 
-https://github.com/softmax-universe/coglet/actions/runs/46147413539 completed
-FAILURE at `ac38cfc86031f8b24670ecc4ba88c88e12980a07`: app/UI and RuntimeHost
-passed; resolved Xcode log confirms the two excluded inputs. Remaining Release
-0016-x86_64 strings hits are ONLY `AppSurfaceWireProofCredentials.swift` and its
-object build path (lines1099873-4), not the previously excluded filenames.
-`de9eab3b822072a839418eb375d67f51ac30e929` adds that third entirely DEBUG input
-to the same Release-only exclusion. Regression RED then22 auditor/38script PASS;
-separate-session exact-delta review sa-0-8c38a2ee APPROVE, not full PR approval.
-All auditor checks/markers/Debug positives unchanged by that repair.
-
-Changed-head run https://github.com/softmax-universe/coglet/actions/runs/46152312637
-COMPLETED FAILURE at EXACT de9eab3. RuntimeHost passed; app/UI failed only
-`testCatalogCoverageOrbNativeCustomActionOwnerAndRemount`: raw contentView
-`accessibilityRole()` was AXUnknown (shown/remount). Release was skipped, NOT
-qualified. Archived JSON `2D3CE674-ABDC-4D18-8D07-E828827D2FE6.json` shows the
-actual NSButton owner/id/custom action; external XCUI hierarchies
-`17E55308-6201-4B69-9BEB-6992C77AC1D6.txt` and
-`91F0E89D-D93F-4BD7-8858-1352D67E5F96.txt` both expose Button orb.open_chat
-inside Dialog softmax.orb. Bounded repair asserts that effective external AX
-role within the same panel, retaining raw role diagnostics, native owner/id/
-custom-action multiset and full actionable-descendant census. Production AX is
-unchanged; no acceptance of unknown external roles. Independent bounded review
-sa-0-3afcd406 found no definite blocker; this is NOT full PR/native approval.
-Actual 38 script tests PASS; first wrong-root discovery ran ZERO tests and is
-not evidence. Native compilation/execution of this repair remains pending.
-Later HUD/Quit source extends forbidden markers and per-arch Debug positives
-with `--catalog-presentation-fixture` and `applyCatalogPresentation`.
+`apps/softmax-mac/Surface/conformance/views-focus.scenario` + `common_wire.py`
+are unchanged across actual behavioral mock/native endpoints.18steps cover
+reads/events/open/navigation, actual pagination, focus/read/event, exact retry,
+wrong-epoch and fixed wrong-schema refusal, post-refusal liveness, two advancing
+idle health frames without focus events, close/nullfocus/emptycontrols. Native AX
+is an additional independent witness, not a replacement for wire conformance.
+Python SIGTERM finally closes owned peer; Swift bounded terminate/kill/wait plus
+step-index/kind/status/count/hash and closed ledger checks retain actual artifacts.
+Shared workflow seam coordinated with merged171 owner; hotspot softmax-mac.yml.
 
 ## Next executable work
 
-1. Qualify the changed Release source repair once; inspect exact first failure,
-   never blindly rerun an unchanged required failure. Keep native results bound
-   to their tested heads. Do not redo passing menu/signout/negative work.
-2. Implement orb/HUD/Quit AX coverage with actual safe snapshots and Cancel-only
-   modal path, independent ids/roles/verbs/hierarchy/dynamic-state checks.
-3. Implement common wire scenario/runner for app and behavioral mock; coordinate
-   minimal shared CI seams per Ground rule7.
-4. Integrate scoped foundation into PR180/successor, full independent exact-head
-   review, exact required CI, actual queue, verify merge SHA/main ancestry.
+1. Publish idle-pagination + exact Quit-title repairs after passing tests/review;
+   scope-integrate preserved foundation into existing PR180 (fast-forward only).
+2. Qualify that changed combined head once via requiredPR CI, including new common
+   native test, corrected Quit and Release audit. Inspect actual first failure,
+   no blind same-head rerun, no cancellation/duplicate native dispatch.
+3. Full independent exact-final-head review, every review answered, exact required
+   CIgreen, actual mergequeue, verify mergeSHA/mainancestry and attach proof.
+
+Reversal: revert bounded fix and matching regression together; original defect
+returns. No catalog regeneration, frozen-case edits, permission/security changes,
+coverage waiver or controls/settings descendant release is implied.

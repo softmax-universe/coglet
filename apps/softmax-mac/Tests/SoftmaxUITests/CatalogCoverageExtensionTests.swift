@@ -1080,7 +1080,11 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             hierarchy.name = "quit-" + tag + "-OS-alert"; hierarchy.lifetime = .keepAlways; add(hierarchy)
             XCTAssertTrue(alert.staticTexts["Quit and stop this conversation?"].exists)
             XCTAssertTrue(alert.staticTexts["Unsent audio will be discarded and speech will stop."].exists)
-            XCTAssertEqual(alert.buttons.allElementsBoundByIndex.map(\.label).sorted(), ["Cancel", "Quit Softmax"])
+            // Exact20ff41b native hierarchy exposes NSAlert button titles,
+            // not labels (6F1AD3ED-5318-4C6D-83E7-B22649E7DE3C.txt).
+            let buttons = alert.buttons.allElementsBoundByIndex
+            XCTAssertEqual(buttons.map(\.title).sorted(), ["Cancel", "Quit Softmax"])
+            XCTAssertEqual(buttons.map(\.identifier).sorted(), ["action-button-1", "action-button-2"])
             XCTAssertTrue(alert.buttons["Cancel"].isEnabled)
             XCTAssertTrue(alert.buttons["Quit Softmax"].isEnabled)
             for type in coverageTypes where type != .button {

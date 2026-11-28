@@ -120,6 +120,7 @@ public final class ControlRegistry {
     /// Previous safe observations, never authority or a second navigation model.
     private var observedWindows: [String: String] = [:]
     private var observedFocus: (window: String, control: String)?
+    private var observedRefresh: CBORValue?
     private var cursors: [String: Cursor] = [:]
     /// Seed from the host's durable source incarnation; exhaustion fences changes.
     public private(set) var revision: UInt64
@@ -497,6 +498,28 @@ public final class ControlRegistry {
         try CBORCodec.validate("app-value", value)
         return value
     }
+    /// Polling is not itself a native mutation. Compare only validated, safe
+    /// observations (never the revision we assign) so idle polls preserve cursors
+    /// and queued window commands. Include presentation flags, which need not
+    /// change a value or emit a control_changed event. This is observation memory,
+    /// never a source for reads, action authority or navigation.
+    public func refreshNativeState(windows: [String], snapshot: CBORValue) throws {
+        try CBORCodec.validate("app-state-result", snapshot)
+        let safeState = CBORValue.map(try snapshot.requireMap().filter { $0.key != "revision" }
+            .sorted { $0.key < $1.key })
+        let presentation = entries.values.sorted { $0.mount.id < $1.mount.id }.map { entry in
+            object(["id": .text(entry.mount.id),
+                "enabled": .boolean(entry.enabled() && interactionAllowed(entry.window)),
+                "visible": .boolean(entry.visible() && currentRoute(entry.window) == entry.route)])
+        }
+        let observation = object(["state": safeState, "presentation": .array(presentation)])
+        try synchronizeNativeState(windows: windows)
+        if observedRefresh != observation {
+            try changed()
+            observedRefresh = observation
+        }
+    }
+
     /// Actual host navigation/window mutations invalidate paged snapshots.
     /// Every action still queries the host; this stores no navigation shadow.
     public func nativeStateChanged() throws { try changed() }
