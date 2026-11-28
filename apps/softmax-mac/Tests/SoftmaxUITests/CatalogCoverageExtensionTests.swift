@@ -1,4 +1,5 @@
 import XCTest
+import CogletTypes
 
 /// Gate-1 (`softmax_app_catalog_coverage`) breadth extension beyond the ten
 /// default onboarding/settings routes in `SoftmaxUITests`. This is NOT full
@@ -10,10 +11,11 @@ import XCTest
 ///  - an independent actual XCUI tree enumeration of each real native surface,
 ///  - a fresh-nonce registry probe written/read through the existing
 ///    `--catalog-probe-directory` seam (no new harness),
-///  - every state is reached by an ordinary native user action (click, key,
-///    right-click). Nothing is granted, typed into a secret field, enrolled,
-///    imported, opened in System Settings or sent to a URL. The sign-out-only
-///    launch selector establishes a real memory-store startup error, not identity.
+///  - ordinary native actions reach interactive states. A distinct validated
+///    DEBUG presentation selector supplies HUD/Quit prerequisites only; it never
+///    starts audio, runtime, or credentials. Nothing is enrolled, imported,
+///    opened in System Settings or sent to a URL. The sign-out-only selector
+///    establishes a real memory-store startup error, not identity.
 /// Evidence attachments precede assertions so one red state keeps later states.
 final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
     // Local debug-test evidence only, identical in shape to the baseline probe.
@@ -60,6 +62,9 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             let customActions: [String]
         }
         let nativeOrbOwners: [OrbOwner]
+        let presentationFixtureEnabled: Bool
+        let snapshot: Data?
+        let unqualifiedModal: Bool
     }
 
     private struct CoverageResult {
@@ -178,9 +183,12 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
 
     /// Fresh nonce, fresh response, same wait as the baseline census.
     @MainActor
-    private func freshProbe(_ checkpoint: String) throws -> (probe: CoverageProbe, bytes: Data, nonce: String)? {
+    private func freshProbe(_ checkpoint: String, presentation: String? = nil) throws -> (probe: CoverageProbe, bytes: Data, nonce: String)? {
         guard let directory = probeDirectory else { XCTFail("no probe directory: " + checkpoint); return nil }
         let nonce = UUID().uuidString
+        if let presentation {
+            try Data(presentation.utf8).write(to: directory.appendingPathComponent(nonce + ".presentation"), options: .atomic)
+        }
         try Data(nonce.utf8).write(to: directory.appendingPathComponent("request"), options: .atomic)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard let bytes = try? Data(contentsOf: directory.appendingPathComponent("response.json")),
@@ -464,8 +472,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let qualifiedAbsent: Set<String> = ["main"]
         let unresolved: [String: String] = [
             "orb": "independent native root/action census implemented; actual native execution remains unqualified",
-            "hud": "passive panel needs safe presentation fixture, independent zero-action census and snapshot/lifecycle agreement",
-            "quit_confirmation": "OS-owned NSAlert (runModal) shown only during an active conversation; quit is sensitive",
+            "hud": "presentation driver, anchored zero-action census and actual snapshot implemented; native execution unqualified",
+            "quit_confirmation": "real OS NSAlert Cancel-only/reopen census implemented; native execution unqualified",
         ]
         guard let source = sourceText("../../Sources/SoftmaxApp/SoftmaxApp.swift"),
               let start = source.range(of: "private static let appWindows = ["),
@@ -918,6 +926,170 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             absent: ["chat.draft", "chat.send"],
             expecting: ["chat.voice.microphone_settings": (role: "button", verbs: ["press"], sensitive: true),
                         "chat.voice.refresh_permissions": (role: "button", verbs: ["press"], sensitive: false)])
+    }
+
+    // MARK: - passive HUD (actual presentation, not synthetic controls)
+
+    private func probeField(_ value: CogletTypes.CBORValue, _ key: String) -> CogletTypes.CBORValue? {
+        guard case .map(let entries) = value else { return nil }
+        return entries.first { $0.key == key }?.value
+    }
+
+    private func passiveCoverageFailures(actual: [String], registered: Set<String>, anchored: Bool) -> [String] {
+        var failures = catalogMembershipFailures(actual: actual, registered: registered)
+        if !actual.isEmpty || !registered.isEmpty { failures.append("not-passive") }
+        if !anchored { failures.append("missing-passive-anchor") }
+        return failures.sorted()
+    }
+
+    func testPassiveCoverageCannotPassVacuouslyOrHideAnAction() {
+        XCTAssertEqual(passiveCoverageFailures(actual: [], registered: [], anchored: true), [])
+        XCTAssertEqual(passiveCoverageFailures(actual: [], registered: [], anchored: false), ["missing-passive-anchor"])
+        XCTAssertFalse(passiveCoverageFailures(actual: ["unexpected"], registered: ["unexpected"], anchored: true).isEmpty)
+        XCTAssertFalse(passiveCoverageFailures(actual: [""], registered: [], anchored: true).isEmpty)
+        XCTAssertFalse(passiveCoverageFailures(actual: [], registered: ["stale"], anchored: true).isEmpty)
+    }
+
+    @MainActor
+    private func snapshotHUD(_ probe: CoverageProbe, state: String, visible: Bool) throws {
+        XCTAssertFalse(probe.registrationFailed)
+        XCTAssertTrue(probe.presentationFixtureEnabled)
+        XCTAssertFalse(probe.unqualifiedModal)
+        let bytes = try XCTUnwrap(probe.snapshot, "actual appSnapshot unavailable")
+        let snapshot = try CogletTypes.CBORCodec.decodeProfile(Array(bytes))
+        XCTAssertEqual(probeField(snapshot, "revision"), .unsigned(probe.revision))
+        let hud = try XCTUnwrap(probeField(snapshot, "hud"))
+        XCTAssertEqual(probeField(hud, "state"), .text(state))
+        XCTAssertEqual(probeField(hud, "visible"), .boolean(visible))
+        XCTAssertEqual(probeField(hud, "elapsed_ms"), .unsigned(12_000))
+        XCTAssertEqual(probeField(hud, "level"), .unsigned(500))
+        guard case .array(let windows) = probeField(snapshot, "windows") else {
+            return XCTFail("actual appSnapshot windows missing")
+        }
+        let matches = windows.filter { probeField($0, "window") == .text("hud") }
+        XCTAssertEqual(matches.count, 1)
+        let window = try XCTUnwrap(matches.first)
+        XCTAssertEqual(probeField(window, "open"), .boolean(visible))
+        XCTAssertEqual(probeField(window, "route"), visible ? .text("hud") : .null)
+        XCTAssertTrue(probe.registrations.filter { $0.window == "hud" }.isEmpty,
+            "passive HUD must not fabricate registry controls")
+    }
+
+    @MainActor
+    func testCatalogCoveragePassiveHUDStatesAndHide() throws {
+        let app = try launchProbed(["--catalog-presentation-fixture"])
+        defer { finish(app) }
+        XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
+        for (state, title) in [("listening", "Listening · release to send"), ("thinking", "Thinking"),
+                               ("speaking", "Speaking · Esc to stop"), ("offline", "Hub disconnected"),
+                               ("error", "Audio stopped · check Settings")] {
+            _ = try XCTUnwrap(try freshProbe("hud-present-" + state, presentation: state))
+            // A borderless native panel may be exposed as window or dialog.
+            // Both candidates retain the EXACT product window identifier.
+            let windows = app.windows.matching(identifier: "softmax.hud")
+            let dialogs = app.dialogs.matching(identifier: "softmax.hud")
+            guard waitUntil(5, { windows.count + dialogs.count == 1 }) else {
+                let hierarchy = XCTAttachment(string: app.debugDescription)
+                hierarchy.name = "hud-" + state + "-discovery"; hierarchy.lifetime = .keepAlways; add(hierarchy)
+                return XCTFail("expected one actual HUD panel, not an application-wide text match")
+            }
+            let panel = windows.count == 1 ? windows.firstMatch : dialogs.firstMatch
+            let anchor = panel.staticTexts[title]
+            XCTAssertTrue(anchor.waitForExistence(timeout: 5))
+            let hierarchy = XCTAttachment(string: panel.debugDescription)
+            hierarchy.name = "hud-" + state + "-hierarchy"; hierarchy.lifetime = .keepAlways; add(hierarchy)
+            var actual: [String] = []
+            for type in coverageTypes {
+                actual += panel.descendants(matching: type).allElementsBoundByIndex.map(\.identifier)
+            }
+            let fresh = try XCTUnwrap(try freshProbe("hud-census-" + state))
+            let raw = XCTAttachment(data: fresh.bytes, uniformTypeIdentifier: "public.json")
+            raw.name = "hud-" + state + "-snapshot"; raw.lifetime = .keepAlways; add(raw)
+            XCTAssertEqual(passiveCoverageFailures(actual: actual,
+                registered: Set(fresh.probe.registrations.filter { $0.window == "hud" }.map(\.id)),
+                anchored: anchor.exists && !panel.frame.isEmpty), [])
+            if state == "listening" {
+                XCTAssertTrue(panel.staticTexts["00:12"].exists)
+                XCTAssertEqual(panel.progressIndicators.count, 1)
+                XCTAssertEqual(panel.progressIndicators.firstMatch.label, "Microphone level")
+            } else { XCTAssertEqual(panel.progressIndicators.count, 0) }
+            try snapshotHUD(fresh.probe, state: state, visible: true)
+        }
+        // Stable error -> idle hides immediately; no PTT, microphone or timer fake.
+        let hidden = try XCTUnwrap(try freshProbe("hud-idle-hidden", presentation: "idle"))
+        try snapshotHUD(hidden.probe, state: "error", visible: false)
+        XCTAssertTrue(app.dialogs["softmax.hud"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.windows["softmax.hud"].waitForNonExistence(timeout: 5))
+        // Listening -> idle exercises the real cancellation and its real hide timer.
+        _ = try XCTUnwrap(try freshProbe("hud-before-cancel", presentation: "listening"))
+        _ = try XCTUnwrap(try freshProbe("hud-cancel", presentation: "idle"))
+        XCTAssertTrue(waitUntil(5, {
+            !app.dialogs["softmax.hud"].exists && !app.windows["softmax.hud"].exists
+        }))
+        let cancelled = try XCTUnwrap(try freshProbe("hud-cancelled-hidden"))
+        try snapshotHUD(cancelled.probe, state: "cancelled", visible: false)
+    }
+
+    @MainActor
+    func testCatalogPresentationRequiresDistinctSelector() throws {
+        let app = try launchProbed()
+        defer { finish(app) }
+        XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
+        let ordinary = try XCTUnwrap(try freshProbe("presentation-not-selected", presentation: "listening"))
+        XCTAssertFalse(ordinary.probe.presentationFixtureEnabled)
+        let snapshot = try CogletTypes.CBORCodec.decodeProfile(Array(try XCTUnwrap(ordinary.probe.snapshot)))
+        let ptt = try XCTUnwrap(probeField(snapshot, "ptt"))
+        XCTAssertEqual(probeField(ptt, "state"), .text("idle"))
+        XCTAssertEqual(probeField(ptt, "visible"), .boolean(false))
+    }
+
+    // MARK: - Quit (real OS-owned NSAlert, Cancel only)
+
+    @MainActor
+    func testCatalogCoverageQuitOSAlertCancelAndReopen() throws {
+        let app = try launchProbed(["--catalog-presentation-fixture"])
+        defer { finish(app) }
+        XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
+        let active = try XCTUnwrap(try freshProbe("quit-active-prerequisite", presentation: "thinking"))
+        try snapshotHUD(active.probe, state: "thinking", visible: true)
+        let statusItems = app.menuBars.descendants(matching: .statusItem)
+            .matching(NSPredicate(format: "title BEGINSWITH %@", "Softmax, "))
+        XCTAssertTrue(waitUntil(5, { statusItems.count == 1 }))
+        for tag in ["open", "reopen"] {
+            let quit = app.buttons["menu.quit"]
+            if !quit.exists { statusItems.firstMatch.click() }
+            XCTAssertTrue(quit.waitForExistence(timeout: 5))
+            XCTAssertTrue(quit.isEnabled)
+            quit.click() // Real shared user handler; never invoke via adapter.
+            let message = "Quit and stop this conversation?"
+            let alerts = app.alerts.containing(.staticText, identifier: message)
+            let dialogs = app.dialogs.containing(.staticText, identifier: message)
+            guard waitUntil(5, { alerts.count + dialogs.count == 1 }) else {
+                let hierarchy = XCTAttachment(string: app.debugDescription)
+                hierarchy.name = "quit-" + tag + "-discovery"; hierarchy.lifetime = .keepAlways; add(hierarchy)
+                return XCTFail("active-state Quit did not present actual NSAlert")
+            }
+            let alert = alerts.count == 1 ? alerts.firstMatch : dialogs.firstMatch
+            let hierarchy = XCTAttachment(string: alert.debugDescription)
+            hierarchy.name = "quit-" + tag + "-OS-alert"; hierarchy.lifetime = .keepAlways; add(hierarchy)
+            XCTAssertTrue(alert.staticTexts["Quit and stop this conversation?"].exists)
+            XCTAssertTrue(alert.staticTexts["Unsent audio will be discarded and speech will stop."].exists)
+            XCTAssertEqual(alert.buttons.allElementsBoundByIndex.map(\.label).sorted(), ["Cancel", "Quit Softmax"])
+            XCTAssertTrue(alert.buttons["Cancel"].isEnabled)
+            XCTAssertTrue(alert.buttons["Quit Softmax"].isEnabled)
+            for type in coverageTypes where type != .button {
+                XCTAssertEqual(alert.descendants(matching: type).count, 0, "unexpected OS alert actionable role")
+            }
+            // Specifically identified OS-owned dialog, not app semantic controls.
+            // NEVER click Quit Softmax: Cancel must preserve the process and state.
+            alert.buttons["Cancel"].click()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.state == .runningForeground || app.state == .runningBackground)
+            let live = try XCTUnwrap(try freshProbe("quit-" + tag + "-cancel-live"))
+            try snapshotHUD(live.probe, state: "thinking", visible: true)
+            XCTAssertFalse(live.probe.registrations.contains { $0.window == "quit_confirmation" },
+                "OS alert must not leave fabricated semantic mounts")
+        }
     }
 
     // MARK: - sign_out_confirmation (startup error only, Cancel only)

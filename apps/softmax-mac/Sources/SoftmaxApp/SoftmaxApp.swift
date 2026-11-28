@@ -677,6 +677,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Test-only membership evidence, never an adapter or guest observation.
     /// Requires BOTH the isolated UI-test mode and an existing private temp dir.
     /// Each request is a fresh UUID; no control values/labels are serialized.
+    /// Closed presentation-only driver, inside the validated catalog probe.
+    /// Never updates the PTT machine, starts audio/runtime, or fabricates a panel.
+    private func applyCatalogPresentation(_ command: String) throws {
+        guard model.testing, model.runtime.state == .stopped,
+              model.hubConnection == nil, model.onTalkChange != nil,
+              !ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") else {
+            throw AppSurfaceFailure.unavailable
+        }
+        switch command {
+        case "listening": model.talkState = .listening
+        case "thinking": model.talkState = .thinking
+        case "speaking": model.talkState = .speaking
+        case "offline": model.talkState = .offline
+        case "error": model.talkState = .error
+        case "idle": model.talkState = .idle
+        default: throw AppSurfaceFailure.invalidArguments
+        }
+        model.elapsed = 12
+        model.level = 0.5
+        model.onTalkChange?()
+    }
+
     private func startCatalogProbe() {
         let arguments = ProcessInfo.processInfo.arguments
         guard model.testing, let index = arguments.firstIndex(of: "--catalog-probe-directory"),
@@ -712,6 +734,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let customActions: [String]
             }
             let nativeOrbOwners: [OrbOwner]
+            let presentationFixtureEnabled: Bool
+            let snapshot: Data?
+            let unqualifiedModal: Bool
         }
         catalogProbeTask = Task { @MainActor [weak self] in
             var lastRequest: String?
@@ -726,6 +751,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                       let bytes = try? Data(contentsOf: input), bytes.count == 36,
                       let request = String(data: bytes, encoding: .utf8), UUID(uuidString: request) != nil,
                       request != lastRequest else { continue }
+                let presentationEnabled = arguments.contains("--catalog-presentation-fixture")
+                let commandFile = directory.appendingPathComponent(request + ".presentation")
+                if presentationEnabled, FileManager.default.fileExists(atPath: commandFile.path) {
+                    guard let info = try? FileManager.default.attributesOfItem(atPath: commandFile.path),
+                          info[.type] as? FileAttributeType == .typeRegular,
+                          ((info[.size] as? NSNumber)?.intValue ?? 65) <= 16,
+                          let bytes = try? Data(contentsOf: commandFile), bytes.count <= 16,
+                          let command = String(data: bytes, encoding: .utf8) else { return }
+                    do { try self.applyCatalogPresentation(command) }
+                    catch { return } // Never acknowledge a failed presentation request.
+                }
                 // Refresh the real native owner before copying actual membership.
                 self.model.synchronizeAppSurface?()
                 let probe = Probe(request: request, revision: self.model.appControls.revision,
@@ -746,7 +782,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             rootEnabled: (root as? NSButton)?.isEnabled == true,
                             rootHidden: root?.isHiddenOrHasHiddenAncestor ?? true,
                             customActions: root?.accessibilityCustomActions()?.map { $0.name } ?? [])
-                    })
+                    },
+                    presentationFixtureEnabled: presentationEnabled,
+                    snapshot: try? Data(SoftmaxAppSurface.CBORCodec.encodeProfile(self.appSnapshot())),
+                    unqualifiedModal: self.hasUnqualifiedAppModal)
                 do {
                     let output = try JSONEncoder().encode(probe)
                     try output.write(to: directory.appendingPathComponent("response.json"), options: .atomic)

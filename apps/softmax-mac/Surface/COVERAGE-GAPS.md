@@ -44,14 +44,16 @@ passing checkpoints.
   comparator has duplicate/missing/extra owner/action/id negative controls.
   This is source implementation awaiting native execution, not qualification;
   owner/name inventory does not claim custom-action selector dispatch proof.
-- **hud**: `TalkHUD.update(model:)` consumes `ShellModel.talkState`,
-  elapsed and level directly; a DEBUG + isolated UI-testing presentation fixture
-  can call the existing `onTalkChange` owner callback without starting capture,
-  global hotkeys, runtime or permission requests. The real borderless panel has
-  static text and a listening progress indicator, **zero actionable controls**.
-  A passive checkpoint needs positive native anchors, explicit zero-action
-  enumeration and snapshot agreement, not the interactive helper's nonempty
-  requirements. Exercise finite visible states and cancellation/hide lifecycle.
+- **hud**: `testCatalogCoveragePassiveHUDStatesAndHide` now drives the existing
+  `TalkHUD.update(model:)` callback through distinct DEBUG-only
+  `--catalog-presentation-fixture`, under the existing validated private catalog
+  directory. Nonces bind closed, bounded presentation commands; no PTT/machine,
+  microphone, runtime, credentials or network. Five real anchored native states
+  independently enumerate **zero actionable controls** and compare actual
+  `appSnapshot()` CBOR (not synthesized expected snapshots), including meters,
+  route/open state, immediate hide and real cancellation/hide timer. The normal
+  catalog launch ignores these commands, with a separate negative test.
+  The actual native selector and execution remain UNQUALIFIED.
 - **sign_out_confirmation**: the new DEBUG-only `CatalogSignOutFixture` implements
   the prerequisite without enrollment: real `HubConnection.start()` identity-load
   failure from an in-memory throwing store, inert link, then synchronous `stop()`
@@ -65,13 +67,16 @@ passing checkpoints.
   control. Four fixture markers extend the Release exclusion/Debug-positive gate.
   Native Sign out tests passed at b764 as listed above. The new fixture's actual
   Mach-O marker exclusion remains unqualified because that separate step failed.
-- **quit_confirmation**: `AppDelegate.quit()` checks `model.state` (not simply
-  talkState) before showing its `NSAlert.runModal`. A safe fixture must establish
-  the real state prerequisite, not trigger microphone or actual conversation.
-  Enumerate the exact alert and its two native buttons, then **Cancel only**.
-  Keep `hasUnqualifiedAppModal` snapshot/mutation refusal intact. ADR-0030 permits
-  specifically identified OS-owned dialogs outside the semantic tree; do not
-  fabricate an app-owned registered window or broadly exclude modal content.
+- **quit_confirmation**: `testCatalogCoverageQuitOSAlertCancelAndReopen` uses the
+  same safe `.thinking` presentation prerequisite (`model.state` derives from
+  talkState), then the actual status menu Quit user handler. It independently
+  inventories the specifically identified OS alert's two enabled native buttons
+  and absence of other actionable roles, presses **Cancel only**, reopens/cancels
+  and checks actual app snapshot/process liveness with no semantic quit mounts.
+  Native selector/execution remain UNQUALIFIED. `hasUnqualifiedAppModal` snapshot/
+  mutation refusal is unchanged; this test does not claim a during-modal wire
+  witness. ADR-0030 permits specifically identified OS dialogs outside the tree;
+  no app-owned quit window is fabricated or broad modal exemption introduced.
 
 ## Other open gates
 

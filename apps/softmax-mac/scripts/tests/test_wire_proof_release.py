@@ -130,6 +130,7 @@ class ReleaseBoundaryTests(unittest.TestCase):
         b'--sdk-wire-proof-credentials', b'credential-witness',
         b'CatalogSignOutFixture', b'CatalogSignOutErrorStore', b'CatalogSignOutInertLink',
         b'--catalog-sign-out-startup-error',
+        b'--catalog-presentation-fixture', b'applyCatalogPresentation',
     )
 
     def setUp(self):

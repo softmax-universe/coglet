@@ -21,7 +21,7 @@ full log and artifact inventories in the current run, not inferred from source.
 | AX: Sign out | PASS b764: `testCatalogCoverageSignOutConfirmationCancelAndReopen` 24.649s; default fixture negative 7.574s. Cancel-only, no identity mutation. |
 | AX: independent negative | PASS b764: `testCatalogCoverageDetectsNativeOmittedRegistration` 24.038s; do not recreate it. |
 | AX: orb action owner | Implemented after ac38cfc: real AppKit root/custom-action inventory plus full panel XCUI census, strict comparator negatives and native hide/remount/right-click checks. Swift6 Debug/nonDebug parse and actual extracted comparator XCTest pass on Linux; native execution MISSING. No custom-action selector-dispatch proof claimed. |
-| AX: passive HUD / Quit Cancel | MISSING implementation/native proof. Reuse grounded designs in COVERAGE-GAPS.md; do not start microphone/network or use destructive confirmation. |
+| AX: passive HUD / Quit Cancel | Implemented after de9eab3: distinct DEBUG presentation selector under validated catalog probe drives talkState/elapsed/level through existing callback (no PTT/machine/capture); five anchored native HUD states + zero-action census + actual appSnapshot CBOR/hide/cancellation; real status-menu Quit NSAlert inventoried and Cancel-only/reopen/liveness. Default-selector negative and pure passive comparator negatives. Native execution MISSING; selector discovery remains unqualified. |
 | Same-suite app/mock wire conformance | MISSING. Python nine-action reference cases are partial; Rust `app_surface_peer` is a driver, not mock surface. Need one common scenario/runner over both actual transports, plus required CI. |
 | Release private-proof exclusion | FAIL b764, diagnosis below; source repair follows b764, native qualification pending. |
 | Independent final full-diff review | MISSING. Historical bounded approvals and new source-only Release recommendation are NOT full PR approval. |
@@ -53,11 +53,22 @@ restores the diagnosed filename leak, not a passing Release build.
 
 ## Active qualification
 
-https://github.com/softmax-universe/coglet/actions/runs/46147413539
-was dispatched once and authenticated at exact
-`ac38cfc86031f8b24670ecc4ba88c88e12980a07` (Release source-input repair).
-It is NOT the later orb test head. Reconcile its first failure/artifacts or
-success before dispatching the later native changes; do not cancel/duplicate it.
+https://github.com/softmax-universe/coglet/actions/runs/46147413539 completed
+FAILURE at `ac38cfc86031f8b24670ecc4ba88c88e12980a07`: app/UI and RuntimeHost
+passed; resolved Xcode log confirms the two excluded inputs. Remaining Release
+0016-x86_64 strings hits are ONLY `AppSurfaceWireProofCredentials.swift` and its
+object build path (lines1099873-4), not the previously excluded filenames.
+`de9eab3b822072a839418eb375d67f51ac30e929` adds that third entirely DEBUG input
+to the same Release-only exclusion. Regression RED then22 auditor/38script PASS;
+separate-session exact-delta review sa-0-8c38a2ee APPROVE, not full PR approval.
+All auditor checks/markers/Debug positives unchanged by that repair.
+
+Changed-head run https://github.com/softmax-universe/coglet/actions/runs/46152312637
+was dispatched once, authenticated at EXACT de9eab3 and in_progress. This also
+qualifies f5 orb changes, NOT later HUD/Quit additions. Reconcile the first
+failure/artifacts or success before another dispatch; no duplicate/cancellation.
+Later HUD/Quit source extends forbidden markers and per-arch Debug positives
+with `--catalog-presentation-fixture` and `applyCatalogPresentation`.
 
 ## Next executable work
 
