@@ -925,7 +925,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSApp.modalWindow != nil { return true }
         return NSApp.windows.contains {
             guard let sheet = $0.attachedSheet, sheet.isVisible else { return false }
-            if model.keyboardShortcutsOpen, sheet === model.keyboardShortcutsNativeWindow { return false }
+            // The app-owned shortcuts sheet stays attached while AppKit animates
+            // its dismissal after Done clears `keyboardShortcutsOpen`. It is still
+            // our tracked window (appRoute reports it closed via the open flag),
+            // so it must not fail-close the adapter mid-dismissal.
+            if sheet === model.keyboardShortcutsNativeWindow { return false }
             if model.hubPairingRoute != nil, sheet === model.hubPairingNativeWindow { return false }
             if model.signOutConfirmationOpen, sheet === model.signOutNativeWindow { return false }
             return true
