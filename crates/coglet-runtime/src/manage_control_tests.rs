@@ -52,6 +52,15 @@ fn request(target: &str, actor: &str, method: &str, id: u64, params: Value) -> V
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_manage_control_current_hash_scope_and_wal_reopen() {
+    exercise_manage_control(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen() {
+    exercise_manage_control(true).await;
+}
+
+async fn exercise_manage_control(aliases: bool) {
     let root = tempfile::tempdir().unwrap();
     let hub_key = SecretKey::from_bytes(&[61; 32]);
     let device_key = SecretKey::from_bytes(&[62; 32]);
@@ -84,8 +93,13 @@ async fn production_manage_control_current_hash_scope_and_wal_reopen() {
         Session::with_clock(connection, device.id(), Role::Device, Arc::new(|| Some(10))).unwrap();
     let authority = Authority::open(root.path().join("authority.db")).unwrap();
     authority.open_window(Duration::from_secs(30)).unwrap();
-    let methods = ["hub.receipt", "manage.pause", "manage.read", "manage.write"];
-    let grants: Vec<_> = methods
+    let canonical_methods = ["hub.receipt", "manage.pause", "manage.read", "manage.write"];
+    let methods = if aliases {
+        ["hub.receipt", "debug.pause", "debug.read", "debug.write"]
+    } else {
+        canonical_methods
+    };
+    let grants: Vec<_> = canonical_methods
         .iter()
         .map(|m| Grant {
             method: (*m).into(),
@@ -197,7 +211,11 @@ async fn production_manage_control_current_hash_scope_and_wal_reopen() {
         2,
         json!({"path":"/data/notes/note","text":"hello λ","expected_hash":initial_hash}),
     );
-    let terminal = hub_session.request(write.clone()).await.unwrap();
+    let mut initial_write = write.clone();
+    if aliases {
+        initial_write["method"] = json!("debug.write");
+    }
+    let terminal = hub_session.request(initial_write).await.unwrap();
     assert_eq!(terminal["result"]["state"], "applied", "{terminal}");
     assert_eq!(hub_session.request(write.clone()).await.unwrap(), terminal);
     let read = request(

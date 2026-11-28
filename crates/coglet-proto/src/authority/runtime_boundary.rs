@@ -214,11 +214,11 @@ impl Authority {
         ).optional().map_err(|_| "authority storage unavailable")?;
         let signed: Value = serde_json::from_str(&raw.ok_or_else(denied)?)
             .map_err(|_| "authority storage unavailable")?;
-        if delegation::verified(hub, device, coglet, &signed, || Some(now)).map_err(|_| denied())?
-            != delegation_generation
-            || !signed["statement"]["methods"]
-                .as_array()
-                .is_some_and(|ms| ms.iter().any(|m| m == &grant.method))
+        let (current_generation, methods) =
+            delegation::verified_methods(hub, device, coglet, &signed, || Some(now))
+                .map_err(|_| denied())?;
+        if current_generation != delegation_generation
+            || !methods.iter().any(|m| m == &grant.method)
         {
             return Err(denied());
         }
@@ -287,6 +287,17 @@ impl Authority {
                 return Err("conflict".into());
             }
         }
+        let alias_expiry = if signed["statement"]["methods"]
+            .as_array()
+            .is_some_and(|raw| {
+                raw.iter()
+                    .zip(&methods)
+                    .any(|(raw, method)| raw.as_str() != Some(method))
+            }) {
+            crate::manage_names::ALIAS_CUTOFF_UNIX_SECONDS
+        } else {
+            u64::MAX
+        };
         let delegation_expiry = signed["statement"]["expires"].as_u64();
         let recheck = || -> std::result::Result<u64, String> {
             let fresh = clock().ok_or_else(denied)?;
@@ -294,6 +305,7 @@ impl Authority {
                 || fresh >= grant_expiry
                 || fresh >= scope_expiry
                 || fresh >= obligation_expiry
+                || fresh >= alias_expiry
                 || !delegation_expiry.is_some_and(|e| fresh < e)
             {
                 return Err(denied());

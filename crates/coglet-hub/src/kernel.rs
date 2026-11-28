@@ -458,7 +458,7 @@ impl Kernel {
             let device=r.device.parse().map_err(|_|Error::Invalid)?;
             // Reject malformed/expired initial intent before reserving its identity.
             // Use the shared verifier; Authority remains the sole persistent binding.
-            coglet_proto::signing::verify(&r.delegation,"delegation",&r.coglet[7..]).map_err(|_|Error::Denied)?;
+            coglet_proto::signing::delegation_methods(&r.delegation,&r.coglet[7..],(s.clock)()).map_err(|_|Error::Denied)?;
             let statement=&r.delegation["statement"];
             if statement["hub"]!=s.hub.to_string() || statement["device"]!=r.device || statement["coglet"]!=r.coglet || !(s.clock)().zip(statement["expires"].as_u64()).is_some_and(|(now,expiry)|now<expiry) {return Err(Error::Denied);}
             // Initial local speech ownership is exclusive, not a subscription.
@@ -505,7 +505,7 @@ impl Kernel {
             if same_policy != old || !r.delegation["statement"]["generation"].as_u64().zip(old.delegation["statement"]["generation"].as_u64()).is_some_and(|(new, old)| new > old) {
                 return Err(Error::Denied);
             }
-            coglet_proto::signing::verify(&r.delegation,"delegation",&r.coglet[7..]).map_err(|_|Error::Denied)?;
+            coglet_proto::signing::delegation_methods(&r.delegation,&r.coglet[7..],(s.clock)()).map_err(|_|Error::Denied)?;
             let statement = &r.delegation["statement"];
             if statement["hub"]!=s.hub.to_string() || statement["device"]!=r.device || statement["coglet"]!=r.coglet || !(s.clock)().zip(statement["expires"].as_u64()).is_some_and(|(now,expiry)|now<expiry) {return Err(Error::Denied);}
             // Separate immutable approval survives a second crash without rewriting

@@ -9,12 +9,22 @@ pub(super) fn verified(
     signed: &Value,
     trusted_clock: impl Fn() -> Option<u64>,
 ) -> Result<u64> {
+    Ok(verified_methods(hub, device, coglet, signed, trusted_clock)?.0)
+}
+
+pub(super) fn verified_methods(
+    hub: EndpointId,
+    device: EndpointId,
+    coglet: &str,
+    signed: &Value,
+    trusted_clock: impl Fn() -> Option<u64>,
+) -> Result<(u64, Vec<String>)> {
     let deny = AuthorityError::PermissionDenied;
     let now = trusted_clock().ok_or(AuthorityError::PermissionDenied)?;
     if !valid("coglet-id", &serde_json::json!(coglet)) {
         return Err(deny);
     }
-    crate::signing::verify(signed, "delegation", &coglet[7..])
+    let methods = crate::signing::delegation_methods(signed, &coglet[7..], Some(now))
         .map_err(|_| AuthorityError::PermissionDenied)?;
     let statement = &signed["statement"];
     if statement["hub"] != hub.to_string()
@@ -26,7 +36,7 @@ pub(super) fn verified(
     {
         return Err(deny);
     }
-    statement["generation"].as_u64().ok_or(deny)
+    Ok((statement["generation"].as_u64().ok_or(deny)?, methods))
 }
 
 impl Authority {
@@ -167,11 +177,11 @@ impl Authority {
         let signed: Value =
             serde_json::from_str(&serialized.ok_or(AuthorityError::PermissionDenied)?)
                 .map_err(|_| AuthorityError::Storage)?;
-        if verified(hub, device, coglet, &signed, &trusted_clock)? != generation
-            || !signed["statement"]["methods"]
-                .as_array()
-                .is_some_and(|methods| methods.iter().any(|m| m.as_str() == Some(method)))
-        {
+        let now = trusted_clock();
+        let (current_generation, methods) = verified_methods(hub, device, coglet, &signed, || now)?;
+        let method = crate::manage_names::canonical_method(method, now)
+            .map_err(|_| AuthorityError::PermissionDenied)?;
+        if current_generation != generation || !methods.iter().any(|m| m == method) {
             return Err(AuthorityError::PermissionDenied);
         }
         Ok(())

@@ -498,8 +498,12 @@ impl Candidate {
         now: Option<u64>,
     ) -> Result<()> {
         let now = now.ok_or(Error::Denied)?;
-        coglet_proto::signing::verify(&provision.signed, "delegation", &self.target.coglet[7..])
-            .map_err(|_| Error::Denied)?;
+        coglet_proto::signing::delegation_methods(
+            &provision.signed,
+            &self.target.coglet[7..],
+            Some(now),
+        )
+        .map_err(|_| Error::Denied)?;
         let s = &provision.signed["statement"];
         if s["hub"] != key.public().to_string()
             || s["device"] != self.target.device

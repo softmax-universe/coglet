@@ -676,7 +676,13 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             router.accept().await.unwrap().await.unwrap()
         })
         .await
-        .expect("restarted cogletd connects");
+        .unwrap_or_else(|error| {
+            let status = child.as_mut().unwrap().0.try_wait().unwrap();
+            panic!(
+                "restarted cogletd connection: {error}; child status: {status:?}; stderr: {}",
+                std::fs::read_to_string(root.path().join("daemon-restart.log")).unwrap()
+            );
+        });
         session = coglet_proto::transport::Session::new(
             connection,
             router.id(),
