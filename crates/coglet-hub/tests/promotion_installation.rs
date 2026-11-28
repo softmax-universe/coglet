@@ -25,7 +25,7 @@ async fn enrolled(root: &std::path::Path) -> (Kernel, EndpointId, EndpointId, St
             device,
             Duration::from_secs(60),
             vec![Grant {
-                method: "hub.git.push".into(),
+                method: "manage.patch".into(),
                 target: Some(target.clone()),
                 expires: 1000,
                 generation: 3,
@@ -40,7 +40,7 @@ async fn enrolled(root: &std::path::Path) -> (Kernel, EndpointId, EndpointId, St
     };
     let request = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     assert_eq!(k.handle(context, request).await["type"], "reply");
-    let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":9,"expires":1000,"methods":["hub.git.push"]});
+    let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":9,"expires":1000,"methods":["manage.patch"]});
     let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
     k.register(Registration { coglet: target.clone(), device: device.to_string(), grant_generation: 3,
         delegation: json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())}), events:vec![], actions:vec![] }).await.unwrap();

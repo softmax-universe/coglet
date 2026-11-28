@@ -164,16 +164,17 @@ pub struct AdmissionStatement {
     pub router: String,
     pub coglet: String,
     pub runtime: String,
-    pub source_commit: String,
+    pub source_tree: String,
     pub original_sha256: String,
     pub output_sha256: String,
     pub profile: String,
     pub evidence_sha256: String,
     pub delegation_generation: u64,
     pub delegation_digest: String,
-    pub ref_old_tip: String,
-    pub ref_new_tip: String,
-    pub ref_generation: u64,
+    /// Absent for initial installation; never an empty-string sentinel.
+    pub base: Option<String>,
+    pub revision: String,
+    pub generation: u64,
     pub valid_from_unix: u64,
     pub expires_at_unix: u64,
 }
@@ -193,16 +194,16 @@ pub struct Authority {
     pub router: String,
     pub coglet: String,
     pub runtime: String,
-    pub source_commit: String,
+    pub source_tree: String,
     pub original_sha256: String,
     pub output_sha256: String,
     pub profile: String,
     pub evidence_sha256: String,
     pub delegation_generation: u64,
     pub delegation_digest: String,
-    pub ref_old_tip: String,
-    pub ref_new_tip: String,
-    pub ref_generation: u64,
+    pub base: Option<String>,
+    pub revision: String,
+    pub generation: u64,
     pub issuer: [u8; 32],
     pub qualification: GatePins,
     pub ci_qualification: CiQualification,
@@ -218,26 +219,33 @@ pub fn integer_profile_admitted(profile: &str) -> bool {
 }
 
 pub fn preimage(s: &AdmissionStatement) -> Vec<u8> {
-    let mut out = b"coglet/transform-admission/v2\0".to_vec();
+    let mut out = b"coglet/transform-admission/v3\0".to_vec();
     for value in [
         &s.publisher,
         &s.router,
         &s.coglet,
         &s.runtime,
-        &s.source_commit,
+        &s.source_tree,
         &s.original_sha256,
         &s.output_sha256,
         &s.profile,
         &s.evidence_sha256,
         &s.delegation_digest,
-        &s.ref_old_tip,
-        &s.ref_new_tip,
     ] {
         frame(&mut out, value.as_bytes());
     }
+    // Explicit presence tag: an absent base cannot collide with any present tree.
+    match &s.base {
+        None => out.push(0),
+        Some(base) => {
+            out.push(1);
+            frame(&mut out, base.as_bytes());
+        }
+    }
+    frame(&mut out, s.revision.as_bytes());
     for value in [
         s.delegation_generation,
-        s.ref_generation,
+        s.generation,
         s.valid_from_unix,
         s.expires_at_unix,
     ] {
@@ -294,7 +302,7 @@ pub fn admit_publication(
         || s.router != now.router
         || s.coglet != now.coglet
         || s.runtime != now.runtime
-        || s.source_commit != now.source_commit
+        || s.source_tree != now.source_tree
         || s.original_sha256 != now.original_sha256
         || s.output_sha256 != now.output_sha256
         || s.profile != now.profile
@@ -307,10 +315,7 @@ pub fn admit_publication(
     {
         return Err(Refuse::Stale);
     }
-    if s.ref_old_tip != now.ref_old_tip
-        || s.ref_new_tip != now.ref_new_tip
-        || s.ref_generation != now.ref_generation
-    {
+    if s.base != now.base || s.revision != now.revision || s.generation != now.generation {
         return Err(Refuse::Race);
     }
     evidence.verify()?;

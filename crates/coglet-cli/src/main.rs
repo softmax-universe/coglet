@@ -110,7 +110,7 @@ struct Deployment {
     #[command(flatten)]
     local: Lifecycle,
     #[arg(long)]
-    source_commit: String,
+    source_tree: String,
     /// Trusted router-provisioned recipe reference, not a local path or command
     #[arg(long)]
     build_profile: String,
@@ -124,7 +124,7 @@ async fn operator(
 ) -> Result<Value> {
     let mut params = json!({"device":local.device,"target":local.target});
     if let Some((commit, profile, delegation)) = build {
-        params["source_commit"] = json!(commit);
+        params["source_tree"] = json!(commit);
         params["build_profile"] = json!(profile);
         params["delegation_id"] = json!(delegation);
     }
@@ -275,7 +275,7 @@ async fn execute(cli: Cli) -> Result<Value> {
             operator(
                 "deploy",
                 d.local,
-                Some((d.source_commit, d.build_profile, d.delegation_id)),
+                Some((d.source_tree, d.build_profile, d.delegation_id)),
             )
             .await
         }
@@ -283,7 +283,7 @@ async fn execute(cli: Cli) -> Result<Value> {
             operator(
                 "push",
                 d.local,
-                Some((d.source_commit, d.build_profile, d.delegation_id)),
+                Some((d.source_tree, d.build_profile, d.delegation_id)),
             )
             .await
         }

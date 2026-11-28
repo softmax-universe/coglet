@@ -29,7 +29,7 @@ use std::{
 };
 const NOW: u64 = 1_800_000_000;
 const METHODS: [&str; 6] = [
-    "hub.git.push",
+    "manage.patch",
     "hub.install",
     "hub.start",
     "hub.stop",
@@ -37,18 +37,19 @@ const METHODS: [&str; 6] = [
     "hub.receipt",
 ];
 const WAT: &str = "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
-fn git(root: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "fixture")
-        .env("GIT_COMMITTER_NAME", "fixture")
-        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    String::from_utf8(out.stdout).unwrap().trim().into()
+/// ADR-0035 code tree hash of the flat plain fixture source directory.
+fn source_tree(root: &Path) -> String {
+    let files: std::collections::BTreeMap<String, String> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().into_string().unwrap(),
+                hex::encode(std::fs::read(e.path()).unwrap()),
+            )
+        })
+        .collect();
+    coglet_proto::manage_patch::code_tree_hash(&files).unwrap()
 }
 async fn cli(args: Vec<String>) -> Output {
     tokio::task::spawn_blocking(move || {
@@ -170,14 +171,10 @@ async fn exercise(push_only: bool) {
     let manifest=serde_json::to_vec(&json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":2,"wall_time_us":100000,"max_events":16,"host_bytes":65536}})).unwrap();
     std::fs::write(source.join("guest.wat"), WAT).unwrap();
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
-    git(&source, &["init"]);
-    git(&source, &["add", "."]);
-    git(&source, &["commit", "-m", "fixture"]);
-    let commit = git(&source, &["rev-parse", "HEAD"]);
+    let commit = source_tree(&source);
     // SAFETY: geteuid has no pointers.
     let uid = unsafe { libc::geteuid() };
-    let quarantine = root.path().join("build-quarantine");
-    std::fs::create_dir(&quarantine).unwrap();
+
     let service = Arc::new(
         Service::new(
             kernel.clone(),
@@ -208,7 +205,7 @@ async fn exercise(push_only: bool) {
             key,
             recipes: vec![Recipe {
                 target: Target {
-                    repository: source,
+                    source_root: source,
                     coglet: target.clone(),
                     device: device.to_string(),
                 },
@@ -223,8 +220,6 @@ async fn exercise(push_only: bool) {
                     signed: proof,
                 },
                 generation: 1,
-                validator,
-                quarantine,
             }],
         }),
     );
@@ -242,8 +237,8 @@ async fn exercise(push_only: bool) {
     let hub_task = tokio::spawn(async move {
         let _ = serving.serve(Arc::new(k)).await;
     });
-    let enrolled=ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"aa".repeat(16),"timeout_ms":10000,"params":{"invite":invite,"offer":{"versions":["0.1"]}}})).await.unwrap();
-    assert_eq!(enrolled["type"], "reply");
+    let enrolled=ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"aa".repeat(16),"timeout_ms":10000,"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
+    assert_eq!(enrolled["type"], "reply", "{enrolled}");
     service.attach(hs.clone()).unwrap();
     let driver = tokio::spawn(service.clone().run());
     let lock = StateLock::acquire(&router_root).unwrap();
@@ -263,7 +258,7 @@ async fn exercise(push_only: bool) {
         ];
         if op == "deploy" || op == "push" {
             a.extend([
-                "--source-commit".into(),
+                "--source-tree".into(),
                 commit.clone(),
                 "--build-profile".into(),
                 "fixture".into(),
@@ -280,7 +275,7 @@ async fn exercise(push_only: bool) {
         assert_eq!(result(cli(args("push", &"01".repeat(16))).await), push);
         let status = result(cli(args("status", &"03".repeat(16))).await);
         assert_eq!(status["result"]["state"], "stopped", "{status}");
-        assert!(status["result"]["live_commit"].is_null(), "{status}");
+        assert!(status["result"]["live_tree"].is_null(), "{status}");
     } else {
         let deploy = result(cli(args("deploy", &"02".repeat(16))).await);
         assert_eq!(deploy["receipt"]["state"], "applied");

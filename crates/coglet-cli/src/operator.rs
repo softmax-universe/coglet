@@ -21,7 +21,12 @@ pub fn request(op: &str, id: &str, timeout_ms: u64, params: Value) -> Result<Val
     super::checked("node-id", &params["device"])?;
     super::checked("coglet-id", &params["target"])?;
     let fields: &[&str] = if op == "deploy" || op == "push" {
-        super::checked("hub-oid", &params["source_commit"])?;
+        ensure!(
+            params["source_tree"].as_str().is_some_and(
+                |s| s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            ),
+            "source_tree must be a 64-hex ADR-0035 code tree hash"
+        );
         for name in ["build_profile", "delegation_id"] {
             ensure!(
                 params[name].as_str().is_some_and(|s| !s.is_empty()
@@ -34,7 +39,7 @@ pub fn request(op: &str, id: &str, timeout_ms: u64, params: Value) -> Result<Val
         &[
             "device",
             "target",
-            "source_commit",
+            "source_tree",
             "build_profile",
             "delegation_id",
         ]

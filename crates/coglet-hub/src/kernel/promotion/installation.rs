@@ -21,7 +21,7 @@ impl Kernel {
     /// factory or wire caller. Role/repository cannot change for this identity.
     /// Repository is an opaque operator reference using ASCII letters/digits or
     /// `._:/-`, not a URL (`://` is refused). Never include credentials.
-    /// Current hub.git.push enrollment/delegation is an additional fail-closed
+    /// Current manage.patch enrollment/delegation is an additional fail-closed
     /// eligibility prerequisite, NOT the caller's administrative authority.
     /// Revoked targets remain barred; use revoke/stop for incident containment.
     pub async fn bind_policy_registry(&self, target: &str, role: &str, repo: &str) -> Result<()> {
@@ -37,7 +37,7 @@ impl Kernel {
             let _fence = boundary.lock().map_err(|_| Error::Denied)?;
             let registration = s.registration(&target)?;
             let device = registration.device.parse().map_err(|_| Error::Denied)?;
-            s.authorize(device, &target, "hub.git.push")?;
+            s.authorize(device, &target, "manage.patch")?;
             let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let old: Option<(String, String)> = tx.query_row(
                 "SELECT role,repo FROM policy_registry WHERE target=?1", [&target],
@@ -73,7 +73,7 @@ impl Kernel {
             let _fence = boundary.lock().map_err(|_| Error::Denied)?;
             let registration = s.registration(target)?;
             let device = registration.device.parse().map_err(|_| Error::Denied)?;
-            s.authorize(device, target, "hub.git.push")?;
+            s.authorize(device, target, "manage.patch")?;
             let role: String = s.store.db.query_row(
                 "SELECT role FROM policy_registry WHERE target=?1", [target], |r|r.get(0),
             ).optional()?.ok_or(Error::Denied)?;

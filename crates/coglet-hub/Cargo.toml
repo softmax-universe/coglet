@@ -30,7 +30,7 @@ thiserror = "2"
 hex = "0.4"
 sha2 = "0.10"
 libc = "0.2"
-nix = { version = "0.31", features = ["process", "signal", "resource"] }
+nix = { version = "0.31", features = ["process", "signal", "resource", "fs", "dir"] }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-multi-thread", "time", "sync", "signal"] }
 

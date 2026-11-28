@@ -1,4 +1,4 @@
-//! Operator socket -> qualified builder -> streaming Git -> durable runtime.
+//! Operator socket -> qualified builder -> encrypted manage.patch -> durable runtime.
 //! The mock adapter owns a real iroh peer; DeviceHandler owns all effect receipts.
 #![cfg(target_os = "linux")]
 use coglet_hub::{
@@ -23,9 +23,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, process::Command, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[path = "operator_saga/r3.rs"]
+mod r3;
 const NOW: u64 = 1_800_000_000;
 const METHODS: [&str; 6] = [
-    "hub.git.push",
+    "manage.patch",
     "hub.install",
     "hub.start",
     "hub.stop",
@@ -36,18 +38,19 @@ const WAT: &str = "(module (memory (export \"memory\") 1 2) (func (export \"abi_
 fn hash(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
-fn git(root: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "fixture")
-        .env("GIT_COMMITTER_NAME", "fixture")
-        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{:?}", out);
-    String::from_utf8(out.stdout).unwrap().trim().into()
+/// ADR-0035 code tree hash of the flat plain fixture source directory.
+fn source_tree(root: &Path) -> String {
+    let files: BTreeMap<String, String> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().into_string().unwrap(),
+                hex::encode(std::fs::read(e.path()).unwrap()),
+            )
+        })
+        .collect();
+    coglet_proto::manage_patch::code_tree_hash(&files).unwrap()
 }
 fn sign(key: &SecretKey, statement: Value) -> Value {
     let sig = key.sign(&signing::preimage("delegation", &statement).unwrap());
@@ -74,6 +77,7 @@ struct CrashBoundary {
     reached: tokio::sync::Notify,
     release: tokio::sync::Notify,
     requests: std::sync::Mutex<Vec<Value>>,
+    receipts: std::sync::Mutex<Vec<(Value, Value, usize)>>,
 }
 impl CrashBoundary {
     async fn after(&self, request: &Value) {
@@ -119,25 +123,33 @@ impl OperationHandler for CrashBoundary {
                 return json!({"type":"error","correlation_id":r["correlation_id"],"error":{"code":"resource_exhausted","message":"fixture busy","retryable":true,"details":{}}});
             }
             let result = self.handler.handle(c, r.clone()).await;
+            if r["method"] == "hub.receipt" {
+                let observed_after = self.requests.lock().unwrap().len();
+                self.receipts
+                    .lock()
+                    .unwrap()
+                    .push((r.clone(), result.clone(), observed_after));
+            }
             self.after(&r).await;
             result
         })
     }
-    fn handle_git<'a>(
+    fn handle_manage<'a>(
         &'a self,
         c: RequestContext,
         r: Value,
-        stream: coglet_proto::transport::GitStream<'a>,
+        stream: coglet_proto::transport::ManageStream<'a>,
     ) -> std::pin::Pin<
         Box<
-            dyn std::future::Future<Output = Result<Value, coglet_proto::transport::TransportError>>
+            dyn std::future::Future<Output = Result<Value, coglet_proto::transport::ManageError>>
                 + Send
                 + 'a,
         >,
     > {
         Box::pin(async move {
             self.record(&r);
-            let result = self.handler.handle_git(c, r.clone(), stream).await;
+            // Real encrypted DeviceHandler manage path; never a local fixture receipt.
+            let result = self.handler.handle_manage(c, r.clone(), stream).await;
             self.after(&r).await;
             result
         })
@@ -167,7 +179,7 @@ async fn operator_saga_crash_each_stage() {
     // intent are durable, but no mutation has been sent yet.
     for method in [
         "hub.status",
-        "hub.git.push",
+        "manage.patch",
         "hub.install",
         "hub.start",
         "running",
@@ -246,16 +258,8 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         .accept_delegation(router.id(), device, &target, &proof, || Some(NOW))
         .unwrap();
     let real_validator = std::path::PathBuf::from(env!("CARGO_BIN_EXE_coglet-hub-build-validator"));
-    let building = root.path().join("building");
-    let resume_build = root.path().join("resume-build");
-    let validator = if crash.is_none() {
-        let wrapper = root.path().join("validator");
-        std::fs::write(&wrapper, format!("#!/bin/sh\ntouch '{}'\nwhile [ ! -f '{}' ]; do sleep 0.01; done\nexec '{}' \"$@\"\n", building.display(), resume_build.display(), real_validator.display())).unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-        wrapper
-    } else {
-        real_validator
-    };
+    // The builder no longer shells out to a validator; the device keeps its own.
+    let validator = real_validator;
     let kill = root.path().join("kill.json");
     std::fs::write(&kill, b"{\"latched\":false}").unwrap();
     let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),
@@ -269,6 +273,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         reached: tokio::sync::Notify::new(),
         release: tokio::sync::Notify::new(),
         requests: std::sync::Mutex::new(vec![]),
+        receipts: std::sync::Mutex::new(vec![]),
     });
     let source = root.path().join("source");
     std::fs::create_dir(&source).unwrap();
@@ -276,12 +281,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let manifest = serde_json::to_vec(&manifest).unwrap();
     std::fs::write(source.join("guest.wat"), WAT).unwrap();
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
-    git(&source, &["init"]);
-    git(&source, &["add", "."]);
-    git(&source, &["commit", "-m", "fixture"]);
-    let commit = git(&source, &["rev-parse", "HEAD"]);
-    let quarantine = root.path().join("build-quarantine");
-    std::fs::create_dir(&quarantine).unwrap();
+    let tree = source_tree(&source);
     // SAFETY: geteuid has no arguments or mutable memory.
     let uid = unsafe { libc::geteuid() };
     let p = Provisioning {
@@ -309,23 +309,25 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         key,
         recipes: vec![Recipe {
             target: Target {
-                repository: source,
+                source_root: source,
                 coglet: target.clone(),
                 device: device.to_string(),
             },
-            profile: Profile::integer_wat(
-                "fixture",
-                hash(WAT.as_bytes()),
-                hash(&manifest),
-                hash(&wat::parse_str(WAT).unwrap()),
-            ),
+            profile: if crash.is_none() && !daemon {
+                r3::profile(root.path(), &manifest)
+            } else {
+                Profile::integer_wat(
+                    "fixture",
+                    hash(WAT.as_bytes()),
+                    hash(&manifest),
+                    hash(&wat::parse_str(WAT).unwrap()),
+                )
+            },
             delegation: Delegation {
                 id: "fixture".into(),
                 signed: proof,
             },
             generation: 1,
-            validator,
-            quarantine,
         }],
     };
     let service = Arc::new(
@@ -354,7 +356,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         std::fs::write(&config, serde_json::to_vec(&json!({
             "hub":router.id().to_string(), "device":device.to_string(),
             "identity_path":identity,"authority_path":root.path().join("device.db"),
-            "validator_path":executor.recipes[0].validator,
+            "validator_path":validator,
             "wal_root":root.path().join("wal"),"quarantine":root.path().join("device-quarantine"),
             "catalog":[],"grants":{"coglet":target,"operations":[],"resources":[]},
             "kill_switch":root.path().join("kill.json"),"invite":invite,
@@ -442,7 +444,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         128,
         std::future::pending(),
     ));
-    let deploy = json!({"version":"local-1","operation_id":"01".repeat(16),"op":"deploy","timeout_ms":30000,"params":{"device":device.to_string(),"target":target,"source_commit":commit,"build_profile":"fixture","delegation_id":"fixture"}});
+    let deploy = json!({"version":"local-1","operation_id":"01".repeat(16),"op":"deploy","timeout_ms":30000,"params":{"device":device.to_string(),"target":target,"source_tree":tree,"build_profile":"fixture","delegation_id":"fixture"}});
     if crash.is_none() {
         let mut first = deploy.clone();
         first["timeout_ms"] = json!(1);
@@ -450,20 +452,36 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             call(&router_root, &first).await["receipt"]["state"],
             "queued"
         );
-        tokio::time::timeout(Duration::from_secs(20), async {
-            while !building.exists() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("real builder validation reached");
-        tokio::time::timeout(Duration::from_secs(2), kernel.status())
-            .await
-            .expect("builder must not hold global State")
-            .unwrap();
-        std::fs::write(&resume_build, b"resume").unwrap();
+        if !daemon {
+            let reached = tokio::time::timeout(Duration::from_secs(30), async {
+                while !root.path().join("build-reached").exists() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await;
+            assert!(
+                reached.is_ok(),
+                "real R3 transform executable reached barrier; pending: {:?}; current receipt: {}",
+                kernel.saga_pending(uid).await.map(|v| v.len()),
+                call(&router_root, &first).await
+            );
+            assert!(!root.path().join("build-release").exists());
+            tokio::time::timeout(Duration::from_secs(2), kernel.status())
+                .await
+                .expect("in-flight real R3 build must not hold global State")
+                .unwrap();
+            assert!(
+                boundary.requests.lock().unwrap().is_empty(),
+                "blocked build cannot advance to peer operations"
+            );
+            assert_eq!(
+                call(&router_root, &first).await["receipt"]["state"],
+                "queued"
+            );
+            std::fs::write(root.path().join("build-release"), b"release").unwrap();
+        }
     }
-    if crash.is_some() {
+    if let Some(crash_stage) = crash {
         let mut first = deploy.clone();
         first["timeout_ms"] = json!(1);
         assert_eq!(
@@ -482,6 +500,24 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             )
             .unwrap();
         let before: Value = serde_json::from_str(&before).unwrap();
+        let blocked_index = match crash_stage {
+            "hub.status" => 0,
+            "manage.patch" => 1,
+            "hub.install" => 2,
+            "hub.start" => 3,
+            "running" => 4,
+            _ => unreachable!(),
+        };
+        assert!(before["outcomes"][blocked_index].is_null());
+        assert!(
+            before["attempted"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .skip(blocked_index + 1)
+                .all(|v| v == false),
+            "uncertain/queued child cannot advance later stages"
+        );
         // Admission remains independent of the blocked operation executor.
         let concurrent = json!({"version":"local-1","operation_id":"08".repeat(16),"op":"status","timeout_ms":1,"params":{"device":device.to_string(),"target":target}});
         let admitted =
@@ -519,11 +555,64 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             "restart must retain exact child intents, IDs and actor"
         );
         let requests = boundary.requests.lock().unwrap();
+        if matches!(crash, Some("manage.patch" | "hub.install" | "hub.start")) {
+            let original = &before["children"][blocked_index]["correlation_id"];
+            let receipts = boundary.receipts.lock().unwrap();
+            let (_, _, observed_after) = receipts
+                .iter()
+                .find(|(request, reply, _)| {
+                    request["params"]["operation_id"] == *original
+                        && reply["result"]["operation_id"] == *original
+                        && reply["result"]["state"] == "applied"
+                })
+                .expect("restart must obtain the actual applied original mutation receipt");
+            let mut mutations = requests
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r["method"] == crash.unwrap());
+            mutations
+                .next()
+                .expect("original mutation was actually sent");
+            assert!(
+                mutations.all(|(index, _)| index >= *observed_after),
+                "no resend before the original receipt is observed"
+            );
+        } else {
+            let readonly = &before["children"][blocked_index]["correlation_id"];
+            assert!(
+                !requests
+                    .iter()
+                    .any(|r| r["method"] == "hub.receipt"
+                        && r["params"]["operation_id"] == *readonly),
+                "read-only observations must not require mutation receipts"
+            );
+        }
+        let patch = &before["children"][1];
         assert!(
-            requests.iter().any(|r| r["method"] == "hub.receipt"),
-            "restart must actually poll peer receipt"
+            patch["params"]["sha256"]
+                .as_str()
+                .is_some_and(|s| s.len() == 64)
         );
-        for method in ["hub.git.push", "hub.install", "hub.start"] {
+        for request in requests.iter().filter(|r| r["method"] == "manage.patch") {
+            assert_eq!(request["correlation_id"], patch["correlation_id"]);
+            assert_eq!(
+                request["params"]["sha256"], patch["params"]["sha256"],
+                "restart preserves exact retained Patch bytes"
+            );
+        }
+        // Preflight status is read-only and is re-observed, never receipt-polled;
+        // every later stage has an attempted mutation that MUST be reconciled by
+        // receipt before any resend.
+        assert!(
+            matches!(crash, Some("hub.status" | "running"))
+                || requests.iter().any(|r| r["method"] == "hub.receipt"),
+            "restart must actually poll peer receipt after {crash:?}: {:?}",
+            requests
+                .iter()
+                .map(|r| r["method"].clone())
+                .collect::<Vec<_>>()
+        );
+        for method in ["manage.patch", "hub.install", "hub.start"] {
             let ids: std::collections::BTreeSet<_> = requests
                 .iter()
                 .filter(|r| r["method"] == method)
@@ -653,27 +742,23 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         let hidden = session.request(receipt).await.unwrap();
         assert_eq!(hidden["error"]["code"], "not_found", "{hidden}");
         let mut changed = deploy.clone();
-        changed["params"]["source_commit"] = json!("ff".repeat(20));
+        changed["params"]["source_tree"] = json!("ff".repeat(32));
         assert_eq!(
             call(&router_root, &changed).await["error"]["code"],
             "conflict"
         );
         // The profile still admits the same exact source/module pins, but a different
-        // source commit produces a distinct signed publication. Existing install must
+        // source tree produces a distinct signed publication. Existing install must
         // conflict rather than silently replacing code or resetting data.
-        let source = &executor.recipes[0].target.repository;
-        git(
-            source,
-            &[
-                "commit",
-                "--allow-empty",
-                "-m",
-                "different pinned source identity",
-            ],
-        );
+        let source = &executor.recipes[0].target.source_root;
+        std::fs::write(
+            source.join("NOTES.txt"),
+            b"different pinned source identity",
+        )
+        .unwrap();
         let mut incompatible = deploy.clone();
         incompatible["operation_id"] = json!("04".repeat(16));
-        incompatible["params"]["source_commit"] = json!(git(source, &["rev-parse", "HEAD"]));
+        incompatible["params"]["source_tree"] = json!(source_tree(source));
         let conflict = call(&router_root, &incompatible).await;
         assert_eq!(
             conflict["receipt"]["error"]["code"], "conflict",

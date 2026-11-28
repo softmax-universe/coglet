@@ -65,7 +65,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         "deploy" | "push" => &[
             "device",
             "target",
-            "source_commit",
+            "source_tree",
             "build_profile",
             "delegation_id",
         ],
@@ -86,12 +86,12 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     for field in fields {
         let ok = match *field {
             "device" | "peer" | "expected_device" => valid("node-id", &p[field]),
-            "target" if op.starts_with("grant.") => valid("hub-target", &p[field]),
+            "target" if op.starts_with("grant.") => valid_current("hub-target", &p[field]),
             "target" => valid("coglet-id", &p[field]),
-            "source_commit" => valid("hub-oid", &p[field]),
+            "source_tree" => valid_current("hub-hash", &p[field]),
             "window_id" => valid("correlation-id", &p[field]),
-            "secret_sha256" => valid("hub-hash", &p[field]),
-            "method" => valid("hub-method", &p[field]),
+            "secret_sha256" => valid_current("hub-hash", &p[field]),
+            "method" => valid_current("hub-method", &p[field]),
             "generation" | "expires_unix_s" => p[field].as_u64().is_some(),
             "duration_ms" => p[field].as_u64().is_some_and(|n| n <= 300000),
             "ttl_ms" => p[field].as_u64().is_some_and(|n| (1..=300000).contains(&n)),
@@ -127,6 +127,11 @@ fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
         coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
     })
+}
+/// Current (filesystem) wire types: status carries `live_tree` + `generation`.
+pub(crate) fn valid_current(rule: &str, value: &Value) -> bool {
+    coglet_proto::wire::encode(value)
+        .is_ok_and(|bytes| coglet_types_current::decode(rule, &bytes).is_ok())
 }
 fn closed(value: &Value, keys: &[&str]) -> Result<()> {
     if value
@@ -287,7 +292,7 @@ impl Store {
             result.is_null()
         } else {
             match request.0["op"].as_str() {
-                Some("status") => valid("hub-status", &result),
+                Some("status") => valid_current("hub-status", &result),
                 Some("enrollment.window" | "enrollment.invite") => {
                     result == request.0["operation_id"]
                 }
@@ -391,7 +396,7 @@ impl Store {
                     peer.uid,
                     id,
                     serde_json::to_string(
-                        &json!({"actor":actor,"children":[],"outcomes":[],"attempted":[]})
+                        &json!({"format":"manage.patch/v1","actor":actor,"children":[],"outcomes":[],"attempted":[],"tree":"","generation":0})
                     )?
                 ],
             )?;

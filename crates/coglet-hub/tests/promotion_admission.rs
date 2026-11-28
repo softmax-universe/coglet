@@ -1,9 +1,11 @@
 //! Fixture authorities prove local storage admission, never native qualification.
+use coglet_hub::kernel::promotion::BoundaryIntent;
 use coglet_hub::kernel::promotion::{
     BuiltCandidate, GateAuthority, GateBinding, GateReport, PromotionAuthority, PromotionCaller,
     TicketLink,
 };
 use coglet_hub::{Kernel, Registration};
+use coglet_proto::manage_patch::{Patch, code_tree_hash};
 use coglet_proto::{
     authority::Grant,
     signing,
@@ -12,7 +14,45 @@ use coglet_proto::{
 };
 use iroh::{EndpointId, SecretKey};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::{sync::Arc, time::Duration};
+
+fn fixture_files() -> BTreeMap<String, String> {
+    BTreeMap::from([(
+        "bin/step.wasm".into(),
+        hex::encode(wat::parse_str("(module)").unwrap()),
+    )])
+}
+fn fixture_revision() -> String {
+    code_tree_hash(&fixture_files()).unwrap()
+}
+fn fixture_wasm_hash() -> String {
+    hex::encode(Sha256::digest(
+        hex::decode(&fixture_files()["bin/step.wasm"]).unwrap(),
+    ))
+}
+fn fixture_intent(b: &GateBinding, g: u64) -> BoundaryIntent {
+    let key = SecretKey::from_bytes(&[42; 32]);
+    let mut value = json!({"revision":b.candidate,"generation":g,
+        "files":fixture_files().into_iter().map(|(path,bytes)|json!({"path":path,"bytes":bytes})).collect::<Vec<_>>(),
+        "signature":"0".repeat(128)});
+    if let Some(base) = &b.base {
+        value["base"] = json!(base);
+    }
+    sign_fixture(&mut value, &key, &b.coglet);
+    let patch = wire::encode(&value).unwrap();
+    BoundaryIntent {
+        sha256: hex::encode(Sha256::digest(&patch)),
+        patch,
+        base_files: BTreeMap::new(),
+    }
+}
+fn sign_fixture(value: &mut Value, key: &SecretKey, target: &str) {
+    let patch = Patch::from_value(value.clone()).unwrap();
+    let signature = key.sign(&patch.preimage(&key.public().to_string(), target).unwrap());
+    value["signature"] = json!(hex::encode(signature.to_bytes()));
+}
 
 #[tokio::test]
 async fn optional_unverified_approval_is_rejected_without_secret_in_audit() {
@@ -70,7 +110,7 @@ async fn proposal_rejects_wrong_base_generation_policy_and_ended_ticket() {
     let dir = tempfile::tempdir().unwrap();
     let (k, _, target) = setup(dir.path()).await;
     for (id, field, value) in [
-        ("1", "base", json!("c".repeat(40))),
+        ("1", "base", json!("c".repeat(64))),
         ("2", "expected_generation", json!(1)),
         ("3", "policy_revision", json!("c".repeat(32))),
     ] {
@@ -190,21 +230,46 @@ async fn absent_boundary_and_generation_overflow_leave_proposal_unactivated() {
 #[tokio::test]
 async fn invalid_boundary_bindings_or_bundle_hash_never_enter_outbox() {
     use coglet_hub::kernel::promotion::{BoundaryIntent, PromotionBoundary};
-    use sha2::{Digest, Sha256};
     struct InvalidBoundary(EndpointId, &'static str);
     impl PromotionBoundary for InvalidBoundary {
         fn prepare(&self, b: &GateBinding, g: u64) -> coglet_hub::Result<BoundaryIntent> {
-            let bundle = vec![1, 2, 3];
-            let mut statement = json!({"purpose":"hub-ref","hub":self.0.to_string(),"coglet":b.coglet,
-                "ref":"refs/heads/hub","old":b.base,"new":b.candidate,"archive_sha256":hex::encode(Sha256::digest(&bundle)),"generation":g});
-            statement[self.1] = match self.1 {
-                "generation" => json!(g + 1),
-                "archive_sha256" => json!("0".repeat(64)),
-                "new" => json!("c".repeat(40)),
-                "ref" => json!("refs/heads/main"),
+            assert_eq!(self.0, SecretKey::from_bytes(&[42; 32]).public());
+            let mut intent = fixture_intent(b, g);
+            let mut value = wire::decode(&intent.patch).unwrap();
+            match self.1 {
+                "generation" => value["generation"] = json!(g + 1),
+                "sha256" => intent.sha256 = "0".repeat(64),
+                "revision" => value["revision"] = json!("c".repeat(64)),
+                "base" => value["base"] = json!("c".repeat(64)),
+                "path" => value["files"][0]["path"] = json!("../data/private"),
+                "tree" => value["files"][0]["bytes"] = json!("00"),
+                "missing_executable" => value["files"][0]["path"] = json!("other"),
+                "initial_snapshot" => intent.base_files = fixture_files(),
+                "signature" => value["signature"] = json!("0".repeat(128)),
+                "router" | "coglet" | "encoding" => {}
                 _ => unreachable!(),
-            };
-            Ok(BoundaryIntent { statement, bundle })
+            }
+            if !matches!(self.1, "signature" | "sha256") {
+                let key = if self.1 == "router" {
+                    SecretKey::generate()
+                } else {
+                    SecretKey::from_bytes(&[42; 32])
+                };
+                let target = if self.1 == "coglet" {
+                    format!("coglet:{}", "9".repeat(64))
+                } else {
+                    b.coglet.clone()
+                };
+                sign_fixture(&mut value, &key, &target);
+            }
+            intent.patch = wire::encode(&value).unwrap();
+            if self.1 == "encoding" {
+                intent.patch.push(0);
+            }
+            if self.1 != "sha256" {
+                intent.sha256 = hex::encode(Sha256::digest(&intent.patch));
+            }
+            Ok(intent)
         }
     }
     let dir = tempfile::tempdir().unwrap();
@@ -212,9 +277,17 @@ async fn invalid_boundary_bindings_or_bundle_hash_never_enter_outbox() {
     let p = request(&k, caller(), &propose(&target, "1")).await;
     for (id, field) in [
         ("2", "generation"),
-        ("3", "archive_sha256"),
-        ("4", "new"),
-        ("5", "ref"),
+        ("3", "sha256"),
+        ("4", "revision"),
+        ("5", "base"),
+        ("6", "path"),
+        ("7", "signature"),
+        ("8", "router"),
+        ("9", "coglet"),
+        ("a", "encoding"),
+        ("b", "tree"),
+        ("c", "missing_executable"),
+        ("d", "initial_snapshot"),
     ] {
         let v = json!({"version":"0.1","op":"promote","correlation_id":id.repeat(32),"coglet":target,
             "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
@@ -229,7 +302,11 @@ async fn invalid_boundary_bindings_or_bundle_hash_never_enter_outbox() {
             .unwrap();
         assert_eq!(
             wire::decode(&receipt).unwrap()["error"]["code"],
-            "invalid_argument",
+            if matches!(field, "signature" | "router" | "coglet") {
+                "unauthenticated"
+            } else {
+                "invalid_argument"
+            },
             "{field}"
         );
     }
@@ -297,6 +374,19 @@ impl GateAuthority for ChangingAuthority {
     }
 }
 impl PromotionAuthority for ChangingAuthority {
+    fn executable_policy(
+        &self,
+        _: &GateBinding,
+        _: &BuiltCandidate,
+        files: &BTreeMap<String, String>,
+    ) -> coglet_hub::Result<()> {
+        // Exact fixture allowlist only: this is not a production ABI policy.
+        if files == &fixture_files() {
+            Ok(())
+        } else {
+            Err(coglet_hub::Error::Invalid)
+        }
+    }
     fn now_ms(&self) -> coglet_hub::Result<u64> {
         Ok(10)
     }
@@ -368,16 +458,11 @@ async fn authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_aud
 #[tokio::test]
 async fn promote_admits_one_exact_outbox_intent_without_claiming_activation() {
     use coglet_hub::kernel::promotion::{BoundaryIntent, PromotionBoundary};
-    use sha2::{Digest, Sha256};
     struct FixtureBoundary(EndpointId);
     impl PromotionBoundary for FixtureBoundary {
         fn prepare(&self, b: &GateBinding, g: u64) -> coglet_hub::Result<BoundaryIntent> {
-            let bundle = b"fixture bundle - not native qualification".to_vec();
-            Ok(BoundaryIntent {
-                statement: json!({"purpose":"hub-ref","hub":self.0.to_string(),"coglet":b.coglet,
-                "ref":"refs/heads/hub","old":b.base,"new":b.candidate,"archive_sha256":hex::encode(Sha256::digest(&bundle)),"generation":g}),
-                bundle,
-            })
+            assert_eq!(self.0, SecretKey::from_bytes(&[42; 32]).public());
+            Ok(fixture_intent(b, g))
         }
     }
     let dir = tempfile::tempdir().unwrap();
@@ -447,9 +532,23 @@ async fn promote_admits_one_exact_outbox_intent_without_claiming_activation() {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .unwrap();
-    assert_eq!(bundle, b"fixture bundle - not native qualification");
+    let signed = Patch::decode(&bundle).unwrap();
+    signed.verify(&hub.to_string(), &target).unwrap();
+    assert_eq!(signed.value()["revision"], fixture_revision());
+    assert_eq!(signed.value()["generation"], 1);
+    assert!(signed.value().get("base").is_none());
     let metadata = wire::decode(&metadata).unwrap();
     assert!(metadata["intent"].get("bundle").is_none());
+    assert_eq!(metadata["intent"]["method"], "manage.patch");
+    assert_eq!(
+        metadata["intent"]["sha256"],
+        hex::encode(Sha256::digest(&bundle))
+    );
+    assert_eq!(metadata["intent"]["size"], bundle.len() as u64);
+    assert_eq!(
+        metadata["proposal_request"]["correlation_id"],
+        "1".repeat(32)
+    );
     assert_eq!(metadata["operation_id"], operation_id);
     assert_eq!(metadata["proposal_context"]["actor"], caller().actor);
     assert_eq!(
@@ -556,6 +655,19 @@ impl GateAuthority for ArtifactAuthority {
     }
 }
 impl PromotionAuthority for ArtifactAuthority {
+    fn executable_policy(
+        &self,
+        _: &GateBinding,
+        _: &BuiltCandidate,
+        files: &BTreeMap<String, String>,
+    ) -> coglet_hub::Result<()> {
+        // Exact fixture allowlist only: this is not a production ABI policy.
+        if files == &fixture_files() {
+            Ok(())
+        } else {
+            Err(coglet_hub::Error::Invalid)
+        }
+    }
     fn now_ms(&self) -> coglet_hub::Result<u64> {
         Ok(10)
     }
@@ -595,7 +707,7 @@ impl PromotionAuthority for ArtifactAuthority {
     ) -> coglet_hub::Result<coglet_hub::kernel::promotion::TicketRules> {
         if t.evidence_ref != "artifact:done"
             || b.signature_ref != "artifact:build"
-            || v["candidate"] != "b".repeat(40)
+            || v["candidate"] != fixture_revision()
         {
             return Err(coglet_hub::Error::Denied);
         }
@@ -847,6 +959,19 @@ impl GateAuthority for RevocableArtifacts {
     }
 }
 impl PromotionAuthority for RevocableArtifacts {
+    fn executable_policy(
+        &self,
+        _: &GateBinding,
+        _: &BuiltCandidate,
+        files: &BTreeMap<String, String>,
+    ) -> coglet_hub::Result<()> {
+        // Exact fixture allowlist only: this is not a production ABI policy.
+        if files == &fixture_files() {
+            Ok(())
+        } else {
+            Err(coglet_hub::Error::Invalid)
+        }
+    }
     fn now_ms(&self) -> coglet_hub::Result<u64> {
         Ok(10)
     }
@@ -882,17 +1007,12 @@ impl PromotionAuthority for RevocableArtifacts {
 #[tokio::test]
 async fn artifact_revocation_during_boundary_preparation_rejects_without_outbox() {
     use coglet_hub::kernel::promotion::{BoundaryIntent, PromotionBoundary};
-    use sha2::{Digest, Sha256};
     struct Revoke(EndpointId, Arc<std::sync::atomic::AtomicBool>);
     impl PromotionBoundary for Revoke {
         fn prepare(&self, b: &GateBinding, g: u64) -> coglet_hub::Result<BoundaryIntent> {
             self.1.store(false, std::sync::atomic::Ordering::SeqCst);
-            let bundle = vec![1, 2, 3];
-            Ok(BoundaryIntent {
-                statement: json!({"purpose":"hub-ref","hub":self.0.to_string(),"coglet":b.coglet,
-                "ref":"refs/heads/hub","old":b.base,"new":b.candidate,"archive_sha256":hex::encode(Sha256::digest(&bundle)),"generation":g}),
-                bundle,
-            })
+            assert_eq!(self.0, SecretKey::from_bytes(&[42; 32]).public());
+            Ok(fixture_intent(b, g))
         }
     }
     let dir = tempfile::tempdir().unwrap();
@@ -928,6 +1048,76 @@ async fn artifact_revocation_during_boundary_preparation_rejects_without_outbox(
         "proposed"
     );
 }
+#[tokio::test]
+async fn signed_matching_tree_still_requires_built_digest_and_executable_policy() {
+    use coglet_hub::kernel::promotion::PromotionBoundary;
+    struct AlteredTree(BTreeMap<String, String>);
+    impl PromotionBoundary for AlteredTree {
+        fn prepare(&self, b: &GateBinding, g: u64) -> coglet_hub::Result<BoundaryIntent> {
+            let mut value = json!({"revision":b.candidate,"generation":g,"signature":"0".repeat(128),
+                "files":self.0.iter().map(|(path,bytes)|json!({"path":path,"bytes":bytes})).collect::<Vec<_>>()});
+            sign_fixture(&mut value, &SecretKey::from_bytes(&[42; 32]), &b.coglet);
+            let patch = wire::encode(&value).unwrap();
+            Ok(BoundaryIntent {
+                sha256: hex::encode(Sha256::digest(&patch)),
+                patch,
+                base_files: BTreeMap::new(),
+            })
+        }
+    }
+    for kind in ["digest", "policy", "missing_executable"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (k, _, target) = setup(dir.path()).await;
+        let mut files = fixture_files();
+        if kind == "digest" {
+            files.insert(
+                "bin/step.wasm".into(),
+                hex::encode(wat::parse_str("(module (func))").unwrap()),
+            );
+        } else {
+            files.insert("other".into(), "00".into());
+        }
+        if kind == "missing_executable" {
+            files.remove("bin/step.wasm");
+        }
+        let mut proposal = propose(&target, "1");
+        let revision = code_tree_hash(&files).unwrap();
+        proposal["candidate"] = json!(revision);
+        proposal["gates"][0]["candidate"] = json!(revision);
+        let p = request(&k, caller(), &proposal).await;
+        assert_eq!(p["result"]["state"], "proposed");
+        let v = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
+            "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
+        let reply = k
+            .promotion_request(
+                caller(),
+                wire::encode(&v).unwrap(),
+                Arc::new(FixtureAuthority),
+                Some(Arc::new(AlteredTree(files))),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            wire::decode(&reply).unwrap()["error"]["code"],
+            "invalid_argument",
+            "{kind}"
+        );
+        let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row("SELECT generation FROM promotion_state", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "0"
+        );
+    }
+}
+
 struct FixtureAuthority;
 impl GateAuthority for FixtureAuthority {
     fn verify(&self, _: &GateReport, _: &GateBinding) -> coglet_hub::Result<()> {
@@ -935,6 +1125,19 @@ impl GateAuthority for FixtureAuthority {
     }
 }
 impl PromotionAuthority for FixtureAuthority {
+    fn executable_policy(
+        &self,
+        _: &GateBinding,
+        _: &BuiltCandidate,
+        files: &BTreeMap<String, String>,
+    ) -> coglet_hub::Result<()> {
+        // Exact fixture allowlist only: this is not a production ABI policy.
+        if files == &fixture_files() {
+            Ok(())
+        } else {
+            Err(coglet_hub::Error::Invalid)
+        }
+    }
     fn now_ms(&self) -> coglet_hub::Result<u64> {
         Ok(10)
     }
@@ -943,7 +1146,7 @@ impl PromotionAuthority for FixtureAuthority {
     }
     fn built_candidate(&self, _: &GateBinding) -> coglet_hub::Result<BuiltCandidate> {
         Ok(BuiltCandidate {
-            wasm_sha256: "f".repeat(64),
+            wasm_sha256: fixture_wasm_hash(),
             signature_ref: "artifact:build".into(),
         })
     }
@@ -974,7 +1177,7 @@ impl PromotionAuthority for FixtureAuthority {
     }
 }
 async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
-    let hub = SecretKey::generate().public();
+    let hub = SecretKey::from_bytes(&[42; 32]).public();
     let device = SecretKey::generate().public();
     let key = SecretKey::generate();
     let target = format!("coglet:{}", key.public());
@@ -985,7 +1188,7 @@ async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
             device,
             Duration::from_secs(60),
             vec![Grant {
-                method: "hub.git.push".into(),
+                method: "manage.patch".into(),
                 target: Some(target.clone()),
                 expires: 1000,
                 generation: 3,
@@ -1007,7 +1210,7 @@ async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
         .await;
     assert_eq!(reply["type"], "reply");
     let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),
-        "generation":9,"expires":1000,"methods":["hub.git.push"]});
+        "generation":9,"expires":1000,"methods":["manage.patch"]});
     let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
     k.register(Registration { coglet:target.clone(), device:device.to_string(), grant_generation:3,
         delegation:json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())}),
@@ -1035,8 +1238,8 @@ fn caller() -> PromotionCaller {
 }
 fn propose(target: &str, id: &str) -> Value {
     json!({"version":"0.1","correlation_id":id.repeat(32),"op":"propose","coglet":target,
-        "candidate":"b".repeat(40),"base":null,"expected_generation":0,"policy_revision":"a".repeat(32),
-        "gates":[{"kind":"journal_replay","suite":"replay-v1","candidate":"b".repeat(40),"base":null,
+        "candidate":fixture_revision(),"base":null,"expected_generation":0,"policy_revision":"a".repeat(32),
+        "gates":[{"kind":"journal_replay","suite":"replay-v1","candidate":fixture_revision(),"base":null,
             "policy_revision":"a".repeat(32),"checked_at_ms":1,"status":"passed","evidence_ref":"artifact:replay"}]})
 }
 async fn request(k: &Kernel, c: PromotionCaller, v: &Value) -> Value {
@@ -1066,7 +1269,7 @@ async fn proposal_receipt_is_exact_and_survives_restart_without_new_audit() {
     let k = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
     assert_eq!(request(&k, caller(), &input).await, result);
     let mut conflicting = input.clone();
-    conflicting["candidate"] = json!("c".repeat(40));
+    conflicting["candidate"] = json!("c".repeat(64));
     assert_eq!(
         request(&k, caller(), &conflicting).await["error"]["code"],
         "conflict"

@@ -29,7 +29,7 @@ NODE = "b" * 64
 TARGET = "coglet:" + "c" * 64
 error = {"code": "conflict", "message": "changed intent", "retryable": False, "details": {}}
 grant = {"peer": NODE, "method": "hub.start", "target": TARGET, "generation": 1, "expires_unix_s": 1900000000}
-build = {"device": NODE, "target": TARGET, "source_commit": "d" * 40, "build_profile": "locked", "delegation_id": "initial"}
+build = {"device": NODE, "target": TARGET, "source_tree": "d" * 64, "build_profile": "locked", "delegation_id": "initial"}
 lifecycle = {"device": NODE, "target": TARGET}
 params = {
     "deploy": build, "push": build, "stop": lifecycle, "status": lifecycle,
@@ -57,7 +57,7 @@ for op, value in params.items():
         result = None
         if state == "applied":
             if op == "status":
-                result = {"state": "stopped", "live_commit": None, "step": 0, "pending": 0, "error": None}
+                result = {"state": "stopped", "live_tree": None, "generation": 0, "step": 0, "pending": 0, "error": None}
             elif op in ["enrollment.window", "enrollment.invite"]:
                 result = ID
         response = {"version": "local-1", "operation_id": ID, "op": op, "receipt": receipt, "result": result, "error": None}
@@ -69,4 +69,27 @@ for op, value in params.items():
         bad["receipt"]["step"] = -1
         check(bad, False)
     check({"version": "local-1", "operation_id": ID, "op": op, "receipt": None, "result": None, "error": error}, True)
-print(f"ADR-0018 schema: {count['valid']} valid and {count['invalid']} invalid controls passed")
+for op in ["deploy", "push"]:
+    request = {"version": "local-1", "operation_id": ID, "op": op, "timeout_ms": 1000, "params": copy.deepcopy(build)}
+    for digest in ["d" * 40, "D" * 64, "d" * 64 + "\n", "d" * 63]:
+        bad = copy.deepcopy(request)
+        bad["params"]["source_tree"] = digest
+        check(bad, False)
+    bad = copy.deepcopy(request)
+    bad["params"]["source_commit"] = bad["params"].pop("source_tree")
+    check(bad, False)
+
+status = {"version": "local-1", "operation_id": ID, "op": "status", "receipt": {"operation_id": ID, "state": "applied", "step": 1, "error": None}, "result": {"state": "running", "live_tree": "f" * 64, "generation": 1, "step": 0, "pending": 0, "error": None}, "error": None}
+check(status, True)
+for field, replacement in [("live_tree", "f" * 40), ("live_tree", "f" * 64 + "\n"), ("generation", -1)]:
+    bad = copy.deepcopy(status)
+    bad["result"][field] = replacement
+    check(bad, False)
+for field in ["live_tree", "generation"]:
+    bad = copy.deepcopy(status)
+    bad["result"].pop(field)
+    check(bad, False)
+bad = copy.deepcopy(status)
+bad["result"]["live_commit"] = bad["result"].pop("live_tree")
+check(bad, False)
+print(f"ADR-0018 schema (ADR-0031/0035 identities): {count['valid']} valid and {count['invalid']} invalid controls passed")

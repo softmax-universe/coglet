@@ -8,7 +8,6 @@
     "node": {"$ref": "../../../spec/messages/common.schema.json#/$defs/node-id"},
     "target": {"$ref": "../../../spec/messages/common.schema.json#/$defs/coglet-id"},
     "uint": {"$ref": "../../../spec/messages/common.schema.json#/$defs/uint64"},
-    "oid": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-oid"},
     "hash": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-hash"},
     "method": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-method"},
     "error": {"$ref": "../../../spec/messages/common.schema.json#/$defs/error"},
@@ -27,10 +26,10 @@
     },
     "build": {
       "type": "object", "additionalProperties": false,
-      "required": ["device", "target", "source_commit", "build_profile", "delegation_id"],
+      "required": ["device", "target", "source_tree", "build_profile", "delegation_id"],
       "properties": {
         "device": {"$ref": "#/$defs/node"}, "target": {"$ref": "#/$defs/target"},
-        "source_commit": {"$ref": "#/$defs/oid"}, "build_profile": {"$ref": "#/$defs/local-ref"},
+        "source_tree": {"$ref": "#/$defs/hash"}, "build_profile": {"$ref": "#/$defs/local-ref"},
         "delegation_id": {"$ref": "#/$defs/local-ref"}
       }
     },

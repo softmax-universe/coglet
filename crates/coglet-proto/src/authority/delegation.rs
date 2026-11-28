@@ -114,7 +114,8 @@ impl Authority {
     }
 
     /// Check the exact current signed delegation using the caller's publication
-    /// transaction. The IMMEDIATE writer fence must remain held through signing
+    /// transaction, requiring the current `manage.patch` method (filesystem Patch
+    /// publication; Git push no longer exists). The IMMEDIATE writer fence stays held through signing
     /// and artifact/audit retention. No Authority mutex or second connection is
     /// acquired: this avoids SQL-writer/Authority-lock inversion. A separate
     /// runtime ref CAS and fresh dispatch authority are still required.
@@ -139,7 +140,7 @@ impl Authority {
         verified(hub, device, coglet, &current, trusted_clock)?;
         if !current["statement"]["methods"]
             .as_array()
-            .is_some_and(|methods| methods.iter().any(|m| m.as_str() == Some("hub.git.push")))
+            .is_some_and(|methods| methods.iter().any(|m| m.as_str() == Some("manage.patch")))
         {
             return Err(AuthorityError::PermissionDenied);
         }

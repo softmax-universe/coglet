@@ -22,12 +22,7 @@ fn r3_fixture(wat: &str, wrong_output: bool) -> Fixture {
     manifest["budgets"]["compute_mode"] = json!("wamr-2.4.3-fast-cumulative-v1");
     let manifest = serde_json::to_vec(&manifest).unwrap();
     fs::write(f.dir.path().join("manifest.json"), &manifest).unwrap();
-    git(f.dir.path(), &["add", "manifest.json"]);
-    git(
-        f.dir.path(),
-        &["commit", "-m", "pin real native engine mode"],
-    );
-    f.request.source_commit = git(f.dir.path(), &["rev-parse", "HEAD"]);
+    f.request.source_tree = source_tree(f.dir.path());
     let original = wat::parse_bytes(&bytes).unwrap();
     let output = coglet_transform::rewrite(&original, &coglet_transform::Pins::default())
         .unwrap()
@@ -59,7 +54,7 @@ fn r3_fixture(wat: &str, wrong_output: bool) -> Fixture {
     )
     .unwrap();
     let target = Target {
-        repository: f.dir.path().into(),
+        source_root: f.dir.path().into(),
         coglet: format!("coglet:{}", iroh::SecretKey::from_bytes(&[7; 32]).public()),
         device: iroh::SecretKey::from_bytes(&[9; 32]).public().to_string(),
     };
@@ -75,69 +70,38 @@ fn float_wat() -> String {
     )
 }
 fn router_archive_admitted(s: &Signing, a: &Artifact) -> bool {
-    let metadata = coglet_proto::git_metadata::VerifiedRef::verify(
-        &a.signed,
-        coglet_proto::git_metadata::RefKind::Hub,
-        &s.hub.public().to_string(),
-        s.provision.signed["statement"]["coglet"].as_str().unwrap(),
-    );
-    let Ok(metadata) = metadata else {
-        return false;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime.block_on(async {
-        use coglet_proto::transfer::DurableSink;
-        let Ok(mut sink) =
-            coglet_proto::quarantine::BundleSink::create(dir.path(), a.bundle.len() as u64).await
-        else {
-            return false;
-        };
-        for chunk in a.bundle.chunks(16 * 1024) {
-            if sink.append(chunk).await.is_err() {
-                return false;
-            }
-        }
-        let Ok(envelope) = sink
-            .check_envelope(&metadata, &hash(&a.bundle), 100000)
-            .await
-        else {
-            return false;
-        };
-        envelope
-            .validate(&s.validator, coglet_proto::validator::Limits::default())
-            .await
-            .is_ok()
-    })
+    candidate_files(s, a).is_some()
+}
+/// The receiver's own Patch decode/verify/prepare against the pinned router.
+fn candidate_files(
+    s: &Signing,
+    a: &Artifact,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let patch = coglet_proto::manage_patch::Patch::decode(&a.patch).ok()?;
+    if patch.value() != &a.signed {
+        return None;
+    }
+    let coglet = s.provision.signed["statement"]["coglet"].as_str().unwrap();
+    patch
+        .prepare(
+            &s.hub.public().to_string(),
+            coglet,
+            &Default::default(),
+            None,
+            0,
+            |_| Ok(()),
+        )
+        .ok()
+        .map(|c| c.files().clone())
 }
 fn admitted_archive(s: &Signing, a: &Artifact) -> TempDir {
-    assert!(
-        router_archive_admitted(s, a),
-        "real signed router archive admission must pass"
-    );
-    coglet_proto::signing::verify(&a.signed, "hub-ref", &s.hub.public().to_string()).unwrap();
+    let files = candidate_files(s, a).expect("real signed router Patch admission must pass");
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("transfer.bundle"), &a.bundle).unwrap();
-    git(dir.path(), &["init", "--initial-branch=hub"]);
-    git(dir.path(), &["fetch", "transfer.bundle", "refs/heads/hub"]);
-    git(dir.path(), &["checkout", "--detach", "FETCH_HEAD"]);
-    let archive = Command::new("/usr/bin/git")
-        .current_dir(dir.path())
-        .args(["archive", "--format=tar", "HEAD"])
-        .output()
-        .unwrap();
-    assert!(archive.status.success());
-    assert_eq!(
-        hash(&archive.stdout),
-        a.signed["statement"]["archive_sha256"]
-    );
-    assert_eq!(
-        git(dir.path(), &["rev-parse", "HEAD"]),
-        a.signed["statement"]["new"]
-    );
+    for (path, bytes) in files {
+        let target = dir.path().join(&path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, hex::decode(bytes).unwrap()).unwrap();
+    }
     let bytes = fs::read(dir.path().join("build/provenance.cbor")).unwrap();
     assert_eq!(coglet_proto::wire::decode(&bytes).unwrap(), a.provenance);
     dir
@@ -208,17 +172,21 @@ fn authenticated_transform_publication_admission() {
         .unwrap();
     let _archive = admitted_archive(&s, &a);
     let mut altered = a.clone();
-    altered.signed["statement"]["new"] = json!("00".repeat(20));
+    altered.signed["revision"] = json!("00".repeat(32));
     assert!(!router_archive_admitted(&s, &altered));
     altered = a.clone();
     altered.signed["signature"] = json!("00".repeat(64));
     assert!(!router_archive_admitted(&s, &altered));
     altered = a.clone();
-    *altered.bundle.last_mut().unwrap() ^= 1;
+    *altered.patch.last_mut().unwrap() ^= 1;
     assert!(!router_archive_admitted(&s, &altered));
     let token = &a.reproduction["admission"];
     let statement = &token["statement"];
-    assert_eq!(statement["ref_new_tip"], a.signed["statement"]["new"]);
+    assert_eq!(statement["revision"], a.signed["revision"]);
+    assert_eq!(statement["generation"], a.signed["generation"]);
+    assert_eq!(statement["source_tree"], a.provenance["source_tree"]);
+    assert!(statement.get("base").is_none() || statement["base"].is_null());
+    assert!(statement.get("ref_new_tip").is_none());
     assert_eq!(
         statement["runtime"],
         s.provision.signed["statement"]["device"]
@@ -316,7 +284,7 @@ fn r3_output_gate_failure_and_changed_admission_issuer_refused() {
         a.provenance["rewritten_sha256"].as_str().unwrap().into(),
     );
     let target = Target {
-        repository: f.dir.path().into(),
+        source_root: f.dir.path().into(),
         coglet: s.provision.signed["statement"]["coglet"]
             .as_str()
             .unwrap()
@@ -363,7 +331,7 @@ fn r3_authority_races_and_retention_failure_leave_no_signed_artifact() {
             if call==3 && case=="revoke" { authority.revoke_delegation(hub,&coglet).unwrap(); }
             if call==3 && case=="changed-delegation" {
                 let key=iroh::SecretKey::from_bytes(&[7;32]);
-                let statement=json!({"purpose":"delegation","hub":hub.to_string(),"coglet":coglet,"device":iroh::SecretKey::from_bytes(&[9;32]).public().to_string(),"generation":2,"expires":1000,"methods":["hub.git.push"]});
+                let statement=json!({"purpose":"delegation","hub":hub.to_string(),"coglet":coglet,"device":iroh::SecretKey::from_bytes(&[9;32]).public().to_string(),"generation":2,"expires":1000,"methods":["manage.patch"]});
                 let signature=key.sign(&coglet_proto::signing::preimage("delegation",&statement).unwrap());
                 let signed=json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())});
                 authority.replace_delegation(hub,iroh::SecretKey::from_bytes(&[9;32]).public(),&coglet,&signed,||Some(100)).unwrap();
