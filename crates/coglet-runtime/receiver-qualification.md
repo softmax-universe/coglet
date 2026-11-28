@@ -14,6 +14,38 @@ already unknown old attempt still requires original journal reconciliation.
 The legacy qualification below describes the predecessor implementation, NOT
 current router conformance. Its wire harness still needs complete conversion.
 
+## Current wire harness subset (not full router conformance)
+
+`python3 crates/coglet-runtime/run_receiver_conformance.py` now boots the
+production receiver with a signed generation-1 `manage.patch`, exact
+`hub.install`, current 2.0 enrollment and a real native step zero. No Git
+subprocess, accepted-ref bundle, seeded installation or canned operation reply
+is used. Local executable/provenance admission is not a qualified router H build.
+
+The runner executes **21 unchanged frozen requests**, including old-name control
+requests inside the accepted alias window. Wire evidence stays exact; durable
+request/audit oracles require canonical names. Original retired WALs establish
+baseline and final state. An independent Python Git-tree implementation checks
+current snapshot/code identity and is tested against actual SHA-256 Git trees;
+it does not read specification fixtures. Native policy, nonzero measured compute,
+exact Wasm hash and `runtime.manage_step`/original ID are checked for every baseline.
+
+The current run (`receiver-final.log`, evidence directory
+`coglet-runtime-receiver-1mww06i1`) passed 21 cases with no skips and rejected
+147 deliberate in-memory evidence corruptions. Input guard3/helper6/native
+all-target strict Clippy/workspace all-target compilation also passed. Earlier
+runs twice timed out on the first `pause-single-step` request; a diagnostic run
+and later uninstrumented run passed. **Cause remains unknown**: no deadline,
+clock or production code was relaxed. This is not stability qualification and
+passing later does not erase those failures.
+
+Four frozen Git-export cases are explicitly archived in `ARCHIVED_GIT_CASES`;
+their inputs and historical snapshot self-consistency guard remain unchanged.
+They are not skipped current passes or a wire alias. Replacement tail authority,
+shared patch conflict/replay/path/oversize fixtures against reference and mock,
+canonical-only/new-protocol corpus, and full router conformance remain gaps.
+The historical 25-case evidence below is not current acceptance.
+
 ## Filesystem patch install increment (not full conversion)
 
 `production_patch_install_status_successor_reopen_and_start` in

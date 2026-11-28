@@ -51,7 +51,7 @@ fn quoted_block(source: &str, open: &str, close: &str) -> Vec<String> {
 fn runner_cases() -> Vec<String> {
     quoted_block(
         &read(&crate_dir().join("run_receiver_conformance.py")),
-        "CASES = (",
+        "\nCASES = (",
         ")",
     )
 }
@@ -91,7 +91,21 @@ fn fetch_logs_snapshot_is_crate_owned_and_self_consistent() {
 #[test]
 fn every_frozen_receiver_case_input_exists_and_parses() {
     let cases = runner_cases();
-    assert_eq!(cases.len(), 25, "frozen receiver subset is 25 cases");
+    assert_eq!(cases.len(), 21, "current alias receiver subset is 21 cases");
+    let archived = quoted_block(
+        &read(&crate_dir().join("run_receiver_conformance.py")),
+        "ARCHIVED_GIT_CASES = (",
+        ")",
+    );
+    assert_eq!(archived.len(), 4);
+    for case in &archived {
+        assert!(!cases.contains(case));
+        let value: Value = serde_json::from_str(&read(
+            &repo_root().join(format!("conformance/hub/{case}.json")),
+        ))
+        .unwrap();
+        assert_eq!(value["steps"][0]["send"]["method"], "hub.git.fetch");
+    }
     let fixture_cases = quoted_block(
         &read(&crate_dir().join("examples/support/receiver_fixture.rs")),
         "pub const CASES: &[&str] = &[",
@@ -128,7 +142,10 @@ fn harness_reads_no_spec_tree_file() {
         );
     }
     let fixture = read(&crate_dir().join("examples/support/receiver_fixture.rs"));
-    assert!(fixture.contains("include_str!(\"receiver-fetch-logs-snapshot.json\")"));
+    assert!(fixture.contains(".patch(push, &mut bytes.as_slice())"));
+    assert!(!fixture.contains("Command::new"));
+    assert!(!fixture.contains("push_git("));
     let oracle = read(&crate_dir().join("receiver_oracles.py"));
-    assert!(oracle.contains(SNAPSHOT));
+    assert!(oracle.contains("from receiver_state_hash import snapshot_hash"));
+    assert!(crate_dir().join("receiver_state_hash.py").is_file());
 }
