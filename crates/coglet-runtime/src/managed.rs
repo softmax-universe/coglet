@@ -82,6 +82,59 @@ struct OperationReceipt {
     scope: Option<ReceiptScope>,
 }
 
+/// Generation pinned by the install identity: legacy signed Git ref, or the
+/// retained root manage.patch. Absent (trusted provisioning) stays zero.
+pub(crate) fn identity_generation(identity: &Value) -> u64 {
+    identity
+        .pointer("/initial/statement/generation")
+        .or_else(|| identity.pointer("/patch/generation"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
+/// An install identity from the filesystem-patch conversion: `initial` is the
+/// root code tree hash, and the exact signed root patch is retained beside it.
+/// Historical Git identities (`initial` is an object) are never rewritten.
+pub(crate) fn patch_identity(identity: &Value) -> bool {
+    identity.get("initial").is_some_and(Value::is_string)
+}
+
+/// Retained original signed patch identity must be internally exact.
+fn validate_patch_identity(identity: &Value, live_commit: &Value) -> Result<()> {
+    #[cfg(any(feature = "device", test))]
+    {
+        use coglet_proto::manage_patch::Patch;
+        let router = identity
+            .get("router")
+            .and_then(Value::as_str)
+            .ok_or("patch install identity lacks router")?;
+        let target = identity
+            .get("target")
+            .and_then(Value::as_str)
+            .ok_or("patch install identity lacks target")?;
+        let patch = Patch::from_value(identity.get("patch").cloned().ok_or("missing root patch")?)
+            .map_err(|e| e.to_string())?;
+        patch.verify(router, target).map_err(|e| e.to_string())?;
+        if patch.value().get("base").is_some()
+            || identity.get("initial") != Some(live_commit)
+            || patch.value().get("revision") != Some(live_commit)
+            || !live_commit.as_str().is_some_and(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+        {
+            return Err("patch install identity differs from its root patch".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(any(feature = "device", test)))]
+    {
+        let _ = (identity, live_commit);
+        Err("patch install verification unavailable".into())
+    }
+}
+
 impl ManagedState {
     pub(super) fn identity(&self) -> &Value {
         &self.identity
@@ -94,16 +147,13 @@ impl ManagedState {
             .or_else(|| self.identity.pointer("/initial/statement/new"))
             .or_else(|| self.identity.pointer("/update/statement/new"))
             .ok_or("missing install code pin")?;
-        let mut generation = self
-            .identity
-            .pointer("/initial/statement/generation")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+        let mut generation = identity_generation(&self.identity);
         let mut ids = std::collections::BTreeSet::new();
         let mut router = self
             .identity
             .pointer("/policy_admission/router")
             .or_else(|| self.identity.pointer("/initial/signer"))
+            .or_else(|| self.identity.get("router"))
             .and_then(Value::as_str);
         for revision in segments.iter().filter_map(|s| s.code_revision.as_ref()) {
             if revision.patch.is_some() {
@@ -279,8 +329,59 @@ impl RuntimeService {
             .completed_segments
             .iter()
             .rev()
-            .find_map(|s| s.code_revision.as_ref().map(|r| &r.signed_ref))
+            .find_map(|s| {
+                s.code_revision
+                    .as_ref()
+                    .map(|r| r.patch.as_ref().unwrap_or(&r.signed_ref))
+            })
             .or_else(|| self.managed_identity()?.get("initial"))
+    }
+
+    /// Independent replay of the installed code from signed filesystem patches:
+    /// the retained root patch and every retained successor, each re-verified
+    /// against its actual predecessor. No Git validator, signed ref or archive is
+    /// involved. Returns /code-relative files (hex) of the exact expected tree.
+    #[cfg(feature = "device")]
+    pub(crate) fn managed_patch_replay(&self) -> Result<BTreeMap<String, String>> {
+        use coglet_proto::manage_patch::{Patch, code_tree_hash};
+        let identity = self.managed_identity().ok_or("not installed")?;
+        if !patch_identity(identity) {
+            return Err("not a filesystem patch install".into());
+        }
+        let router = identity["router"].as_str().ok_or("missing router")?;
+        let target = identity["target"].as_str().ok_or("missing target")?;
+        let root = Patch::from_value(identity["patch"].clone()).map_err(|e| e.to_string())?;
+        let mut files = root
+            .prepare(router, target, &BTreeMap::new(), None, 0, |_| Ok(()))
+            .map_err(|e| e.to_string())?
+            .files()
+            .clone();
+        if Some(&json!(code_tree_hash(&files).map_err(|e| e.to_string())?))
+            != identity.get("initial")
+        {
+            return Err("root patch differs from install identity".into());
+        }
+        for revision in self
+            .state
+            .completed_segments
+            .iter()
+            .filter_map(|s| s.code_revision.as_ref())
+        {
+            let patch = revision
+                .patch
+                .clone()
+                .ok_or("mixed code revision formats")?;
+            if revision.router.as_deref() != Some(router) {
+                return Err("successor router differs".into());
+            }
+            let tree = code_tree_hash(&files).map_err(|e| e.to_string())?;
+            files = Patch::from_value(patch)
+                .and_then(|p| p.prepare(router, target, &files, Some(&tree), 0, |_| Ok(())))
+                .map_err(|e| e.to_string())?
+                .files()
+                .clone();
+        }
+        Ok(files)
     }
 
     #[cfg(feature = "device")]
@@ -346,7 +447,11 @@ impl RuntimeService {
             .or_else(|| identity.pointer("/update/statement/new"))
             .ok_or("managed install identity requires a signed live commit pin")?
             .clone();
-        validate("hub-oid", &live_commit)?;
+        if patch_identity(identity) {
+            validate_patch_identity(identity, &live_commit)?;
+        } else {
+            validate("hub-oid", &live_commit)?;
+        }
         // An existing legacy execution cannot be retroactively called an install.
         if !self.store.records().is_empty()
             || self.state.runtime.unresolved_attempt.is_some()
@@ -780,6 +885,15 @@ impl RuntimeService {
             status.as_object_mut().unwrap().remove("live_commit");
             status["live_tree"] = revision.code_pin().clone();
             status["generation"] = json!(revision.generation().ok());
+        } else if let Some(managed) = self
+            .state
+            .managed
+            .as_ref()
+            .filter(|m| patch_identity(&m.identity))
+        {
+            status.as_object_mut().unwrap().remove("live_commit");
+            status["live_tree"] = managed.live_commit.clone();
+            status["generation"] = json!(identity_generation(&managed.identity));
         }
         status
     }

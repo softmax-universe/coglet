@@ -177,11 +177,16 @@ impl ManagedState {
         let target = runtime.manifest["id"]
             .as_str()
             .ok_or("missing policy target")?;
+        let patch_install = patch_identity(&self.identity);
         check_context(
             &initial.code.operation_id,
             &initial.code.intent,
             &initial.code.scope,
-            "hub.git.push",
+            if patch_install {
+                "manage.patch"
+            } else {
+                "hub.git.push"
+            },
         )?;
         check_context(
             &initial.install.operation_id,
@@ -189,11 +194,44 @@ impl ManagedState {
             &initial.install.scope,
             "hub.install",
         )?;
-        verify_ref(&initial.code.signed_ref, &initial.router, target)?;
-        if initial.code.signed_ref != self.identity["initial"]
-            || initial.install.operation_id != self.install_receipt["operation_id"]
+        let (code_pin, generation) = if patch_install {
+            // The original signed manage.patch is the install authority: never a
+            // relabeled Git statement. Operation id/intent/scope are its own.
+            #[cfg(any(feature = "device", test))]
+            coglet_proto::manage_patch::Patch::from_value(
+                initial.code.patch.clone().ok_or("missing root patch")?,
+            )
+            .and_then(|p| p.verify(&initial.router, target))
+            .map_err(|e| e.to_string())?;
+            if !initial.code.signed_ref.is_null()
+                || initial.code.patch.as_ref() != self.identity.get("patch")
+                || self.identity.get("router").and_then(Value::as_str)
+                    != Some(initial.router.as_str())
+                || self.identity.get("target").and_then(Value::as_str) != Some(target)
+            {
+                return Err("policy install admission differs from retained identity".into());
+            }
+            (
+                initial.code.patch.as_ref().unwrap()["revision"].clone(),
+                initial.code.patch.as_ref().unwrap()["generation"]
+                    .as_u64()
+                    .ok_or("missing policy generation")?,
+            )
+        } else {
+            verify_ref(&initial.code.signed_ref, &initial.router, target)?;
+            if initial.code.signed_ref != self.identity["initial"] {
+                return Err("policy install admission differs from retained identity".into());
+            }
+            (
+                initial.code.signed_ref["statement"]["new"].clone(),
+                initial.code.signed_ref["statement"]["generation"]
+                    .as_u64()
+                    .ok_or("missing policy generation")?,
+            )
+        };
+        if initial.install.operation_id != self.install_receipt["operation_id"]
             || Some(&initial.install.scope) != self.install_scope.as_ref()
-            || initial.code.signed_ref["statement"]["new"] != self.live_commit
+            || code_pin != self.live_commit
             || initial.code.operation_id == initial.install.operation_id
         {
             return Err("policy install admission differs from retained identity".into());
@@ -203,9 +241,7 @@ impl ManagedState {
                 version: 1,
                 target: target.into(),
                 router: initial.router.clone(),
-                generation: initial.code.signed_ref["statement"]["generation"]
-                    .as_u64()
-                    .ok_or("missing policy generation")?,
+                generation,
                 commit: self.live_commit.clone(),
                 executable_sha256: executable(runtime)?,
                 code: initial.code.clone(),
@@ -295,7 +331,11 @@ impl ManagedState {
         // Derive provenance again from original admission and immutable code cuts.
         let mut expected = self.clone();
         expected.policy = None;
-        expected.live_commit = self.identity["initial"]["statement"]["new"].clone();
+        expected.live_commit = if patch_identity(&self.identity) {
+            self.identity["initial"].clone()
+        } else {
+            self.identity["initial"]["statement"]["new"].clone()
+        };
         let initial_setup = state
             .completed_segments
             .first()

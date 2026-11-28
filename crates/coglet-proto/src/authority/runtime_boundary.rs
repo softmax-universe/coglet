@@ -99,6 +99,84 @@ impl Authority {
             &dyn Fn() -> std::result::Result<u64, String>,
         ) -> std::result::Result<T, String>,
     ) -> std::result::Result<T, String> {
+        self.boundary_core(
+            hub,
+            device,
+            coglet,
+            scope,
+            grant,
+            delegation_generation,
+            expected_ref,
+            None,
+            operation_id,
+            obligation,
+            clock,
+            |proof, recheck, _| apply(proof, recheck),
+        )
+    }
+
+    /// Initial `hub.install` consumption of a staged manage.patch. Under the SQL
+    /// writer it re-derives the EXACT original patch operation (request, signed
+    /// bytes, pins, scope, digest) from retained custody, requires its applied
+    /// terminal receipt and `initial` to be the staged tree, then samples current
+    /// install grant/scope/delegation. `PatchStore::staged` is not an authority.
+    #[allow(clippy::too_many_arguments)]
+    pub fn runtime_boundary_install_patch<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        grant: &Grant,
+        delegation_generation: u64,
+        initial_tree: &str,
+        operation_id: &str,
+        clock: impl Fn() -> Option<u64>,
+        apply: impl FnOnce(
+            &Value,
+            &dyn Fn() -> std::result::Result<u64, String>,
+            &patches::InstallPatch,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
+        if grant.method != "hub.install" || !valid("hub-hash", &serde_json::json!(initial_tree)) {
+            return Err("permission_denied".into());
+        }
+        self.boundary_core(
+            hub,
+            device,
+            coglet,
+            scope,
+            grant,
+            delegation_generation,
+            None,
+            Some(initial_tree),
+            Some(operation_id),
+            None,
+            clock,
+            |proof, recheck, patch| apply(proof, recheck, patch.as_ref().expect("requested")),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn boundary_core<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        grant: &Grant,
+        delegation_generation: u64,
+        expected_ref: Option<&Value>,
+        expected_tree: Option<&str>,
+        operation_id: Option<&str>,
+        obligation: Option<(&Scope, &Grant, &str)>,
+        clock: impl Fn() -> Option<u64>,
+        apply: impl FnOnce(
+            &Value,
+            &dyn Fn() -> std::result::Result<u64, String>,
+            Option<patches::InstallPatch>,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
         let denied = || "permission_denied".to_owned();
         if grant.target.as_deref() != Some(coglet)
             || !scope.valid()
@@ -155,6 +233,15 @@ impl Authority {
                 return Err(denied());
             }
         }
+        let installed = match expected_tree {
+            Some(tree) => Some(
+                patches::install_patch(&tx, hub, device, coglet, tree).map_err(|e| match e {
+                    patches::StoreError::Storage => "authority storage unavailable".to_owned(),
+                    _ => denied(),
+                })?,
+            ),
+            None => None,
+        };
         if let Some(id) = operation_id {
             let collision: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3 UNION ALL SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
@@ -215,7 +302,7 @@ impl Authority {
         };
         // Re-sample trusted time after signature work, immediately before apply.
         recheck()?;
-        let result = apply(&signed, &recheck);
+        let result = apply(&signed, &recheck, installed);
         drop(tx); // rollback read-only transaction releases the cross-connection guard
         result
     }

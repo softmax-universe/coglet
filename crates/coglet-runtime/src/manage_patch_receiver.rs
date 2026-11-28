@@ -38,7 +38,7 @@ impl DeviceHandler {
         })
     }
 
-    fn verify_patch_code(
+    pub(super) fn verify_patch_code(
         &self,
         target: &str,
         files: &BTreeMap<String, String>,

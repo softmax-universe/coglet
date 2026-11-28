@@ -124,6 +124,12 @@ impl Fixture {
         let coglet = format!("coglet:{}", hex::encode(key.verifying_key().as_bytes()));
         let device = iroh::SecretKey::from_bytes(&[4; 32]).public();
         authority.open_window(Duration::from_secs(30)).unwrap();
+        let install = Grant {
+            method: "hub.install".into(),
+            target: Some(coglet.clone()),
+            expires: 1000,
+            generation: 7,
+        };
         let grant = Grant {
             method: "manage.patch".into(),
             target: Some(coglet.clone()),
@@ -131,20 +137,26 @@ impl Fixture {
             generation: 7,
         };
         let invite = authority
-            .issue_invite(peer, Duration::from_secs(30), vec![grant.clone()])
-            .unwrap();
-        authority.enroll(peer, Some(&invite)).unwrap();
-        authority
-            .provision_scope(
+            .issue_invite(
                 peer,
-                &Scope {
-                    actor: format!("hub:{peer}"),
-                    ticket: None,
-                },
-                &grant,
+                Duration::from_secs(30),
+                vec![grant.clone(), install.clone()],
             )
             .unwrap();
-        let statement = json!({"purpose":"delegation","hub":peer.to_string(),"device":device.to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.patch"]});
+        authority.enroll(peer, Some(&invite)).unwrap();
+        for g in [&grant, &install] {
+            authority
+                .provision_scope(
+                    peer,
+                    &Scope {
+                        actor: format!("hub:{peer}"),
+                        ticket: None,
+                    },
+                    g,
+                )
+                .unwrap();
+        }
+        let statement = json!({"purpose":"delegation","hub":peer.to_string(),"device":device.to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["hub.install","manage.patch"]});
         let signature = key.sign(&crate::signing::preimage("delegation", &statement).unwrap());
         let signed = json!({"statement":statement,"signer":hex::encode(key.verifying_key().as_bytes()),"signature":hex::encode(signature.to_bytes())});
         authority
@@ -667,4 +679,76 @@ fn installed_patch_gate_uses_original_pins_and_persistent_watermark() {
     assert_eq!(failed["state"], "failed");
     assert_eq!(failed["error"]["code"], "conflict");
     assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
+}
+
+#[test]
+fn install_consumption_rederives_exact_original_patch_under_sql_writer() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    // Production binds the historical Git ledger too; ID fencing consults it.
+    let _git = super::accepted_refs::AcceptedRefStore::new(f.authority.clone()).unwrap();
+    let pins = f.pins();
+    let install = Grant {
+        method: "hub.install".into(),
+        target: Some(f.coglet.clone()),
+        expires: 1000,
+        generation: 7,
+    };
+    let scope = Scope {
+        actor: format!("hub:{}", pins.hub),
+        ticket: None,
+    };
+    let (op, patch) = f.operation(60, 3);
+    let tree = patch.value()["revision"].as_str().unwrap().to_owned();
+    let consume = |tree: &str, grant: &Grant, id: &str| {
+        f.authority.runtime_boundary_install_patch(
+            pins.hub,
+            pins.device,
+            &f.coglet,
+            &scope,
+            grant,
+            9,
+            tree,
+            id,
+            || Some(10),
+            |_, recheck, p| {
+                recheck()?;
+                Ok(p.clone())
+            },
+        )
+    };
+    let id = "aa".repeat(16);
+    // Nothing queued/staged is not install authority.
+    assert_eq!(
+        consume(&tree, &install, &id).unwrap_err(),
+        "permission_denied"
+    );
+    f.store
+        .admit(&op, &patch, &pins, || Some(10), || Ok(()))
+        .unwrap();
+    assert_eq!(
+        consume(&tree, &install, &id).unwrap_err(),
+        "permission_denied"
+    );
+    f.store
+        .complete_preinstall(&op, &pins, || Some(10), || Ok(true), |_| Ok(()))
+        .unwrap();
+    let got = consume(&tree, &install, &id).unwrap();
+    assert_eq!(got.operation_id, op.request()["correlation_id"]);
+    assert_eq!(got.intent, op.intent());
+    assert_eq!(got.tree, tree);
+    assert_eq!(got.generation, 3);
+    assert_eq!(got.watermark, 3);
+    assert_eq!((got.grant_generation, got.delegation_generation), (7, 9));
+    assert_eq!(got.files.keys().collect::<Vec<_>>(), ["bin/step.wasm"]);
+    assert_eq!(got.signed, *patch.value());
+    // A different tree, the wrong method grant and a colliding operation ID are
+    // refused; none mutates the retained operation or watermark.
+    assert!(consume(&"42".repeat(32), &install, &id).is_err());
+    let mut wrong = install.clone();
+    wrong.method = "manage.patch".into();
+    assert!(consume(&tree, &wrong, &id).is_err());
+    assert_eq!(
+        consume(&tree, &install, &got.operation_id).unwrap_err(),
+        "conflict"
+    );
 }

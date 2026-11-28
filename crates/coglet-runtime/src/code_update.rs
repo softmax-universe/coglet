@@ -192,12 +192,7 @@ impl RuntimeService {
             .find_map(|s| s.code_revision.as_ref())
             .map(|r| r.generation())
             .transpose()?
-            .or_else(|| {
-                managed
-                    .identity
-                    .pointer("/initial/statement/generation")
-                    .and_then(Value::as_u64)
-            })
+            .or_else(|| Some(super::identity_generation(&managed.identity)))
             .unwrap_or(0);
         Ok((files, tree, generation))
     }
@@ -285,12 +280,7 @@ impl RuntimeService {
             .find_map(|s| s.code_revision.as_ref());
         let previous_generation = previous
             .and_then(|r| r.generation().ok())
-            .or_else(|| {
-                managed
-                    .identity
-                    .pointer("/initial/statement/generation")
-                    .and_then(Value::as_u64)
-            })
+            .or_else(|| Some(super::identity_generation(&managed.identity)))
             .unwrap_or(0);
         if revision
             .generation()

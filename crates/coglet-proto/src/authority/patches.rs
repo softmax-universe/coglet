@@ -438,6 +438,92 @@ impl PatchStore {
             .transpose()
     }
 }
+/// Exact original manage.patch custody consumed by an initial `hub.install`.
+/// Every field is re-derived from retained SQL rows under the writer guard.
+#[derive(Debug, Clone)]
+pub struct InstallPatch {
+    /// Original `manage.patch` operation id (never the install operation id).
+    pub operation_id: String,
+    /// SQL digest of the original method/params/context (same as WAL intent).
+    pub intent: String,
+    pub actor: String,
+    pub ticket: Option<String>,
+    pub request: Value,
+    /// Original signed patch bytes and decoded canonical value.
+    pub bytes: Vec<u8>,
+    pub signed: Value,
+    /// Complete root code tree, relative to /code (hex bytes), and its pins.
+    pub files: BTreeMap<String, String>,
+    pub tree: String,
+    pub generation: u64,
+    /// Highest generation ever recorded (staging/installed); install pins >= it.
+    pub watermark: u64,
+    pub grant_generation: u64,
+    pub delegation_generation: u64,
+}
+
+/// Re-derive install authority from retained rows. Never trusts `staged()`
+/// output, the staging table alone, or a caller-supplied request/patch.
+pub(super) fn install_patch(
+    db: &Connection,
+    hub: EndpointId,
+    device: EndpointId,
+    target: &str,
+    initial: &str,
+) -> Result<InstallPatch> {
+    let staged: Option<(String, String, String, String, String)> = db.query_row("SELECT generation,revision,files,operation_id,(SELECT receipt FROM proto_patch_operations o WHERE o.peer=s.hub AND o.target=s.target AND o.operation_id=s.operation_id) FROM proto_patch_staging s WHERE hub=?1 AND target=?2",params![hub.to_string(),target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get::<_,Option<String>>(4)?.unwrap_or_default()))).optional()?;
+    let (generation, revision, files, id, receipt) = staged.ok_or(StoreError::Conflict)?;
+    let receipt = parse(&receipt)?;
+    if revision != initial
+        || receipt["state"] != "applied"
+        || receipt["operation_id"] != id.as_str()
+    {
+        return Err(StoreError::Conflict);
+    }
+    let row: (String, String, Vec<u8>, String, String, String) = db.query_row("SELECT digest,request,patch,grant_generation,delegation_generation,device FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3",params![hub.to_string(),id,target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
+    let request = parse(&row.1)?;
+    let op = PatchOperation::new(hub, &request)?;
+    if op.digest != row.0
+        || op.id != id
+        || op.target != target
+        || row.5.parse::<EndpointId>().ok() != Some(device)
+    {
+        return Err(StoreError::Conflict);
+    }
+    let patch = Patch::decode(&row.2)?;
+    // Re-verify signature/shape/revision from the retained bytes. Executable
+    // policy was fixed by the terminal preinstall receipt; the caller still
+    // re-runs local policy before any code is made live.
+    let candidate = patch.prepare(&hub.to_string(), target, &BTreeMap::new(), None, 0, |_| {
+        Ok(())
+    })?;
+    let stored: BTreeMap<String, String> = parse_files(&files)?;
+    let generation: u64 = generation.parse().map_err(|_| StoreError::Storage)?;
+    if candidate.files() != &stored
+        || candidate.revision() != initial
+        || candidate.generation() != generation
+    {
+        return Err(StoreError::Conflict);
+    }
+    Ok(InstallPatch {
+        operation_id: id,
+        intent: op.digest.clone(),
+        actor: op.scope.actor.clone(),
+        ticket: op.scope.ticket.clone(),
+        request,
+        bytes: row.2,
+        signed: patch.value().clone(),
+        files: stored,
+        tree: initial.to_owned(),
+        generation,
+        watermark: watermark(db, hub, target)?,
+        grant_generation: row.3.parse().map_err(|_| StoreError::Storage)?,
+        delegation_generation: row.4.parse().map_err(|_| StoreError::Storage)?,
+    })
+}
+fn parse_files(text: &str) -> Result<BTreeMap<String, String>> {
+    serde_json::from_str(text).map_err(|_| StoreError::Storage)
+}
 fn watermark(db: &Connection, hub: EndpointId, target: &str) -> Result<u64> {
     let mut high = 0;
     for table in ["proto_patch_staging", "proto_patch_watermarks"] {

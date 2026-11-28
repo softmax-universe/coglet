@@ -235,6 +235,10 @@ pub fn validate(rule: &str, value: &Value) -> Result<()> {
             && value["method"]
                 .as_str()
                 .is_some_and(|m| m.starts_with("manage.")))
+        || (rule == "hub-request"
+            && value["method"] == "hub.install"
+            && value["params"]["initial"].is_string())
+        || (rule == "hub-status" && value.get("live_tree").is_some())
         || (abi && !(hash_upgrade::historical() && hash_upgrade::legacy_version(&value["version"])))
     {
         validate_current_json(rule, value)
