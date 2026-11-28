@@ -49,9 +49,10 @@ pub enum Role {
 impl Role {
     fn permits(self, method: &str) -> bool {
         match method {
-            "hub.receipt" | "hub.cancel" => true,
-            "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set"
-            | "presence.request" => self == Role::Device,
+            "hub.receipt" | "hub.cancel" | "presence.request" => true,
+            "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set" => {
+                self == Role::Device
+            }
             _ => self == Role::Hub,
         }
     }
@@ -67,6 +68,16 @@ impl Role {
 #[derive(Debug, thiserror::Error)]
 #[error("hub transport: {0}")]
 pub struct TransportError(pub String);
+
+/// Semantic failures preserve their wire error code; malformed framing and
+/// transport I/O still abandon/reset the stream.
+#[derive(Debug, thiserror::Error)]
+pub enum ManageError {
+    #[error("{0}")]
+    Rejected(&'static str),
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+}
 fn error(e: impl std::fmt::Display) -> TransportError {
     TransportError(e.to_string())
 }
@@ -97,7 +108,7 @@ pub trait OperationHandler: Send + Sync + 'static {
         _context: RequestContext,
         request: Value,
         _stream: ManageStream<'a>,
-    ) -> Pin<Box<dyn Future<Output = Result<Value, TransportError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Value, ManageError>> + Send + 'a>> {
         Box::pin(async move { Ok(failure(&request, "permission_denied")) })
     }
 
@@ -137,20 +148,21 @@ impl ManageStream<'_> {
         &mut self,
         root: &std::path::Path,
         authorize: &(dyn Fn() -> Result<(), TransportError> + Sync),
-    ) -> Result<crate::manage_patch::Patch, TransportError> {
+    ) -> Result<crate::manage_patch::Patch, ManageError> {
         if self.started || self.request["method"] != "manage.patch" {
-            return Err(error("not an unused patch stream"));
+            return Err(error("not an unused patch stream").into());
         }
         self.started = true;
         let params = &self.request["params"];
         let size = params["size"]
             .as_u64()
             .ok_or_else(|| error("missing size"))?;
-        crate::manage_patch::Patch::check_size(size).map_err(error)?;
-        authorize()?;
+        crate::manage_patch::Patch::check_size(size)
+            .map_err(|e| ManageError::Rejected(e.code()))?;
+        authorize().map_err(|_| ManageError::Rejected("permission_denied"))?;
         let mut sink = crate::quarantine::BundleSink::create(root, size)
             .await
-            .map_err(error)?;
+            .map_err(|_| ManageError::Rejected("unavailable"))?;
         crate::transfer::receive_chunks_guarded(
             self.send,
             self.recv,
@@ -158,22 +170,39 @@ impl ManageStream<'_> {
             size,
             params["sha256"].as_str().unwrap(),
             &mut sink,
-            &|| authorize().map_err(|e| std::io::Error::other(e.to_string())),
+            &|| {
+                authorize().map_err(|e| {
+                    std::io::Error::new(std::io::ErrorKind::PermissionDenied, e.to_string())
+                })
+            },
         )
         .await
-        .map_err(error)?;
+        .map_err(|e| match e {
+            crate::transfer::StreamError::Io(ref io)
+                if io.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                ManageError::Rejected("permission_denied")
+            }
+            e => ManageError::Transport(error(e)),
+        })?;
         if self.recv.read(&mut [0]).await.map_err(error)?.is_some() {
-            return Err(error("trailing patch data"));
+            return Err(error("trailing patch data").into());
         }
-        authorize()?;
-        let patch = sink.into_patch().await.map_err(error)?;
+        authorize().map_err(|_| ManageError::Rejected("permission_denied"))?;
+        let patch = sink.into_patch().await.map_err(|e| {
+            let code = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<crate::manage_patch::PatchError>())
+                .map_or("unavailable", |e| e.code());
+            ManageError::Rejected(code)
+        })?;
         patch
             .verify(
                 &self.peer.to_string(),
                 self.request["target"].as_str().unwrap(),
             )
-            .map_err(error)?;
-        authorize()?;
+            .map_err(|e| ManageError::Rejected(e.code()))?;
+        authorize().map_err(|_| ManageError::Rejected("permission_denied"))?;
         *self.input_finished = true;
         Ok(patch)
     }
@@ -560,18 +589,30 @@ impl Session {
                     .read_exact(&mut buffer[..count])
                     .await
                     .map_err(error)?;
-                write_frame(
+                if let Err(cause) = write_frame(
                     &mut streams.send,
                     &state.chunk(&buffer[..count]).map_err(error)?,
                 )
                 .await
-                .map_err(error)?;
+                {
+                    return self
+                        .upload_rejection(&mut streams, &request, error(cause))
+                        .await;
+                }
                 remaining -= count as u64;
             }
-            write_frame(&mut streams.send, &state.finish().map_err(error)?)
-                .await
-                .map_err(error)?;
-            streams.send.finish().map_err(error)?;
+            if let Err(cause) =
+                write_frame(&mut streams.send, &state.finish().map_err(error)?).await
+            {
+                return self
+                    .upload_rejection(&mut streams, &request, error(cause))
+                    .await;
+            }
+            if let Err(cause) = streams.send.finish() {
+                return self
+                    .upload_rejection(&mut streams, &request, error(cause))
+                    .await;
+            }
             let reply = read_frame(&mut streams.recv).await.map_err(error)?;
             self.check_reply(&request, &reply)?;
             if streams.recv.read(&mut [0]).await.map_err(error)?.is_some() {
@@ -582,6 +623,29 @@ impl Session {
         })
         .await
         .map_err(error)?
+    }
+
+    // STOP_SENDING on an upload may race its typed rejection in the other
+    // direction. Preserve that terminal failure, under the original deadline,
+    // rather than throwing it away because a chunk write noticed STOP first.
+    async fn upload_rejection(
+        &self,
+        streams: &mut StreamGuard,
+        request: &Value,
+        cause: TransportError,
+    ) -> Result<Value, TransportError> {
+        let Ok(reply) = read_frame(&mut streams.recv).await else {
+            return Err(cause);
+        };
+        if reply["type"] != "error" || self.check_reply(request, &reply).is_err() {
+            return Err(cause);
+        }
+        if !matches!(streams.recv.read(&mut [0]).await, Ok(None)) {
+            return Err(cause);
+        }
+        let _ = streams.send.reset(1u32.into());
+        streams.completed = true;
+        Ok(reply)
     }
 
     /// Fetch a signed snapshot. No credit or raw storage is created until current
@@ -870,7 +934,7 @@ impl Session {
                 {
                     failure(&request, "unsupported_version")
                 } else if streaming {
-                    handler
+                    match handler
                         .handle_manage(
                             RequestContext {
                                 peer: self.peer(),
@@ -887,7 +951,12 @@ impl Session {
                                 started: false,
                             },
                         )
-                        .await?
+                        .await
+                    {
+                        Ok(reply) => reply,
+                        Err(ManageError::Rejected(code)) => failure(&request, code),
+                        Err(ManageError::Transport(error)) => return Err(error),
+                    }
                 } else {
                     handler
                         .handle(

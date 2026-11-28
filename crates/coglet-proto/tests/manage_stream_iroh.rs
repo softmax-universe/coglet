@@ -7,7 +7,8 @@ use coglet_proto::{
     },
     manage_patch::{Patch, code_tree_hash},
     transport::{
-        ALPN, ManageStream, OperationHandler, RequestContext, Role, Session, TransportError,
+        ALPN, ManageError, ManageStream, OperationHandler, RequestContext, Role, Session,
+        TransportError,
     },
     wire,
 };
@@ -39,7 +40,7 @@ impl OperationHandler for Receiver {
         ctx: RequestContext,
         req: Value,
         mut stream: ManageStream<'a>,
-    ) -> Pin<Box<dyn Future<Output = Result<Value, TransportError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Value, ManageError>> + Send + 'a>> {
         Box::pin(async move {
             let op =
                 PatchOperation::new(ctx.peer, &req).map_err(|e| TransportError(e.to_string()))?;
@@ -188,11 +189,12 @@ async fn manage_patch_session_stages_signed_bytes_and_retries_original_receipt()
     let mut forgery = request.clone();
     forgery["correlation_id"] = json!("04".repeat(16));
     forgery["params"] = json!({"size":forged.len(),"sha256":hex::encode(Sha256::digest(&forged))});
-    assert!(
+    assert_eq!(
         hub_session
             .patch(forgery.clone(), &mut forged.as_slice())
             .await
-            .is_err()
+            .unwrap()["error"]["code"],
+        "unauthenticated"
     );
     assert!(
         store
@@ -276,11 +278,12 @@ async fn manage_patch_session_stages_signed_bytes_and_retries_original_receipt()
         peer: hub.id(),
         revoked: false,
     };
-    assert!(
+    assert_eq!(
         hub_session
             .patch(revoked_request.clone(), &mut revoking)
             .await
-            .is_err()
+            .unwrap()["error"]["code"],
+        "permission_denied"
     );
     assert!(
         revoking.revoked,

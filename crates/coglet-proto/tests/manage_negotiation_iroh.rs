@@ -66,8 +66,10 @@ struct Pair {
     device: Endpoint,
     raw: Connection,
     client: Session,
+    router: Session,
     handler: Arc<Handler>,
     serving: tokio::task::JoinHandle<Result<(), coglet_proto::transport::TransportError>>,
+    serving_device: tokio::task::JoinHandle<Result<(), coglet_proto::transport::TransportError>>,
 }
 impl Pair {
     async fn new() -> Self {
@@ -95,14 +97,17 @@ impl Pair {
             enrollment_calls: AtomicUsize::new(0),
             other_calls: AtomicUsize::new(0),
         });
-        let serving = tokio::spawn(server.serve(handler.clone()));
+        let serving = tokio::spawn(server.clone().serve(handler.clone()));
+        let serving_device = tokio::spawn(client.clone().serve(handler.clone()));
         Self {
             hub,
             device,
             raw,
             client,
+            router: server,
             handler,
             serving,
+            serving_device,
         }
     }
     async fn raw_request(&self, request: Value) -> Value {
@@ -116,7 +121,9 @@ impl Pair {
     }
     async fn close(self) {
         self.serving.abort();
+        self.serving_device.abort();
         let _ = self.serving.await;
+        let _ = self.serving_device.await;
         self.device.close().await;
         self.hub.close().await;
     }
@@ -188,5 +195,16 @@ async fn greatest_supported_selection_allows_typed_device_presence_on_21() {
         4
     );
     assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 1);
+    let forwarded = json!({"correlation_id":"13".repeat(16),"method":"presence.request","target":null,"context":{"actor":format!("hub:{}",pair.hub.id())},"params":{"cogent":format!("hub:{}",pair.hub.id()),"coglet":format!("coglet:{}","11".repeat(32)),"urgency":"low","reason":"forwarded request"},"timeout_ms":5000});
+    assert_eq!(
+        pair.router.request(forwarded).await.unwrap()["result"],
+        json!({})
+    );
+    let alias = json!({"correlation_id":"14".repeat(16),"method":"debug.read","target":format!("coglet:{}","11".repeat(32)),"context":{"actor":format!("hub:{}",pair.hub.id())},"params":{"path":"/logs/stdout","offset":0,"limit":64},"timeout_ms":5000});
+    assert_eq!(
+        pair.router.request(alias).await.unwrap()["result"]["text"],
+        "canonical manage"
+    );
+    assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 3);
     pair.close().await;
 }
