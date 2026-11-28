@@ -2396,25 +2396,20 @@ async fn original_push_daemon_crash(installed_target: bool) {
         assert_eq!(error_code(&denied), "not_found", "{denied}");
         assert_eq!(error_of(&denied), error_of(&unknown));
         if installed_target {
-<<<<<<< HEAD
-            let before = quiescent_snapshot.expect("installed retry requires exact ready bytes");
-            assert_eq!(
-                wal_code_fence_released(&before),
-                Ok(true),
-                "before-snapshot must be a quiescent WAL"
-            );
-=======
             let wal = root
                 .join("wal")
                 .join(coglet_runtime::digest(env.coglet.as_bytes()))
                 .join("state.wal");
-            // The SQL terminal receipt precedes recovery's durable fence clear.
-            // Wait for that real transition before asserting a retry adds nothing.
-            // The returned baseline is exactly the validated complete capture.
+            // Preserve main's independently validated complete WAL baseline and
+            // the foundation's earlier quiescent-capture witness.
             let before = wal_snapshot::wait_unfenced_wal(&wal, Duration::from_secs(15))
                 .await
                 .expect("installed recovery fence clear before retry baseline");
->>>>>>> origin/main
+            assert_eq!(
+                before,
+                quiescent_snapshot.expect("installed retry requires exact ready bytes")
+            );
+            assert_eq!(wal_code_fence_released(&before), Ok(true));
             let retry = env.request_with(
                 "hub.git.push",
                 push_id.clone(),

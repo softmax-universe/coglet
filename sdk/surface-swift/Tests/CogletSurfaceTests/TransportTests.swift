@@ -181,14 +181,14 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(nativeRecv(link, nil, 0, &size), 1)
         XCTAssertEqual(size, 0)
     }
-    func testEmbeddedQueryRefusalRetainsStatusAndCountWithoutRetry() throws {
+    func testEmbeddedQueryRefusalPreservesStableDiagnosticAndClosesWithoutRetry() throws {
         let state = NativeProbe()
         state.refusal = -2
         Thread.current.threadDictionary["coglet-abi-test"] = state
         defer { Thread.current.threadDictionary.removeObject(forKey: "coglet-abi-test") }
         let transport = try EmbeddedSurfaceTransport(abi: .init(open: nativeOpen, send: nativeSend, recv: nativeRecv, close: nativeClose))
         XCTAssertThrowsError(try transport.receive()) { error in
-            XCTAssertEqual(error as? SurfaceFailure, .protocolViolation("invalid ABI size query: status=-2 count=0 (before close)"))
+            XCTAssertEqual(error as? SurfaceFailure, .protocolViolation("invalid ABI size query"))
         }
         XCTAssertEqual(state.queries, 1)
         XCTAssertTrue(state.closed)

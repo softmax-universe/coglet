@@ -67,13 +67,39 @@ Python SIGTERM finally closes owned peer; Swift bounded terminate/kill/wait plus
 step-index/kind/status/count/hash and closed ledger checks retain actual artifacts.
 Shared workflow seam coordinated with merged171 owner; hotspot softmax-mac.yml.
 
+## Integrated-head CI repairs (after 222cf42e)
+
+- Published222cf42e has real hosted failures, not current acceptance: Swift
+  run46162607305, WAMR46162607376, Rust46162607378, SoftmaxMac46162607380.
+  Native app/UI and Release did not run because the common mock step failed.
+- Sync set_focus and native radio callbacks shared no passive-poll transition
+  memory. New two-test regression reproduced6FAIL; one shared focus publisher
+  now deduplicates all three paths. Linux product93PASS. Native radio assertions
+  strengthened; native execution remains pending.
+- Restore stable ABI query/exact-read error strings (native oracle and sanitized
+  Face diagnostics depend on these); preserve exact-query/no-retry/close tests.
+  Burst mailbox fixtures now use real valid health traffic, not repeated
+  hello_reply renegotiations; negotiation refusal remains strict.
+  Swift SDK77PASS, full portable Face86PASS (worker22PASS).
+- Rustpeer required fmt failure repaired with formatter only; peer24PASS.
+- Main ac269d64 introduced actual lifecycle test conflict. Both WAL helper
+  imports and baseline assertions preserved. First compile found a second
+  unresolved block (not published); repaired and Linux lifecycle target compiles.
+- macOS common fixture failed Python SDK WAL open: DB flock conflicts with
+  SQLite's own locks on Darwin. Private never-unlinked sidecar lease avoids DB
+  inode locking there, retaining Linux DB flock for old-client compatibility.
+  Exact private/owned/regular/unaliased lease validation, concurrent-owner,
+  reopen/identity and symlink/hardlink refusal tests added. Linux common15PASS;
+  Python SDK81PASS +1296subtests. Native Darwin proof and independent review
+  remain mandatory; portable branch simulation is NOT Darwin qualification.
+
 ## Next executable work
 
-1. Publish idle-pagination + exact Quit-title repairs after passing tests/review;
-   scope-integrate preserved foundation into existing PR180 (fast-forward only).
-2. Qualify that changed combined head once via requiredPR CI, including new common
-   native test, corrected Quit and Release audit. Inspect actual first failure,
-   no blind same-head rerun, no cancellation/duplicate native dispatch.
+1. Review and publish current repaired combined source to BOTH existing refs;
+   no catalog regeneration or ancestry rewrite. Keep PR180 DRAFT.
+2. Qualify the changed combined head via its required PR CI, including common
+   native test, Quit AX and Release audit. Inspect actual failures; no blind
+   same-head rerun, cancellation or duplicate native dispatch.
 3. Full independent exact-final-head review, every review answered, exact required
    CIgreen, actual mergequeue, verify mergeSHA/mainancestry and attach proof.
 
