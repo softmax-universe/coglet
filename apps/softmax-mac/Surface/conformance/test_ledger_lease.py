@@ -78,6 +78,16 @@ else:
             Ledger(self.path, 'lease-identity', False)
         self.assertEqual(target.read_bytes(), b'unchanged')
 
+    def test_refuses_hardlinked_database_even_under_another_lease_name(self):
+        with patch('coglet_surface.ledger.sys.platform', 'darwin'):
+            first = Ledger(self.path, 'lease-identity', True)
+            self.addCleanup(first.close)
+            alias = Path(self.tmp.name) / 'alias.sqlite3'
+            os.link(self.path, alias)
+            with self.assertRaisesRegex(ProtocolError, 'unaliased'):
+                Ledger(alias, 'lease-identity', False)
+            self.assertEqual(first.db.execute('PRAGMA integrity_check').fetchone(), ('ok',))
+
     def test_refuses_nonprivate_lease(self):
         first = Ledger(self.path, 'lease-identity', True)
         first.close()

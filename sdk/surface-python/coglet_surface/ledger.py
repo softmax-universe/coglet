@@ -19,8 +19,9 @@ class Ledger:
                 flags |= os.O_CREAT | os.O_EXCL
             self.fd = os.open(path, flags, 0o600)
             info = os.fstat(self.fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
-                raise ProtocolError('ledger must be an owned private regular file')
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise ProtocolError('ledger must be an owned private unaliased regular file')
             # Darwin's flock and SQLite's database locks conflict, even in one
             # process. Lease a separate private inode; never unlink it on close
             # (unlink would let a successor lease a different inode concurrently).
