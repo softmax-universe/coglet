@@ -281,15 +281,31 @@ async fn signed_patch_post_fin_handler_holds_shared_slots_and_deadline_releases_
         // Observe the receiver's own cancellation, not just client timeout.
         f.receiver.finished.acquire().await.unwrap().forget();
         f.empty();
-        f.receiver.hold.store(false, Ordering::SeqCst);
-        assert_eq!(
-            f.session
-                .patch(f.request.clone(), &mut f.bytes.as_slice())
-                .await
-                .unwrap()["error"]["code"],
-            "unavailable",
-            "deadline releases permit"
-        );
+        // One replacement would miss a leaked permit: the shared budget is two.
+        // Require BOTH replacements to reach the held post-FIN boundary together.
+        let mut replacements = Vec::new();
+        for index in 7..9 {
+            let session = f.session.clone();
+            let bytes = f.bytes.clone();
+            let mut req = f.request.clone();
+            req["correlation_id"] = json!(format!("{index:032x}"));
+            replacements.push(tokio::spawn(async move {
+                session.patch(req, &mut bytes.as_slice()).await
+            }));
+        }
+        tokio::time::timeout(Duration::from_secs(5), f.receiver.entered.acquire_many(2))
+            .await
+            .expect("deadline must release BOTH client and receiver slots")
+            .unwrap()
+            .forget();
+        f.receiver.release.add_permits(2);
+        for replacement in replacements {
+            assert_eq!(
+                replacement.await.unwrap().unwrap()["error"]["code"],
+                "unavailable"
+            );
+        }
+        f.empty();
         f.close().await;
     })
     .await
