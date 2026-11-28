@@ -31,6 +31,13 @@ class MacPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(needs_mac([path]))
 
+    def test_common_wire_dependencies_select_mac_without_broad_mock_prefix(self):
+        self.assertTrue(needs_mac(['sdk/surface-python/coglet_surface/surface.py']))
+        self.assertTrue(needs_mac(['crates/coglet-mock/examples/app_surface_peer.rs']))
+        self.assertFalse(needs_mac(['sdk/surface-python-fake/x.py',
+                                    'crates/coglet-mock/examples/other.rs',
+                                    'crates/coglet-mock/examples/app_surface_peer.rs.bak']))
+
     def test_empty_docs_and_prefix_lookalikes_skip(self):
         self.assertFalse(needs_mac([]))
         self.assertFalse(needs_mac(['docs/design.md', 'apps/softmax-mac-fake/x',

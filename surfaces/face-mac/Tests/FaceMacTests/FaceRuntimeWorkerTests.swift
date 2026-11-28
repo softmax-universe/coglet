@@ -230,8 +230,9 @@ final class FaceRuntimeWorkerTests: XCTestCase {
         let f = WorkerFixture(), first = WorkerSendStep(), second = WorkerSendStep()
         f.blocked = false; f.sendSteps = [first, second]
         let frames = try (0..<49).map { index in
-            try SurfaceWire.encode(.message("hello_reply", .record([
-                ("selection", .record([("version", .text("0.1"))])),
+            // A burst is repeated traffic, not repeated version negotiation.
+            try SurfaceWire.encode(.message("health", .record([
+                ("state", .text("ready")), ("clock", .unsigned(0)), ("pending", .unsigned(0)),
                 ("correlation_id", .text(String(format: "%032x", index)))])), from: .runtime)
         }
         let events = try [workerEvent(0), workerEvent(1)]
@@ -288,8 +289,9 @@ final class FaceRuntimeWorkerTests: XCTestCase {
         let f = WorkerFixture(), first = WorkerSendStep(1), retry = WorkerSendStep()
         f.blocked = false
         let frames = try (0..<129).map { index in
-            try SurfaceWire.encode(.message("hello_reply", .record([
-                ("selection", .record([("version", .text("0.1"))])),
+            // A burst is repeated traffic, not repeated version negotiation.
+            try SurfaceWire.encode(.message("health", .record([
+                ("state", .text("ready")), ("clock", .unsigned(0)), ("pending", .unsigned(0)),
                 ("correlation_id", .text(String(format: "%032x", index)))])), from: .runtime)
         }
         f.inbound = frames
@@ -560,8 +562,9 @@ final class FaceRuntimeWorkerTests: XCTestCase {
     func testInboundSaturationBackpressuresWithoutDroppingFrames() async throws {
         let f = WorkerFixture()
         let frames = try (0..<129).map { index in
-            try SurfaceWire.encode(.message("hello_reply", .record([
-                ("selection", .record([("version", .text("0.1"))])),
+            // A burst is repeated traffic, not repeated version negotiation.
+            try SurfaceWire.encode(.message("health", .record([
+                ("state", .text("ready")), ("clock", .unsigned(0)), ("pending", .unsigned(0)),
                 ("correlation_id", .text(String(format: "%032x", index)))])), from: .runtime)
         }
         f.inbound = frames

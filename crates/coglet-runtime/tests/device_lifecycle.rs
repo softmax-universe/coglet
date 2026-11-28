@@ -15,8 +15,11 @@
 
 #[path = "support/device_receiver.rs"]
 mod receiver_tests;
+#[path = "support/wal_readiness.rs"]
+mod wal_readiness;
 #[path = "support/wal_snapshot.rs"]
 mod wal_snapshot;
+use wal_readiness::{wait_wal_code_fence_released, wal_code_fence_released};
 
 use coglet_mock::hub::MockHub;
 use coglet_proto::{
@@ -2342,15 +2345,28 @@ async fn original_push_daemon_crash(installed_target: bool) {
             restarted = ChildGuard::spawn(&config_path, &mirror_log);
             env.session = child_session(&env.hub, device, &mut restarted, &mirror_log).await;
         }
-        let terminal = tokio::time::timeout(Duration::from_secs(15), async {
-            loop {
+        let wal = root
+            .join("wal")
+            .join(coglet_runtime::digest(env.coglet.as_bytes()))
+            .join("state.wal");
+        // One shared 15s deadline covers receipt readiness and WAL quiescence.
+        let (terminal, quiescent_snapshot) = tokio::time::timeout(Duration::from_secs(15), async {
+            let terminal = loop {
                 let receipt = result_of(&receipt_of(&mut env, &push_id).await);
                 if receipt["state"] == "applied" {
                     break receipt;
                 }
                 assert_eq!(receipt["state"], "queued");
                 tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            };
+            let snapshot = if installed_target {
+                // The terminal receipt can precede the final code_pending
+                // true->false WAL frame; retain the exact predicate-checked bytes.
+                Some(wait_wal_code_fence_released(&wal).await)
+            } else {
+                None
+            };
+            (terminal, snapshot)
         })
         .await
         .unwrap();
@@ -2384,12 +2400,16 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 .join("wal")
                 .join(coglet_runtime::digest(env.coglet.as_bytes()))
                 .join("state.wal");
-            // The SQL terminal receipt precedes recovery's durable fence clear.
-            // Wait for that real transition before asserting a retry adds nothing.
-            // The returned baseline is exactly the validated complete capture.
+            // Preserve main's independently validated complete WAL baseline and
+            // the foundation's earlier quiescent-capture witness.
             let before = wal_snapshot::wait_unfenced_wal(&wal, Duration::from_secs(15))
                 .await
                 .expect("installed recovery fence clear before retry baseline");
+            assert_eq!(
+                before,
+                quiescent_snapshot.expect("installed retry requires exact ready bytes")
+            );
+            assert_eq!(wal_code_fence_released(&before), Ok(true));
             let retry = env.request_with(
                 "hub.git.push",
                 push_id.clone(),
@@ -2412,6 +2432,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
             restarted.kill_and_wait();
             let saved = coglet_runtime::DurableStore::open(&wal).unwrap();
             let state = saved.state().unwrap();
+            assert_eq!(state["managed"]["code_pending"], json!(false));
             assert_eq!(
                 state["completed_segments"]
                     .as_array()
