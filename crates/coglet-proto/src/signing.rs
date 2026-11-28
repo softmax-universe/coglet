@@ -32,7 +32,19 @@ pub fn verify(
         "hub-signed-ref"
     };
     let value = crate::wire::profile(signed).map_err(|_| InvalidSignature)?;
-    coglet_types::validate(rule, &value).map_err(|_| InvalidSignature)?;
+    if purpose == "delegation"
+        && signed["statement"]["methods"]
+            .as_array()
+            .is_some_and(|methods| {
+                methods
+                    .iter()
+                    .any(|m| m.as_str().is_some_and(|s| s.starts_with("manage.")))
+            })
+    {
+        coglet_router_types::validate(rule, &value).map_err(|_| InvalidSignature)?;
+    } else {
+        coglet_types::validate(rule, &value).map_err(|_| InvalidSignature)?;
+    }
     if signed["signer"] != expected_signer {
         return Err(InvalidSignature);
     }

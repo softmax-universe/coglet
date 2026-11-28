@@ -157,7 +157,7 @@ impl Authority {
         }
         if let Some(id) = operation_id {
             let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
+                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3 UNION ALL SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
                 params![hub.to_string(), id, coglet], |r| r.get(0),
             ).map_err(|_| "authority storage unavailable")?;
             if collision {
@@ -193,7 +193,7 @@ impl Authority {
             }
             obligation_expiry = ge.min(se);
             let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
+                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3 UNION ALL SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
                 params![hub.to_string(), id, coglet], |r| r.get(0),
             ).map_err(|_| "authority storage unavailable")?;
             if collision {

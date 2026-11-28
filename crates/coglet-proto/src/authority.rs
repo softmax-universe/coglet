@@ -35,6 +35,9 @@ type Result<T> = std::result::Result<T, AuthorityError>;
 pub mod accepted_refs;
 mod delegation;
 mod operator;
+pub mod patches;
+#[cfg(test)]
+mod patches_tests;
 mod runtime_boundary;
 pub use operator::{LocalConfiguration, LocalInvite};
 
@@ -95,7 +98,15 @@ fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }
 fn valid(rule: &str, value: &serde_json::Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+    crate::wire::profile(value).is_ok_and(|v| {
+        // Transitional in-process authority for converted manage consumers only.
+        // This does not alter Session negotiation or add old methods to router/2.
+        if rule == "hub-method" && value.as_str().is_some_and(|s| s.starts_with("manage.")) {
+            coglet_router_types::validate(rule, &v).is_ok()
+        } else {
+            coglet_types::validate(rule, &v).is_ok()
+        }
+    })
 }
 impl Authority {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
@@ -109,6 +120,7 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_scopes(peer TEXT NOT NULL, actor TEXT NOT NULL, ticket TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,actor,ticket,method,target));
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
+        db.execute_batch(patches::SCHEMA)?;
         Ok(Self(Arc::new(Mutex::new(State {
             db,
             window: None,

@@ -448,6 +448,15 @@ impl AcceptedRefStore {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = authorize(&tx, metadata, kind, context, &trusted_clock)?;
+        if let Some(op) = operation {
+            let collision: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
+                params![op.peer.to_string(), op.id, op.target], |r| r.get(0),
+            )?;
+            if collision {
+                return Err(StoreError::Conflict);
+            }
+        }
         guard()?;
         if let Some((audit_id, receipt)) = operation
             .map(|op| lookup_operation(&tx, op))
