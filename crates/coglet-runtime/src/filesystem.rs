@@ -207,6 +207,10 @@ impl Snapshot {
     pub fn files(&self) -> &BTreeMap<String, String> {
         &self.0
     }
+    /// Byte length of an existing file (0 when absent).
+    pub(crate) fn file_len(&self, path: &str) -> u64 {
+        self.0.get(path).map_or(0, |hex| hex.len() as u64 / 2)
+    }
     pub(crate) fn append_host_log(&mut self, line: &[u8]) {
         self.1.take();
         #[cfg(feature = "native-engine")]

@@ -24,6 +24,8 @@ mod filesystem;
 mod heard;
 mod host;
 mod journal;
+mod log_stream;
+pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
 mod output_lease;
 mod phase_evidence;
 #[cfg(feature = "device")]

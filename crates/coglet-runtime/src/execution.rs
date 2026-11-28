@@ -27,6 +27,10 @@ type StagedBoundaryInputs = (
 mod clock;
 
 #[cfg(test)]
+#[path = "log_stream_tests.rs"]
+mod log_stream_tests;
+
+#[cfg(test)]
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(feature = "native-engine")]
@@ -135,7 +139,9 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
             None,
         )?;
         self.entered = Some(inputs.clone());
-        self.engine.execute(inputs, host)
+        let mut report = self.engine.execute(inputs, host)?;
+        log_capacity_gate(self.store, host, &mut report);
+        Ok(report)
     }
     fn database_observation(&mut self, committed: bool) -> Result<Option<DatabaseObservation>> {
         self.engine.database_observation(committed)
@@ -145,6 +151,22 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
 pub struct EngineReport {
     pub usage: Value,
     pub failure: Option<Value>,
+}
+
+/// Fail closed BEFORE commit when the retained log stream cannot accept this
+/// attempt's appends: the attempt becomes an ordinary recorded abort (output
+/// equals input, no log entries visible) instead of an ambiguous WAL failure.
+pub(crate) fn log_capacity_gate(
+    store: &DurableStore,
+    host: &mut StepHost,
+    report: &mut EngineReport,
+) {
+    if report.failure.is_none() && store.log_headroom_check(&host.log_stream).is_err() {
+        host.log_stream.clear();
+        report.failure = Some(json!({"kind":"host_bytes","error":{
+            "code":"resource_exhausted","message":"log stream capacity exhausted",
+            "retryable":false}}));
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -220,6 +242,26 @@ impl RuntimeService {
 
     pub(crate) fn phase_sink(&self) -> Option<crate::phase_evidence::Sink> {
         self.store.phase_sink()
+    }
+
+    /// Next logical `/logs` stream byte offset (committed highwater). Offsets
+    /// are per coglet, durable, and never reassigned across restart.
+    pub fn log_highwater(&self) -> u64 {
+        self.store.log_highwater()
+    }
+    /// Every `/logs` path represented anywhere in the retained stream. A tail
+    /// grant must cover all of these or refuse the whole tail.
+    pub fn log_paths(&self) -> std::collections::BTreeSet<String> {
+        self.store.log_paths().clone()
+    }
+    /// Committed stream bytes `[from_offset, min(from_offset+max_len, highwater))`.
+    /// `from_offset` above highwater is `invalid_argument`; equal returns empty.
+    /// The offset arithmetic is overflow-checked; no uncommitted byte is visible.
+    pub fn read_log(&self, from_offset: u64, max_len: usize) -> Result<Vec<u8>> {
+        from_offset
+            .checked_add(max_len as u64)
+            .ok_or("invalid_argument: log offset overflow")?;
+        Ok(self.store.log_read(from_offset, max_len)?.to_vec())
     }
     pub(crate) fn enable_phase_sink(&mut self) {
         self.store.enable_phase_sink();
@@ -745,12 +787,22 @@ impl RuntimeService {
         }
         let result = result?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
+        self.stage_step_logs(&mut next.runtime, &result);
         self.store.commit(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
             Some(&result["journal"]),
         )?;
         self.state = next;
         Ok(Some(result))
+    }
+
+    /// Hand the committed step's ordered appends to the WAL; they ride in the
+    /// very next record commit (the step's own frame) or are dropped.
+    pub(crate) fn stage_step_logs(&mut self, runtime: &mut Runtime, result: &Value) {
+        let logs = std::mem::take(&mut runtime.step_logs);
+        if let Some(hash) = result["record_hash"].as_str() {
+            self.store.stage_logs(hash, logs);
+        }
     }
 
     /// Atomically retain timer wake and shared source sequence before execution.
@@ -958,6 +1010,10 @@ pub struct Runtime {
     next_source_seq: u64,
     sealed: bool,
     trace_id: Option<Value>,
+    /// Ordered `/logs` appends of the most recent committed step; handed to the
+    /// WAL with that step's record. Never serialized into state frames.
+    #[serde(skip)]
+    pub(crate) step_logs: Vec<crate::LogAppend>,
 }
 impl Runtime {
     pub fn from_fixture(setup: &Value) -> Result<Self> {
@@ -1099,6 +1155,7 @@ impl Runtime {
             next_source_seq: 0,
             sealed: false,
             trace_id: None,
+            step_logs: Vec::new(),
         };
         if let Some(revision) = db_revision {
             runtime.initial_setup["initial_db_revision"] = json!(revision);
@@ -1114,6 +1171,7 @@ impl Runtime {
     /// Compute an attempted step. No dispatch occurs here. Integration with the
     /// durable store must commit returned state + record before external effects.
     pub fn step(&mut self, inputs: &Value, engine: &mut impl Engine) -> Result<Value> {
+        self.step_logs.clear();
         if legacy_version(&self.manifest["version"]) && !hash_upgrade::historical() {
             return Err("historical runtime requires hash upgrade before guest execution".into());
         }
@@ -1392,6 +1450,7 @@ impl Runtime {
         self.files = output;
         self.inbox_wakes = inbox_wakes;
         if committed {
+            self.step_logs = std::mem::take(&mut host.log_stream);
             self.ledger = host.ledger;
             for request in host.llm_requests {
                 pending_llm.insert(request["id"].as_str().unwrap().into(), request);

@@ -39,6 +39,8 @@ pub(super) struct Wasi {
     overlay: Transaction,
     fds: BTreeMap<u32, Fd>,
     next_fd: u32,
+    /// Successful `/logs` appends since the last drain, in invocation order.
+    appends: Vec<crate::LogAppend>,
 }
 
 impl Wasi {
@@ -55,7 +57,15 @@ impl Wasi {
                 (5, Fd::Preopen("/logs")),
             ]),
             next_fd: 6,
+            appends: Vec::new(),
         })
+    }
+
+    /// Take appends recorded by calls since the previous drain. The caller
+    /// drains after EVERY guest call (even an errno return: earlier iovecs of
+    /// that call stay in the overlay) so host-import ordering is preserved.
+    pub(super) fn take_appends(&mut self) -> Vec<crate::LogAppend> {
+        std::mem::take(&mut self.appends)
     }
 
     pub(super) fn commit(self, files: &mut Snapshot) -> crate::Result<()> {
@@ -359,6 +369,13 @@ impl Wasi {
                 };
                 if let Err(errno) = fs_errno(result) {
                     return Ok(Err(errno));
+                }
+                if path.starts_with("/logs/") && !bytes.is_empty() {
+                    self.appends.push(crate::LogAppend {
+                        path: path.clone(),
+                        file_offset: current as u64,
+                        bytes: bytes.clone(),
+                    });
                 }
                 cursor = cursor.saturating_add(bytes.len());
                 total = total.checked_add(len).ok_or(Error::InvalidArgument)?;

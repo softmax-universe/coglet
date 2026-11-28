@@ -46,6 +46,7 @@ pub struct DurableStore {
     db_artifacts_hashes: Vec<Option<String>>,
     previous: Value,
     poisoned: bool,
+    logs: crate::log_stream::LogStream,
 }
 
 /// The exclusively locked WAL file. The lock is released explicitly on drop
@@ -103,6 +104,7 @@ impl DurableStore {
         let mut db_artifacts_hashes = Vec::new();
         let mut previous = Value::Null;
         let mut complete = 0;
+        let mut logs = crate::log_stream::LogStream::new();
         loop {
             let mut header = [0u8; 4];
             // read_exact doesn't distinguish clean EOF from partial header; both
@@ -154,6 +156,13 @@ impl DurableStore {
             if db_artifacts_hash.is_some() && db_record.is_none() {
                 return Err("WAL artifacts receipt without database record".into());
             }
+            let log_delta = match entries.iter().position(|(k, _)| is_text(k, "log_stream")) {
+                Some(i) => match entries.remove(i).1 {
+                    V::Text(text) => Some(text),
+                    _ => return Err("WAL log stream delta is not text".into()),
+                },
+                None => None,
+            };
             let mut transaction: Value = V::Map(entries.clone())
                 .deserialized()
                 .map_err(|e| e.to_string())?;
@@ -164,12 +173,17 @@ impl DurableStore {
                 return Err("unexpected WAL fields".into());
             }
             let hash = object.remove("hash").ok_or("missing WAL checksum")?;
-            let expected = if let Some(hex_text) = &db_record {
+            let expected = if db_record.is_some() || log_delta.is_some() {
                 let mut unhashed = entries;
                 unhashed.retain(|(k, _)| !is_text(k, "hash"));
-                unhashed.push((V::Text("db_record".into()), V::Text(hex_text.clone())));
+                if let Some(hex_text) = &db_record {
+                    unhashed.push((V::Text("db_record".into()), V::Text(hex_text.clone())));
+                }
                 if let Some(hash) = &db_artifacts_hash {
                     unhashed.push((V::Text("db_artifacts_hash".into()), V::Text(hash.clone())));
+                }
+                if let Some(text) = &log_delta {
+                    unhashed.push((V::Text("log_stream".into()), V::Text(text.clone())));
                 }
                 digest(&coglet_types::encode_profile(&V::Map(unhashed))?)
             } else {
@@ -179,6 +193,26 @@ impl DurableStore {
                 return Err("WAL checksum/chain mismatch".into());
             }
             let record = transaction.get("journal").ok_or("missing WAL journal")?;
+            if log_delta.is_some() && record.is_null() && db_record.is_none() {
+                return Err("WAL log stream delta without a journal record".into());
+            }
+            let log_entries = match &log_delta {
+                Some(text) => crate::log_stream::parse(text.as_bytes())?,
+                None => Vec::new(),
+            };
+            // Legacy frames carry no delta: adopt their /logs lengths without
+            // inventing history. Frames that carry one must explain growth.
+            let lengths = logs.verify(
+                state.is_none(),
+                transaction.get("state").ok_or("missing WAL state")?,
+                &log_entries,
+                log_delta.is_some(),
+            )?;
+            logs.adopt(
+                log_delta.as_deref().unwrap_or("").as_bytes(),
+                &log_entries,
+                lengths,
+            );
             if let Some(hex_text) = db_record {
                 let bytes = hex::decode(&hex_text).map_err(|e| e.to_string())?;
                 if hex::encode(&bytes) != hex_text {
@@ -220,6 +254,7 @@ impl DurableStore {
             db_artifacts_hashes,
             previous,
             poisoned: false,
+            logs,
             phase: None,
             #[cfg(test)]
             before_commit: None,
@@ -237,7 +272,30 @@ impl DurableStore {
             validate_record(record, crate::ContractProfile::from_setup(state)?)?;
         }
         mark(&self.phase, Phase::EncodeEnter);
+        let record_hash = record.and_then(|r| r["record_hash"].as_str().map(str::to_owned));
+        let (delta, entries, lengths) = self.prepare_logs(state, record_hash.as_deref())?;
         let encoded = (|| -> Result<_> {
+            if !delta.is_empty() {
+                // Same atomic frame, extra field covered by the checksum.
+                let mut map = vec![
+                    (V::Text("state".into()), profile_value(state, 0)?),
+                    (
+                        V::Text("journal".into()),
+                        profile_value(record.unwrap_or(&Value::Null), 0)?,
+                    ),
+                    (
+                        V::Text("previous".into()),
+                        profile_value(&self.previous, 0)?,
+                    ),
+                    (
+                        V::Text("log_stream".into()),
+                        V::Text(String::from_utf8(delta.clone()).map_err(|e| e.to_string())?),
+                    ),
+                ];
+                let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
+                map.push((V::Text("hash".into()), V::Text(hash.clone())));
+                return Ok((coglet_types::encode_profile(&V::Map(map))?, hash));
+            }
             let mut transaction =
                 json!({"state":state, "journal":record, "previous":self.previous});
             let hash = digest(&cbor(&transaction)?);
@@ -248,6 +306,7 @@ impl DurableStore {
         let (raw, hash) =
             crate::phase_evidence::returned(&self.phase, Phase::EncodeReturn, encoded)?;
         self.append(&raw, hash, state)?;
+        self.logs.adopt(&delta, &entries, lengths);
         if let Some(record) = record {
             self.journal.push(record.clone());
             self.raw.push(None);
@@ -285,6 +344,8 @@ impl DurableStore {
         if artifacts_hash.is_some() && projection["status"] != "committed" {
             return Err("artifacts receipt requires committed record".into());
         }
+        let (delta, entries, lengths) =
+            self.prepare_logs(state, projection["record_hash"].as_str())?;
         let mut map = vec![
             (V::Text("state".into()), profile_value(state, 0)?),
             (V::Text("journal".into()), V::Null),
@@ -297,14 +358,71 @@ impl DurableStore {
         if let Some(hash) = &artifacts_hash {
             map.push((V::Text("db_artifacts_hash".into()), V::Text(hash.clone())));
         }
+        if !delta.is_empty() {
+            map.push((
+                V::Text("log_stream".into()),
+                V::Text(String::from_utf8(delta.clone()).map_err(|e| e.to_string())?),
+            ));
+        }
         let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
         map.push((V::Text("hash".into()), V::Text(hash.clone())));
         let raw = coglet_types::encode_profile(&V::Map(map))?;
         self.append(&raw, hash, state)?;
+        self.logs.adopt(&delta, &entries, lengths);
         self.journal.push(projection);
         self.raw.push(Some(record.to_vec()));
         self.db_artifacts_hashes.push(artifacts_hash);
         Ok(())
+    }
+
+    /// Take the staged append delta for this commit and prove, BEFORE any write,
+    /// that it fits and exactly explains the `/logs` growth in `state`.
+    #[allow(clippy::type_complexity)]
+    fn prepare_logs(
+        &mut self,
+        state: &Value,
+        record_hash: Option<&str>,
+    ) -> Result<(
+        Vec<u8>,
+        Vec<crate::log_stream::Entry>,
+        Option<std::collections::BTreeMap<String, u64>>,
+    )> {
+        let appends = self.logs.take_staged(record_hash);
+        let (delta, entries) = crate::log_stream::encode(&appends)?;
+        self.logs.check_capacity(delta.len())?;
+        let lengths = self
+            .logs
+            .verify(self.state.is_none(), state, &entries, true)?;
+        Ok((delta, entries, lengths))
+    }
+
+    /// Stage ordered appends for the very next record commit carrying `record_hash`.
+    pub(crate) fn stage_logs(
+        &mut self,
+        record_hash: &str,
+        appends: Vec<crate::log_stream::LogAppend>,
+    ) {
+        self.logs.stage(record_hash.to_owned(), appends);
+    }
+    pub(crate) fn log_headroom_check(
+        &self,
+        appends: &[crate::log_stream::LogAppend],
+    ) -> Result<()> {
+        let (delta, _) = crate::log_stream::encode(appends)?;
+        self.logs.check_capacity(delta.len())
+    }
+    pub(crate) fn log_highwater(&self) -> u64 {
+        self.logs.highwater()
+    }
+    pub(crate) fn log_paths(&self) -> &std::collections::BTreeSet<String> {
+        self.logs.paths()
+    }
+    pub(crate) fn log_read(&self, from: u64, max: usize) -> Result<&[u8]> {
+        self.logs.read(from, max)
+    }
+    #[cfg(test)]
+    pub(crate) fn set_log_capacity(&mut self, capacity: u64) {
+        self.logs.capacity = capacity;
     }
 
     fn append(&mut self, raw: &[u8], hash: String, state: &Value) -> Result<()> {

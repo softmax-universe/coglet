@@ -61,7 +61,12 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
         });
         crate::phase_evidence::returned(self.phase, Phase::FenceReturn, result)?;
         mark(self.phase, Phase::EngineEnter);
-        let result = self.engine.execute(inputs, host);
+        let mut result = self.engine.execute(inputs, host);
+        if let Ok(report) = &mut result
+            && let Ok(service) = self.service.lock()
+        {
+            crate::execution::log_capacity_gate(&service.store, host, report);
+        }
         mark(self.phase, Phase::EngineReturn);
         result
     }
@@ -154,7 +159,10 @@ impl RuntimeService {
         // A failed admission has no fence; an unknown entered outcome retains
         // its durable fence even after dropping the in-process reservation.
         match result {
-            Ok(result) => locked.recover_detached_attempt(&result["journal"]),
+            Ok(result) => {
+                locked.stage_step_logs(&mut run.runtime, &result);
+                locked.recover_detached_attempt(&result["journal"])
+            }
             Err(error) => Err(error),
         }
     }

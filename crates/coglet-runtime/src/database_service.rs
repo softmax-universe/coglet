@@ -447,6 +447,7 @@ impl RuntimeService {
         }
         let result = result?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
+        self.stage_step_logs(&mut next.runtime, &result);
         let state = serde_json::to_value(&next).map_err(|e| e.to_string())?;
         let Some(raw) = result["record_raw"].as_str() else {
             // No database call happened: ordinary ABI commit of a 0.1 record.

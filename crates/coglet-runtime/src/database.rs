@@ -219,11 +219,10 @@ impl Host for DatabaseHost<'_, '_> {
                 self.wasi =
                     Some(crate::wasi::Wasi::new(&self.ordinary.files).map_err(Error::Trap)?);
             }
-            return self
-                .wasi
-                .as_mut()
-                .ok_or(Error::InvalidArgument)?
-                .call(name, args, memory, budget);
+            let wasi = self.wasi.as_mut().ok_or(Error::InvalidArgument)?;
+            let result = wasi.call(name, args, memory, budget);
+            self.ordinary.log_stream.extend(wasi.take_appends());
+            return result;
         }
         if module != "coglet_v0" {
             return Err(Error::UnqualifiedModule);

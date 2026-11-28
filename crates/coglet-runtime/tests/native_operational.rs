@@ -22,6 +22,9 @@ mod native_playback;
 #[cfg(feature = "native-engine")]
 #[path = "support/native_wasi.rs"]
 mod native_wasi;
+#[cfg(feature = "native-engine")]
+#[path = "support/native_log_stream.rs"]
+mod native_log_stream;
 
 static FFI_LOCK: Mutex<()> = Mutex::new(());
 
