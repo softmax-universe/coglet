@@ -23,10 +23,11 @@ class ReleaseGateTests(unittest.TestCase):
         expected = ('      configs:\n'
                     '        Release:\n'
                     '          EXCLUDED_SOURCE_FILE_NAMES: '
-                    "'$(inherited) AppSurfaceWireProof.swift CatalogSignOutFixture.swift'\n")
+                    "'$(inherited) AppSurfaceWireProof.swift AppSurfaceWireProofCredentials.swift CatalogSignOutFixture.swift'\n")
         self.assertIn(expected, target)
         self.assertEqual(project.count('EXCLUDED_SOURCE_FILE_NAMES:'), 1)
-        for name in ('AppSurfaceWireProof.swift', 'CatalogSignOutFixture.swift'):
+        for name in ('AppSurfaceWireProof.swift', 'AppSurfaceWireProofCredentials.swift',
+                     'CatalogSignOutFixture.swift'):
             source = (app / 'Sources/SoftmaxApp' / name).read_text().strip()
             self.assertTrue(source.startswith('#if DEBUG\n'), name)
             self.assertTrue(source.endswith('\n#endif'), name)

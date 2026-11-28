@@ -67,7 +67,7 @@ targets:
       # keep Debug compilation and the whole-image marker auditor unchanged.
       configs:
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: '$(inherited) AppSurfaceWireProof.swift CatalogSignOutFixture.swift'
+          EXCLUDED_SOURCE_FILE_NAMES: '$(inherited) AppSurfaceWireProof.swift AppSurfaceWireProofCredentials.swift CatalogSignOutFixture.swift'
   SoftmaxCoreTests:
     type: bundle.unit-test
     platform: macOS
