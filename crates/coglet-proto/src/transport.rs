@@ -143,7 +143,112 @@ pub struct ManageStream<'a> {
     input_finished: &'a mut bool,
     started: bool,
 }
+/// One bounded tail observation. Chunks contain raw logical-stream bytes, not
+/// decoded JSONL entries; terminal preserves typed remote errors.
+#[derive(Debug)]
+pub struct TailLogResult {
+    pub chunks: Vec<Vec<u8>>,
+    pub terminal: Value,
+}
+
 impl ManageStream<'_> {
+    /// Sample committed bytes and current authority together. The callback must
+    /// hold its authority and runtime guards while sampling, and honor `limit`.
+    pub async fn send_tail_log(
+        &mut self,
+        deadline: Instant,
+        sample: &(dyn Fn(u64, usize) -> Result<(u64, Vec<u8>), &'static str> + Sync),
+    ) -> Result<Value, ManageError> {
+        if self.started || self.request["method"] != "manage.tail_log" {
+            return Err(error("not an unused tail stream").into());
+        }
+        self.started = true;
+        let from = self.request["params"]["from_offset"]
+            .as_u64()
+            .ok_or(ManageError::Rejected("invalid_argument"))?;
+        let id = &self.request["correlation_id"];
+        let mut next = from;
+        let mut credit = 0u64;
+        // Keep a partially read credit frame alive across poll ticks. Cancelling
+        // and recreating read_frame would lose its framing prefix.
+        loop {
+            let mut incoming = Box::pin(read_frame(&mut *self.recv));
+            loop {
+                let used = next
+                    .checked_sub(from)
+                    .ok_or(ManageError::Rejected("invalid_argument"))?;
+                // Observe ready FIN/reset/credit even while output is available.
+                // poll_fn itself is always ready; the frame future retains any
+                // partial prefix/body until its next poll.
+                let ready = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(match incoming.as_mut().poll(cx) {
+                        std::task::Poll::Ready(frame) => Some(frame),
+                        std::task::Poll::Pending => None,
+                    })
+                })
+                .await;
+                if let Some(frame) = ready.filter(|_| Instant::now() < deadline && used < 65536) {
+                    let frame = frame.map_err(error)?;
+                    validate("hub-credit", &frame)
+                        .map_err(|_| ManageError::Rejected("invalid_argument"))?;
+                    let amount = frame["bytes"]
+                        .as_u64()
+                        .ok_or(ManageError::Rejected("invalid_argument"))?;
+                    if frame["correlation_id"] != *id || amount < credit || amount > 65536 {
+                        return Err(ManageError::Rejected("invalid_argument"));
+                    }
+                    credit = amount;
+                    break;
+                }
+                let limit = credit
+                    .checked_sub(used)
+                    .ok_or(ManageError::Rejected("invalid_argument"))?
+                    .min(32768) as usize;
+                let (high, bytes) = sample(next, limit).map_err(ManageError::Rejected)?;
+                if next > high || bytes.len() > limit {
+                    return Err(ManageError::Rejected("invalid_argument"));
+                }
+                if used == 65536 || Instant::now() >= deadline {
+                    if used < 65536 && next < high && used == credit {
+                        return Err(ManageError::Rejected("deadline_exceeded"));
+                    }
+                    *self.input_finished = true;
+                    return Ok(
+                        json!({"type":"reply","correlation_id":id,"result":{"next_offset":next}}),
+                    );
+                }
+                if !bytes.is_empty() {
+                    let end = next
+                        .checked_add(bytes.len() as u64)
+                        .ok_or(ManageError::Rejected("invalid_argument"))?;
+                    if end > high {
+                        return Err(ManageError::Rejected("invalid_argument"));
+                    }
+                    let frame = json!({"type":"log","correlation_id":id,"offset":next,"hex":hex::encode(bytes)});
+                    timeout_at(deadline, write_frame(self.send, &frame))
+                        .await
+                        .map_err(|_| ManageError::Transport(error("tail frame delivery deadline")))?
+                        .map_err(error)?;
+                    next = end;
+                    continue;
+                }
+                tokio::select! {
+                    frame = &mut incoming => {
+                        let frame = frame.map_err(error)?;
+                        validate("hub-credit", &frame).map_err(|_| ManageError::Rejected("invalid_argument"))?;
+                        let amount = frame["bytes"].as_u64().ok_or(ManageError::Rejected("invalid_argument"))?;
+                        if frame["correlation_id"] != *id || amount < credit || amount > 65536 {
+                            return Err(ManageError::Rejected("invalid_argument"));
+                        }
+                        credit = amount;
+                        break;
+                    }
+                    _ = tokio::time::sleep_until(deadline.min(Instant::now() + Duration::from_millis(10))) => {}
+                }
+            }
+        }
+    }
+
     pub async fn receive_patch(
         &mut self,
         root: &std::path::Path,
@@ -648,6 +753,85 @@ impl Session {
         Ok(reply)
     }
 
+    /// Observe at most 64 KiB of raw chunks (at most 65536 nonempty frames). Credit is
+    /// cumulative from the requested cursor. Keep input open until terminal:
+    /// request-side FIN cancels a tail rather than granting implicit credit.
+    pub async fn tail_log(&self, request: Value) -> Result<TailLogResult, TransportError> {
+        let request = self.canonical_request(request)?;
+        validate("hub-request", &request)?;
+        if request["method"] != "manage.tail_log" || self.role != Role::Hub {
+            return Err(error("not a router tail"));
+        }
+        let version = self.selected.load(Ordering::Acquire);
+        if version == 0 || !version_permits(version, &request) {
+            return Err(error("method is not in negotiated version"));
+        }
+        let _permit = self
+            .scheduler
+            .admit(
+                "manage.tail_log",
+                serde_json::to_vec(&request).map_err(error)?.len(),
+            )
+            .map_err(error)?;
+        let duration = Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
+        // Tail's observation deadline belongs to the receiver. A bounded grace
+        // permits its terminal timeout result and FIN to cross the connection.
+        timeout(duration + Duration::from_secs(2), async {
+            let (send, recv) = self.connection.open_bi().await.map_err(error)?;
+            let mut streams = StreamGuard::new(send, recv);
+            write_frame(&mut streams.send, &request)
+                .await
+                .map_err(error)?;
+            write_frame(
+                &mut streams.send,
+                &json!({"type":"credit","correlation_id":request["correlation_id"],"bytes":65536}),
+            )
+            .await
+            .map_err(error)?;
+            let mut next = request["params"]["from_offset"].as_u64().unwrap();
+            let mut total = 0usize;
+            let mut chunks = Vec::new();
+            loop {
+                let frame = read_frame(&mut streams.recv).await.map_err(error)?;
+                if frame["type"] != "log" {
+                    self.check_reply(&request, &frame)?;
+                    if frame["type"] == "reply" && frame["result"]["next_offset"] != next {
+                        return Err(error("tail terminal cursor mismatch"));
+                    }
+                    if streams.recv.read(&mut [0]).await.map_err(error)?.is_some() {
+                        return Err(error("trailing tail terminal"));
+                    }
+                    let _ = streams.send.reset(0u32.into());
+                    streams.completed = true;
+                    return Ok(TailLogResult {
+                        chunks,
+                        terminal: frame,
+                    });
+                }
+                validate("manage-log", &frame)?;
+                let encoded = frame["hex"]
+                    .as_str()
+                    .ok_or_else(|| error("missing log bytes"))?;
+                if frame["correlation_id"] != request["correlation_id"]
+                    || frame["offset"] != next
+                    || encoded.is_empty()
+                    || encoded.len() > 65536
+                    || total + encoded.len() / 2 > 65536
+                {
+                    return Err(error("invalid tail chunk"));
+                }
+                let bytes = hex::decode(encoded).map_err(error)?;
+                next = next
+                    .checked_add(bytes.len() as u64)
+                    .ok_or_else(|| error("tail cursor overflow"))?;
+                total += bytes.len();
+                chunks.push(bytes);
+            }
+        })
+        .await
+        .map_err(error)?
+    }
+
     /// Fetch a signed snapshot. No credit or raw storage is created until current
     /// local authority/watermark authorization succeeds. Remote terminal + FIN
     /// precede local acceptance, whose future retains the permit and deadline.
@@ -893,7 +1077,14 @@ impl Session {
             };
             let deadline =
                 received + Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
-            timeout_at(deadline, async {
+            // Only tail owns its observation timeout and needs a bounded terminal
+            // delivery grace. All other operations retain the exact old deadline.
+            let delivery_deadline = if request["method"] == "manage.tail_log" {
+                deadline + Duration::from_secs(1)
+            } else {
+                deadline
+            };
+            timeout_at(delivery_deadline, async {
                 let enroll = request["method"] == "hub.enroll";
                 // Freeze eligibility at complete request receipt, not after FIN.
                 // A racing enrollment cannot authorize an earlier request.

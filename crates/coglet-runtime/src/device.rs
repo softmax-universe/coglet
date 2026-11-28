@@ -29,6 +29,11 @@ use iroh::EndpointId;
 use receipt::receipt_scope;
 #[path = "manage_control.rs"]
 mod manage_control;
+#[path = "manage_tail.rs"]
+mod manage_tail;
+#[cfg(test)]
+#[path = "manage_tail_tests.rs"]
+mod manage_tail_tests;
 pub use manage_control::ManageLimits;
 #[cfg(test)]
 #[path = "manage_control_tests.rs"]
@@ -1347,7 +1352,13 @@ impl OperationHandler for DeviceHandler {
                 + 'a,
         >,
     > {
-        Box::pin(self.receive_manage_patch(context, request, stream))
+        Box::pin(async move {
+            if request["method"] == "manage.tail_log" {
+                self.manage_tail(context, request, stream).await
+            } else {
+                self.receive_manage_patch(context, request, stream).await
+            }
+        })
     }
 
     fn handle<'a>(
