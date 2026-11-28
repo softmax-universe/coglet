@@ -144,7 +144,10 @@ impl PatchStore {
         if has_old && tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",params![op.peer.to_string(),op.id,op.target],|r|r.get::<_,bool>(0))? {
             return Err(StoreError::Conflict);
         }
-        fence().map_err(|_| StoreError::Conflict)?;
+        fence().map_err(|error| match error.as_str() {
+            "unavailable" => StoreError::Storage,
+            _ => StoreError::Conflict,
+        })?;
         if authorize(&tx, op, pins, &clock)? < now {
             return Err(AuthorityError::PermissionDenied.into());
         }
@@ -202,7 +205,32 @@ impl PatchStore {
         }
         Ok(Some(row.receipt))
     }
-    /// Must be called only under receiver custody proving no installed runtime.
+    /// Scoped receipt discovery by original ID. No request parameters are
+    /// reconstructed from the poller; signed operation intent remains immutable.
+    /// A production wire caller must independently authorize hub.receipt too.
+    pub fn receipt_for_scope(
+        &self,
+        peer: EndpointId,
+        target: &str,
+        id: &str,
+        scope: &Scope,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Option<Value>> {
+        let request: Option<String> = {
+            let state = self.authority.0.lock().map_err(|_| StoreError::Storage)?;
+            state.db.query_row("SELECT request FROM proto_patch_operations WHERE peer=?1 AND target=?2 AND operation_id=?3", params![peer.to_string(), target, id], |r| r.get(0)).optional()?
+        };
+        let Some(request) = request else {
+            return Ok(None);
+        };
+        let op = PatchOperation::new(peer, &parse(&request)?)?;
+        if op.scope.actor != scope.actor || op.scope.ticket != scope.ticket {
+            return Ok(None);
+        }
+        self.receipt(&op, clock)
+    }
+    /// `absent` proves no installed runtime under the Authority writer guard.
+    /// It MUST NOT reenter Authority. Install must share that writer domain.
     /// The mandatory verifier enforces real ABI/module/manifest/provenance policy;
     /// callback presence or success in a synthetic unit test is not qualification.
     pub fn complete_preinstall(
@@ -210,6 +238,7 @@ impl PatchStore {
         op: &PatchOperation,
         pins: &PatchPins,
         clock: impl Fn() -> Option<u64>,
+        absent: impl FnOnce() -> std::result::Result<bool, String>,
         verify: impl FnOnce(&BTreeMap<String, String>) -> std::result::Result<(), PatchError>,
     ) -> Result<Value> {
         let mut state = self.authority.0.lock().map_err(|_| StoreError::Storage)?;
@@ -225,6 +254,11 @@ impl PatchStore {
         }
         if row.receipt["state"] != "queued" {
             return Ok(row.receipt);
+        }
+        // An installed target belongs to the serialized WAL boundary. Never
+        // terminalize it as a preinstall CAS, including verifier failure.
+        if !absent().map_err(|_| StoreError::Storage)? {
+            return Err(StoreError::Conflict);
         }
         let watermark: Option<String> = tx
             .query_row(

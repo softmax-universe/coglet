@@ -7,6 +7,8 @@ use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, valida
 mod initial_push;
 #[path = "installed_push.rs"]
 mod installed_push;
+#[path = "manage_patch_receiver.rs"]
+mod manage_patch_receiver;
 #[path = "producer_ops.rs"]
 mod producer_ops;
 #[path = "receipt.rs"]
@@ -15,6 +17,7 @@ use coglet_proto::{
     authority::{
         Authority, Grant, Scope,
         accepted_refs::{Acceptance, AcceptedRefStore, Mode, PushOperation, StoreError},
+        patches::PatchStore,
     },
     git_metadata::{RefKind, VerifiedRef},
     quarantine::BundleSink,
@@ -101,6 +104,7 @@ struct Inner {
     config: DeviceConfig,
     authority: Authority,
     store: AcceptedRefStore,
+    patches: PatchStore,
     validator: PathBuf,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
@@ -140,6 +144,8 @@ impl DeviceHandler {
         create_private_dir(&config.wal_root)?;
         create_private_dir(&config.quarantine)?;
         let store = AcceptedRefStore::new(authority.clone()).map_err(store_text)?;
+        let patches =
+            PatchStore::new(authority.clone()).map_err(manage_patch_receiver::store_text)?;
         let mut gates = BTreeMap::new();
         if let Some(profile) = &config.profile {
             profile.validate(&config.targets)?;
@@ -159,6 +165,7 @@ impl DeviceHandler {
                 receiver_drains,
                 authority,
                 store,
+                patches,
                 validator: validator.as_ref().to_owned(),
                 clock,
                 services: Mutex::new(BTreeMap::new()),
@@ -170,6 +177,7 @@ impl DeviceHandler {
             }),
         };
         handler.resume_initial_pushes()?;
+        handler.resume_manage_patches()?;
         handler.resume_receiver()?;
         Ok(handler)
     }
@@ -1261,6 +1269,21 @@ fn wire(error: impl std::fmt::Display) -> &'static str {
 }
 
 impl OperationHandler for DeviceHandler {
+    fn handle_manage<'a>(
+        &'a self,
+        context: RequestContext,
+        request: Value,
+        stream: coglet_proto::transport::ManageStream<'a>,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = std::result::Result<Value, coglet_proto::transport::ManageError>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(self.receive_manage_patch(context, request, stream))
+    }
+
     fn handle<'a>(
         &'a self,
         context: RequestContext,

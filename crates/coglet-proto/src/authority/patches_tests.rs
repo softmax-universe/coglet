@@ -6,6 +6,78 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 
+#[test]
+fn preinstall_requires_absence_before_policy_and_never_terminalizes_installed_work() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    let (op, patch) = f.operation(42, 1);
+    f.store
+        .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    assert!(
+        f.store
+            .complete_preinstall(
+                &op,
+                &f.pins(),
+                || Some(10),
+                || Ok(false),
+                |_| panic!("installed preinstall policy ran")
+            )
+            .is_err()
+    );
+    assert!(
+        f.store
+            .complete_preinstall(
+                &op,
+                &f.pins(),
+                || Some(10),
+                || Err("WAL unavailable".into()),
+                |_| panic!("uncertain absence ran policy")
+            )
+            .is_err()
+    );
+    assert_eq!(
+        f.store.receipt(&op, || Some(10)).unwrap().unwrap()["state"],
+        "queued"
+    );
+    assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
+    let clock = std::cell::Cell::new(10);
+    assert!(
+        f.store
+            .complete_preinstall(
+                &op,
+                &f.pins(),
+                || Some(clock.get()),
+                || {
+                    clock.set(1000);
+                    Ok(true)
+                },
+                |_| Ok(())
+            )
+            .is_err()
+    );
+    assert_eq!(
+        f.store.receipt(&op, || Some(10)).unwrap().unwrap()["state"],
+        "queued"
+    );
+    let terminal = f
+        .store
+        .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
+        .unwrap();
+    assert_eq!(terminal["state"], "applied");
+    assert_eq!(
+        f.store
+            .complete_preinstall(
+                &op,
+                &f.pins(),
+                || Some(10),
+                || panic!("terminal absence resampled"),
+                |_| panic!("terminal policy rerun")
+            )
+            .unwrap(),
+        terminal
+    );
+}
+
 struct Fixture {
     authority: Authority,
     store: PatchStore,
@@ -109,7 +181,7 @@ fn patch_admission_is_not_completion_and_exact_receipts_survive_reopen() {
     assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
     let applied = f
         .store
-        .complete_preinstall(&op, &f.pins(), || Some(10), |_| Ok(()))
+        .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
         .unwrap();
     assert_eq!(applied["state"], "applied");
     assert_eq!(
@@ -141,6 +213,7 @@ fn patch_scope_revocation_and_boundary_policy_do_not_advance_watermark() {
             &op,
             &f.pins(),
             || Some(10),
+            || Ok(true),
             |_| Err(crate::manage_patch::PatchError::Invalid("executable")),
         )
         .unwrap();
@@ -151,6 +224,7 @@ fn patch_scope_revocation_and_boundary_policy_do_not_advance_watermark() {
                 &op,
                 &f.pins(),
                 || Some(10),
+                || Ok(true),
                 |_| panic!("terminal verification repeated")
             )
             .unwrap(),
@@ -166,7 +240,7 @@ fn patch_scope_revocation_and_boundary_policy_do_not_advance_watermark() {
         .unwrap();
     assert!(
         f.store
-            .complete_preinstall(&op, &f.pins(), || Some(10), |_| Ok(()))
+            .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
             .is_err()
     );
     assert_eq!(
@@ -184,7 +258,7 @@ fn patch_cas_replay_and_operation_identity_are_durable() {
         .unwrap();
     let terminal = f
         .store
-        .complete_preinstall(&op, &f.pins(), || Some(10), |_| Ok(()))
+        .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
         .unwrap();
     // Exact retry bypasses fresh CAS, but never original authority.
     assert_eq!(
@@ -205,7 +279,7 @@ fn patch_cas_replay_and_operation_identity_are_durable() {
         .unwrap();
     let rejected = f
         .store
-        .complete_preinstall(&other, &f.pins(), || Some(10), |_| Ok(()))
+        .complete_preinstall(&other, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
         .unwrap();
     assert_eq!(rejected["state"], "failed");
     assert_eq!(rejected["error"]["code"], "conflict");
@@ -353,7 +427,7 @@ fn patch_completion_audit_receipt_and_watermark_roll_back_together() {
     }
     assert!(
         f.store
-            .complete_preinstall(&op, &f.pins(), || Some(10), |_| Ok(()))
+            .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
             .is_err()
     );
     assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
@@ -374,7 +448,7 @@ fn patch_completion_audit_receipt_and_watermark_roll_back_together() {
     }
     let receipt = f
         .store
-        .complete_preinstall(&op, &f.pins(), || Some(10), |_| Ok(()))
+        .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
         .unwrap();
     let state = f.authority.0.lock().unwrap();
     let audit: String = state

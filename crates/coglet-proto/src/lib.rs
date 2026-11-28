@@ -2,6 +2,7 @@
 //! Session selects current message versions; the ALPN is not a message version.
 pub mod authority;
 pub mod git_metadata;
+pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;
 pub mod quarantine;

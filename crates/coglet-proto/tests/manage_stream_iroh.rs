@@ -62,7 +62,7 @@ impl OperationHandler for Receiver {
                 .map_err(|e| TransportError(e.to_string()))?;
             let result = if queued["state"] == "queued" {
                 self.store
-                    .complete_preinstall(&op, &pins, || Some(10), |_| Ok(()))
+                    .complete_preinstall(&op, &pins, || Some(10), || Ok(true), |_| Ok(()))
                     .map_err(|e| TransportError(e.to_string()))?
             } else {
                 queued

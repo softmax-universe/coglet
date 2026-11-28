@@ -137,6 +137,20 @@ impl DeviceHandler {
                 }
             }
         }
+        match self.inner.patches.receipt_for_scope(
+            self.inner.config.hub,
+            coglet,
+            operation_id,
+            scope,
+            self.clock_fn(),
+        ) {
+            Ok(Some(receipt)) => return Ok(Some(("manage.patch".into(), receipt))),
+            Ok(None)
+            | Err(coglet_proto::authority::patches::StoreError::Authority(
+                coglet_proto::authority::AuthorityError::PermissionDenied,
+            )) => {}
+            Err(error) => return Err(manage_patch_receiver::store_text(error)),
+        }
         Ok(self
             .inner
             .store
