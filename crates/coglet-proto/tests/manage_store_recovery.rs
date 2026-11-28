@@ -21,7 +21,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Barrier},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -337,6 +337,7 @@ fn patch_process_death_retains_exact_original_custody() {
             hex::encode("generation 5")
         );
         let completed = snapshot(&root.db());
+        assert_terminal_identity(&completed, &f, &op, &patch, &terminal);
         assert_eq!(completed["operations"].as_array().unwrap().len(), 1);
         assert_eq!(completed["audit"].as_array().unwrap().len(), 1);
         assert_eq!(
@@ -357,43 +358,114 @@ fn patch_process_death_retains_exact_original_custody() {
     }
 }
 
+/// Two independent SQL connections with a bounded rendezvous. If a writer
+/// panics before ready, the peer times out instead of hanging at a Barrier.
+/// This races completion starts; it does not claim a particular SQL lock order.
+fn concurrent_completions(path: &Path, inputs: [(u8, u64); 2]) -> [(u8, u64, Value); 2] {
+    std::thread::scope(|threads| {
+        let (ready_send, ready_receive) = mpsc::channel();
+        let writers = inputs.map(|(id, generation)| {
+            let path = path.to_owned();
+            let ready_send = ready_send.clone();
+            let (start_send, start_receive) = mpsc::channel();
+            let writer = threads.spawn(move || {
+                let f = Fixture::open(&path);
+                let (op, patch) = f.operation(id, generation);
+                assert_eq!(f.admit(&op, &patch)["state"], "queued");
+                ready_send.send(()).unwrap();
+                start_receive.recv_timeout(Duration::from_secs(10)).unwrap();
+                (id, generation, f.complete(&op))
+            });
+            (writer, start_send)
+        });
+        drop(ready_send);
+        for _ in 0..2 {
+            ready_receive.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        for (_, start_send) in &writers {
+            start_send.send(()).unwrap();
+        }
+        writers.map(|(writer, _)| writer.join().unwrap())
+    })
+}
+
+fn assert_terminal_identity(
+    snapshot: &Value,
+    f: &Fixture,
+    op: &PatchOperation,
+    patch: &Patch,
+    receipt: &Value,
+) {
+    let id = op.request()["correlation_id"].as_str().unwrap();
+    let operation = snapshot["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row[1] == id)
+        .unwrap();
+    let audit = snapshot["audit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row[1] == id)
+        .unwrap();
+    assert_eq!(operation[0], f.peer.to_string());
+    assert_eq!(operation[2], f.target);
+    assert_eq!(operation[3], op.intent());
+    assert_eq!(operation[4], serde_json::to_string(op.request()).unwrap());
+    assert_eq!(
+        operation[5],
+        hex::encode_upper(wire::encode(patch.value()).unwrap())
+    );
+    assert_eq!(operation[6], "7");
+    assert_eq!(operation[7], "9");
+    assert_eq!(operation[8], f.device.to_string());
+    assert_eq!(operation[9], serde_json::to_string(receipt).unwrap());
+    assert_eq!(audit[0], operation[0]);
+    assert_eq!(audit[2], operation[2]);
+    assert_eq!(audit[3], operation[3]);
+    assert_eq!(audit[4], f.scope.actor);
+    assert_eq!(audit[5], json!(f.scope.ticket));
+    assert_eq!(
+        audit[6],
+        patch.value()["generation"].as_u64().unwrap().to_string()
+    );
+    assert_eq!(audit[7], patch.value()["revision"]);
+    assert_eq!(audit[8], operation[9]);
+    assert_eq!(audit[9], "10");
+    assert_eq!(receipt["operation_id"], id);
+}
+
 #[test]
 fn independent_patch_writers_have_one_cas_winner_and_retained_loser() {
     let root = Root::new();
     drop(Fixture::provision(&root.db()));
-    let barrier = Arc::new(Barrier::new(2));
-    let writers = [11, 12].map(|id| {
-        let path = root.db();
-        let barrier = barrier.clone();
-        std::thread::spawn(move || {
-            // Separate Authority/SQLite writer domains; not a shared Rust mutex.
-            let f = Fixture::open(&path);
-            let (op, patch) = f.operation(id, 5);
-            assert_eq!(f.admit(&op, &patch)["state"], "queued");
-            barrier.wait();
-            let receipt = f.complete(&op);
-            (id, receipt)
-        })
-    });
-    let results = writers.map(|writer| writer.join().unwrap());
+    let results = concurrent_completions(&root.db(), [(11, 5), (12, 5)]);
     assert_eq!(
         results
             .iter()
-            .filter(|(_, r)| r["state"] == "applied")
+            .filter(|(_, _, r)| r["state"] == "applied")
             .count(),
         1
     );
     assert_eq!(
         results
             .iter()
-            .filter(|(_, r)| r["state"] == "failed" && r["error"]["code"] == "conflict")
+            .filter(|(_, _, r)| r["state"] == "failed" && r["error"]["code"] == "conflict")
             .count(),
         1
     );
     let before = snapshot(&root.db());
     let f = Fixture::open(&root.db());
-    for (id, original) in results {
-        let (op, patch) = f.operation(id, 5);
+    let winner = results
+        .iter()
+        .find(|(_, _, r)| r["state"] == "applied")
+        .unwrap()
+        .0;
+    assert_eq!(before["staging"][0][5], format!("{winner:02x}").repeat(16));
+    for (id, generation, original) in results {
+        let (op, patch) = f.operation(id, generation);
+        assert_terminal_identity(&before, &f, &op, &patch, &original);
         assert_eq!(f.admit(&op, &patch), original);
         assert_eq!(f.complete(&op), original);
     }
@@ -415,19 +487,7 @@ fn independent_patch_writers_have_one_cas_winner_and_retained_loser() {
 fn independent_patch_writers_never_rewind_a_newer_generation() {
     let root = Root::new();
     drop(Fixture::provision(&root.db()));
-    let barrier = Arc::new(Barrier::new(2));
-    let writers = [(31, 5), (32, 6)].map(|(id, generation)| {
-        let path = root.db();
-        let barrier = barrier.clone();
-        std::thread::spawn(move || {
-            let f = Fixture::open(&path);
-            let (op, patch) = f.operation(id, generation);
-            f.admit(&op, &patch);
-            barrier.wait();
-            (id, generation, f.complete(&op))
-        })
-    });
-    let results = writers.map(|writer| writer.join().unwrap());
+    let results = concurrent_completions(&root.db(), [(31, 5), (32, 6)]);
     let f = Fixture::open(&root.db());
     let candidate = f.store.staged(&f.peer, &f.target).unwrap().unwrap();
     assert_eq!(candidate.generation(), 6);
@@ -436,6 +496,7 @@ fn independent_patch_writers_never_rewind_a_newer_generation() {
         hex::encode("generation 6")
     );
     let before = snapshot(&root.db());
+    assert_eq!(before["staging"][0][5], format!("{:02x}", 32).repeat(16)); // original ID 32 owns generation 6
     for (id, generation, receipt) in results {
         if generation == 6 {
             assert_eq!(receipt["state"], "applied");
@@ -446,6 +507,7 @@ fn independent_patch_writers_never_rewind_a_newer_generation() {
             );
         }
         let (op, patch) = f.operation(id, generation);
+        assert_terminal_identity(&before, &f, &op, &patch, &receipt);
         assert_eq!(f.admit(&op, &patch), receipt);
         assert_eq!(f.complete(&op), receipt);
     }
