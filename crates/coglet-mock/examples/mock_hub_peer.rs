@@ -83,7 +83,7 @@ async fn main() -> Result<()> {
     if matches!(case.as_str(), "enroll-reconnect" | "health-minimal") {
         let c = d.connect(hub.addr(), ALPN).await?;
         let s = Session::new(c.clone(), d.id(), Role::Device)?;
-        let r = s.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":token}})).await?;
+        let r = s.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":token}})).await?;
         if r["type"] != "reply" {
             return Err("fixture enrollment failed".into());
         }
@@ -105,7 +105,7 @@ async fn main() -> Result<()> {
         .await?;
     }
     if case == "health-minimal" {
-        let r = s.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"fe".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":null}})).await?;
+        let r = s.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"fe".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":null}})).await?;
         if r["type"] != "reply" {
             return Err("fixture recovery failed".into());
         }

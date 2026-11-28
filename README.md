@@ -43,12 +43,12 @@ sandbox attempt, not a successful guest result.
 
 ### Build → run → replay
 
-With your own frozen manifest, bounded ABI Wasm, actual source commit, and local
+With your own frozen manifest, bounded ABI Wasm, source tree hash, and local
 recipe/policy files (all paths below are operator inputs):
 
 ```sh
 ./target/debug/coglet build --wasm step.wasm --manifest manifest.json \
-  --source-commit "$(git rev-parse HEAD)" --recipe build-recipe.txt \
+  --source-tree "$SOURCE_TREE" --recipe build-recipe.txt \
   --policy sandbox-policy.txt --output package
 ./target/debug/coglet run package --events batches.json --output runs/first.json
 ./target/debug/coglet replay runs/first.json --package package
@@ -58,8 +58,9 @@ recipe/policy files (all paths below are operator inputs):
 
 Create `runs/` first. Build output contains `step.wasm`, `manifest.json` and
 `provenance.cbor`; it is **unsigned local sandbox material, not a router publication**.
-The supplied source commit/recipe/policy are operator assertions, not authenticated
-source attestation. Their hashes, original/rewritten code hashes and the actual
+`SOURCE_TREE` is the 64-lowercase-hex ADR-0035 filesystem tree ID (not a Git
+commit ID). The supplied source tree/recipe/policy are operator assertions, not
+authenticated source attestation. Their hashes, original/rewritten code hashes and the actual
 R3 transform hash are recorded. The real engine independently checks ABI, R3,
 compute mode, memory maxima and import policy before accepting a package.
 `--cargo-manifest path/Cargo.toml` additionally runs a **trusted local** Cargo
@@ -72,7 +73,7 @@ refuses clock, random, poll, symlink-create and hard-link imports.
 
 `batches.json` is an array of 1..1024 nonempty arrays of frozen common `event`
 objects. Each event has `source`, `kind`, `seq`, `logical_time`, `correlation_id`
-and `payload`. A local explicit `runtime.debug_step` wake may use the manifest's
+and `payload`. A local explicit `runtime.manage_step` wake may use the manifest's
 coglet ID as source, a unique source sequence and `{}` payload; no empty guest
 batch is invented. Other events must be subscribed and explicitly granted.
 Timer/inbox/outcome/provider-boundary injection is refused in a fresh sandbox.
@@ -143,7 +144,7 @@ OS-authenticated server UID; there is no root exception or new iroh method.
 # The router must already have this source, recipe, delegation and actor grants provisioned.
 coglet deploy --operator-socket "$ROUTER_STATE/operator.sock" \
   --operation-id "$DEPLOY_ID" --device "$DEVICE_ID" --target "$COGLET_ID" \
-  --source-commit "$SOURCE_COMMIT" --build-profile "$BUILD_PROFILE" \
+  --source-tree "$SOURCE_TREE" --build-profile "$BUILD_PROFILE" \
   --delegation-id "$DELEGATION_ID"
 # push takes the same flags but stages verified code only: no install or start.
 coglet status --operator-socket "$ROUTER_STATE/operator.sock" \
@@ -159,7 +160,9 @@ performs build → transfer → install → start and confirms running. `push` i
 separate initial-staging operation, not an alias for deployment. The current
 producer supports initial deployment only; pushing and then deploying the same
 provisioned generation under a different operation ID can conflict. Hot updates
-and ADR-0031 filesystem/manage conversion are separate producer work.
+remain separate producer work. Transfer sends a signed `manage.patch`; no Git
+repository, ref or bundle is created inside the coglet. This producer uses the
+trusted-filesystem source/H-build profile, not an arbitrary user toolchain.
 
 A validated response is printed as JSON, including failed/queued receipts.
 Exit **0** means `applied`; **3** means durable `queued` admission (NOT success);

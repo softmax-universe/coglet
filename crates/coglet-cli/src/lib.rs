@@ -1,7 +1,7 @@
 //! Local packaging, sandbox execution and independent native journal replay.
 //! These do not sign hub publications or grant remote deployment authority.
 use anyhow::{Context, Result, ensure};
-use coglet_runtime::{NativeEngine, Runtime, cbor, digest, validate};
+use coglet_runtime::{NativeEngine, Runtime, cbor, digest};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -61,7 +61,9 @@ pub fn read_json(path: &Path) -> Result<Value> {
         .with_context(|| format!("JSON {}", path.display()))
 }
 pub fn checked(rule: &str, v: &Value) -> Result<()> {
-    validate(rule, v)
+    let raw = cbor(v).map_err(anyhow::Error::msg)?;
+    coglet_types::decode(rule, &raw)
+        .map(|_| ())
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("invalid {rule}"))
 }
@@ -84,18 +86,18 @@ fn native(code: Vec<u8>, manifest: &Value) -> Result<NativeEngine> {
 }
 
 /// Publish an unsigned local sandbox package, never a signed hub artifact.
-/// source_commit/recipe/policy are mandatory, not synthesized provenance.
+/// source_tree/recipe/policy are mandatory, not synthesized provenance.
 pub fn build(
     wasm: &Path,
     manifest: &Path,
-    source_commit: &str,
+    source_tree: &str,
     recipe: &Path,
     policy: &Path,
     output: &Path,
 ) -> Result<Value> {
     let manifest = read_json(manifest)?;
     checked("manifest", &manifest)?;
-    checked("hub-oid", &json!(source_commit))?;
+    checked("hub-hash", &json!(source_tree))?;
     ensure!(!output.exists(), "output already exists");
     let original = read(wasm, 4 * 1024 * 1024)?;
     let recipe = read(recipe, 1024 * 1024)?;
@@ -110,7 +112,7 @@ pub fn build(
     );
     // Independently validate the rewrite and the actual engine's ABI/budget policy.
     native(code.clone(), &manifest)?;
-    let provenance = json!({"version":"0.1", "source_commit":source_commit,
+    let provenance = json!({"version":"2.0", "source_tree":source_tree,
         "recipe_sha256":digest(&recipe),"policy_sha256":digest(&policy),
         "transform_sha256":digest(include_bytes!("../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs")),
         "original_sha256":digest(&original),"rewritten_sha256":digest(&code)});
@@ -162,6 +164,11 @@ pub fn package_setup(package: &Path) -> Result<Value> {
     checked("manifest", &manifest)?;
     let code = read(&package.join("step.wasm"), 4 * 1024 * 1024)?;
     let provenance = read(&package.join("provenance.cbor"), 1024 * 1024)?;
+    // Fresh local packages speak the current schema. Historical trace import is
+    // a separate runtime custody path, not a fallback for a new package.
+    coglet_types::decode("hub-build-record", &provenance)
+        .map_err(anyhow::Error::msg)
+        .context("invalid package build record")?;
     let setup = json!({"manifest":manifest,"initial_files":{
         "/code/bin/step.wasm":hex::encode(&code),
         "/code/build/provenance.cbor":hex::encode(provenance),
@@ -241,17 +248,17 @@ pub fn sandbox_job(
         for event in events {
             checked("event", event)?;
             let kind = event["kind"].as_str().unwrap();
-            // Runtime-owned wakes need retained effects; only explicit debug_step
+            // Runtime-owned wakes need retained effects; only explicit manage_step
             // may be synthesized in this fresh offline sandbox.
             ensure!(
-                kind == "runtime.debug_step"
+                kind == "runtime.manage_step"
                     || (!kind.starts_with("runtime.") && kind != "action.outcome"),
                 "runtime/provider boundary wakes require a full archived coordinator"
             );
-            if kind == "runtime.debug_step" {
+            if kind == "runtime.manage_step" {
                 ensure!(
                     event["source"] == setup["manifest"]["id"] && event["payload"] == json!({}),
-                    "invalid sandbox debug wake"
+                    "invalid sandbox manage wake"
                 );
             } else {
                 ensure!(

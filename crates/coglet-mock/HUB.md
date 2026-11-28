@@ -32,7 +32,7 @@ client's **public** endpoint ID, not its secret key. Read one JSON line:
 Do not log the private bootstrap line. Keep stdin open while testing. Close stdin
 or send SIGINT to stop. A client must open its device endpoint with the same
 identity, dial the supplied endpoint address/ALPN, and send `hub.enroll` with
-version offer `0.1` and the invite. On a fresh connection after disconnect, send
+version offer `2.0` and the invite. On a fresh connection after disconnect, send
 `hub.enroll` with null invite to recover the allowlisted identity. Revoked and
 unknown peers cannot recover. No Git/credit/quarantine behavior is implemented
 by this module; those remain separate integration scope.

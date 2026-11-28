@@ -27,7 +27,7 @@ enum Commands {
         #[arg(long)]
         manifest: PathBuf,
         #[arg(long)]
-        source_commit: String,
+        source_tree: String,
         #[arg(long)]
         recipe: PathBuf,
         #[arg(long)]
@@ -137,7 +137,7 @@ async fn execute(cli: Cli) -> Result<Value> {
         Commands::Build {
             wasm,
             manifest,
-            source_commit,
+            source_tree,
             recipe,
             policy,
             output,
@@ -147,7 +147,7 @@ async fn execute(cli: Cli) -> Result<Value> {
             // Fail before launching arbitrary trusted build scripts on a bad manifest.
             let m = read_json(&manifest)?;
             checked("manifest", &m)?;
-            checked("hub-oid", &json!(source_commit))?;
+            checked("hub-hash", &json!(source_tree))?;
             ensure!(!output.exists(), "output already exists");
             read(&recipe, 1024 * 1024)?;
             read(&policy, 1024 * 1024)?;
@@ -200,7 +200,7 @@ async fn execute(cli: Cli) -> Result<Value> {
                 }
                 ensure!(matching, "--wasm is not an artifact of this Cargo build");
             }
-            coglet_cli::build(&wasm, &manifest, &source_commit, &recipe, &policy, &output)
+            coglet_cli::build(&wasm, &manifest, &source_tree, &recipe, &policy, &output)
         }
         Commands::Run {
             package,

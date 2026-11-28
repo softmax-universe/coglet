@@ -9,7 +9,7 @@ fn run() -> Result<(), String> {
     }
     let setup = coglet_cli::package_setup(Path::new(&args[1])).map_err(|e| e.to_string())?;
     let id = setup["manifest"]["id"].clone();
-    let batches: Vec<_> = (0..5).map(|step| json!([{"kind":"runtime.debug_step","source":id,"seq":step,"logical_time":step,"correlation_id":"11111111111111111111111111111111","payload":{}}])).collect();
+    let batches: Vec<_> = (0..5).map(|step| json!([{"kind":"runtime.manage_step","source":id,"seq":step,"logical_time":step,"correlation_id":"11111111111111111111111111111111","payload":{}}])).collect();
     let job = coglet_cli::sandbox_job(
         setup,
         json!(batches),
