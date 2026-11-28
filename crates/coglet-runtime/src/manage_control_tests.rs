@@ -10,6 +10,23 @@ use coglet_proto::{
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::time::Duration;
 
+fn open_retired_wal(path: &Path) -> DurableStore {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        match DurableStore::open(path) {
+            Ok(store) => return store,
+            Err(error)
+                if error
+                    == "WAL already owned: lock acquisition failed because the operation would block"
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            Err(error) => panic!("retired WAL failed to reopen: {error}"),
+        }
+    }
+}
+
 struct Enrollment;
 impl OperationHandler for Enrollment {
     fn handle<'a>(
@@ -252,7 +269,7 @@ async fn production_manage_control_current_hash_scope_and_wal_reopen() {
     let _ = serving_device.await;
     let _ = serving_hub.await;
     drop(handler);
-    let store = DurableStore::open(&wal).unwrap();
+    let store = open_retired_wal(&wal);
     assert_eq!(store.state().unwrap()["managed"]["paused"], true);
     drop(store);
     let reopened = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
@@ -458,7 +475,7 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
         hub_session.request(private).await.unwrap()["result"]["state"],
         "applied"
     );
-    let wasm=wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))".replace("\\\"","\"")).unwrap();
+    let wasm=wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap();
     let record = json!({"version":"2.0","source_tree":"aa".repeat(32),"recipe_sha256":"bb".repeat(32),"policy_sha256":"cc".repeat(32),"transform_sha256":"dd".repeat(32),"original_sha256":digest(&wasm),"rewritten_sha256":digest(&wasm)});
     let mut files = original.clone();
     files.insert("bin/step.wasm".into(), hex::encode(wasm));
@@ -532,7 +549,15 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
     db.execute_batch("DROP TRIGGER interrupt_patch_sql;")
         .unwrap();
     authority.revoke_peer(hub.id()).unwrap();
-    handler.drain_manage_patches(&coglet).unwrap();
+    // No private drain and no retransmission: the device-owned driver must
+    // recover original SQL custody and release the scheduler fence itself.
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let state: String = db.query_row("SELECT json_extract(receipt,'$.state') FROM proto_patch_operations WHERE operation_id=?1",[req2["correlation_id"].as_str().unwrap()],|r|r.get(0)).unwrap();
+            if state == "applied" && !service.lock().unwrap().code_pending() { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.expect("owned driver did not reconcile original patch");
     assert!(!service.lock().unwrap().code_pending());
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM proto_patch_audit", [], |r| r
@@ -553,7 +578,7 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
     let _ = serving_hub.await;
     drop(service);
     drop(handler);
-    let store = DurableStore::open(&wal).unwrap();
+    let store = open_retired_wal(&wal);
     assert_eq!(
         store.state().unwrap()["completed_segments"]
             .as_array()

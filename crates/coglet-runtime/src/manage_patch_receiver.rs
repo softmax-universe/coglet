@@ -219,14 +219,38 @@ impl DeviceHandler {
     pub(super) fn resume_manage_patches(&self) -> Result<()> {
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|_| "device recovery requires an active Tokio runtime".to_owned())?;
-        let handler = self.clone();
-        runtime.spawn_blocking(move || {
-            for target in handler.inner.config.targets.keys() {
-                if let Err(error) = handler.drain_manage_patches(target) {
-                    eprintln!("cogletd manage patch recovery: {error}");
+        for (target, notify) in &self.inner.patch_recovery {
+            let target = target.clone();
+            let notify = notify.clone();
+            let weak = Arc::downgrade(&self.inner);
+            runtime.spawn(async move {
+                let mut delay = std::time::Duration::from_millis(100);
+                loop {
+                    let notified = notify.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    let Some(inner) = weak.upgrade() else { return; };
+                    let target = target.clone();
+                    let result = tokio::task::spawn_blocking(move || -> Result<bool> {
+                        let handler = DeviceHandler { inner };
+                        handler.drain_manage_patches(&target)?;
+                        Ok(!handler.inner.patches.pending(handler.inner.config.hub,&target,0).map_err(store_text)?.is_empty())
+                    }).await;
+                    let pending = match result {
+                        Ok(Ok(pending)) => pending,
+                        Ok(Err(error)) => { eprintln!("cogletd manage patch recovery: {error}"); true },
+                        Err(error) => { eprintln!("cogletd manage patch recovery task: {error}"); true },
+                    };
+                    if pending {
+                        tokio::select! { _ = &mut notified => {}, _ = tokio::time::sleep(delay) => {} }
+                        delay = (delay * 2).min(std::time::Duration::from_secs(5));
+                    } else {
+                        delay = std::time::Duration::from_millis(100);
+                        notified.await;
+                    }
                 }
-            }
-        });
+            });
+        }
         Ok(())
     }
 
@@ -264,7 +288,22 @@ impl DeviceHandler {
             .await?;
         let handler = self.clone();
         let admitted_request = request.clone();
+        let recovery_notify = self.inner.patch_recovery.get(&target).cloned();
+        let panic_notify = recovery_notify.clone();
         let receipt = tokio::task::spawn_blocking(move || -> Result<Value> {
+            // A dropped RPC waiter cannot observe JoinError; retain a panic
+            // wake inside the actual blocking admission/application task.
+            struct PanicWake(Option<Arc<tokio::sync::Notify>>);
+            impl Drop for PanicWake {
+                fn drop(&mut self) {
+                    if std::thread::panicking()
+                        && let Some(notify) = &self.0
+                    {
+                        notify.notify_one();
+                    }
+                }
+            }
+            let _panic_wake = PanicWake(panic_notify);
             let admission = handler
                 .inner
                 .patches
@@ -311,18 +350,34 @@ impl DeviceHandler {
                 .map_err(store_text);
             // A rolled-back admission can have left a conservative WAL fence.
             // Synchronize only under SQL custody, never blindly clear it.
-            handler.sync_code_fence(&target)?;
-            let admitted = admission?;
+            let admitted = match admission {
+                Ok(admitted) => admitted,
+                Err(error) => {
+                    handler.sync_code_fence(&target)?;
+                    return Err(error);
+                }
+            };
             let result = if admitted["state"] == "queued" {
                 handler.complete_manage_patch(&admitted_request)
             } else {
                 Ok(admitted)
             };
-            handler.sync_code_fence(&target)?;
+            let synchronized = handler.sync_code_fence(&target);
+            if (result.is_err() || synchronized.is_err())
+                && let Some(notify) = handler.inner.patch_recovery.get(&target)
+            {
+                notify.notify_one();
+            }
+            synchronized?;
             result
         })
         .await
-        .map_err(transport)?;
+        .map_err(|error| {
+            if let Some(notify) = recovery_notify {
+                notify.notify_one();
+            }
+            transport(error)
+        })?;
         Ok(match receipt {
             Ok(receipt) => reply(&request, receipt),
             Err(error) => fail(&request, wire(error)),

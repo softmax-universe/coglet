@@ -555,7 +555,7 @@ mod tests {
             .enqueue(setup["inputs"]["events"][0].clone())
             .unwrap();
         if staged {
-            let change = json!({"actor":format!("hub:{}", "a".repeat(64)),"audit_id":"0".repeat(32),"ticket":null,"method":"debug.write","target":setup["manifest"]["id"],"path":"/data/repeated","before":null,"after":null});
+            let change = json!({"actor":format!("hub:{}", "a".repeat(64)),"audit_id":"0".repeat(32),"ticket":null,"method":"manage.write","target":setup["manifest"]["id"],"path":"/data/repeated","before":null,"after":null});
             let mut runtime = service.state.runtime.clone();
             runtime
                 .apply_boundary_changes(std::slice::from_ref(&change))

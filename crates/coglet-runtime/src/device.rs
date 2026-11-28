@@ -113,6 +113,7 @@ struct Inner {
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
     receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
+    patch_recovery: BTreeMap<String, Arc<tokio::sync::Notify>>,
     adapter_started: AtomicBool,
     /// Per-target output gates; empty without a producer profile. Every gate is
     /// created CLOSED here, before any adapter listener exists.
@@ -122,6 +123,16 @@ struct Inner {
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
+}
+
+// Recovery tasks hold only Weak<Inner> between bounded passes. Wake dormant
+// tasks when their owning handler retires so no idle task retains a WAL owner.
+impl Drop for Inner {
+    fn drop(&mut self) {
+        for notify in self.patch_recovery.values() {
+            notify.notify_one();
+        }
+    }
 }
 
 /// Session handler for `hub.git.push` / install / start / stop / status.
@@ -163,10 +174,16 @@ impl DeviceHandler {
             .keys()
             .map(|id| (id.clone(), Arc::new(tokio::sync::Mutex::new(()))))
             .collect();
+        let patch_recovery = config
+            .targets
+            .keys()
+            .map(|id| (id.clone(), Arc::new(tokio::sync::Notify::new())))
+            .collect();
         let handler = Self {
             inner: Arc::new(Inner {
                 config,
                 receiver_drains,
+                patch_recovery,
                 authority,
                 store,
                 patches,
