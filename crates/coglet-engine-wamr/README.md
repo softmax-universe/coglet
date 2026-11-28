@@ -39,7 +39,7 @@ re-extracted before each rebuild so stale local patches cannot accumulate.
 
 Compute mode: **`wamr-2.4.3-fast-cumulative-v1`**.
 Build ID: **`0e47872fb4e57833dbeccf7c312a406fa2dac2bc+cumulative-v1`**.
-This pinned policy contains TWO explicit source changes:
+This pinned policy contains THREE explicit source changes:
 
 1. Fast-interpreter accounting decrements `exec_env->instructions_to_execute`
    directly, rejects nonpositive remaining counts, and retains the exact remaining
@@ -49,6 +49,16 @@ This pinned policy contains TWO explicit source changes:
    standalone `__wasm_call_ctors` if no reactor initializer exists) runs explicitly
    after installing the meter/watchdog. Legacy `__post_instantiate` is unqualified
    and rejected; Wasm start sections are forbidden by the ABI.
+3. On Apple arm64 macOS, ordinary non-executable mappings do not request
+   `MAP_JIT`. Upstream requests it even for interpreter linear-memory data;
+   hardened-runtime apps without `allow-jit` reject that allocation before any
+   guest instruction. Explicit executable mappings retain upstream behavior;
+   this does not qualify JIT/AOT or a future RW-to-RX lifecycle. No signing
+   entitlement or memory/budget policy is relaxed. The native
+   `darwin_hardened::hardened_interpreter_maps_guest_data_without_jit_authority`
+   regression signs and verifies its own hardened subprocess with no JIT or
+   unsigned-executable-memory entitlement, checks live `CS_RUNTIME`, and executes
+   actual guest-memory reads with positive compute and exact host-byte usage.
 
 These are build-specific fast-interpreter units, NOT portable Wasm opcode fuel.
 FFI budgets are strictly positive signed i32 and never truncated. Exhaustion
