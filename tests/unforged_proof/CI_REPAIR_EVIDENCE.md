@@ -1,4 +1,43 @@
-# PR231 required-CI race repair (not stage2 qualification)
+# PR231 required-CI repairs (not stage2 qualification)
+
+## Standalone visualizer formatter failure after the race repair
+
+Exact `bd72401da3882abd7de62598dc91943ff08206aa` CI run46139662397,
+job140964102643 passes the lifecycle step and factory qualification, then fails
+at `tools/visualizer/check-native.sh`'s FIRST command: standalone visualizer
+`cargo fmt --check`. Chromium tests did not run in that failed CI step.
+Root workspace fmt excludes that manifest; its success was not this check.
+
+Local standalone fmt reproduced EXIT1 before repair. Applied only rustfmt to
+visualizer `src/lib.rs` and `src/main.rs`; verified each complete resulting file
+byte-for-byte against rustfmt of the reviewed HEAD version. Besides whitespace,
+rustfmt orders module/import declarations and adds trailing commas/braces;
+independent plan/diff review sa-0-8cc29124 found no behavioral change.
+
+Renewed only five source-pin entries: these two visualizer files, the prior
+reviewed device_lifecycle test change, and its two new WAL-test/support files.
+The selection policy/schema is unchanged, every other pin retained. Actual
+`no_effects_policy.check()` verifies all238selected files (previous236pins lacked
+the two new tests); no blanket source-review or operator-boolean waiver.
+
+Actual local commands/results after repair:
+- `uv run --no-project --with cmake --with ninja bash tools/visualizer/check-native.sh`:
+  EXIT0, standalone fmt/clippy/release build and **17native/Chromium tests PASS**,
+  no skips (pytest37.98s). Complete log retained in task workspace.
+- `uv run --project sim --locked python -m unittest discover -s tests/unforged_proof -p 'test_*.py'`:
+  137PASS; identical command with `python -O`:137PASS.
+- Selected normal Cargo graph verifier: PASS70packages/native-engine-only runtime,
+  no forbidden live transport packages; graph is not universal no-effects proof.
+- Root fmt, standalone fmt and `git diff --check`:EXIT0.
+
+No runtime implementation, effects, sandbox, CI-workflow or frozen-contract
+change. No historical hosted evidence rerun/relabel, new capacity or deployment.
+This substantive formatting repair is not an unmodified-tree CI rerun waiver;
+new exact-head CI and independent review remain required before native queue.
+Final containing-main hosted acceptance is still incomplete. Reversal: revert
+this narrow formatting/pin/document change, restoring the deterministic fmt fail.
+
+## Earlier lifecycle race repair
 
 The exact reviewed head `40f95304339c89387321f3d2168260bec99ad1f4`
 failed `installed_push_crash_reconciles_exactly_once` in native `rust-core`

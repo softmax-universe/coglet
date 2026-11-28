@@ -143,7 +143,9 @@
     "crates/coglet-runtime/tests/contract_profile.rs": "287df7f7cc5395c1a3de62020bce5ba0c95970daad23813d452c188ff13dda84",
     "crates/coglet-runtime/tests/database_archive.rs": "6e6aa7b18d8ad79d62b0d255dcbc31d1aa3cf8f5e2d145c152c4074b53eff8de",
     "crates/coglet-runtime/tests/database_service.rs": "94766890ee33c776f496bdef8344d112f93a2029f04ae41a28133dc31fb232f6",
-    "crates/coglet-runtime/tests/device_lifecycle.rs": "818fe4a20f3e81e5d0961c7544b475dabc7de667cfe96155caf29a94b8f272a0",
+    "crates/coglet-runtime/tests/device_lifecycle.rs": "f6b7272b1f8499515877b94b192d194971144784db72da339a6bb4c19004a8cb",
+    "crates/coglet-runtime/tests/support/wal_snapshot.rs": "053dde68bf46850ef7d8626ac374cf396593138051fa6bd7a69f84cafa5fa8f2",
+    "crates/coglet-runtime/tests/wal_snapshot.rs": "a2d2e5be681f7eb430240e004d146edbb3c56d31b2b3e87221db41aada46fc2f",
     "crates/coglet-runtime/tests/durability.rs": "ccaf879928ca4ece3ea91310a2983daeeb93c89a801bdb9890ea68e6a97aa274",
     "crates/coglet-runtime/tests/embedded_trusted_catalog.rs": "37ed980e0d882e3371de3f51933f9530a7e5d9bf303b73694afc503bb5ea15ad",
     "crates/coglet-runtime/tests/executable_archive.rs": "96a1db3b2a24fe3a9453de2158b71d22aef982cae321d72ac6d48ae95979ddda",
@@ -233,8 +235,8 @@
     "tests/unforged_proof/driver/src/model_fixture.rs": "155b5f6d32eeeb7c8cc44dc490b40bbb32e8fcccfc49a4267c6d0a7beee7c5f5",
     "tools/visualizer/native/Cargo.lock": "e401dcff2b5fbdbd828a8e0c4695e4a75f4108addcb536c0f0706af3d5853a83",
     "tools/visualizer/native/Cargo.toml": "777b0cd5e287ce9258cd8e858dee58fe136151fbca9a6690c217c728960595af",
-    "tools/visualizer/native/src/lib.rs": "32c39d87b157d834ab1f23deb6160ee10f77bf1146b2faa15fc254e44b61ff90",
-    "tools/visualizer/native/src/main.rs": "7a2e702cbf168547dcc2ff9c95f3a21b8fa8c460b45773ac636f9351914a735a",
+    "tools/visualizer/native/src/lib.rs": "185accd3694daa9fd1ababfe3c230b80c4d8b5f9538d8412b649a107c3dbb57a",
+    "tools/visualizer/native/src/main.rs": "18bfd998b19bc1436c8d183eb58dbdb044715748bee5d6e7784992632d3553eb",
     "tools/visualizer/native/src/offline.rs": "c4018d77d6ab82fb34fce643292abc2535a216d3e70132759b256638c506d2bc",
     "tools/visualizer/native/src/strict.rs": "02e13c9d29b99788a4ac70d4fbb3b62c41e6357ac895684d2c1f8d8b67d64e39"
   }

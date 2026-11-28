@@ -1,7 +1,11 @@
 //! CLI boundary for the shared offline native oracle.
 use coglet_runtime::RuntimeService;
-use coglet_visualizer_native::{read_archive, parse_request, replay_report};
-use std::{fs, io::{self, Read, Write}, path::Path};
+use coglet_visualizer_native::{parse_request, read_archive, replay_report};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::Path,
+};
 type Result<T> = std::result::Result<T, String>;
 
 fn main() -> Result<()> {
@@ -28,13 +32,22 @@ fn main() -> Result<()> {
         }
         Some("replay") if args.len() == 2 => {
             let mut raw = Vec::new();
-            io::stdin().take(65_537).read_to_end(&mut raw).map_err(|e| e.to_string())?;
-            if raw.len() > 65_536 { return Err("request too large".into()); }
+            io::stdin()
+                .take(65_537)
+                .read_to_end(&mut raw)
+                .map_err(|e| e.to_string())?;
+            if raw.len() > 65_536 {
+                return Err("request too large".into());
+            }
             let request = parse_request(&raw)?;
             let trace = read_archive(&args[1])?;
             println!("{}", replay_report(&trace, &request)?);
         }
-        _ => return Err("usage: export SETUP STOPPED_TEST_WAL NEW_TRACE | replay TRACE < REQUEST".into()),
+        _ => {
+            return Err(
+                "usage: export SETUP STOPPED_TEST_WAL NEW_TRACE | replay TRACE < REQUEST".into(),
+            );
+        }
     }
     Ok(())
 }
