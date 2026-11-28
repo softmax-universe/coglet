@@ -5,7 +5,7 @@ Original acceptance unchanged. Incremental reviews are NOT whole-card approval.
 
 Anchors: receiver/tail33d051f; conflict integration c27c1e6; router15f4d3a;
 signed aliases e01c5cc9; grant/install d475461; CLI/mock051cd40;
-raw Session d2762f8; store recovery `2c2e9ed5efd66ee4967ad0a32cbbddbe7e5ce4c5`.
+raw Session d2762f8; store2c2e9ed; receiver `c09b5077fe909c6281e8ba4e27e2333394580e97`.
 Logs relative to workspace (repo parent). Historical details remain in ledger
 history and `crates/coglet-runtime/receiver-qualification.md`.
 
@@ -30,19 +30,17 @@ history and `crates/coglet-runtime/receiver-qualification.md`.
 | Local proof callers | 051cd40 actual unsigned build→prepare5→native daemon5 committed/nonzero-compute→independent replay PASS (consumer-helper-smoke.log) | NOT hosted Unforged or fixture recapture; original fixtures unchanged |
 | Delete Git/hub0 | Router builder/saga no Git wire; CLI no hub0 dependency; gate/trace/CLI/mock forbidden-pattern search empty this run | Original ALL-crates grep remains NONEMPTY. Replace historical/runtime consumers before deletion; preserve accepted Git-tree hashing |
 | Locks | Prior full locked/offline PASS root,sim/native,visualizer/native,factory,Softmax HubTransport,iroh-driver,unforged driver (consumer-locks-final.log); prepare refreshed/locked built | Unforged bridge needs absent sibling checkout; repeat closures after dependency deletion. This increment adds no dependency |
-| Workspace/CI/review/landing | Current workspace all-target check, strict proto all-target Clippy/fmt/diff PASS (store-recovery-final-workspace.log/store-recovery-final-clippy.log). Prior CLI/mock checks in ledger history | Full workspace/native PACKAGE/Clippy/cross-arch/conformance/exact-head requiredCI/whole-card review/queue/main ancestry NOT complete |
+| Current receiver wire subset | c09b5077 runner21PASS/0skip +147 evidence mutants (receiver-final.log); signed root patch/install, native stepzero/exact hash/compute, original-WAL oracles; input3/helper6 | Aliased frozen controls only; four retired fetch inputs explicitly archived. Shared new patch/tail/mock corpus absent; pause timeout→PASS cause UNKNOWN |
+| Workspace/CI/review/landing | Current workspace all-target check/native runtime strict all-targetClippy/fmt/diff PASS (receiver-{workspace,clippy}-final.log) | Full workspace/native PACKAGE/Clippy/cross-arch/conformance/exact-head requiredCI/whole-card review/queue/main ancestry NOT complete |
 
 ## Review and failed evidence
 
-Current2c2e9ed scoped review sa-0-17673625 APPROVED, no P1/P2;
-independently5PASS + alltargetClippy, private target cleaned. Fixed earlier
-c039d6c P2 Barrier hang and winning-ID binding with timeout channels/scoped
-threads/exact identities. Initial test expectation wrongly required permission_denied
-for wrong-router signature; corrected to unauthenticated before SQL
-(store-recovery-first.log). No production failure or full-card approval.
-Prior d2762f8 fixed capacity false positive; diagnostics retained.
-Sweep554393 reports hosted failures on a134aec, not successor clearance;
-no cause/rerun waiver/merge inferred.
+Current scoped c09b5077 review sa-0-3761b627 APPROVED, independently helper6
+and original evidence21/147mutants. NOT whole-card approval. Initial pause twice
+timed out (receiver-first.log/receiver-current-all.log), later diagnostic/current
+passes: cause UNKNOWN, no clock/deadline relaxation. Mid-edit checker run failed;
+clean final runner/checker passes. Sweepabac0676 reports7 hosted failures on
+bd6f579, not successor clearance; no cause/waiver/merge inferred.
 
 ## Ordered same-card continuation
 
@@ -55,9 +53,8 @@ no cause/rerun waiver/merge inferred.
 4. Full workspace/native package/Clippy/fmt; exact-head requiredCI, independent
    whole-card review, merge queue and verified terminal landing/main ancestry.
 
-Next source: `examples/support/receiver_fixture.rs`, current runner and original-WAL
-validator: replace old0.1/Git setup with real patch-install/native step zero,
-without canned replies, frozen-input edits or lost negatives. Compilation, helper
-review, synthetic architecture artifacts, queued receipts and queue entries are
-not acceptance. Only real main conflicts integrated at c27c1e6; no force-push
-or historical custody rewrite.
+Next source: common current signed patch/tail black-box corpus and both real/mock
+receiver routing; CLI attach, remaining accepted_refs/git_session equivalents and
+runtime lifecycle controls remain gaps. Preserve frozen archived inputs. New21
+receiver subset above is done; do not repeat setup conversion. Compilation,
+synthetic architecture artifacts and queued receipts are not acceptance.
