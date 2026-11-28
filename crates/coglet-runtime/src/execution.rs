@@ -992,9 +992,7 @@ impl Runtime {
                 .ok_or("missing build provenance")?,
         )
         .map_err(|e| e.to_string())?;
-        let provenance: Value = coglet_types::decode("hub-build-record", &provenance)?
-            .deserialized()
-            .map_err(|e| e.to_string())?;
+        let provenance = crate::profile_codec::decode_build_record(&provenance)?;
         if provenance["rewritten_sha256"] != digest(&code) {
             return Err("provenance code mismatch".into());
         }

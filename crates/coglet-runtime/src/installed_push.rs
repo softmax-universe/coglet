@@ -6,8 +6,8 @@ use crate::execution::CodeRevision;
 impl DeviceHandler {
     pub(super) fn sync_code_fence(&self, target: &str) -> Result<()> {
         self.inner
-            .store
-            .sync_installed_push_fence(self.inner.config.hub, target, |pending| {
+            .patches
+            .sync_installed_fence(self.inner.config.hub, target, |pending| {
                 if let Some(root) = self.original_setup(target)? {
                     self.open_service(target, &root)?
                         .lock()
@@ -16,7 +16,7 @@ impl DeviceHandler {
                 }
                 Ok(())
             })
-            .map_err(store_text)
+            .map_err(manage_patch_receiver::store_text)
     }
 
     pub(super) async fn finish_installed_pushes(&self, coglet: &str) -> Result<()> {

@@ -1,7 +1,7 @@
 //! Original-operation patch custody in Authority's SQL writer domain.
 //! Admission is queued, not a code CAS. Preinstall completion atomically retains
 //! verified files, watermark and terminal receipt; it never creates live state.
-//! Installed completion belongs to the runtime WAL and is not implemented here.
+//! Installed effects belong to the runtime WAL; SQL mirrors their original receipt.
 use super::{Authority, AuthorityError, Scope, delegation};
 use crate::manage_patch::{Candidate, Patch, PatchError};
 use iroh::EndpointId;
@@ -73,6 +73,9 @@ impl PatchOperation {
             },
             digest,
         })
+    }
+    pub fn intent(&self) -> &str {
+        &self.digest
     }
     pub fn request(&self) -> &Value {
         &self.request
@@ -277,17 +280,7 @@ impl PatchStore {
         if !absent().map_err(|_| StoreError::Storage)? {
             return Err(StoreError::Conflict);
         }
-        let watermark: Option<String> = tx
-            .query_row(
-                "SELECT generation FROM proto_patch_staging WHERE hub=?1 AND target=?2",
-                params![pins.hub.to_string(), op.target],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let watermark = watermark
-            .map(|s| s.parse::<u64>().map_err(|_| StoreError::Storage))
-            .transpose()?
-            .unwrap_or(0);
+        let watermark = watermark(&tx, pins.hub, &op.target)?;
         let patch = Patch::decode(&row.patch)?;
         let candidate = patch.prepare(
             &pins.hub.to_string(),
@@ -316,6 +309,120 @@ impl PatchStore {
         tx.commit()?;
         Ok(receipt)
     }
+    /// Publish the scheduler fence under the same SQL writer as admission.
+    /// Both ledgers count until historical Git custody has been retired.
+    pub fn sync_installed_fence(
+        &self,
+        peer: EndpointId,
+        target: &str,
+        sync: impl FnOnce(bool) -> std::result::Result<(), String>,
+    ) -> Result<()> {
+        let mut state = self.authority.0.lock().map_err(|_| StoreError::Storage)?;
+        let tx = state
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut pending: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND target=?2 AND json_extract(receipt,'$.state')='queued')",params![peer.to_string(),target],|r|r.get(0))?;
+        let old: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='proto_git_operations')",[],|r|r.get(0))?;
+        if old {
+            pending |= tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND target=?2 AND json_extract(receipt,'$.state')='queued')",params![peer.to_string(),target],|r|r.get::<_,bool>(0))?;
+        }
+        sync(pending).map_err(|_| StoreError::Storage)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// SQL writer -> runtime coordinator -> WAL. The callback must read its
+    /// original WAL receipt BEFORE invoking `gate` or preparing a new effect.
+    /// This permits an interrupted SQL mirror to recover after revocation,
+    /// without borrowing current authority or executing a second code cut.
+    pub fn reconcile_installed(
+        &self,
+        op: &PatchOperation,
+        pins: &PatchPins,
+        clock: impl Fn() -> Option<u64>,
+        complete: impl FnOnce(
+            &Patch,
+            u64,
+            &dyn Fn() -> std::result::Result<u64, String>,
+        ) -> std::result::Result<Value, String>,
+    ) -> Result<Value> {
+        let mut state = self.authority.0.lock().map_err(|_| StoreError::Storage)?;
+        let tx = state
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let row = lookup(&tx, op)?.ok_or(StoreError::Conflict)?;
+        if row.receipt["state"] != "queued" {
+            return Ok(row.receipt);
+        }
+        let patch = Patch::decode(&row.patch)?;
+        patch.verify(&op.peer.to_string(), &op.target)?;
+        let watermark = watermark(&tx, op.peer, &op.target)?;
+        let floor = std::cell::Cell::new(None);
+        let gate = || -> std::result::Result<u64, String> {
+            let check = || -> Result<u64> {
+                if row.device != pins.device
+                    || row.pins != (pins.grant_generation, pins.delegation_generation)
+                {
+                    return Err(AuthorityError::PermissionDenied.into());
+                }
+                let now = authorize(&tx, op, pins, &clock)?;
+                if floor.get().is_some_and(|f| now < f) {
+                    return Err(AuthorityError::PermissionDenied.into());
+                }
+                floor.set(Some(now));
+                if patch.value()["generation"]
+                    .as_u64()
+                    .is_none_or(|g| g <= watermark)
+                {
+                    return Err(StoreError::Conflict);
+                }
+                Ok(now)
+            };
+            check().map_err(|e| {
+                match e {
+                    StoreError::Conflict => "conflict",
+                    StoreError::Authority(
+                        AuthorityError::PermissionDenied | AuthorityError::Unauthenticated,
+                    ) => "permission_denied",
+                    StoreError::Authority(AuthorityError::InvalidArgument) => "invalid_argument",
+                    _ => "unavailable",
+                }
+                .to_owned()
+            })
+        };
+        let terminal = match complete(&patch, watermark, &gate) {
+            Ok(receipt) => receipt,
+            // Contract: only a pre-effect, original-receipt-checked capacity
+            // refusal may lack a WAL receipt (the final WAL slot is for stop).
+            Err(e) if e.starts_with("resource_exhausted: ") => {
+                json!({"operation_id":op.id,"state":"failed","step":null,"error":{"code":"resource_exhausted","message":"Patch receipt capacity exhausted","retryable":false}})
+            }
+            Err(_) => return Err(StoreError::Storage),
+        };
+        if !valid("hub-mutation-receipt", &terminal)
+            || terminal["operation_id"] != op.id
+            || !matches!(terminal["state"].as_str(), Some("applied" | "failed"))
+        {
+            return Err(StoreError::Conflict);
+        }
+        if terminal["state"] == "applied" {
+            let generation = patch.value()["generation"]
+                .as_u64()
+                .ok_or(StoreError::Storage)?;
+            if generation > watermark {
+                tx.execute("INSERT INTO proto_patch_watermarks(hub,target,generation) VALUES(?1,?2,?3) ON CONFLICT(hub,target) DO UPDATE SET generation=excluded.generation",params![op.peer.to_string(),op.target,generation.to_string()])?;
+            }
+        }
+        record_terminal(
+            &tx,
+            op,
+            &patch,
+            &terminal,
+            clock().ok_or(StoreError::Storage)?,
+        )?;
+        tx.commit()?;
+        Ok(terminal)
+    }
     /// Internal staged candidate read; this is NOT installed/live status.
     pub fn staged(&self, hub: &EndpointId, target: &str) -> Result<Option<Candidate>> {
         let state = self.authority.0.lock().map_err(|_| StoreError::Storage)?;
@@ -330,6 +437,22 @@ impl PatchStore {
             })
             .transpose()
     }
+}
+fn watermark(db: &Connection, hub: EndpointId, target: &str) -> Result<u64> {
+    let mut high = 0;
+    for table in ["proto_patch_staging", "proto_patch_watermarks"] {
+        let value: Option<String> = db
+            .query_row(
+                &format!("SELECT generation FROM {table} WHERE hub=?1 AND target=?2"),
+                params![hub.to_string(), target],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(value) = value {
+            high = high.max(value.parse::<u64>().map_err(|_| StoreError::Storage)?);
+        }
+    }
+    Ok(high)
 }
 fn record_terminal(
     db: &Connection,
@@ -431,6 +554,8 @@ CREATE TRIGGER IF NOT EXISTS proto_patch_audit_no_delete BEFORE DELETE ON proto_
 CREATE TRIGGER IF NOT EXISTS proto_patch_audit_no_replace BEFORE INSERT ON proto_patch_audit
  WHEN EXISTS(SELECT 1 FROM proto_patch_audit WHERE peer=NEW.peer AND operation_id=NEW.operation_id AND target=NEW.target)
  BEGIN SELECT RAISE(ABORT,'retained patch audit'); END;
+CREATE TABLE IF NOT EXISTS proto_patch_watermarks(
+ hub TEXT NOT NULL,target TEXT NOT NULL,generation TEXT NOT NULL,PRIMARY KEY(hub,target));
 CREATE TABLE IF NOT EXISTS proto_patch_staging(
  hub TEXT NOT NULL,target TEXT NOT NULL,generation TEXT NOT NULL,revision TEXT NOT NULL,
  files TEXT NOT NULL,operation_id TEXT NOT NULL,PRIMARY KEY(hub,target));

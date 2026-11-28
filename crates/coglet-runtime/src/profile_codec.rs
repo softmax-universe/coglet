@@ -29,6 +29,19 @@ pub(crate) fn decode(rule: &str, raw: &[u8]) -> Result<Value> {
     Ok(value)
 }
 
+/// Version-disjoint build records during runtime custody migration. New patch
+/// admission separately requires 2.0; 0.1 remains readable for retained roots.
+/// Each decoder validates the complete closed record; malformed current data
+/// cannot fall through to a historical schema with different field meanings.
+pub(crate) fn decode_build_record(raw: &[u8]) -> Result<serde_json::Value> {
+    if let Ok(value) = coglet_types_current::decode("hub-build-record", raw) {
+        return value.deserialized().map_err(|e| e.to_string());
+    }
+    coglet_types::decode("hub-build-record", raw)?
+        .deserialized()
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

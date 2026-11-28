@@ -270,3 +270,316 @@ async fn production_manage_control_current_hash_scope_and_wal_reopen() {
     hub.close().await;
     device.close().await;
 }
+
+// This test starts from seeded lifecycle state, not the unconverted install saga.
+// The patch itself crosses the production encrypted stream, Authority, and WAL.
+fn code_patch(
+    key: &SecretKey,
+    target: &str,
+    base: &str,
+    files: &BTreeMap<String, String>,
+    generation: u64,
+) -> Vec<u8> {
+    use coglet_proto::manage_patch::{Patch, code_tree_hash};
+    let changes: Vec<_> = files
+        .iter()
+        .map(|(p, b)| json!({"path":p,"bytes":b}))
+        .collect();
+    let mut value = json!({"base":base,"revision":code_tree_hash(files).unwrap(),"generation":generation,"files":changes,"signature":"00".repeat(64)});
+    let patch = Patch::from_value(value.clone()).unwrap();
+    value["signature"] = json!(hex::encode(
+        key.sign(&patch.preimage(&key.public().to_string(), target).unwrap())
+            .to_bytes()
+    ));
+    coglet_proto::wire::encode(&value).unwrap()
+}
+fn patch_request(target: &str, actor: &str, id: u64, bytes: &[u8]) -> Value {
+    request(
+        target,
+        actor,
+        "manage.patch",
+        id,
+        json!({"size":bytes.len(),"sha256":digest(bytes)}),
+    )
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror() {
+    let root = tempfile::tempdir().unwrap();
+    let hub_key = SecretKey::from_bytes(&[61; 32]);
+    let device_key = SecretKey::from_bytes(&[62; 32]);
+    let coglet_key = SecretKey::from_bytes(&[63; 32]);
+    let coglet = format!("coglet:{}", coglet_key.public());
+    let actor = format!("hub:{}", hub_key.public());
+    let foreign = format!("hub:{}", SecretKey::from_bytes(&[64; 32]).public());
+    let hub = Endpoint::builder(presets::Minimal)
+        .secret_key(hub_key.clone())
+        .alpns(vec![ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let device = Endpoint::builder(presets::Minimal)
+        .secret_key(device_key)
+        .bind()
+        .await
+        .unwrap();
+    let listener = hub.clone();
+    let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
+    let connection = device.connect(hub.addr(), ALPN).await.unwrap();
+    let hub_session = Session::with_clock(
+        accepted.await.unwrap(),
+        hub.id(),
+        Role::Hub,
+        Arc::new(|| Some(10)),
+    )
+    .unwrap();
+    let device_session =
+        Session::with_clock(connection, device.id(), Role::Device, Arc::new(|| Some(10))).unwrap();
+    let authority = Authority::open(root.path().join("authority.db")).unwrap();
+    authority.open_window(Duration::from_secs(30)).unwrap();
+    let methods = ["hub.receipt", "manage.patch", "manage.read", "manage.write"];
+    let grants: Vec<_> = methods
+        .iter()
+        .map(|m| Grant {
+            method: (*m).into(),
+            target: Some(coglet.clone()),
+            expires: 1000,
+            generation: 7,
+        })
+        .collect();
+    let invite = authority
+        .issue_invite(hub.id(), Duration::from_secs(30), grants.clone())
+        .unwrap();
+    authority.enroll(hub.id(), Some(&invite)).unwrap();
+    for owner in [&actor, &foreign] {
+        for grant in &grants {
+            authority
+                .provision_scope(
+                    hub.id(),
+                    &Scope {
+                        actor: owner.clone(),
+                        ticket: None,
+                    },
+                    grant,
+                )
+                .unwrap();
+        }
+    }
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":methods});
+    let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(coglet_key.sign(&signing::preimage("delegation",&statement).unwrap()).to_bytes())});
+    authority
+        .accept_delegation(hub.id(), device.id(), &coglet, &proof, || Some(10))
+        .unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
+    let mut setup = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "no-effects")
+        .unwrap()["steps"][0]["send"]
+        .clone();
+    setup["manifest"]["id"] = json!(coglet);
+    setup["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|p, _| !p.starts_with("/data/"));
+    let wal_root = root.path().join("wal");
+
+    let config = DeviceConfig {
+        hub: hub.id(),
+        device: device.id(),
+        wal_root: wal_root.clone(),
+        quarantine: root.path().join("quarantine"),
+        catalog: json!([]),
+        grants: json!({"coglet":coglet,"operations":[],"resources":[]}),
+        kill_switch: None,
+        targets: BTreeMap::from([(
+            coglet.clone(),
+            TargetPin {
+                fetch_snapshots: BTreeMap::new(),
+                manage: ManageLimits {
+                    read_paths: vec!["/data/notes/".into()],
+                    write_paths: vec!["/data/notes/".into()],
+                },
+                grant_generation: 7,
+                delegation_generation: 9,
+                native_schedule: None,
+            },
+        )]),
+        adapter: None,
+        profile: None,
+    };
+    let handler = DeviceHandler::new(
+        config.clone(),
+        authority.clone(),
+        root.path().join("no-git-validator"),
+        Arc::new(|| Some(10)),
+    )
+    .unwrap();
+    let wal = handler.wal(&coglet);
+    create_private_dir(wal.parent().unwrap()).unwrap();
+    let _initial_hash = {
+        let mut service = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
+        service
+            .managed_install(
+                &json!({"live_commit":"a".repeat(40),"delegation":proof,"initial":{"signer":hub.id().to_string(),"statement":{"new":"a".repeat(40),"generation":1}}}),
+                &"f".repeat(32),
+            )
+            .unwrap();
+        service
+            .receiver_read("/data/notes/missing", 0, 64)
+            .unwrap_err();
+
+        let files =
+            Snapshot::new(serde_json::from_value(setup["initial_files"].clone()).unwrap()).unwrap();
+        files.tree_hash().unwrap()
+    };
+    let handler = Arc::new(handler);
+    let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
+    let serving_device = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let enroll = json!({"method":"hub.enroll","target":null,"correlation_id":"01".repeat(16),"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000});
+    assert_eq!(
+        device_session.request(enroll).await.unwrap()["result"]["selection"]["version"],
+        "2.0"
+    );
+
+    let service = handler
+        .share_service(&coglet)
+        .unwrap_or_else(|| handler.open_service(&coglet, &setup).unwrap());
+    let (original, base, _) = service.lock().unwrap().managed_patch_basis().unwrap();
+    let private = request(
+        &coglet,
+        &actor,
+        "manage.write",
+        20,
+        json!({"path":"/data/notes/note","text":"private λ","expected_hash":_initial_hash}),
+    );
+    assert_eq!(
+        hub_session.request(private).await.unwrap()["result"]["state"],
+        "applied"
+    );
+    let wasm=wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))".replace("\\\"","\"")).unwrap();
+    let record = json!({"version":"2.0","source_tree":"aa".repeat(32),"recipe_sha256":"bb".repeat(32),"policy_sha256":"cc".repeat(32),"transform_sha256":"dd".repeat(32),"original_sha256":digest(&wasm),"rewritten_sha256":digest(&wasm)});
+    let mut files = original.clone();
+    files.insert("bin/step.wasm".into(), hex::encode(wasm));
+    let mut manifest = setup["manifest"].clone();
+    manifest["subscriptions"] = json!([]);
+    manifest["required_capabilities"] = json!([]);
+    manifest["exclusive_outputs"] = json!([]);
+    files.insert(
+        "manifest.json".into(),
+        hex::encode(serde_json::to_vec(&manifest).unwrap()),
+    );
+    files.insert(
+        "build/provenance.cbor".into(),
+        hex::encode(coglet_proto::wire::encode(&record).unwrap()),
+    );
+    files.insert("payload".into(), hex::encode(vec![8; 80000]));
+    let bytes = code_patch(&hub_key, &coglet, &base, &files, 2);
+    let req = patch_request(&coglet, &actor, 21, &bytes);
+    let terminal = hub_session
+        .patch(req.clone(), &mut bytes.as_slice())
+        .await
+        .unwrap();
+    assert_eq!(terminal["result"]["state"], "applied", "{terminal}");
+    assert_eq!(
+        hub_session
+            .patch(req.clone(), &mut bytes.as_slice())
+            .await
+            .unwrap(),
+        terminal
+    );
+    let tree = coglet_proto::manage_patch::code_tree_hash(&files).unwrap();
+    assert_eq!(service.lock().unwrap().managed_status()["live_tree"], tree);
+    assert_eq!(service.lock().unwrap().managed_status()["generation"], 2);
+    assert!(!service.lock().unwrap().code_pending());
+    assert_eq!(
+        service
+            .lock()
+            .unwrap()
+            .receiver_read("/data/notes/note", 0, 64)
+            .unwrap()["text"],
+        "private λ"
+    );
+    for (id, base, generation) in [(22, base.as_str(), 3), (23, tree.as_str(), 2)] {
+        let bad = code_patch(&hub_key, &coglet, base, &files, generation);
+        let response = hub_session
+            .patch(
+                patch_request(&coglet, &actor, id, &bad),
+                &mut bad.as_slice(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response["result"]["state"], "failed", "{response}");
+        assert_eq!(response["result"]["error"]["code"], "conflict");
+    }
+    let db = rusqlite::Connection::open(root.path().join("authority.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER interrupt_patch_sql BEFORE UPDATE OF receipt ON proto_patch_operations WHEN NEW.operation_id='00000000000000000000000000000018' BEGIN SELECT RAISE(ABORT,'interrupted mirror'); END;").unwrap();
+    files.insert("later".into(), hex::encode("second cut"));
+    let second = code_patch(&hub_key, &coglet, &tree, &files, 3);
+    let req2 = patch_request(&coglet, &actor, 24, &second);
+    let interrupted = hub_session
+        .patch(req2.clone(), &mut second.as_slice())
+        .await
+        .unwrap();
+    assert_eq!(interrupted["error"]["code"], "unavailable", "{interrupted}");
+    let count_before: i64 = db
+        .query_row("SELECT COUNT(*) FROM proto_patch_audit", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(service.lock().unwrap().managed_status()["generation"], 3);
+    assert!(service.lock().unwrap().code_pending());
+    assert_eq!(db.query_row("SELECT json_extract(receipt,'$.state') FROM proto_patch_operations WHERE operation_id=?1",[req2["correlation_id"].as_str().unwrap()],|r|r.get::<_,String>(0)).unwrap(),"queued");
+    db.execute_batch("DROP TRIGGER interrupt_patch_sql;")
+        .unwrap();
+    authority.revoke_peer(hub.id()).unwrap();
+    handler.drain_manage_patches(&coglet).unwrap();
+    assert!(!service.lock().unwrap().code_pending());
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM proto_patch_audit", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        count_before + 1
+    );
+    assert_eq!(
+        db.query_row("SELECT generation FROM proto_patch_watermarks", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap(),
+        "3"
+    );
+    serving_device.abort();
+    serving_hub.abort();
+    let _ = serving_device.await;
+    let _ = serving_hub.await;
+    drop(service);
+    drop(handler);
+    let store = DurableStore::open(&wal).unwrap();
+    assert_eq!(
+        store.state().unwrap()["completed_segments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    drop(store);
+    let reopened = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
+    let (recovered, _, generation) = reopened.managed_patch_basis().unwrap();
+    assert_eq!(recovered, files);
+    assert_eq!(generation, 3);
+    assert_eq!(
+        reopened.receiver_read("/data/notes/note", 0, 64).unwrap()["text"],
+        "private λ"
+    );
+    assert_eq!(
+        reopened
+            .managed_receipt_for(req2["correlation_id"].as_str().unwrap(), &actor, None)
+            .unwrap()
+            .1["state"],
+        "applied"
+    );
+    drop(reopened);
+    drop(hub_session);
+    drop(device_session);
+    hub.close().await;
+    device.close().await;
+}

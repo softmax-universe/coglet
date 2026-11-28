@@ -508,3 +508,163 @@ fn patch_completion_audit_receipt_and_watermark_roll_back_together() {
             .is_err()
     );
 }
+
+#[test]
+fn installed_patch_sql_mirror_recovers_original_wal_after_revocation() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    let (op, patch) = f.operation(55, 4);
+    f.store
+        .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    let fence = std::cell::Cell::new(false);
+    f.store
+        .sync_installed_fence(f.pins().hub, &f.coglet, |pending| {
+            fence.set(pending);
+            Ok(())
+        })
+        .unwrap();
+    assert!(fence.get());
+    f.authority.0.lock().unwrap().db.execute_batch("CREATE TRIGGER fail_installed_mirror BEFORE UPDATE OF receipt ON proto_patch_operations BEGIN SELECT RAISE(ABORT,'mirror interrupted'); END;").unwrap();
+    let wal = std::cell::RefCell::new(None);
+    let terminal = json!({"operation_id":op.request()["correlation_id"],"state":"applied","step":3,"error":null});
+    assert!(
+        f.store
+            .reconcile_installed(
+                &op,
+                &f.pins(),
+                || Some(10),
+                |retained, watermark, gate| {
+                    assert_eq!(retained.value(), patch.value());
+                    assert_eq!(watermark, 0);
+                    gate()?;
+                    *wal.borrow_mut() = Some(terminal.clone());
+                    Ok(terminal.clone())
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(
+        f.store.receipt(&op, || Some(10)).unwrap().unwrap()["state"],
+        "queued"
+    );
+    assert_eq!(
+        f.authority
+            .0
+            .lock()
+            .unwrap()
+            .db
+            .query_row("SELECT COUNT(*) FROM proto_patch_audit", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        f.authority
+            .0
+            .lock()
+            .unwrap()
+            .db
+            .query_row("SELECT COUNT(*) FROM proto_patch_watermarks", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    f.authority
+        .0
+        .lock()
+        .unwrap()
+        .db
+        .execute_batch("DROP TRIGGER fail_installed_mirror;")
+        .unwrap();
+    f.authority.revoke_peer(f.pins().hub).unwrap();
+    assert_eq!(
+        f.store
+            .reconcile_installed(
+                &op,
+                &f.pins(),
+                || Some(10),
+                |_, _, gate| {
+                    assert!(gate().is_err());
+                    Ok(wal.borrow().as_ref().unwrap().clone())
+                }
+            )
+            .unwrap(),
+        terminal
+    );
+    f.store
+        .sync_installed_fence(f.pins().hub, &f.coglet, |pending| {
+            assert!(!pending);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        f.authority
+            .0
+            .lock()
+            .unwrap()
+            .db
+            .query_row("SELECT generation FROM proto_patch_watermarks", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+        "4"
+    );
+}
+
+#[test]
+fn installed_patch_gate_uses_original_pins_and_persistent_watermark() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    let (op, patch) = f.operation(56, 4);
+    f.store
+        .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    let mut wrong = f.pins();
+    wrong.delegation_generation += 1;
+    assert!(
+        f.store
+            .reconcile_installed(
+                &op,
+                &wrong,
+                || Some(10),
+                |_, _, gate| {
+                    gate()?;
+                    unreachable!()
+                }
+            )
+            .is_err()
+    );
+    let terminal = json!({"operation_id":op.request()["correlation_id"],"state":"applied","step":3,"error":null});
+    assert_eq!(
+        f.store
+            .reconcile_installed(
+                &op,
+                &f.pins(),
+                || Some(10),
+                |_, _, gate| {
+                    gate()?;
+                    Ok(terminal.clone())
+                }
+            )
+            .unwrap(),
+        terminal
+    );
+    let (second, patch2) = f.operation(57, 4);
+    f.store
+        .admit(&second, &patch2, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    f.store.reconcile_installed(&second,&f.pins(),||Some(10),|_,watermark,gate| {
+        assert_eq!(watermark,4); assert_eq!(gate().unwrap_err(),"conflict");
+        Ok(json!({"operation_id":second.request()["correlation_id"],"state":"failed","step":null,"error":{"code":"conflict","message":"stale generation","retryable":false}}))
+    }).unwrap();
+    let (pre, patch3) = f.operation(58, 4);
+    f.store
+        .admit(&pre, &patch3, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    let failed = f
+        .store
+        .complete_preinstall(&pre, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
+        .unwrap();
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error"]["code"], "conflict");
+    assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
+}

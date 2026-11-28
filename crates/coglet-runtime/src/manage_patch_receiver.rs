@@ -1,7 +1,7 @@
 //! Production filesystem patch receiver. The preinstall path validates actual
 //! module, manifest and current-version provenance bytes and commits staging only.
-//! Installed activation is deliberately refused until its WAL conversion exists;
-//! no legacy Git dispatch or preinstall fallback may mutate an installed target.
+//! Installed activation uses the original-operation SQL -> coordinator -> WAL cut.
+//! No preinstall fallback may mutate an installed target.
 use super::*;
 use coglet_proto::{
     authority::{
@@ -97,34 +97,133 @@ impl DeviceHandler {
             .map_err(store_text)
     }
 
+    fn complete_manage_patch(&self, request: &Value) -> Result<Value> {
+        use crate::execution::CodeRevision;
+        let target = request["target"].as_str().ok_or("invalid_argument")?;
+        if self.original_setup(target)?.is_none() {
+            return self.complete_manage_preinstall(request);
+        }
+        let op = PatchOperation::new(self.inner.config.hub, request).map_err(store_text)?;
+        let pins = self.patch_pins(target)?;
+        self.inner
+            .patches
+            .reconcile_installed(&op, &pins, self.clock_fn(), |patch, watermark, gate| {
+                let root = self
+                    .original_setup(target)?
+                    .ok_or("unavailable: installed runtime disappeared")?;
+                let service = self.open_service(target, &root)?;
+                let mut locked = service.lock().map_err(|_| "unavailable")?;
+                let id = request["correlation_id"]
+                    .as_str()
+                    .ok_or("invalid_argument")?
+                    .to_owned();
+                let scope = receipt_scope(request);
+                if locked.managed_push_conflicts(&id, op.intent(), &scope) {
+                    return Err("conflict: patch operation custody differs".into());
+                }
+                // A confirmed WAL outcome is recovered before fresh grants, code
+                // preparation, module validation or output-lease changes.
+                if let Some(receipt) = locked.managed_operation_receipt(&id, op.intent())? {
+                    return Ok(receipt);
+                }
+                let generation_ok = locked
+                    .managed_identity()
+                    .and_then(|i| i.pointer("/delegation/statement/generation"))
+                    .and_then(Value::as_u64)
+                    == Some(pins.delegation_generation);
+                let fresh = || {
+                    let now = gate()?;
+                    if !generation_ok {
+                        return Err("permission_denied".into());
+                    }
+                    Ok(now)
+                };
+                let prepared = (|| -> Result<Value> {
+                    fresh()?;
+                    let (files, tree, generation) = locked.managed_patch_basis()?;
+                    let candidate = patch
+                        .prepare(
+                            &pins.hub.to_string(),
+                            target,
+                            &files,
+                            Some(&tree),
+                            watermark.max(generation),
+                            |files| self.verify_patch_code(target, files),
+                        )
+                        .map_err(|e| format!("{}: {}", e.code(), e.reason()))?;
+                    let manifest: Value = serde_json::from_slice(
+                        &hex::decode(&candidate.files()["manifest.json"])
+                            .map_err(|_| "invalid_argument")?,
+                    )
+                    .map_err(|_| "invalid_argument")?;
+                    let code: BTreeMap<_, _> = candidate
+                        .files()
+                        .iter()
+                        .map(|(p, b)| (format!("/code/{p}"), b.clone()))
+                        .collect();
+                    Ok(json!({"manifest":manifest,"initial_files":code}))
+                })();
+                let (setup, error) = match prepared {
+                    Ok(setup) => (setup, None),
+                    Err(error)
+                        if matches!(
+                            error.split(": ").next(),
+                            Some("permission_denied" | "conflict" | "invalid_argument")
+                        ) =>
+                    {
+                        (Value::Null, Some(error))
+                    }
+                    Err(error) => return Err(error),
+                };
+                let revision = CodeRevision::from_patch(
+                    setup,
+                    patch.value().clone(),
+                    pins.hub.to_string(),
+                    id,
+                    op.intent().into(),
+                    scope,
+                );
+                if let Some(error) = error {
+                    return locked.complete_code_revision(&revision, &|| Err(error.clone()));
+                }
+                if let Some(output) = self.inner.gates.get(target) {
+                    output.revoke()?;
+                }
+                locked.complete_code_revision(&revision, &fresh)
+            })
+            .map_err(store_text)
+    }
+
+    pub(super) fn drain_manage_patches(&self, target: &str) -> Result<()> {
+        self.sync_code_fence(target)?;
+        let mut cursor = 0;
+        loop {
+            let pending = self
+                .inner
+                .patches
+                .pending(self.inner.config.hub, target, cursor)
+                .map_err(store_text)?;
+            if pending.is_empty() {
+                break;
+            }
+            for (row, request) in pending {
+                cursor = row;
+                if let Err(error) = self.complete_manage_patch(&request) {
+                    eprintln!("cogletd manage patch reconciliation: {error}");
+                }
+            }
+        }
+        self.sync_code_fence(target)
+    }
+
     pub(super) fn resume_manage_patches(&self) -> Result<()> {
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|_| "device recovery requires an active Tokio runtime".to_owned())?;
         let handler = self.clone();
         runtime.spawn_blocking(move || {
             for target in handler.inner.config.targets.keys() {
-                let mut cursor = 0;
-                loop {
-                    let pending = match handler.inner.patches.pending(
-                        handler.inner.config.hub,
-                        target,
-                        cursor,
-                    ) {
-                        Ok(pending) => pending,
-                        Err(error) => {
-                            eprintln!("cogletd manage patch inventory: {}", store_text(error));
-                            break;
-                        }
-                    };
-                    if pending.is_empty() {
-                        break;
-                    }
-                    for (row, request) in pending {
-                        cursor = row;
-                        if let Err(error) = handler.complete_manage_preinstall(&request) {
-                            eprintln!("cogletd manage patch reconciliation: {error}");
-                        }
-                    }
+                if let Err(error) = handler.drain_manage_patches(target) {
+                    eprintln!("cogletd manage patch recovery: {error}");
                 }
             }
         });
@@ -166,7 +265,7 @@ impl DeviceHandler {
         let handler = self.clone();
         let admitted_request = request.clone();
         let receipt = tokio::task::spawn_blocking(move || -> Result<Value> {
-            let admitted = handler
+            let admission = handler
                 .inner
                 .patches
                 .admit_guarded(
@@ -178,10 +277,23 @@ impl DeviceHandler {
                         if tokio::time::Instant::now() >= context.deadline {
                             return Err("unavailable".into());
                         }
-                        // Install uses this same Authority writer domain. An installed
-                        // target must not be admitted through this staging-only path.
-                        if handler.original_setup(&target)?.is_some() {
-                            return Err("installed patch boundary not yet converted".into());
+                        if let Some(root) = handler.original_setup(&target)? {
+                            let service = handler.open_service(&target, &root)?;
+                            let mut locked = service.lock().map_err(|_| "unavailable")?;
+                            if locked.managed_push_conflicts(
+                                admitted_request["correlation_id"]
+                                    .as_str()
+                                    .ok_or("invalid_argument")?,
+                                op.intent(),
+                                &receipt_scope(&admitted_request),
+                            ) {
+                                return Err("conflict".into());
+                            }
+                            // Durable before queued SQL COMMIT: no next guest can
+                            // pin old code during verification or lost-reply recovery.
+                            locked.fence_new_code(
+                                admitted_request["correlation_id"].as_str().unwrap(),
+                            )?;
                         }
                         if tokio::time::Instant::now() >= context.deadline {
                             return Err("unavailable".into());
@@ -196,12 +308,18 @@ impl DeviceHandler {
                         }
                     },
                 )
-                .map_err(store_text)?;
-            if admitted["state"] == "queued" {
-                handler.complete_manage_preinstall(&admitted_request)
+                .map_err(store_text);
+            // A rolled-back admission can have left a conservative WAL fence.
+            // Synchronize only under SQL custody, never blindly clear it.
+            handler.sync_code_fence(&target)?;
+            let admitted = admission?;
+            let result = if admitted["state"] == "queued" {
+                handler.complete_manage_patch(&admitted_request)
             } else {
                 Ok(admitted)
-            }
+            };
+            handler.sync_code_fence(&target)?;
+            result
         })
         .await
         .map_err(transport)?;
