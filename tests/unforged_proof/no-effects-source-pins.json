@@ -219,7 +219,7 @@
     "crates/coglet-types-hub0/src/lib.rs": "588c04b6795e607ebf927df64b6968397b1312846cc2b95f908fad50b074a068",
     "crates/coglet-types-hub0/tests/version_boundary.rs": "13d1c61e7c2d9c8b58a9579e706dc4ee596ee69d5bf43e324edbd3ef3047b2e4",
     "crates/coglet-types/Cargo.toml": "2ab7f9aee3ecc3f3c2b6fd743653438928a06cc041747cff6430e4d5c6f14f7e",
-    "crates/coglet-types/src/generated.rs": "dbf4e7125781cf7ae4bc4508c7f3679233436e9774fa18c22242a7fe1de8da20",
+    "crates/coglet-types/src/generated.rs": "5a2fdebdb0ef88b93b7dd0808cf70a1d90a94bfe28310c64e840fbb92a9e143f",
     "crates/coglet-types/src/lib.rs": "e918da5ab988074b61313a36a8e5dd9800ceede908b726e2daa923311e11dae8",
     "crates/coglet-types/tests/constructs.rs": "a4886c55b12879919d8fd1f1651b0f921186dddb29eb592f290a31224f8dfd7b",
     "crates/coglet-types/tests/disposable_verify_profile.rs": "c5c62a73b2e5dcf6987e1f204692c095b3e0d7ec0df8004d18986a9eb1eb4968",
