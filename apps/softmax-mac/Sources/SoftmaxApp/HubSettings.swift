@@ -91,6 +91,9 @@ private struct HubSignOutSheet: View {
                 CogletAsyncButton("Sign out", id: "hub.sign_out.confirm", registry: model.appControls,
                     window: "sign_out_confirmation", route: "sign_out", sensitive: true,
                     failure: model.appControlFailure, userFailure: { failed = true }) { context in
+                        // Identity mutation remains refused until native terminal
+                        // reconciliation is qualified; native user path is unchanged.
+                        guard context == nil else { throw ControlRegistryFailure.unsupported }
                         let command = {
                             guard let connection = model.hubConnection else { throw HubError.unavailable }
                             try connection.signOutOnce()
@@ -200,9 +203,21 @@ private struct HubPairingSheet: View {
             }
         }.padding(SoftmaxDesignTokens.spacing[4]).frame(width: 500, height: 440)
             .modifier(SoftmaxTheme())
-            .onAppear { model.hubPairingRoute = route }
+            .onAppear {
+                model.hubPairingRoute = route
+                #if DEBUG
+                if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") {
+                    model.wireProofSecureCode = { code }
+                }
+                #endif
+            }
             .onChange(of: manual) { _, _ in model.hubPairingRoute = route }
-            .onDisappear { enrollmentLifetime.cancel(); clearSecrets(); model.hubPairingRoute = nil }
+            .onDisappear {
+                enrollmentLifetime.cancel(); clearSecrets(); model.hubPairingRoute = nil
+                #if DEBUG
+                model.wireProofSecureCode = nil
+                #endif
+            }
             .background(AppSheetOwner { old, new in
                 if new != nil || model.hubPairingNativeWindow === old {
                     model.hubPairingNativeWindow = new
@@ -219,6 +234,7 @@ private struct HubPairingSheet: View {
                 secure ? .map([.init("kind", .text("redacted"))])
                        : .map([.init("kind", .text("text")), .init("value", .text(text.wrappedValue))])
             }, focus: { focusedField = id; return true }, focused: { focusedField == id },
+            focusSettles: true,
             failure: model.appControlFailure, invoke: { args in
                 guard case .map(let fields) = args,
                       let field = fields.first(where: { $0.key == "value" }), case .text(let value) = field.value else {
@@ -229,6 +245,9 @@ private struct HubPairingSheet: View {
     }
     private func clearSecrets() { code = ""; invite = "" }
     @MainActor private func connect(context: ControlRegistry.EffectContext?) async throws {
+        // Completing real enrollment changes identity authority. Keep the shared
+        // native command but refuse adapters until that terminal path is qualified.
+        guard context == nil else { throw ControlRegistryFailure.unsupported }
         guard let configuration else { throw HubError.pairing }
         guard !model.testing, let connection = model.hubConnection else {
             throw HubError.unavailable

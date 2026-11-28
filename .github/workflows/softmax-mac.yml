@@ -104,6 +104,19 @@ jobs:
           name: Softmax-common-mock-wire-evidence
           path: ${{ runner.temp }}/softmax-common-mock-evidence*
           if-no-files-found: error
+      - name: Settings and sensitive catalog common-wire conformance
+        env:
+          SOFTMAX_APP_PEER: ${{ github.workspace }}/target/debug/examples/app_surface_peer
+          SOFTMAX_SETTINGS_SAFETY_EVIDENCE: ${{ runner.temp }}/softmax-settings-safety-evidence
+        run: |
+          python3 apps/softmax-mac/scripts/tests/test_settings_safety_policy.py
+          uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python -m unittest discover -s conformance/softmax_app_settings_safety -p 'test_*.py' -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-settings-safety-wire-evidence
+          path: ${{ runner.temp }}/softmax-settings-safety-evidence
+          if-no-files-found: error
       - name: HubConnectionTests against real coglet-mock
         env:
           SOFTMAX_HUB_HELPER: ${{ github.workspace }}/apps/softmax-mac/HubTransport/target/debug/softmax-hub-link

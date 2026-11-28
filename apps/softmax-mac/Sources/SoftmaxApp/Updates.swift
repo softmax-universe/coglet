@@ -44,6 +44,9 @@ final class UpdateController: ObservableObject {
     }
 
     func checkForUpdates(context: ControlRegistry.EffectContext?) async throws {
+        // Sparkle may transfer control to an OS-owned updater and terminate us.
+        // Do not report adapter success without native completion/recovery proof.
+        guard context == nil else { throw ControlRegistryFailure.unsupported }
         try await availability.command.run(context: context, available: {
             // canCheckForUpdates alone permits existing sessions. Never attach
             // this command's completion to a pre-existing/background cycle.

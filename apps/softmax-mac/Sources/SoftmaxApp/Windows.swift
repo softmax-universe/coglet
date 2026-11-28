@@ -164,6 +164,7 @@ struct SettingsView: View {
                             Text("Input Monitoring: \(model.permissions.inputMonitoring.rawValue)")
                             CogletButton("Input Monitoring Settings", id: "settings.hotkey.input_monitoring",
                                 registry: model.appControls, window: "settings", route: "hotkey", sensitive: true,
+                                adapterSynchronous: false,
                                 failure: model.appControlFailure) { model.openPrivacy("Privacy_ListenEvent") }
                         case .audio:
                             MicrophoneControls(model: model, window: "settings", route: "audio", idPrefix: "settings.audio")
@@ -188,9 +189,11 @@ struct SettingsView: View {
                             Text("Input Monitoring: \(model.permissions.inputMonitoring.rawValue)")
                             CogletButton("Microphone Settings", id: "settings.privacy.microphone_settings",
                                 registry: model.appControls, window: "settings", route: "privacy", sensitive: true,
+                                adapterSynchronous: false,
                                 failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
                             CogletButton("Input Monitoring Settings", id: "settings.privacy.input_monitoring_settings",
                                 registry: model.appControls, window: "settings", route: "privacy", sensitive: true,
+                                adapterSynchronous: false,
                                 failure: model.appControlFailure) { model.openPrivacy("Privacy_ListenEvent") }
                             CogletButton("Refresh Permissions", id: "settings.privacy.refresh_permissions",
                                 registry: model.appControls, window: "settings", route: "privacy",
@@ -240,11 +243,13 @@ struct LoginItemControls: View {
             Text("Launch at login: \(model.loginItem.rawValue)")
             // Login approval paths are sensitive (ADR 0030); the sensitive flag follows every alias.
             CogletButton("Enable Launch at Login", id: "\(idPrefix).login_enable", registry: model.appControls,
-                window: window, route: route, sensitive: true, failure: model.appControlFailure) { model.setLoginItem(enabled: true) }
+                window: window, route: route, sensitive: true, adapterSynchronous: false,
+                failure: model.appControlFailure) { model.setLoginItem(enabled: true) }
             CogletButton("Disable Launch at Login", id: "\(idPrefix).login_disable", registry: model.appControls,
-                window: window, route: route, sensitive: true, failure: model.appControlFailure) { model.setLoginItem(enabled: false) }
+                window: window, route: route, sensitive: true, adapterSynchronous: false,
+                failure: model.appControlFailure) { model.setLoginItem(enabled: false) }
             CogletButton("Login Item Settings", id: "\(idPrefix).login_settings", registry: model.appControls,
-                window: window, route: route, sensitive: true, failure: model.appControlFailure) {
+                window: window, route: route, sensitive: true, adapterSynchronous: false, failure: model.appControlFailure) {
                 if !model.testing { SMAppService.openSystemSettingsLoginItems() }
             }
         }
@@ -266,9 +271,11 @@ struct OnboardingView: View {
     @ViewBuilder private var inputMonitoringButtons: some View {
         CogletButton("Request Input Monitoring", id: "onboarding.permissions.request_input_monitoring",
             registry: model.appControls, window: "onboarding", route: "permissions", sensitive: true,
+            adapterSynchronous: false,
             failure: model.appControlFailure) { model.requestInputMonitoring() }
         CogletButton("Input Monitoring Settings", id: "onboarding.permissions.input_monitoring_settings",
             registry: model.appControls, window: "onboarding", route: "permissions", sensitive: true,
+            adapterSynchronous: false,
             failure: model.appControlFailure) { model.openPrivacy("Privacy_ListenEvent") }
     }
     private func advance() {

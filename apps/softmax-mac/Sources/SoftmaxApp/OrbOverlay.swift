@@ -214,7 +214,8 @@ struct MicrophoneControls: View {
     let idPrefix: String
     @ViewBuilder private var permissionButtons: some View {
         CogletButton("Microphone Settings", id: "\(idPrefix).microphone_settings", registry: model.appControls,
-            window: window, route: route, sensitive: true, failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
+            window: window, route: route, sensitive: true, adapterSynchronous: false,
+            failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
         CogletButton("Refresh Permissions", id: "\(idPrefix).refresh_permissions", registry: model.appControls,
             window: window, route: route, failure: model.appControlFailure) { model.refreshPermissions() }
     }
