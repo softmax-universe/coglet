@@ -428,7 +428,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         let server = tokio::spawn(async move {
             let _ = incoming.serve(Arc::new(kernel_serve)).await;
         });
-        let enrolled=device_session.request(json!({"method":"hub.enroll","target":null,"correlation_id":"aa".repeat(16),"timeout_ms":10000,"params":{"invite":invite,"offer":{"versions":["0.1"]}}})).await.unwrap();
+        let enrolled=device_session.request(json!({"method":"hub.enroll","target":null,"correlation_id":"aa".repeat(16),"timeout_ms":10000,"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
         assert_eq!(enrolled["type"], "reply", "{enrolled}");
         service.attach(session.clone()).unwrap();
         (Some(fixture), session, server)

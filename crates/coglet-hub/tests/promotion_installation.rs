@@ -38,7 +38,7 @@ async fn enrolled(root: &std::path::Path) -> (Kernel, EndpointId, EndpointId, St
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),
     };
-    let request = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+    let request = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     assert_eq!(k.handle(context, request).await["type"], "reply");
     let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":9,"expires":1000,"methods":["hub.git.push"]});
     let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());

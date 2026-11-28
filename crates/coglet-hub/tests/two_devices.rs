@@ -29,7 +29,7 @@ async fn new_dispatch_requires_live_runtime_clock_before_attempt_marking() {
         kernel.open_window(Duration::from_secs(60)).await.unwrap();
         let invite = kernel.invite(device.id(), Duration::from_secs(60), vec![Grant {method:"hub.actions".into(), target:Some(r.coglet.clone()), expires:10000, generation:0}]).await.unwrap();
         let (ds, hs, serving) = connect(&device, &hub, kernel.clone()).await;
-        let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+        let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
         assert_eq!(ds.request(enroll).await.unwrap()["type"], "reply");
         kernel.register(r.clone()).await.unwrap();
         let id = "44".repeat(16);
@@ -81,7 +81,7 @@ async fn stalled_dispatch_stops_when_trusted_authority_expires() {
         kernel.open_window(Duration::from_secs(60)).await.unwrap();
         let invite = kernel.invite(device.id(), Duration::from_secs(60), vec![Grant {method:"hub.actions".into(), target:Some(r.coglet.clone()), expires:10000, generation:0}]).await.unwrap();
         let (ds, hs, serving) = connect(&device, &hub, kernel.clone()).await;
-        let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+        let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
         assert_eq!(ds.request(enroll).await.unwrap()["type"], "reply");
         kernel.register(r.clone()).await.unwrap();
         let action = json!({"id":"44".repeat(16),"coglet":r.coglet,"capability":"test.move","args":{},"deadline":200,"correlation_id":"22".repeat(16)});
@@ -133,7 +133,7 @@ async fn stalled_peer_does_not_block_other_peer_or_its_own_revocation() {
             let grants = ["hub.actions","hub.events"].into_iter().map(|method| Grant { method: method.into(), target: Some(r.coglet.clone()), expires: 10000, generation: 0 }).collect();
             let invite = kernel.invite(device.id(), Duration::from_secs(60), grants).await.unwrap();
             let (ds, hs, task) = connect(device, &hub, kernel.clone()).await;
-            let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+            let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
             assert_eq!(ds.request(enroll).await.unwrap()["type"], "reply");
             kernel.register(r.clone()).await.unwrap();
             let action = json!({"id":"44".repeat(16),"coglet":r.coglet,"capability":"test.move","args":{},"deadline":200,"correlation_id":"22".repeat(16)});
@@ -197,7 +197,7 @@ async fn crashed_attempt_queries_original_scope_receipt_and_never_replays_unknow
         kernel.open_window(Duration::from_secs(60)).await.unwrap();
         let invite=kernel.invite(device.id(),Duration::from_secs(60),["hub.actions","hub.events"].into_iter().map(|method| Grant{method:method.into(),target:Some(r.coglet.clone()),expires:10000,generation:0}).collect()).await.unwrap();
         let (ds,hs,serving)=connect(&device,&hub,kernel.clone()).await;
-        let enroll=json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+        let enroll=json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
         assert_eq!(ds.request(enroll).await.unwrap()["type"],"reply"); kernel.register(r.clone()).await.unwrap();
         for id in ["44".repeat(16),"55".repeat(16)] {
             let action=json!({"id":id,"coglet":r.coglet,"capability":"test.move","args":{},"deadline":200,"correlation_id":"22".repeat(16)});
@@ -304,7 +304,7 @@ async fn two_devices_enroll_event_reaches_coglet_and_mapped_action_reaches_other
             let grants=["hub.events","hub.actions"].into_iter().map(|m|Grant{method:m.into(),target:Some(r.coglet.clone()),expires:10000,generation:0}).collect();
             let invite=kernel.invite(device.id(),Duration::from_secs(60),grants).await.unwrap();
             let (ds,hs,task)=connect(device,&hub,kernel.clone()).await;
-            let enroll=json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+            let enroll=json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
             assert_eq!(ds.request(enroll).await.unwrap()["type"],"reply");
             kernel.register(r.clone()).await.unwrap();
             tasks.push(task); sessions.push((ds,hs));

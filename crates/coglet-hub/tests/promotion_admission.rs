@@ -1002,7 +1002,7 @@ async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
         .handle(
             context,
             json!({"method":"hub.enroll","target":null,"timeout_ms":1000,
-        "correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}}),
+        "correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}}),
         )
         .await;
     assert_eq!(reply["type"], "reply");
