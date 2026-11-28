@@ -241,7 +241,9 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let historical = legacy_version(&saved["runtime"]["manifest"]["version"]);
         historical_scope(historical, || {
-            Self::restore_inner(store, configured, saved, catalog, configured_reads)
+            hash_upgrade::recovering_manage_scope(|| {
+                Self::restore_inner(store, configured, saved, catalog, configured_reads)
+            })
         })
     }
 
@@ -331,6 +333,16 @@ impl RuntimeService {
                 != serde_json::to_value(&staged.runtime).map_err(|e| e.to_string())?
             {
                 return Err("recovered staged boundary state mismatch".into());
+            }
+        }
+        // This is a new mutable staging projection, not a historical journal
+        // rewrite. Preserve request/scope/intent and original WAL frames; only
+        // future records emit canonical method spelling for acknowledged bytes.
+        if let Some(staged) = &mut state.staged_boundary {
+            for change in &mut staged.changes {
+                if change["method"] == "debug.write" {
+                    change["method"] = json!("manage.write");
+                }
             }
         }
         Self::validate_source_reservations(&state, configured, store.records())?;

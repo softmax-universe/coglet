@@ -228,7 +228,9 @@ pub fn validate(rule: &str, value: &Value) -> Result<()> {
             | "abi::step-record"
             | "abi::boundary-record"
     ) || rule.starts_with("database::");
-    if (rule == "boundary-change" && !hash_upgrade::historical())
+    if (rule == "boundary-change"
+        && !hash_upgrade::historical()
+        && !(hash_upgrade::recovering_manage() && value["method"] == "debug.write"))
         || (rule == "hub-request"
             && value["method"]
                 .as_str()

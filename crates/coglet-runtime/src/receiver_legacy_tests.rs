@@ -3,6 +3,77 @@
 use super::*;
 
 #[test]
+fn actual_predecessor_applied_write_wal_reopens_and_commits_canonical_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let raw = include_bytes!("../tests/data/manage-predecessor-966ae5b.wal");
+    std::fs::write(&path, raw).unwrap();
+    let setup = setup();
+    let mut service = RuntimeService::open(&path, &setup, 8).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), raw);
+    let id = format!("{:032x}", 93);
+    let original = service.state.receiver.operations[&id].clone();
+    assert_eq!(original.scope.method, "debug.write");
+    assert_eq!(original.receipt["state"], "applied");
+    assert_eq!(
+        service.receiver_read("/data/note.txt", 0, 64).unwrap()["text"],
+        "real predecessor acknowledged bytes"
+    );
+    let changes = service
+        .state
+        .staged_boundary
+        .as_ref()
+        .unwrap()
+        .changes
+        .clone();
+    assert_eq!(changes[0]["method"], "manage.write");
+    let mut old_change = changes[0].clone();
+    old_change["method"] = json!("debug.write");
+    assert!(
+        service
+            .state
+            .runtime
+            .clone()
+            .apply_boundary_changes(&[old_change])
+            .is_err()
+    );
+    let step = recovery::prepared(&mut service, &setup);
+    let mut inputs = setup["inputs"].clone();
+    inputs["events"] = json!([service
+        .state
+        .router
+        .events()
+        .find(|e| e["correlation_id"] == step["correlation_id"])
+        .unwrap()]);
+    service.manage_executing = true;
+    service
+        .run_next(&inputs, &mut MockEngine::new(setup["guest_script"].clone()))
+        .unwrap();
+    assert!(service.state.staged_boundary.is_none());
+    assert_eq!(service.records()[0]["boundary"], json!(changes));
+    assert_eq!(
+        service.state.receiver.operations[&id].request,
+        original.request
+    );
+    assert_eq!(
+        service.state.receiver.operations[&id].intent,
+        original.intent
+    );
+    let record = service.records()[0].clone();
+    drop(service);
+    let service = RuntimeService::open(&path, &setup, 8).unwrap();
+    assert_eq!(service.records(), &[record]);
+    assert_eq!(
+        service.state.receiver.operations[&id].request,
+        original.request
+    );
+    assert_eq!(
+        service.state.receiver.operations[&id].receipt,
+        original.receipt
+    );
+}
+
+#[test]
 fn predecessor_unknown_step_retains_original_attempt_and_audit_hashes() {
     struct Lost;
     impl Engine for Lost {

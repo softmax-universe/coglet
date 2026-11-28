@@ -102,7 +102,9 @@ pub fn apply_with_profile(
             }
         }
         "manage.write" | "debug.write"
-            if (method == "manage.write" || crate::hash_upgrade::historical())
+            if (method == "manage.write"
+                || crate::hash_upgrade::historical()
+                || crate::hash_upgrade::recovering_manage())
                 && path.starts_with("/data/")
                 && !matches!(path, "/data/inbox.jsonl" | "/data/runtime/heard.cbor") =>
         {

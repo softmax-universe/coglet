@@ -3,6 +3,20 @@ use super::*;
 use serde_json::{Value, json};
 use std::cell::Cell;
 thread_local! { static HISTORICAL: Cell<bool> = const { Cell::new(false) }; }
+thread_local! { static RECOVERING_MANAGE: Cell<bool> = const { Cell::new(false) }; }
+pub(crate) fn recovering_manage() -> bool {
+    RECOVERING_MANAGE.with(Cell::get)
+}
+pub(crate) fn recovering_manage_scope<T>(f: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            RECOVERING_MANAGE.with(|v| v.set(self.0));
+        }
+    }
+    let _reset = Reset(RECOVERING_MANAGE.with(|v| v.replace(true)));
+    f()
+}
 pub(crate) fn historical() -> bool {
     HISTORICAL.with(Cell::get)
 }
