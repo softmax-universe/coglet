@@ -14,6 +14,7 @@ MARKERS = (
     b'AppSurfaceWireProof', b'WireProofExecutor', b'wireProofShortcutPresses',
     b'WireProofCredentialFixture', b'CredentialFixtureStore', b'CredentialFixtureLink',
     b'installWireProofHubFixture', b'--sdk-wire-proof-directory',
+    b'--sdk-wire-proof-profile', b'--sdk-wire-proof-sensitive-resource',
     b'--sdk-wire-proof-credentials', b'credential-witness',
     b'CatalogSignOutFixture', b'CatalogSignOutErrorStore', b'CatalogSignOutInertLink',
     b'--catalog-sign-out-startup-error',

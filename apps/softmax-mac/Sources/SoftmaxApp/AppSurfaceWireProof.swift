@@ -91,6 +91,7 @@ final class AppSurfaceWireProof {
     private var task: Task<Void, Never>?
     private var attached = false
     private var retired = false
+    private var pumpGeneration: UInt64 = 0
     // Strongly retained for the whole proof; nil unless the distinct flag is set.
     // Nothing is read or installed at init: the first native capture seeds it
     // only AFTER the executor validated the private directory.
@@ -181,6 +182,11 @@ final class AppSurfaceWireProof {
         try diagnosed(.nativeWitness) {
             try Data(String(model.wireProofShortcutPresses).utf8)
                 .write(to: directory.appendingPathComponent("native-press-count"), options: .atomic)
+            guard pumpGeneration < UInt64.max else { throw WireProofFailure() }
+            pumpGeneration += 1
+            let witness = ["generation": pumpGeneration, "presses": UInt64(model.wireProofShortcutPresses)]
+            try JSONEncoder().encode(witness)
+                .write(to: directory.appendingPathComponent("native-pump-witness.json"), options: .atomic)
         }
     }
     func detach() {

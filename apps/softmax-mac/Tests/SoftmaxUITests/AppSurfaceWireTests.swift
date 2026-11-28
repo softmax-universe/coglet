@@ -500,6 +500,11 @@ final class AppSurfaceWireTests: XCTestCase {
                 XCTAssertEqual(committed["kind"] as? String, kind)
                 XCTAssertEqual(try canonical(committed), try canonical(["kind": kind, "value": expected]))
                 XCTAssertEqual(try canonical(value(control)), try canonical(committed))
+                let changes = try peer.snapshot().dropFirst(mark).filter {
+                    $0["type"] as? String == "event" && body($0)["kind"] as? String == "softmax.app.control_changed"
+                        && payload($0)["control"] as? String == control
+                }
+                XCTAssertEqual(changes.count, 1, "one committed change, not duplicate binding/poll publications")
             }
             // Non-secure real @State text field: shared Binding setter, not keys.
             let textMark = try peer.snapshot().count
@@ -532,15 +537,26 @@ final class AppSurfaceWireTests: XCTestCase {
             XCTAssertTrue(selected.waitForExistence(timeout: 5))
             try wait { (selected.value as? NSNumber)?.boolValue == true }
             try invoke(appearanceID, verb: "select", value: oldAppearance)
+            XCTAssertEqual(try value(appearanceID)["value"] as? String, oldAppearance)
             let countURL = directory.appendingPathComponent("native-press-count")
             let beforePress = try XCTUnwrap(Int(String(contentsOf: countURL, encoding: .utf8)))
             let pressID = try invoke("settings.shortcuts.open", verb: "press")
             let done = app.buttons["keyboard_shortcuts.done"]
             XCTAssertTrue(done.waitForExistence(timeout: 5))
             try wait { (try? String(contentsOf: countURL, encoding: .utf8)) == String(beforePress + 1) }
+            func nativeWitness() throws -> [String: UInt64] {
+                try JSONDecoder().decode([String: UInt64].self,
+                    from: Data(contentsOf: directory.appendingPathComponent("native-pump-witness.json")))
+            }
+            let generation = try XCTUnwrap(nativeWitness()["generation"])
             let mark = try peer.snapshot().count
             try peer.send(["kind": "retry", "id": pressID])
             _ = try event("action.outcome", after: mark) { $0["id"] as? String == pressID }
+            // Read roundtrip plus two fresh native pumps: do not mistake an old
+            // count file for evidence that a queued duplicate never executed.
+            _ = try state()
+            try wait { ((try? nativeWitness()["generation"]) ?? 0) >= generation + 2 }
+            XCTAssertEqual(try nativeWitness()["presses"], UInt64(beforePress + 1))
             XCTAssertEqual(try String(contentsOf: countURL, encoding: .utf8), String(beforePress + 1),
                 "retained retry must not enter the shared native callback again")
             try act("softmax.app.invoke", ["window": "keyboard_shortcuts", "control": "keyboard_shortcuts.done", "verb": "press"])

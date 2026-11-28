@@ -153,7 +153,7 @@ def run(peer, scenario):
     require(scenario['version'] == 1 and scenario['name'] in (
         'softmax_app_views_focus_common_wire', 'softmax_app_controls_common_wire'), 'unknown scenario')
     peer.wait(lambda fs: any(f.get('type') == 'grants' for f in fs))
-    passed, last = [], None
+    passed, last, last_readback = [], None, None
     for number, step in enumerate(scenario['steps']):
         kind = step['kind']
         if kind == 'state':
@@ -167,6 +167,7 @@ def run(peer, scenario):
                 # Fresh read sampling only; never reissue effects or hide errors.
                 peer.receive(.1)
         elif kind == 'act':
+            last_readback = None
             identity, mark = uuid.uuid4().hex, len(peer.frames)
             peer.send(dict(kind='act', operation=step['operation'], args=step['args'], id=identity))
             terminal = peer.terminal(identity, mark)
@@ -192,12 +193,17 @@ def run(peer, scenario):
             peer.wait(lambda fs: any(f.get('type') == 'event' and f['body'].get('kind') == 'softmax.app.control_changed'
                 and subset(dict(window=step['window'], control=step['control'], value=target), f['body']['payload']) for f in fs[mark:]))
             require(value() == target, 'committed control readback differs from event')
+            changes = [f for f in peer.frames[mark:] if f.get('type') == 'event'
+                and f['body'].get('kind') == 'softmax.app.control_changed'
+                and f['body']['payload'].get('control') == step['control']]
+            require(len(changes) == 1, 'control change publication multiplicity')
             # Restore through the same ordinary action, not a hidden test setter.
             restore = uuid.uuid4().hex
             peer.send(dict(kind='act', operation='softmax.app.invoke', args=dict(args, value=original['value']), id=restore))
             terminal = peer.terminal(restore)
             require(terminal['type'] == 'event' and terminal['body']['payload']['status'] == 'succeeded', 'control restore failed')
             require(value() == original, 'restore readback mismatch')
+            last_readback = (step['window'], step['control'], original)
             last = identity
         elif kind == 'control_value':
             page = peer.read('softmax.app.controls', dict(window=step['window'], limit=128, after=None, revision=None))
@@ -229,6 +235,13 @@ def run(peer, scenario):
             peer.wait(lambda _: len(peer.receipts(last)[0]) == 2)
             replay_a, replay_o = peer.receipts(last)
             require(replay_a == accepts * 2 and replay_o == outcomes * 2, 'exact retry receipts differ')
+            if last_readback:
+                window, control, expected = last_readback
+                page = peer.read('softmax.app.controls', dict(window=window, limit=128, after=None, revision=None))
+                matches = [c for c in page['controls'] if c['id'] == control]
+                require(len(matches) == 1 and matches[0]['value'] == expected, 'retry reapplied the old control value')
+                require(not any(f.get('type') == 'event' and f['body'].get('kind') == 'softmax.app.control_changed'
+                    and f['body']['payload'].get('control') == control for f in peer.frames[mark:]), 'retry emitted a duplicate control change')
         elif kind == 'idle_health_progress':
             mark = len(peer.frames)
             def healthy(fs):
