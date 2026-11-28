@@ -797,7 +797,11 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let fresh = try XCTUnwrap(try freshProbe("orb-action-owner-" + tag))
         let raw = XCTAttachment(data: fresh.bytes, uniformTypeIdentifier: "public.json")
         raw.name = "orb-action-owner-" + tag; raw.lifetime = .keepAlways; add(raw)
-        let button = app.buttons["orb.open_chat"]
+        // Scope the effective AX node to the same native panel sampled by
+        // the probe; a button in another window cannot satisfy ownership.
+        let panel = app.dialogs["softmax.orb"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let button = panel.buttons["orb.open_chat"]
         let hierarchy = XCTAttachment(string: app.debugDescription)
         hierarchy.name = "orb-action-owner-" + tag + "-native-hierarchy"
         hierarchy.lifetime = .keepAlways; add(hierarchy)
@@ -806,7 +810,11 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertEqual(owners.count, 1, "exactly one native panel/action owner is required")
         let owner = try XCTUnwrap(owners.first)
         XCTAssertTrue(owner.rootIsButton)
-        XCTAssertEqual(owner.rootRole, "AXButton")
+        // The raw NSView accessor is diagnostic only: exact de9eab3 native
+        // evidence reports AXUnknown here while both independent XCUI trees
+        // expose this owner as a Button. Assert the effective external AX role,
+        // not AppKit's raw owner/cell accessor. Never infer it from registration.
+        XCTAssertEqual(button.elementType, .button)
         XCTAssertTrue(owner.rootEnabled)
         XCTAssertFalse(owner.rootHidden)
         XCTAssertTrue(button.exists)
@@ -815,8 +823,6 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         // native orb panel, not only nodes matching registered identifiers.
         // Exact b764 native hierarchy: Dialog, identifier softmax.orb,
         // title Softmax Orb. Do not guess an XCUI parent API or scope to app.
-        let panel = app.dialogs["softmax.orb"]
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
         var nodeIDs: [String] = []
         for type in coverageTypes {
             nodeIDs += panel.descendants(matching: type).allElementsBoundByIndex.map { $0.identifier }

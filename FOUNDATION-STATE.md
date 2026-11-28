@@ -64,9 +64,20 @@ separate-session exact-delta review sa-0-8c38a2ee APPROVE, not full PR approval.
 All auditor checks/markers/Debug positives unchanged by that repair.
 
 Changed-head run https://github.com/softmax-universe/coglet/actions/runs/46152312637
-was dispatched once, authenticated at EXACT de9eab3 and in_progress. This also
-qualifies f5 orb changes, NOT later HUD/Quit additions. Reconcile the first
-failure/artifacts or success before another dispatch; no duplicate/cancellation.
+COMPLETED FAILURE at EXACT de9eab3. RuntimeHost passed; app/UI failed only
+`testCatalogCoverageOrbNativeCustomActionOwnerAndRemount`: raw contentView
+`accessibilityRole()` was AXUnknown (shown/remount). Release was skipped, NOT
+qualified. Archived JSON `2D3CE674-ABDC-4D18-8D07-E828827D2FE6.json` shows the
+actual NSButton owner/id/custom action; external XCUI hierarchies
+`17E55308-6201-4B69-9BEB-6992C77AC1D6.txt` and
+`91F0E89D-D93F-4BD7-8858-1352D67E5F96.txt` both expose Button orb.open_chat
+inside Dialog softmax.orb. Bounded repair asserts that effective external AX
+role within the same panel, retaining raw role diagnostics, native owner/id/
+custom-action multiset and full actionable-descendant census. Production AX is
+unchanged; no acceptance of unknown external roles. Independent bounded review
+sa-0-3afcd406 found no definite blocker; this is NOT full PR/native approval.
+Actual 38 script tests PASS; first wrong-root discovery ran ZERO tests and is
+not evidence. Native compilation/execution of this repair remains pending.
 Later HUD/Quit source extends forbidden markers and per-arch Debug positives
 with `--catalog-presentation-fixture` and `applyCatalogPresentation`.
 
