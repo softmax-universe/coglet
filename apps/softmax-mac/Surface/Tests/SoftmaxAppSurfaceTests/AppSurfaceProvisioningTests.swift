@@ -41,9 +41,20 @@ final class AppSurfaceProvisioningTests: XCTestCase {
         XCTAssertFalse(p.resources.contains("softmax.app_sensitive_control"))
     }
 
+    func testOrdinaryControlsSelectInvokeAndValueChangesWithoutSensitiveAuthority() throws {
+        let names = ["softmax.app.invoke", "softmax.app.control_changed"]
+        for resources in [[], ["softmax.app_control"]] {
+            let p = try AppSurfaceProvisioning(configuration: config(profile: "surface-0.2", catalog: true,
+                names: names, resources: resources))
+            XCTAssertEqual(p.operationNames, Set(names + ["speech.start", "speech.end"]))
+            XCTAssertEqual(p.catalog?.operations.count, 13)
+            XCTAssertEqual(p.resources.contains("softmax.app_control"), !resources.isEmpty)
+            XCTAssertFalse(p.resources.contains("softmax.app_sensitive_control"))
+        }
+    }
+
     func testFoundationRefusesDeferredOperationsEvenWithExplicitResources() throws {
-        for name in ["softmax.app.invoke", "softmax.app.set_setting",
-                     "softmax.app.invoke_sensitive", "softmax.app.control_changed"] {
+        for name in ["softmax.app.set_setting", "softmax.app.invoke_sensitive"] {
             for resources in [[], ["softmax.app_control", "softmax.app_sensitive_control"]] {
                 XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config(
                     profile: "surface-0.2", catalog: true,

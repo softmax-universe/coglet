@@ -765,9 +765,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard model.testing, let i = args.firstIndex(of: "--sdk-wire-proof-directory"),
               args.indices.contains(i + 1) else { return }
         do {
+            let profileIndex = args.firstIndex(of: "--sdk-wire-proof-profile")
+            if let profileIndex, !args.indices.contains(profileIndex + 1) { throw AppSurfaceFailure.invalidArguments }
+            let profile = profileIndex.map { args[$0 + 1] } ?? "views_focus"
             let proof = try AppSurfaceWireProof(model: model,
                 directory: URL(fileURLWithPath: args[i + 1]).standardizedFileURL,
                 credentialFixture: args.contains(WireProofCredentialFixture.flag),
+                profile: profile, sensitiveResource: args.contains("--sdk-wire-proof-sensitive-resource"),
                 refresh: { [weak self] in
                     guard let self else { throw AppSurfaceFailure.unavailable }
                     try self.refreshAppSurface()

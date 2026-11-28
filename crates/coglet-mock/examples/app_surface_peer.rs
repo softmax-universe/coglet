@@ -145,6 +145,8 @@ struct Op {
     resources: Vec<String>,
 }
 struct Catalog {
+    profile: String,
+    sensitive_resource: bool,
     ops: BTreeMap<String, Op>,
     rules: String,
     schemas: BTreeMap<String, String>,
@@ -182,6 +184,8 @@ impl Catalog {
             .map(|(k, v)| Ok((k.clone(), v.as_str().ok_or("schema rule")?.to_owned())))
             .collect::<Result<_, String>>()?;
         let c = Catalog {
+            profile: "views_focus".into(),
+            sensitive_resource: false,
             ops,
             rules: serde_json::to_string(&j["rules"]).map_err(|e| e.to_string())?,
             schemas,
@@ -209,7 +213,19 @@ impl Catalog {
             "action" => &FOUNDATION_ACTIONS,
             _ => &[],
         };
-        let mut v: Vec<String> = sel
+        let mut selected = sel.to_vec();
+        if self.profile != "views_focus" {
+            if direction == "event" {
+                selected.push("softmax.app.control_changed");
+            }
+            if direction == "action" {
+                selected.push("softmax.app.invoke");
+            }
+        }
+        if self.profile == "settings_safety" && direction == "action" {
+            selected.push("softmax.app.set_setting");
+        }
+        let mut v: Vec<String> = selected
             .iter()
             .filter(|n| {
                 self.ops
@@ -225,6 +241,37 @@ impl Catalog {
         ["event", "read", "action"]
             .iter()
             .any(|d| self.ordinary(d).iter().any(|n| n == name))
+    }
+    fn configure(mut self, profile: &str, sensitive_resource: bool) -> Result<Self, String> {
+        if !["views_focus", "controls", "settings_safety"].contains(&profile)
+            || (sensitive_resource && profile != "settings_safety")
+        {
+            return Err("invalid proof profile/resource combination".into());
+        }
+        self.profile = profile.into();
+        self.sensitive_resource = sensitive_resource;
+        Ok(self)
+    }
+    fn granted_operations(&self) -> BTreeSet<String> {
+        let mut names: BTreeSet<String> = ["event", "read", "action"]
+            .iter()
+            .flat_map(|d| self.ordinary(d))
+            .collect();
+        if self.profile == "settings_safety" {
+            names.insert(SENSITIVE.into());
+        }
+        names
+    }
+    fn expected_capabilities(&self) -> Json {
+        let mut entries = vec![self.expected_caps_entry()];
+        if self.profile == "settings_safety" {
+            entries.push(
+                json!({"name": "softmax.app_sensitive", "events": [], "reads": [],
+                "actions": [SENSITIVE], "exclusive": ["softmax.app_sensitive_control"],
+                "schemas": {SENSITIVE: self.schema_uri(SENSITIVE)}}),
+            );
+        }
+        json!(entries)
     }
     fn schema_uri(&self, op: &str) -> &str {
         let o = &self.ops[op];
@@ -550,7 +597,7 @@ impl Peer {
 
     fn caps(&mut self, b: &Json) -> Result<(), String> {
         self.advance_clock(uint(b, "clock")?)?;
-        if get(b, "entries")? != &json!([self.cat.expected_caps_entry()]) {
+        if get(b, "entries")? != &self.cat.expected_capabilities() {
             return Err(format!(
                 "capabilities differ from the foundation operations: {}",
                 get(b, "entries")?
@@ -567,7 +614,11 @@ impl Peer {
         if text(g, "coglet")? != owner() {
             return Err("grant owner mismatch".into());
         }
-        if get(g, "resources")? != &json!([RESOURCE]) {
+        let mut resources = vec![RESOURCE];
+        if self.cat.sensitive_resource {
+            resources.push("softmax.app_sensitive_control");
+        }
+        if get(g, "resources")? != &json!(resources) {
             return Err("grant resources must be exactly [softmax.app_control]".into());
         }
         let ops: Vec<&str> = get(g, "operations")?
@@ -577,10 +628,7 @@ impl Peer {
             .map(|o| o.as_str().ok_or("op"))
             .collect::<Result<_, _>>()?;
         let set: BTreeSet<String> = ops.iter().map(|s| s.to_string()).collect();
-        let ordinary: BTreeSet<String> = ["event", "read", "action"]
-            .iter()
-            .flat_map(|d| self.cat.ordinary(d))
-            .collect();
+        let ordinary = self.cat.granted_operations();
         if set.len() != ops.len() || set != ordinary {
             return Err("grant operations are not exactly the foundation operations".into());
         }
@@ -756,7 +804,9 @@ impl Peer {
         if self.cat.ops[&op].direction != want {
             return Err(format!("{op} is not a {want}"));
         }
-        let negative = wrong_epoch || wrong_schema || (!is_read && op == SENSITIVE);
+        let negative = wrong_epoch
+            || wrong_schema
+            || (!is_read && op == SENSITIVE && !self.cat.sensitive_resource);
         // Deferred operations (invoke, set_setting, control_changed) are refused locally; only the
         // explicit ungranted invoke_sensitive negative control may bypass the grant check.
         if op != SENSITIVE && !self.cat.is_foundation(&op) {
@@ -881,6 +931,16 @@ fn run(
     out: impl Write + Send + 'static,
     pending: Duration,
 ) -> Result<(), String> {
+    run_with_catalog(s, cmds, out, pending, Catalog::load()?)
+}
+
+fn run_with_catalog(
+    s: UnixStream,
+    cmds: Receiver<Result<Cmd, String>>,
+    out: impl Write + Send + 'static,
+    pending: Duration,
+    catalog: Catalog,
+) -> Result<(), String> {
     let (tx, rx) = sync_channel::<String>(STDOUT_QUEUE);
     let (done_tx, done_rx) = sync_channel::<Result<(), String>>(1);
     std::thread::spawn(move || {
@@ -891,7 +951,7 @@ fn run(
             .map_err(|e| format!("stdout: {e}"));
         let _ = done_tx.send(res);
     });
-    let result = run_loop(s, cmds, &tx, pending);
+    let result = run_loop(s, cmds, &tx, pending, catalog);
     drop(tx);
     match result {
         Ok(()) => done_rx
@@ -910,10 +970,11 @@ fn run_loop(
     cmds: Receiver<Result<Cmd, String>>,
     out: &SyncSender<String>,
     pending: Duration,
+    catalog: Catalog,
 ) -> Result<(), String> {
     let e = |e: io::Error| e.to_string();
     s.set_nonblocking(true).map_err(e)?;
-    let mut peer = Peer::new(Catalog::load()?, pending);
+    let mut peer = Peer::new(catalog, pending);
     let (mut dec, mut q, mut off) = (FrameDecoder::default(), VecDeque::<Vec<u8>>::new(), 0usize);
     let (mut hello_at, mut last_health, mut last_rx) =
         (None::<Instant>, Instant::now(), Instant::now());
@@ -1007,11 +1068,21 @@ fn run_loop(
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    let [_, path] = args.as_slice() else {
-        eprintln!("usage: app_surface_peer <unix-socket-path>");
+    if !(2..=4).contains(&args.len()) {
+        eprintln!(
+            "usage: app_surface_peer <unix-socket-path> [views_focus|controls|settings_safety] [sensitive_resource]"
+        );
         return ExitCode::from(2);
-    };
+    }
+    let path = &args[1];
     let result = (|| {
+        if args.get(3).is_some_and(|s| s != "sensitive_resource") {
+            return Err("invalid resource selector".into());
+        }
+        let catalog = Catalog::load()?.configure(
+            args.get(2).map(String::as_str).unwrap_or("views_focus"),
+            args.len() == 4,
+        )?;
         let meta = std::fs::symlink_metadata(path).map_err(|e| format!("{path}: {e}"))?;
         if !meta.file_type().is_socket() {
             return Err(format!("{path} is not a Unix socket"));
@@ -1019,7 +1090,7 @@ fn main() -> ExitCode {
         let stream = UnixStream::connect(path).map_err(|e| format!("connect {path}: {e}"))?;
         let (tx, rx) = sync_channel(8);
         std::thread::spawn(move || read_commands(io::stdin().lock(), tx));
-        run(stream, rx, io::stdout(), PENDING_WINDOW)
+        run_with_catalog(stream, rx, io::stdout(), PENDING_WINDOW, catalog)
     })();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -1035,6 +1106,59 @@ mod tests {
     use super::*;
     use coglet_surface_rust::transport::read_frame;
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn proof_profiles_are_exact_and_sensitive_resource_is_explicit() {
+        for invalid in ["", "ordinary", "Controls"] {
+            assert!(Catalog::load().unwrap().configure(invalid, false).is_err());
+        }
+        for profile in ["views_focus", "controls"] {
+            assert!(Catalog::load().unwrap().configure(profile, true).is_err());
+        }
+        for (profile, count) in [
+            ("views_focus", 9),
+            ("controls", 11),
+            ("settings_safety", 13),
+        ] {
+            let cat = Catalog::load().unwrap().configure(profile, false).unwrap();
+            assert_eq!(cat.granted_operations().len(), count);
+            assert_eq!(
+                cat.is_foundation("softmax.app.invoke"),
+                profile != "views_focus"
+            );
+            assert_eq!(
+                cat.is_foundation("softmax.app.control_changed"),
+                profile != "views_focus"
+            );
+            assert_eq!(
+                cat.granted_operations().contains(SENSITIVE),
+                profile == "settings_safety"
+            );
+            let caps = cat.expected_capabilities();
+            let mut peer = Peer::new(cat, WINDOW);
+            peer.caps(&json!({"clock": HELLO_CLOCK, "entries": caps}))
+                .unwrap();
+            let mut grant = grant_json();
+            grant["operations"] = json!(peer.cat.granted_operations());
+            peer.grants(&json!({"epoch": EPOCH, "entries": [grant.clone()]}))
+                .unwrap();
+            grant["resources"] = json!([RESOURCE, "softmax.app_sensitive_control"]);
+            assert!(
+                peer.grants(&json!({"epoch": EPOCH, "entries": [grant]}))
+                    .is_err()
+            );
+        }
+        let cat = Catalog::load()
+            .unwrap()
+            .configure("settings_safety", true)
+            .unwrap();
+        let mut grant = grant_json();
+        grant["operations"] = json!(cat.granted_operations());
+        grant["resources"] = json!([RESOURCE, "softmax.app_sensitive_control"]);
+        let mut peer = Peer::new(cat, WINDOW);
+        peer.grants(&json!({"epoch": EPOCH, "entries": [grant]}))
+            .unwrap();
+    }
 
     const HELLO_CLOCK: u64 = 1_000_000;
     const EPOCH: u64 = 7;
