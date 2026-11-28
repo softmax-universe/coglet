@@ -78,6 +78,36 @@ fn preinstall_requires_absence_before_policy_and_never_terminalizes_installed_wo
     );
 }
 
+#[test]
+fn admission_commit_gate_rolls_back_both_before_and_after_insert() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    for (id, refuse_at) in [(43, 1), (44, 2)] {
+        let (op, patch) = f.operation(id, 1);
+        let calls = std::cell::Cell::new(0);
+        assert!(
+            f.store
+                .admit_guarded(
+                    &op,
+                    &patch,
+                    &f.pins(),
+                    || Some(10),
+                    || Ok(()),
+                    || {
+                        calls.set(calls.get() + 1);
+                        if calls.get() == refuse_at {
+                            Err("unavailable".into())
+                        } else {
+                            Ok(())
+                        }
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(calls.get(), refuse_at);
+        assert!(f.store.receipt(&op, || Some(10)).unwrap().is_none());
+    }
+}
+
 struct Fixture {
     authority: Authority,
     store: PatchStore,

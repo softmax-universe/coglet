@@ -169,20 +169,33 @@ impl DeviceHandler {
             let admitted = handler
                 .inner
                 .patches
-                .admit(&op, &patch, &pins, handler.clock_fn(), || {
-                    if tokio::time::Instant::now() >= context.deadline {
-                        return Err("unavailable".into());
-                    }
-                    // Install uses this same Authority writer domain. An installed
-                    // target must not be admitted through this staging-only path.
-                    if handler.original_setup(&target)?.is_some() {
-                        return Err("installed patch boundary not yet converted".into());
-                    }
-                    if tokio::time::Instant::now() >= context.deadline {
-                        return Err("unavailable".into());
-                    }
-                    Ok(())
-                })
+                .admit_guarded(
+                    &op,
+                    &patch,
+                    &pins,
+                    handler.clock_fn(),
+                    || {
+                        if tokio::time::Instant::now() >= context.deadline {
+                            return Err("unavailable".into());
+                        }
+                        // Install uses this same Authority writer domain. An installed
+                        // target must not be admitted through this staging-only path.
+                        if handler.original_setup(&target)?.is_some() {
+                            return Err("installed patch boundary not yet converted".into());
+                        }
+                        if tokio::time::Instant::now() >= context.deadline {
+                            return Err("unavailable".into());
+                        }
+                        Ok(())
+                    },
+                    || {
+                        if tokio::time::Instant::now() >= context.deadline {
+                            Err("unavailable".into())
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )
                 .map_err(store_text)?;
             if admitted["state"] == "queued" {
                 handler.complete_manage_preinstall(&admitted_request)

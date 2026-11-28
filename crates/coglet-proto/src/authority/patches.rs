@@ -121,6 +121,21 @@ impl PatchStore {
         clock: impl Fn() -> Option<u64>,
         fence: impl FnOnce() -> std::result::Result<(), String>,
     ) -> Result<Value> {
+        self.admit_guarded(op, patch, pins, clock, fence, || Ok(()))
+    }
+    /// As `admit`, with a request-liveness gate AFTER final authority sampling
+    /// and again immediately before commit. A dropped RPC cannot cancel blocking
+    /// work, so production receivers check their monotonic admission deadline
+    /// here. This gate must not reenter Authority or mutate the runtime WAL.
+    pub fn admit_guarded(
+        &self,
+        op: &PatchOperation,
+        patch: &Patch,
+        pins: &PatchPins,
+        clock: impl Fn() -> Option<u64>,
+        fence: impl FnOnce() -> std::result::Result<(), String>,
+        before_commit: impl Fn() -> std::result::Result<(), String>,
+    ) -> Result<Value> {
         let bytes = crate::wire::encode(patch.value()).map_err(|_| StoreError::Storage)?;
         if op.request["params"]["size"].as_u64() != Some(bytes.len() as u64)
             || op.request["params"]["sha256"] != hex::encode(Sha256::digest(&bytes))
@@ -151,8 +166,10 @@ impl PatchStore {
         if authorize(&tx, op, pins, &clock)? < now {
             return Err(AuthorityError::PermissionDenied.into());
         }
+        before_commit().map_err(|_| StoreError::Storage)?;
         let receipt = json!({"operation_id":op.id,"state":"queued","step":null,"error":null});
         tx.execute("INSERT INTO proto_patch_operations(peer,operation_id,target,digest,request,patch,grant_generation,delegation_generation,device,receipt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![op.peer.to_string(),op.id,op.target,op.digest,serialize(&op.request)?,bytes,pins.grant_generation.to_string(),pins.delegation_generation.to_string(),pins.device.to_string(),serialize(&receipt)?])?;
+        before_commit().map_err(|_| StoreError::Storage)?;
         tx.commit()?;
         Ok(receipt)
     }

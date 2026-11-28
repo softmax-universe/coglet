@@ -329,35 +329,41 @@ async fn production_manage_preinstall_validates_files_and_retains_exact_receipt(
     // Delay exactly the SQL admission clock sample, after all guarded transfer
     // and FIN checks. The uncancellable blocking task must refuse late admission
     // after the RPC deadline, while retaining an earlier admitted operation.
-    let late_bytes = signed_patch(&hub_key, &coglet, &original_files, 2);
-    let mut late = request(&hub_key, &coglet, 8, &late_bytes);
-    late["timeout_ms"] = json!(1000);
-    delay_at.store(late_bytes.len().div_ceil(32768) * 2 + 6, Ordering::SeqCst);
-    assert!(
-        hub_session
-            .patch(late.clone(), &mut late_bytes.as_slice())
+    for (id, sample) in [(8, 6), (9, 7)] {
+        delayed.store(false, Ordering::SeqCst);
+        let late_bytes = signed_patch(&hub_key, &coglet, &original_files, 2);
+        let mut late = request(&hub_key, &coglet, id, &late_bytes);
+        late["timeout_ms"] = json!(1000);
+        delay_at.store(
+            late_bytes.len().div_ceil(32768) * 2 + sample,
+            Ordering::SeqCst,
+        );
+        assert!(
+            hub_session
+                .patch(late.clone(), &mut late_bytes.as_slice())
+                .await
+                .is_err()
+        );
+        let late_store = store.clone();
+        let late_hub = hub.id();
+        let late_target = coglet.clone();
+        // SQL readback waits for the actual delayed writer; no sleep/poll oracle.
+        tokio::task::spawn_blocking(move || late_store.pending(late_hub, &late_target, 0))
             .await
-            .is_err()
-    );
-    let late_store = store.clone();
-    let late_hub = hub.id();
-    let late_target = coglet.clone();
-    // SQL readback waits for the actual delayed writer; no sleep/poll oracle.
-    tokio::task::spawn_blocking(move || late_store.pending(late_hub, &late_target, 0))
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        delayed.load(Ordering::SeqCst),
-        "admission sample not delayed"
-    );
-    assert_eq!(delay_at.load(Ordering::SeqCst), 0);
-    assert!(
-        store
-            .receipt(&PatchOperation::new(hub.id(), &late).unwrap(), || Some(10))
             .unwrap()
-            .is_none()
-    );
+            .unwrap();
+        assert!(
+            delayed.load(Ordering::SeqCst),
+            "admission sample {sample} not delayed"
+        );
+        assert_eq!(delay_at.load(Ordering::SeqCst), 0);
+        assert!(
+            store
+                .receipt(&PatchOperation::new(hub.id(), &late).unwrap(), || Some(10))
+                .unwrap()
+                .is_none()
+        );
+    }
     assert_eq!(
         store
             .receipt(&PatchOperation::new(hub.id(), &req).unwrap(), || Some(10))
