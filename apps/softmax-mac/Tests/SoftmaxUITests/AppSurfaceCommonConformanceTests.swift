@@ -19,6 +19,14 @@ final class AppSurfaceCommonConformanceTests: XCTestCase {
 
     @MainActor
     func test_softmax_app_catalog_common_wire_conformance() throws {
+        try runCommonConformance(controls: false)
+    }
+    @MainActor
+    func test_softmax_app_controls_common_wire_conformance() throws {
+        try runCommonConformance(controls: true)
+    }
+    @MainActor
+    private func runCommonConformance(controls: Bool) throws {
         let environment = ProcessInfo.processInfo.environment
         let peer = try XCTUnwrap(environment["SOFTMAX_APP_MOCK_PEER"])
         let runner = try XCTUnwrap(environment["SOFTMAX_APP_COMMON_RUNNER"])
@@ -32,6 +40,7 @@ final class AppSurfaceCommonConformanceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--sdk-wire-proof-directory", directory.path]
+        if controls { app.launchArguments += ["--sdk-wire-proof-profile", "controls"] }
         app.launchEnvironment["TMPDIR"] = temp.path
         app.launch()
         defer { app.terminate() }
@@ -84,6 +93,9 @@ final class AppSurfaceCommonConformanceTests: XCTestCase {
         defer { try? output.close(); try? errors.close() }
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = [runner, "--peer", peer, "--socket", socket, "--evidence", evidence.path]
+        let scenarioName = controls ? "controls.scenario" : "views-focus.scenario"
+        let scenarioURL = URL(fileURLWithPath: runner).deletingLastPathComponent().appendingPathComponent(scenarioName)
+        if controls { process.arguments! += ["--profile", "controls", "--scenario", scenarioURL.path] }
         process.standardOutput = output; process.standardError = errors
         try process.run()
         try wait({ !process.isRunning }, timeout: 90)
@@ -91,12 +103,12 @@ final class AppSurfaceCommonConformanceTests: XCTestCase {
         let result = try Data(contentsOf: evidence.appendingPathComponent("result.json"))
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: result) as? [String: Any])
         XCTAssertEqual(report["status"] as? String, "passed")
-        XCTAssertEqual(report["name"] as? String, "softmax_app_views_focus_common_wire")
+        XCTAssertEqual(report["name"] as? String, controls ? "softmax_app_controls_common_wire" : "softmax_app_views_focus_common_wire")
         let steps = try XCTUnwrap(report["steps"] as? [[String: Any]])
         XCTAssertFalse(steps.isEmpty)
         XCTAssertTrue(steps.allSatisfy { $0["status"] as? String == "passed" })
         let runnerURL = URL(fileURLWithPath: runner)
-        let scenarioData = try Data(contentsOf: runnerURL.deletingLastPathComponent().appendingPathComponent("views-focus.scenario"))
+        let scenarioData = try Data(contentsOf: scenarioURL)
         let scenario = try XCTUnwrap(JSONSerialization.jsonObject(with: scenarioData) as? [String: Any])
         let expectedSteps = try XCTUnwrap(scenario["steps"] as? [[String: Any]])
         XCTAssertEqual(steps.count, expectedSteps.count)

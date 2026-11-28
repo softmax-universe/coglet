@@ -15,9 +15,9 @@ private final class AppMockPeer: @unchecked Sendable {
     private var pending = Data(), raw = Data()
     private var frames: [[String: Any]] = []
     private var invalid = false, outputEnded = false
-    init(executable: String, socket: String, errors: URL) throws {
+    init(executable: String, socket: String, errors: URL, profile: String = "views_focus") throws {
         process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = [socket]
+        process.arguments = [socket, profile]
         process.standardInput = input; process.standardOutput = output
         FileManager.default.createFile(atPath: errors.path, contents: nil)
         process.standardError = try FileHandle(forWritingTo: errors)
@@ -170,6 +170,14 @@ final class AppSurfaceWireTests: XCTestCase {
     private func id() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
     @MainActor
     func test_softmax_app_observe_views_and_focus() throws {
+        try runNativeWireProof(controls: false)
+    }
+    @MainActor
+    func test_softmax_app_observe_and_control() throws {
+        try runNativeWireProof(controls: true)
+    }
+    @MainActor
+    private func runNativeWireProof(controls: Bool) throws {
         // No skip in the required native lane, no shell/cargo inside the runner.
         let executable = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_APP_MOCK_PEER"])
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: executable))
@@ -180,6 +188,7 @@ final class AppSurfaceWireTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--sdk-wire-proof-directory", directory.path]
+        if controls { app.launchArguments += ["--sdk-wire-proof-profile", "controls"] }
         app.launchEnvironment["TMPDIR"] = temp.path
         app.launch()
         defer { app.terminate() }
@@ -225,7 +234,8 @@ final class AppSurfaceWireTests: XCTestCase {
         let socket = try String(contentsOf: pathFile, encoding: .utf8)
         XCTAssertLessThan(socket.utf8.count, 100)
         let errorFile = directory.appendingPathComponent("peer-stderr")
-        let peer = try AppMockPeer(executable: executable, socket: socket, errors: errorFile)
+        let peer = try AppMockPeer(executable: executable, socket: socket, errors: errorFile,
+            profile: controls ? "controls" : "views_focus")
         defer {
             let raw = XCTAttachment(data: safeAttachmentBytes(peer.bytes()), uniformTypeIdentifier: "public.jsonl")
             raw.name = "live-app-coglet-mock-wire"; raw.lifetime = .keepAlways; add(raw)
@@ -472,6 +482,70 @@ final class AppSurfaceWireTests: XCTestCase {
         XCTAssertEqual(try canonical(body(XCTUnwrap(focusAccepts(peer.snapshot()).last))), originalAccept)
         try wait { search.value(forKey: "hasKeyboardFocus") as? Bool == true }
         _ = try observe(route: "general", focused: true)
+        if controls {
+            func value(_ control: String) throws -> [String: Any] {
+                let row = try XCTUnwrap(readControls("settings").first { $0["id"] as? String == control })
+                return try XCTUnwrap(row["value"] as? [String: Any])
+            }
+            func invoke(_ control: String, verb: String, value: Any? = nil) throws -> String {
+                var args: [String: Any] = ["window": "settings", "control": control, "verb": verb]
+                if let value { args["value"] = value }
+                return try act("softmax.app.invoke", args)
+            }
+            func changed(_ control: String, after mark: Int, kind: String, expected: Any) throws {
+                let frame = try event("softmax.app.control_changed", after: mark) {
+                    $0["window"] as? String == "settings" && $0["control"] as? String == control
+                }
+                let committed = try XCTUnwrap(payload(frame)["value"] as? [String: Any])
+                XCTAssertEqual(committed["kind"] as? String, kind)
+                XCTAssertEqual(try canonical(committed), try canonical(["kind": kind, "value": expected]))
+                XCTAssertEqual(try canonical(value(control)), try canonical(committed))
+            }
+            // Non-secure real @State text field: shared Binding setter, not keys.
+            let textMark = try peer.snapshot().count
+            try invoke("settings.search", verb: "type_text", value: "control proof")
+            try changed("settings.search", after: textMark, kind: "text", expected: "control proof")
+            try wait { search.value as? String == "control proof" }
+            try invoke("settings.search", verb: "type_text", value: "")
+            try wait { search.value as? String == "" }
+            try act("softmax.app.navigate", ["window": "settings", "route": "audio"])
+            _ = try observe(route: "audio")
+            let checkbox = settings.checkBoxes["settings.audio.sound_cues"]
+            XCTAssertTrue(checkbox.waitForExistence(timeout: 5))
+            let before = try XCTUnwrap(value("settings.audio.sound_cues")["value"] as? Bool)
+            let toggleMark = try peer.snapshot().count
+            try invoke("settings.audio.sound_cues", verb: "toggle", value: !before)
+            try changed("settings.audio.sound_cues", after: toggleMark, kind: "boolean", expected: !before)
+            try wait { (checkbox.value as? NSNumber)?.boolValue == !before }
+            // Restore using the same user/adapter setter, preserving test defaults.
+            try invoke("settings.audio.sound_cues", verb: "toggle", value: before)
+            try wait { (checkbox.value as? NSNumber)?.boolValue == before }
+            try act("softmax.app.navigate", ["window": "settings", "route": "general"])
+            _ = try observe(route: "general")
+            let appearanceID = "settings.general.appearance"
+            let oldAppearance = try XCTUnwrap(value(appearanceID)["value"] as? String)
+            let nextAppearance = oldAppearance == "Light" ? "Dark" : "Light"
+            let selectMark = try peer.snapshot().count
+            try invoke(appearanceID, verb: "select", value: nextAppearance)
+            try changed(appearanceID, after: selectMark, kind: "selection", expected: nextAppearance)
+            let selected = settings.radioButtons[appearanceID + "." + nextAppearance.lowercased()]
+            XCTAssertTrue(selected.waitForExistence(timeout: 5))
+            try wait { (selected.value as? NSNumber)?.boolValue == true }
+            try invoke(appearanceID, verb: "select", value: oldAppearance)
+            let countURL = directory.appendingPathComponent("native-press-count")
+            let beforePress = try XCTUnwrap(Int(String(contentsOf: countURL, encoding: .utf8)))
+            let pressID = try invoke("settings.shortcuts.open", verb: "press")
+            let done = app.buttons["keyboard_shortcuts.done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            try wait { (try? String(contentsOf: countURL, encoding: .utf8)) == String(beforePress + 1) }
+            let mark = try peer.snapshot().count
+            try peer.send(["kind": "retry", "id": pressID])
+            _ = try event("action.outcome", after: mark) { $0["id"] as? String == pressID }
+            XCTAssertEqual(try String(contentsOf: countURL, encoding: .utf8), String(beforePress + 1),
+                "retained retry must not enter the shared native callback again")
+            try act("softmax.app.invoke", ["window": "keyboard_shortcuts", "control": "keyboard_shortcuts.done", "verb": "press"])
+            try wait { !done.exists }
+        }
         let closeMark = try peer.snapshot().count
         try act("softmax.app.close_window", ["window": "settings"])
         _ = try event("softmax.app.window_changed", after: closeMark) {

@@ -50,10 +50,15 @@ def check_page(page, window, limit, revision, seen, cursors):
 
 
 class Peer:
-    def __init__(self, executable, socket, evidence):
+    def __init__(self, executable, socket, evidence, profile='views_focus', sensitive_resource=False):
         self.evidence = evidence
         self.errors = (evidence / 'peer-stderr.txt').open('wb')
-        self.process = subprocess.Popen([str(executable), str(socket)], stdin=subprocess.PIPE,
+        require(profile in ('views_focus', 'controls', 'settings_safety'), 'unknown proof profile')
+        require(not sensitive_resource or profile == 'settings_safety', 'invalid sensitive resource profile')
+        command = [str(executable), str(socket), profile]
+        if sensitive_resource:
+            command.append('sensitive_resource')
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=self.errors)
         assert self.process.stdin is not None and self.process.stdout is not None
         self.input, self.output = self.process.stdin, self.process.stdout
@@ -145,7 +150,8 @@ class Peer:
 
 
 def run(peer, scenario):
-    require(scenario['version'] == 1 and scenario['name'] == 'softmax_app_views_focus_common_wire', 'unknown scenario')
+    require(scenario['version'] == 1 and scenario['name'] in (
+        'softmax_app_views_focus_common_wire', 'softmax_app_controls_common_wire'), 'unknown scenario')
     peer.wait(lambda fs: any(f.get('type') == 'grants' for f in fs))
     passed, last = [], None
     for number, step in enumerate(scenario['steps']):
@@ -170,6 +176,33 @@ def run(peer, scenario):
                 peer.wait(lambda fs: any(f.get('type') == 'event' and f['body'].get('kind') == expected['kind']
                     and subset(expected['payload'], f['body']['payload']) for f in fs[mark:]))
             last = identity
+        elif kind == 'change_control':
+            def value():
+                page = peer.read('softmax.app.controls', dict(window=step['window'], limit=128, after=None, revision=None))
+                matches = [c for c in page['controls'] if c['id'] == step['control']]
+                require(len(matches) == 1, 'control missing or duplicate')
+                return matches[0]['value']
+            original = value()
+            target = next(v for v in step['values'] if v != original)
+            mark, identity = len(peer.frames), uuid.uuid4().hex
+            args = dict(window=step['window'], control=step['control'], verb=step['verb'], value=target['value'])
+            peer.send(dict(kind='act', operation='softmax.app.invoke', args=args, id=identity))
+            terminal = peer.terminal(identity, mark)
+            require(terminal['type'] == 'event' and terminal['body']['payload']['status'] == 'succeeded', 'control invocation failed')
+            peer.wait(lambda fs: any(f.get('type') == 'event' and f['body'].get('kind') == 'softmax.app.control_changed'
+                and subset(dict(window=step['window'], control=step['control'], value=target), f['body']['payload']) for f in fs[mark:]))
+            require(value() == target, 'committed control readback differs from event')
+            # Restore through the same ordinary action, not a hidden test setter.
+            restore = uuid.uuid4().hex
+            peer.send(dict(kind='act', operation='softmax.app.invoke', args=dict(args, value=original['value']), id=restore))
+            terminal = peer.terminal(restore)
+            require(terminal['type'] == 'event' and terminal['body']['payload']['status'] == 'succeeded', 'control restore failed')
+            require(value() == original, 'restore readback mismatch')
+            last = identity
+        elif kind == 'control_value':
+            page = peer.read('softmax.app.controls', dict(window=step['window'], limit=128, after=None, revision=None))
+            matches = [c for c in page['controls'] if c['id'] == step['control']]
+            require(len(matches) == 1 and matches[0]['value'] == step['value'], 'control value readback mismatch')
         elif kind == 'controls':
             seen, cursors, after, revision = set(), set(), None, None
             for page_number in range(64):
@@ -224,12 +257,13 @@ def main():
     parser.add_argument('--socket', type=Path, required=True)
     parser.add_argument('--evidence', type=Path, required=True)
     parser.add_argument('--scenario', type=Path, default=HERE / 'views-focus.scenario')
+    parser.add_argument('--profile', choices=('views_focus', 'controls', 'settings_safety'), default='views_focus')
     args = parser.parse_args()
     def terminated(_signal, _frame):
         raise SystemExit(143)  # run the owned peer's bounded finally cleanup
     signal.signal(signal.SIGTERM, terminated)
     args.evidence.mkdir(parents=True, exist_ok=False)
-    peer = Peer(args.peer.resolve(), args.socket, args.evidence)
+    peer = Peer(args.peer.resolve(), args.socket, args.evidence, profile=args.profile)
     try:
         scenario_bytes = args.scenario.read_bytes()
         report = run(peer, json.loads(scenario_bytes))
