@@ -186,7 +186,11 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
     // Equality is a wait, not EOF. Append only after the observation starts.
     let waiting = tokio::spawn({
         let s = hub_session.clone();
-        let r = request(&coglet, &actor, 4, 0);
+        let mut r = request(&coglet, &actor, 4, 0);
+        // This is the append-while-waiting oracle, not the short timeout
+        // oracle above. WAL fsync and parallel native initialization may exceed
+        // 150 ms legitimately: allow the append to commit inside this request.
+        r["timeout_ms"] = json!(5000);
         async move { s.tail_log(r).await.unwrap() }
     });
     tokio::time::sleep(Duration::from_millis(30)).await;
@@ -343,7 +347,8 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
     // A second tail has received one credited frame and must not disclose
     // another frame once the same live delegation is revoked.
     let (mut send, mut recv) = hub_connection.open_bi().await.unwrap();
-    let req = request(&coglet, &actor, 31, 0);
+    let mut req = request(&coglet, &actor, 31, 0);
+    req["timeout_ms"] = json!(5000);
     wire::write_frame(&mut send, &req).await.unwrap();
     wire::write_frame(
         &mut send,
@@ -358,17 +363,26 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
     let end = service.lock().unwrap().log_highwater();
     let waiting = tokio::spawn({
         let s = hub_session.clone();
-        let r = request(&coglet, &actor, 9, end);
+        let mut r = request(&coglet, &actor, 9, end);
+        r["timeout_ms"] = json!(5000);
         async move { s.tail_log(r).await.unwrap() }
     });
     tokio::time::sleep(Duration::from_millis(30)).await;
     authority.revoke_delegation(hub.id(), &coglet).unwrap();
-    wire::write_frame(
+    // The receiver may already have stopped unread credit after detecting
+    // revocation. A racing STOP_SENDING must not replace the required typed
+    // permission_denied reply in the opposite direction.
+    let credit = wire::write_frame(
         &mut send,
         &json!({"type":"credit","correlation_id":req["correlation_id"],"bytes":65536}),
     )
-    .await
-    .unwrap();
+    .await;
+    if let Err(error) = credit {
+        assert!(
+            matches!(error, wire::FrameError::Io(ref io) if io.kind() == std::io::ErrorKind::ConnectionReset),
+            "{error}"
+        );
+    }
     assert_eq!(
         wire::read_frame(&mut recv).await.unwrap()["error"]["code"],
         "permission_denied"
