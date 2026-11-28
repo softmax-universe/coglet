@@ -1,6 +1,8 @@
-//! Coglet hub wire protocol. Only the frozen `coglet/hub/0` protocol is supported.
+//! Router protocol over the frozen `coglet/hub/0` framing ALPN.
+//! Session selects current message versions; the ALPN is not a message version.
 pub mod authority;
 pub mod git_metadata;
+pub mod manage_names;
 pub mod manage_patch;
 pub mod quarantine;
 pub mod scheduler;

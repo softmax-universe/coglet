@@ -10,13 +10,35 @@ use std::{
     pin::Pin,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
     },
     time::Duration,
 };
 use tokio::time::{Instant, timeout, timeout_at};
 
 pub const ALPN: &[u8] = b"coglet/hub/0";
+
+fn version_name(version: u8) -> &'static str {
+    match version {
+        21 => "2.1",
+        20 => "2.0",
+        _ => unreachable!("only negotiated versions are stored"),
+    }
+}
+
+fn version_permits(version: u8, request: &Value) -> bool {
+    let presence = request["method"]
+        .as_str()
+        .is_some_and(|m| m.starts_with("presence."))
+        || request["params"]["delegation"]["statement"]["methods"]
+            .as_array()
+            .is_some_and(|methods| {
+                methods
+                    .iter()
+                    .any(|m| m.as_str().is_some_and(|m| m.starts_with("presence.")))
+            });
+    !presence || version == 21
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -28,7 +50,8 @@ impl Role {
     fn permits(self, method: &str) -> bool {
         match method {
             "hub.receipt" | "hub.cancel" => true,
-            "hub.enroll" | "hub.events" | "hub.health" => self == Role::Device,
+            "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set"
+            | "presence.request" => self == Role::Device,
             _ => self == Role::Hub,
         }
     }
@@ -66,6 +89,20 @@ pub trait OperationHandler: Send + Sync + 'static {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>>;
 
+    /// Manage streaming is never dispatched to the unary handler. Implementors
+    /// authorize each chunk and commit the original operation at its safe
+    /// boundary before returning a terminal receipt; transport is not admission.
+    fn handle_manage<'a>(
+        &'a self,
+        _context: RequestContext,
+        request: Value,
+        _stream: ManageStream<'a>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, TransportError>> + Send + 'a>> {
+        Box::pin(async move { Ok(failure(&request, "permission_denied")) })
+    }
+
+    /// Transitional source-only API for consumers still being migrated. Current
+    /// Session validation rejects removed methods and never dispatches this hook.
     /// Git dispatch retains the peer's Git permit and reset guard through this
     /// entire future, including validation and durable commit. Authorize current
     /// grants and CAS BEFORE issuing credit, and recheck in the commit transaction.
@@ -81,6 +118,64 @@ pub trait OperationHandler: Send + Sync + 'static {
         // Never invoke a legacy unary mutation handler before receiving its
         // transfer. A post-handler success gate cannot undo those side effects.
         Box::pin(async move { Ok(failure(&request, "permission_denied")) })
+    }
+}
+
+/// Guarded management input. No raw streams or partial storage escape. The
+/// signed candidate is not an application receipt: the receiver still owns
+/// durable authority, generation/base CAS and executable/provenance validation.
+pub struct ManageStream<'a> {
+    send: &'a mut iroh::endpoint::SendStream,
+    recv: &'a mut iroh::endpoint::RecvStream,
+    request: &'a Value,
+    peer: EndpointId,
+    input_finished: &'a mut bool,
+    started: bool,
+}
+impl ManageStream<'_> {
+    pub async fn receive_patch(
+        &mut self,
+        root: &std::path::Path,
+        authorize: &(dyn Fn() -> Result<(), TransportError> + Sync),
+    ) -> Result<crate::manage_patch::Patch, TransportError> {
+        if self.started || self.request["method"] != "manage.patch" {
+            return Err(error("not an unused patch stream"));
+        }
+        self.started = true;
+        let params = &self.request["params"];
+        let size = params["size"]
+            .as_u64()
+            .ok_or_else(|| error("missing size"))?;
+        crate::manage_patch::Patch::check_size(size).map_err(error)?;
+        authorize()?;
+        let mut sink = crate::quarantine::BundleSink::create(root, size)
+            .await
+            .map_err(error)?;
+        crate::transfer::receive_chunks_guarded(
+            self.send,
+            self.recv,
+            self.request["correlation_id"].as_str().unwrap(),
+            size,
+            params["sha256"].as_str().unwrap(),
+            &mut sink,
+            &|| authorize().map_err(|e| std::io::Error::other(e.to_string())),
+        )
+        .await
+        .map_err(error)?;
+        if self.recv.read(&mut [0]).await.map_err(error)?.is_some() {
+            return Err(error("trailing patch data"));
+        }
+        authorize()?;
+        let patch = sink.into_patch().await.map_err(error)?;
+        patch
+            .verify(
+                &self.peer.to_string(),
+                self.request["target"].as_str().unwrap(),
+            )
+            .map_err(error)?;
+        authorize()?;
+        *self.input_finished = true;
+        Ok(patch)
     }
 }
 
@@ -249,7 +344,10 @@ pub struct Session {
     connection: Connection,
     local: EndpointId,
     role: Role,
-    selected: Arc<AtomicBool>,
+    // 0 = unselected; 20/21 are negotiated router versions, never hub0.
+    selected: Arc<AtomicU8>,
+    enrollment: Arc<tokio::sync::Mutex<()>>,
+    clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     scheduler: PeerScheduler,
 }
 
@@ -280,7 +378,7 @@ impl Drop for StreamGuard {
 
 fn validate(rule: &str, value: &Value) -> Result<(), TransportError> {
     let value = crate::wire::profile(value).map_err(error)?;
-    coglet_types::validate(rule, &value).map_err(error)
+    coglet_router_types::validate(rule, &value).map_err(error)
 }
 
 fn failure(request: &Value, code: &str) -> Value {
@@ -294,6 +392,27 @@ impl Session {
         local: EndpointId,
         role: Role,
     ) -> Result<Self, TransportError> {
+        Self::with_clock(
+            connection,
+            local,
+            role,
+            Arc::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|t| t.as_secs())
+            }),
+        )
+    }
+
+    /// Trusted UTC seconds for the dated name-alias window. Missing time
+    /// refuses aliases; canonical methods do not depend on wall time.
+    pub fn with_clock(
+        connection: Connection,
+        local: EndpointId,
+        role: Role,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Result<Self, TransportError> {
         if connection.alpn() != ALPN {
             return Err(error("wrong ALPN"));
         }
@@ -303,7 +422,9 @@ impl Session {
             connection,
             local,
             role,
-            selected: Arc::new(AtomicBool::new(false)),
+            selected: Arc::new(AtomicU8::new(0)),
+            enrollment: Arc::new(tokio::sync::Mutex::new(())),
+            clock,
         })
     }
     pub fn peer(&self) -> EndpointId {
@@ -313,15 +434,28 @@ impl Session {
     /// Opens a new stream per operation. Run `serve` concurrently to receive
     /// operations initiated by the other endpoint on the same connection.
     pub async fn request(&self, request: Value) -> Result<Value, TransportError> {
+        let request = self.canonical_request(request)?;
         validate("hub-request", &request)?;
         if matches!(
             request["method"].as_str(),
-            Some("hub.git.push" | "hub.git.fetch")
+            Some("manage.patch" | "manage.tail_log")
         ) {
-            return Err(error("Git requires streaming API"));
+            return Err(error("manage method requires streaming API"));
         }
         if !self.role.permits(request["method"].as_str().unwrap()) {
             return Err(error("wrong method direction"));
+        }
+        let _enrollment = if request["method"] == "hub.enroll" {
+            Some(
+                self.enrollment
+                    .try_lock()
+                    .map_err(|_| error("enrollment in progress"))?,
+            )
+        } else {
+            None
+        };
+        if !version_permits(self.selected.load(Ordering::Acquire), &request) {
+            return Err(error("method is not in negotiated version"));
         }
         let duration = Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
         let _permit = self
@@ -349,7 +483,7 @@ impl Session {
                 return Err(error("trailing reply"));
             }
             if request["method"] == "hub.enroll" && reply["type"] == "reply" {
-                self.selected.store(true, Ordering::Release);
+                self.select(&reply)?;
             }
             streams.completed = true;
             Ok(reply)
@@ -366,17 +500,33 @@ impl Session {
         request: Value,
         source: &mut B,
     ) -> Result<Value, TransportError> {
+        self.upload(request, source, "hub.git.push").await
+    }
+
+    /// Transfer signed deterministic-CBOR Patch bytes only after credit.
+    /// Successful delivery is not an application receipt.
+    pub async fn patch<B: tokio::io::AsyncRead + Unpin>(
+        &self,
+        request: Value,
+        source: &mut B,
+    ) -> Result<Value, TransportError> {
+        self.upload(request, source, "manage.patch").await
+    }
+
+    async fn upload<B: tokio::io::AsyncRead + Unpin>(
+        &self,
+        request: Value,
+        source: &mut B,
+        method: &str,
+    ) -> Result<Value, TransportError> {
         use tokio::io::AsyncReadExt;
         validate("hub-request", &request)?;
-        if request["method"] != "hub.git.push" || self.role != Role::Hub {
+        if request["method"] != method || self.role != Role::Hub {
             return Err(error("not a router push"));
         }
         let _permit = self
             .scheduler
-            .admit(
-                "hub.git.push",
-                serde_json::to_vec(&request).map_err(error)?.len(),
-            )
+            .admit(method, serde_json::to_vec(&request).map_err(error)?.len())
             .map_err(error)?;
         let deadline =
             Instant::now() + Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
@@ -550,10 +700,13 @@ impl Session {
         let rule = match request["method"].as_str().unwrap() {
             "hub.enroll" => "hub-enroll-result",
             "hub.status" => "hub-status",
-            "debug.read" => "hub-read-result",
+            "manage.read" => "hub-read-result",
             "hub.events" => "hub-events-result",
             "hub.actions" => "action-accept",
-            "debug.step" => "hub-step-result",
+            "manage.step" => "hub-step-result",
+            "manage.tail_log" => "manage-tail-log-result",
+            "presence.get" | "presence.set" => "presence-state",
+            "presence.request" | "presence.changed" | "presence.check_in" => "hub-empty",
             "hub.git.fetch" | "hub.health" => "hub-empty",
             _ => "hub-mutation-receipt",
         };
@@ -569,16 +722,54 @@ impl Session {
             {
                 return Err(error("enrollment identity mismatch"));
             }
-            if reply["result"]["selection"]["version"] != "0.1"
-                || !request["params"]["offer"]["versions"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&json!("0.1"))
+            if self.offered_version(request).map(version_name)
+                != reply["result"]["selection"]["version"].as_str()
             {
                 return Err(error("unoffered selection"));
             }
         }
+        if request["method"] == "manage.patch" && reply["result"]["state"] == "queued" {
+            return Err(error("patch success before application boundary"));
+        }
         Ok(())
+    }
+
+    fn offered_version(&self, request: &Value) -> Option<u8> {
+        let offers = request["params"]["offer"]["versions"].as_array()?;
+        let selected = self.selected.load(Ordering::Acquire);
+        if selected != 0 {
+            return (offers.len() == 1 && offers[0] == version_name(selected)).then_some(selected);
+        }
+        [21, 20]
+            .into_iter()
+            .find(|v| offers.contains(&json!(version_name(*v))))
+    }
+
+    fn canonical_request(&self, mut request: Value) -> Result<Value, TransportError> {
+        if let Some(method) = request["method"].as_str() {
+            let canonical =
+                crate::manage_names::canonical_method(method, (self.clock)()).map_err(error)?;
+            if canonical != method {
+                request["method"] = json!(canonical);
+            }
+        }
+        Ok(request)
+    }
+
+    fn select(&self, reply: &Value) -> Result<(), TransportError> {
+        let selected = match reply["result"]["selection"]["version"].as_str() {
+            Some("2.0") => 20,
+            Some("2.1") => 21,
+            _ => return Err(error("unsupported selection")),
+        };
+        match self
+            .selected
+            .compare_exchange(0, selected, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => Ok(()),
+            Err(old) if old == selected => Ok(()),
+            Err(_) => Err(error("connection version changed")),
+        }
     }
 
     pub async fn serve(self, handler: Arc<dyn OperationHandler>) -> Result<(), TransportError> {
@@ -613,6 +804,8 @@ impl Session {
                 .map_err(error)?
                 .map_err(error)?;
             let received = Instant::now();
+            let arrival_version = self.selected.load(Ordering::Acquire);
+            let request = self.canonical_request(request)?;
             validate("hub-request", &request)?;
             // Charge both retained request and the owned handler copy. Raw frame
             // buffers are separately bounded by the two classification slots.
@@ -637,41 +830,55 @@ impl Session {
             let deadline =
                 received + Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
             timeout_at(deadline, async {
-                let push = request["method"] == "hub.git.push";
-                let git = push || request["method"] == "hub.git.fetch";
+                let enroll = request["method"] == "hub.enroll";
+                // Freeze eligibility at complete request receipt, not after FIN.
+                // A racing enrollment cannot authorize an earlier request.
+                if !enroll && arrival_version == 0 {
+                    write_frame(send, &failure(&request, "unauthenticated"))
+                        .await
+                        .map_err(error)?;
+                    send.finish().map_err(error)?;
+                    let _ = recv.stop(1u32.into());
+                    return Ok(());
+                }
+                // Retain exclusive connection negotiation custody through the
+                // enrollment handler's durable transaction and terminal FIN.
+                let enrollment = if enroll {
+                    Some(self.enrollment.try_lock())
+                } else {
+                    None
+                };
+                let patch = request["method"] == "manage.patch";
+                let streaming = patch || request["method"] == "manage.tail_log";
                 let mut input_finished = false;
-                if !git {
+                if !streaming {
                     if recv.read(&mut [0]).await.map_err(error)?.is_some() {
                         return Err(error("trailing request"));
                     }
                     input_finished = true;
                 }
-                let enroll = request["method"] == "hub.enroll";
-                let offers = request["params"]["offer"]["versions"].as_array();
                 let reply = if !self
                     .role
                     .opposite()
                     .permits(request["method"].as_str().unwrap())
                 {
                     failure(&request, "permission_denied")
-                } else if !enroll && !self.selected.load(Ordering::Acquire) {
-                    failure(&request, "unauthenticated")
-                } else if enroll
-                    && (!offers.unwrap().contains(&json!("0.1"))
-                        || (self.selected.load(Ordering::Acquire)
-                            && offers.unwrap().iter().any(|v| v != "0.1")))
+                } else if enrollment.as_ref().is_some_and(|lock| lock.is_err()) {
+                    failure(&request, "resource_exhausted")
+                } else if (enroll && self.offered_version(&request).is_none())
+                    || !version_permits(arrival_version, &request)
                 {
                     failure(&request, "unsupported_version")
-                } else if git {
+                } else if streaming {
                     handler
-                        .handle_git(
+                        .handle_manage(
                             RequestContext {
                                 peer: self.peer(),
                                 local: self.local,
                                 deadline,
                             },
                             request.clone(),
-                            GitStream {
+                            ManageStream {
                                 send,
                                 recv,
                                 request: &request,
@@ -696,12 +903,12 @@ impl Session {
                 self.check_reply(&request, &reply)?;
                 if !input_finished {
                     if reply["type"] != "error" {
-                        return Err(error("Git success before verified input FIN"));
+                        return Err(error("manage success before verified input FIN"));
                     }
                     let _ = recv.stop(1u32.into());
                 }
                 if enroll && reply["type"] == "reply" {
-                    self.selected.store(true, Ordering::Release);
+                    self.select(&reply)?;
                 }
                 write_frame(send, &reply).await.map_err(error)?;
                 send.finish().map_err(error)?;

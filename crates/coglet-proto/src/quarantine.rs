@@ -441,6 +441,33 @@ impl BundleSink {
         .map_err(io::Error::other)?
     }
 
+    /// Decode bounded raw patch bytes without invoking any repository tooling.
+    /// Exclusive sink custody survives blocking I/O; cancellation drops storage.
+    pub async fn into_patch(self) -> io::Result<crate::manage_patch::Patch> {
+        tokio::task::spawn_blocking(move || {
+            let state = self
+                .0
+                .as_ref()
+                .ok_or_else(|| io::Error::other("quarantine discarded"))?;
+            if state.failed || state.size != state.limit {
+                return Err(io::Error::other("incomplete patch"));
+            }
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(state.limit as usize)
+                .map_err(|_| io::Error::other("patch allocation refused"))?;
+            File::open(state.directory.join("bundle"))?
+                .take(state.limit + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 != state.limit {
+                return Err(io::Error::other("patch size mismatch"));
+            }
+            crate::manage_patch::Patch::decode(&bytes).map_err(io::Error::other)
+        })
+        .await
+        .map_err(io::Error::other)?
+    }
+
     pub async fn create(parent: impl AsRef<Path>, limit: u64) -> io::Result<Self> {
         if !(1..=67108864).contains(&limit) {
             return Err(io::Error::new(

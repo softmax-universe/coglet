@@ -103,7 +103,10 @@ impl PeerScheduler {
         provisional: bool,
     ) -> Result<Permit, Exhausted> {
         let bulk = !is_control(method);
-        let git = matches!(method, "hub.git.push" | "hub.git.fetch");
+        let git = matches!(
+            method,
+            "manage.patch" | "manage.tail_log" | "hub.git.push" | "hub.git.fetch"
+        );
         let mut state = self.0.lock().unwrap();
         if (!provisional && state.streams >= 16)
             || (bulk && (state.bulk >= 15 || state.streams >= 15 + usize::from(provisional)))

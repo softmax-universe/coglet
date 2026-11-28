@@ -255,7 +255,28 @@ where
     R: tokio::io::AsyncRead + Unpin,
     S: DurableSink,
 {
+    receive_chunks_guarded(send, recv, id, size, hash, sink, &|| Ok(())).await
+}
+
+/// Reauthorize before initial credit, every received frame, and after durable
+/// I/O before publishing more credit. Revocation never consumes another chunk.
+/// This guard is mandatory for manage.patch; credit is not an authority lease.
+pub async fn receive_chunks_guarded<W, R, S>(
+    send: &mut W,
+    recv: &mut R,
+    id: &str,
+    size: u64,
+    hash: &str,
+    sink: &mut S,
+    authorize: &(dyn Fn() -> std::io::Result<()> + Sync),
+) -> Result<(), StreamError>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+    R: tokio::io::AsyncRead + Unpin,
+    S: DurableSink,
+{
     let mut state = Receiver::new(id, size, hash)?;
+    authorize()?;
     let mut granted = size.min(65536);
     state.grant(granted)?;
     crate::wire::write_frame(
@@ -265,12 +286,14 @@ where
     .await?;
     loop {
         let frame = crate::wire::read_frame(recv).await?;
+        authorize()?;
         if frame["type"] == "end" {
             state.finish(&frame)?;
             return Ok(());
         }
         let bytes = state.chunk(&frame)?;
         sink.append(&bytes).await?;
+        authorize()?;
         state.consumed();
         if state.offset == granted && granted < size {
             granted = size.min(granted + 65536);
