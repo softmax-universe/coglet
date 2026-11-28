@@ -466,6 +466,8 @@ dependencies = [
  "coglet-llm",
  "coglet-proto",
  "coglet-surface-rust",
+ "coglet-types",
+ "hex",
  "iroh",
  "serde",
  "serde_json",

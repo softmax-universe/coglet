@@ -664,11 +664,14 @@ dependencies = [
  "coglet-proto",
  "coglet-surface-rust",
  "coglet-types",
+ "hex",
  "iroh",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "wat",
 ]
 
 [[package]]
