@@ -33,14 +33,15 @@ class CommonWireAgainstBehavioralMock(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('SOFTMAX_APP_PEER'), 'requires real compiled app_surface_peer')
     def test_same_scenario_over_real_mock_socket(self):
         with tempfile.TemporaryDirectory(prefix='sm-') as tmp:
-            directory = Path(tmp)
+            directory = Path(tmp).resolve()
             with (directory / 'mock-stderr').open('wb') as errors:
-                mock = subprocess.Popen([sys.executable, str(HERE / 'behavioral_mock.py'), '--directory', tmp],
+                mock = subprocess.Popen([sys.executable, str(HERE / 'behavioral_mock.py'), '--directory', str(directory)],
                                         stdout=subprocess.PIPE, stderr=errors)
                 try:
                     self.assertTrue(select.select([mock.stdout], [], [], 8)[0], 'mock did not publish listening path')
                     socket = mock.stdout.readline().decode().strip()
-                    self.assertTrue(socket.endswith('/s.sock'), 'invalid mock socket readiness')
+                    self.assertEqual(socket, str(directory / 's.sock'),
+                                     'invalid mock socket readiness: ' + (directory / 'mock-stderr').read_text())
                     result = subprocess.run([sys.executable, str(HERE / 'common_wire.py'),
                         '--peer', os.environ['SOFTMAX_APP_PEER'], '--socket', socket,
                         '--evidence', str(directory / 'evidence')], capture_output=True, text=True, timeout=60)

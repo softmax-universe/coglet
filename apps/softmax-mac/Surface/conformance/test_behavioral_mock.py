@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -151,13 +152,19 @@ class BehavioralTests(unittest.TestCase):
 
 class SocketTests(unittest.TestCase):
     def test_cli_sdk_socket_negotiation_and_cleanup(self):
-        with tempfile.TemporaryDirectory(prefix='softmax-socket-') as directory:
+        with tempfile.TemporaryDirectory(prefix='ss-') as directory:
+            # macOS TMPDIR often starts at /var -> /private/var. Canonicalize
+            # only this newly-created fixture, never caller input in the server.
+            directory = str(Path(directory).resolve())
             process = subprocess.Popen([sys.executable, str(mock.HERE / 'behavioral_mock.py'),
                                         '--directory', directory], stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, text=True)
             try:
                 self.assertTrue(select.select([process.stdout], [], [], 10)[0], 'no readiness')
                 line = process.stdout.readline().strip()
+                if line != str(Path(directory) / 's.sock'):
+                    _, errors = process.communicate(timeout=5)
+                    self.fail('invalid mock readiness: ' + errors)
                 self.assertEqual(line, str(Path(directory) / 's.sock'))
                 with socket.socket(socket.AF_UNIX) as peer:
                     peer.settimeout(5)
@@ -186,6 +193,24 @@ class SocketTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
                     process.communicate()
+
+    def test_owned_fixture_resolves_temporary_root_but_server_refuses_symlink_input(self):
+        with tempfile.TemporaryDirectory(prefix='sa-') as tmp:
+            root = Path(tmp).resolve()
+            real = root / 'real'
+            real.mkdir(mode=0o700)
+            alias = root / 'alias'
+            alias.symlink_to(real, target_is_directory=True)
+            # Caller-supplied alias remains refused before any ledger creation.
+            result = subprocess.run([sys.executable, str(mock.HERE / 'behavioral_mock.py'),
+                                     '--directory', str(alias)], capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('not symlinked', result.stderr)
+            self.assertFalse((real / 'ledger.sqlite3').exists())
+            # A test-owned temp child under the same alias is explicitly resolved
+            # before passing to the server; every socket/receipt assertion runs.
+            with patch.object(tempfile, 'tempdir', str(alias)):
+                self.test_cli_sdk_socket_negotiation_and_cleanup()
 
     def test_cli_rejects_nonprivate_directory_before_ledger(self):
         with tempfile.TemporaryDirectory(prefix='softmax-insecure-') as directory:
