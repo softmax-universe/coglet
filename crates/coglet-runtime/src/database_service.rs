@@ -237,6 +237,17 @@ impl Journal for WalJournal<'_, '_> {
         let saved: Value = coglet_types::decode_profile(artifacts)?
             .deserialized()
             .map_err(|e| e.to_string())?;
+        // The ordered log stream of the step is serialized INSIDE the exact
+        // artifacts (so its custody is the receipted artifact hash and survives
+        // a crash between prepare and publish). It is not part of ServiceState.
+        let mut saved = saved;
+        let delta = match saved.as_object_mut().and_then(|o| o.remove("log_stream")) {
+            None => crate::log_stream::Delta::default(),
+            Some(Value::String(text)) if !text.is_empty() => {
+                crate::log_stream::Delta::from_bytes(text.as_bytes())?
+            }
+            Some(_) => return Err("invalid prepared log stream".into()),
+        };
         // Snapshot's hash mode is deliberately not serialized. Rehydrate it
         // against the validated prepared record's ABI, not an ambient caller's
         // mode: old PREPARED artifacts carry CBOR snapshot hashes, never Git ids.
@@ -277,7 +288,7 @@ impl Journal for WalJournal<'_, '_> {
         }
         let saved = serde_json::to_value(&derived).map_err(|e| e.to_string())?;
         self.store
-            .commit_database_artifacts(&saved, record, artifacts)
+            .commit_database_artifacts(&saved, record, artifacts, &delta)
     }
     fn publish_abort(&mut self, id: &StepId, record: &[u8]) -> Result<()> {
         self.check(Publication::Aborted, id)?;
@@ -447,12 +458,13 @@ impl RuntimeService {
         }
         let result = result?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
-        self.stage_step_logs(&mut next.runtime, &result);
+        let logs = Self::take_step_logs(&mut next.runtime)?;
         let state = serde_json::to_value(&next).map_err(|e| e.to_string())?;
         let Some(raw) = result["record_raw"].as_str() else {
             // No database call happened: ordinary ABI commit of a 0.1 record.
             drop(adapter);
-            self.store.commit(&state, Some(&result["journal"]))?;
+            self.store
+                .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
             self.state = next;
             return Ok(Some(result));
         };
@@ -460,16 +472,21 @@ impl RuntimeService {
         if result["journal"]["status"] == "aborted" {
             // The unit was rolled back inside the adapter; an aborted attempt has
             // no marker and nothing to prepare. Persist it with the same exact
-            // bytes through the WAL.
+            // bytes through the WAL. An abort exposes no log entries.
             drop(adapter);
             self.store.commit_database(&state, &raw)?;
             self.state = next;
             return Ok(Some(result));
         }
         let unit = adapter.unit.take().ok_or("missing database unit")?;
+        let mut prepared = state;
+        if !logs.is_empty() {
+            prepared["log_stream"] =
+                Value::String(String::from_utf8(logs.bytes).map_err(|e| e.to_string())?);
+        }
         let decision = Decision {
             record: raw,
-            artifacts: cbor(&state)?,
+            artifacts: cbor(&prepared)?,
         };
         let mut journal = WalJournal {
             store: &mut self.store,
@@ -541,6 +558,16 @@ mod tests {
     fn decision_with_staged(
         staged: bool,
     ) -> (tempfile::TempDir, DurableStore, StepId, Vec<u8>, Vec<u8>) {
+        decision_fixture(staged, false)
+    }
+
+    /// `logging` makes the step append "hello" to /logs/stdout; the prepared
+    /// artifacts then carry the ordered stream exactly as `run_next_database`
+    /// builds them.
+    fn decision_fixture(
+        staged: bool,
+        logging: bool,
+    ) -> (tempfile::TempDir, DurableStore, StepId, Vec<u8>, Vec<u8>) {
         let cases: Value =
             serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
         let mut setup = cases
@@ -568,9 +595,12 @@ mod tests {
             });
         }
         let (inputs, events, mut next) = service.begin_attempt(&setup["inputs"]).unwrap().unwrap();
-        struct Observation;
+        struct Observation(bool);
         impl Engine for Observation {
-            fn execute(&mut self, _: &Value, _: &mut StepHost) -> Result<EngineReport> {
+            fn execute(&mut self, _: &Value, host: &mut StepHost) -> Result<EngineReport> {
+                if self.0 {
+                    host.guest_write("/logs/stdout", b"hello")?;
+                }
                 Ok(EngineReport {
                     usage: json!({"compute":0,"host_bytes":0,"memory_pages":0,"wall_time_us":0}),
                     failure: None,
@@ -586,7 +616,7 @@ mod tests {
                 }))
             }
         }
-        let mut engine = Observation;
+        let mut engine = Observation(logging);
         let mut attempt = DurableAttempt {
             engine: &mut engine,
             store: &mut service.store,
@@ -597,13 +627,98 @@ mod tests {
         RuntimeService::consume_attempt(&mut next, &events, &result, &service.state.runtime.files)
             .unwrap();
         let raw = hex::decode(result["record_raw"].as_str().unwrap()).unwrap();
-        let artifacts = cbor(&serde_json::to_value(next).unwrap()).unwrap();
+        let logs = RuntimeService::take_step_logs(&mut next.runtime).unwrap();
+        let mut prepared = serde_json::to_value(next).unwrap();
+        if !logs.is_empty() {
+            prepared["log_stream"] = Value::String(String::from_utf8(logs.bytes).unwrap());
+        }
+        let artifacts = cbor(&prepared).unwrap();
         let id = StepId {
             trace_id: inputs["trace_id"].as_str().unwrap().into(),
             coglet: inputs["coglet"].as_str().unwrap().into(),
             step: inputs["step"].as_u64().unwrap(),
         };
         (dir, service.store, id, raw, artifacts)
+    }
+
+    const HELLO_LINE: &[u8] =
+        b"{\"file_offset\":0,\"hex\":\"68656c6c6f\",\"path\":\"/logs/stdout\"}\n";
+
+    #[test]
+    fn crash_publish_takes_ordered_logs_from_exact_artifacts_not_ambient_staging() {
+        let (dir, store, id, record, artifacts) = decision_fixture(false, true);
+        // The crash: every in-memory slot is gone; only the WAL fence and the
+        // prepared artifacts (decision custody) survive.
+        drop(store);
+        let wal = dir.path().join("journal.wal");
+        let mut store = DurableStore::open(&wal).unwrap();
+        assert_eq!(store.log_highwater(), 0);
+        WalJournal {
+            store: &mut store,
+            gate: None,
+        }
+        .publish_committed(&id, &record, &artifacts)
+        .unwrap();
+        assert_eq!(store.log_read(0, 1 << 20).unwrap(), HELLO_LINE);
+        assert_eq!(
+            store.database_artifacts_hash(0),
+            Some(digest(&artifacts).as_str())
+        );
+        drop(store);
+        let store = DurableStore::open(&wal).unwrap();
+        assert_eq!(store.log_read(0, 1 << 20).unwrap(), HELLO_LINE);
+    }
+
+    #[test]
+    fn prepared_log_stream_must_byte_match_derived_output_or_nothing_publishes() {
+        let (dir, store, id, record, artifacts) = decision_fixture(false, true);
+        drop(store);
+        let wal = dir.path().join("journal.wal");
+        let mut store = DurableStore::open(&wal).unwrap();
+        let before = std::fs::metadata(&wal).unwrap().len();
+        let decoded: Value = coglet_types::decode_profile(&artifacts)
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        let mut forged = |edit: &dyn Fn(&mut Value)| {
+            let mut value = decoded.clone();
+            edit(&mut value);
+            WalJournal {
+                store: &mut store,
+                gate: None,
+            }
+            .publish_committed(&id, &record, &cbor(&value).unwrap())
+            .unwrap_err()
+        };
+        // Same length, different bytes than the derived output holds.
+        let error = forged(&|v| {
+            let text = v["log_stream"]
+                .as_str()
+                .unwrap()
+                .replace("68656c6c6f", "6a656c6c6f");
+            v["log_stream"] = json!(text);
+        });
+        assert!(error.contains("does not account"), "{error}");
+        // Growth with the stream dropped from the artifacts.
+        let error = forged(&|v| {
+            v.as_object_mut().unwrap().remove("log_stream");
+        });
+        assert!(error.contains("does not account"), "{error}");
+        // A stream that is not canonical JSONL.
+        let error = forged(&|v| v["log_stream"] = json!("{}\n"));
+        assert!(!error.is_empty());
+        let error = forged(&|v| v["log_stream"] = json!(""));
+        assert!(error.contains("invalid prepared log stream"), "{error}");
+        assert_eq!(std::fs::metadata(&wal).unwrap().len(), before);
+        assert_eq!(store.records().len(), 0);
+        assert_eq!(store.log_highwater(), 0);
+        WalJournal {
+            store: &mut store,
+            gate: None,
+        }
+        .publish_committed(&id, &record, &artifacts)
+        .unwrap();
+        assert_eq!(store.log_read(0, 1 << 20).unwrap(), HELLO_LINE);
     }
 
     #[test]

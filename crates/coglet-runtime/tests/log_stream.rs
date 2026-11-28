@@ -1,5 +1,5 @@
 //! Durable per-coglet ordered logical `/logs` stream (hub protocol `manage.tail_log`).
-use coglet_runtime::{Engine, EngineReport, RuntimeService, StepHost};
+use coglet_runtime::{Engine, EngineReport, LogAppend, Runtime, RuntimeService, StepHost};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -282,7 +282,7 @@ fn failed_and_unknown_attempts_expose_no_log_entries() {
 }
 
 #[test]
-fn steps_without_logs_keep_the_legacy_frame_format_and_legacy_files_keep_custody() {
+fn provisioned_log_bytes_are_a_legacy_prefix_and_never_reassigned_an_offset() {
     let dir = tempfile::tempdir().unwrap();
     let wal = dir.path().join("w.wal");
     let mut setup = log_case();
@@ -293,7 +293,7 @@ fn steps_without_logs_keep_the_legacy_frame_format_and_legacy_files_keep_custody
     run(&mut service, &setup, 0, &mut Script::new(vec![]));
     assert_eq!(service.log_highwater(), 0);
     let raw = std::fs::read(&wal).unwrap();
-    assert!(!raw.windows(10).any(|w| w == b"log_stream"));
+    assert!(raw.windows(18).any(|w| w == b"log_stream_version"));
     run(
         &mut service,
         &setup,
@@ -342,4 +342,120 @@ fn tampered_or_truncated_stream_frames_fail_closed_on_reopen() {
     std::fs::write(&wal, &good[..good.len() - 7]).unwrap();
     let service = open(&wal, &setup);
     assert_eq!(entries(&service), vec![entry("/logs/stdout", 0, b"abc")]);
+}
+
+fn append(path: &str, offset: u64, bytes: &[u8]) -> LogAppend {
+    LogAppend {
+        path: path.into(),
+        file_offset: offset,
+        bytes: bytes.to_vec(),
+    }
+}
+
+/// A fenced attempt (unknown outcome) plus the authenticated observation of
+/// the very same step from an original worker's runtime.
+fn fenced_with_observation(wal: &Path, setup: &Value, ops: Vec<Op>) -> (RuntimeService, Value) {
+    let mut service = open(wal, setup);
+    service
+        .enqueue(setup["inputs"]["events"][0].clone())
+        .unwrap();
+    let mut failing = Script::new(vec![Op::Append("/logs/ignored", b"gone".to_vec())]);
+    failing.then_error = true;
+    assert!(service.run_next(&setup["inputs"], &mut failing).is_err());
+    assert_eq!(service.queued(), 1);
+    drop(service);
+    let service = open(wal, setup);
+    let observed = Runtime::from_fixture(setup)
+        .unwrap()
+        .step(&setup["inputs"], &mut Script::new(ops))
+        .unwrap();
+    (service, observed["journal"].clone())
+}
+
+#[test]
+fn recover_attempt_with_logs_byte_validates_order_against_derived_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("w.wal");
+    let setup = log_case();
+    let (mut service, record) = fenced_with_observation(
+        &wal,
+        &setup,
+        vec![
+            Op::Append("/logs/stdout", b"AB".to_vec()),
+            Op::Append("/logs/stderr", b"E".to_vec()),
+            Op::Append("/logs/stdout", b"C".to_vec()),
+        ],
+    );
+    // Record-only recovery of a step that grew /logs fabricates nothing: refused.
+    let error = service.recover_attempt(&record).unwrap_err();
+    assert!(error.contains("does not account"), "{error}");
+    for bad in [
+        // Same length, wrong bytes.
+        vec![
+            append("/logs/stdout", 0, b"XB"),
+            append("/logs/stderr", 0, b"E"),
+            append("/logs/stdout", 2, b"C"),
+        ],
+        // Wrong file offset.
+        vec![
+            append("/logs/stdout", 1, b"AB"),
+            append("/logs/stderr", 0, b"E"),
+            append("/logs/stdout", 3, b"C"),
+        ],
+        // Missing entry.
+        vec![
+            append("/logs/stdout", 0, b"AB"),
+            append("/logs/stderr", 0, b"E"),
+        ],
+        // An extra file nobody wrote.
+        vec![
+            append("/logs/stdout", 0, b"AB"),
+            append("/logs/stderr", 0, b"E"),
+            append("/logs/stdout", 2, b"C"),
+            append("/logs/other", 0, b"?"),
+        ],
+    ] {
+        assert!(service.recover_attempt_with_logs(&record, &bad).is_err());
+        assert_eq!(service.queued(), 1, "failed recovery keeps the fence");
+        assert_eq!(service.log_highwater(), 0);
+    }
+    service
+        .recover_attempt_with_logs(
+            &record,
+            &[
+                append("/logs/stdout", 0, b"AB"),
+                append("/logs/stderr", 0, b"E"),
+                append("/logs/stdout", 2, b"C"),
+            ],
+        )
+        .unwrap();
+    assert_eq!(service.queued(), 0);
+    let expected = vec![
+        entry("/logs/stdout", 0, b"AB"),
+        entry("/logs/stderr", 0, b"E"),
+        entry("/logs/stdout", 2, b"C"),
+    ];
+    assert_eq!(entries(&service), expected);
+    drop(service);
+    assert_eq!(entries(&open(&wal, &setup)), expected);
+}
+
+#[test]
+fn recover_attempt_without_log_growth_stays_record_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("w.wal");
+    let setup = log_case();
+    let (mut service, record) = fenced_with_observation(&wal, &setup, vec![]);
+    // Logs for a step that wrote none are unexplained entries.
+    assert!(
+        service
+            .recover_attempt_with_logs(&record, &[append("/logs/stdout", 0, b"x")])
+            .is_err()
+    );
+    assert_eq!(service.queued(), 1);
+    service.recover_attempt(&record).unwrap();
+    assert_eq!(service.queued(), 0);
+    assert_eq!(service.log_highwater(), 0);
+    drop(service);
+    assert_eq!(open(&wal, &setup).log_highwater(), 0);
 }

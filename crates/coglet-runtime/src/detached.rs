@@ -160,8 +160,10 @@ impl RuntimeService {
         // its durable fence even after dropping the in-process reservation.
         match result {
             Ok(result) => {
-                locked.stage_step_logs(&mut run.runtime, &result);
-                locked.recover_detached_attempt(&result["journal"])
+                // The original worker's own ordered appends: explicit custody,
+                // validated against the derived output by the recovery commit.
+                let logs = std::mem::take(&mut run.runtime.step_logs);
+                locked.recover_detached_attempt_with_logs(&result["journal"], &logs)
             }
             Err(error) => Err(error),
         }

@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(feature = "native-engine")]
+#[path = "detached_logs_tests.rs"]
+mod detached_logs;
 #[path = "receiver_legacy_tests.rs"]
 mod legacy;
 #[path = "receiver_recovery_tests.rs"]

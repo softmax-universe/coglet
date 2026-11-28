@@ -31,6 +31,10 @@ mod clock;
 mod log_stream_tests;
 
 #[cfg(test)]
+#[path = "log_stream_forgery_tests.rs"]
+mod log_stream_forgery_tests;
+
+#[cfg(test)]
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(feature = "native-engine")]
@@ -161,7 +165,12 @@ pub(crate) fn log_capacity_gate(
     host: &mut StepHost,
     report: &mut EngineReport,
 ) {
-    if report.failure.is_none() && store.log_headroom_check(&host.log_stream).is_err() {
+    let files_hex: usize = host.files.files().values().map(String::len).sum();
+    if report.failure.is_none()
+        && store
+            .log_headroom_check(&host.log_stream, files_hex)
+            .is_err()
+    {
         host.log_stream.clear();
         report.failure = Some(json!({"kind":"host_bytes","error":{
             "code":"resource_exhausted","message":"log stream capacity exhausted",
@@ -787,22 +796,20 @@ impl RuntimeService {
         }
         let result = result?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
-        self.stage_step_logs(&mut next.runtime, &result);
-        self.store.commit(
+        let logs = Self::take_step_logs(&mut next.runtime)?;
+        self.store.commit_with_logs(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
             Some(&result["journal"]),
+            &logs,
         )?;
         self.state = next;
         Ok(Some(result))
     }
 
-    /// Hand the committed step's ordered appends to the WAL; they ride in the
-    /// very next record commit (the step's own frame) or are dropped.
-    pub(crate) fn stage_step_logs(&mut self, runtime: &mut Runtime, result: &Value) {
-        let logs = std::mem::take(&mut runtime.step_logs);
-        if let Some(hash) = result["record_hash"].as_str() {
-            self.store.stage_logs(hash, logs);
-        }
+    /// The committed step's ordered appends, taken out of the runtime so they
+    /// are handed to exactly one commit as explicit custody.
+    pub(crate) fn take_step_logs(runtime: &mut Runtime) -> Result<crate::log_stream::Delta> {
+        crate::log_stream::Delta::from_appends(&std::mem::take(&mut runtime.step_logs))
     }
 
     /// Atomically retain timer wake and shared source sequence before execution.

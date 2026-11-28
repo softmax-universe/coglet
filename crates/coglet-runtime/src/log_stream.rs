@@ -12,12 +12,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Maximum raw bytes represented by one stream entry; larger appends split.
 pub const MAX_ENTRY_BYTES: usize = 32768;
+/// Durable activation marker (`log_stream_version` WAL field) carried by every
+/// frame written since the stream existed. Frames older than the first marked
+/// frame are legacy custody (their `/logs` bytes were never ordered); every
+/// frame at or after activation must carry the marker and exactly explain its
+/// `/logs` change.
+pub(crate) const VERSION: &str = "1";
 /// Default retained-stream capacity. Appends beyond it are refused BEFORE commit.
 pub(crate) const DEFAULT_CAPACITY: u64 = 256 * 1024 * 1024;
-/// Largest stream delta one WAL frame may carry (the frame limit is 64 MiB and
-/// also holds the full state), so overflow is refused before the engine result
-/// is committed rather than as an ambiguous WAL write failure.
+/// Largest stream delta one WAL frame may carry. The 64 MiB frame limit also
+/// holds the FULL service state (every file as hex, router, fences), so the
+/// real per-frame bound is delta text + all-files hex + `FRAME_SLACK`; see
+/// `DurableStore::log_headroom_check`. Overflow is refused before the engine
+/// result is committed rather than as an ambiguous WAL write failure.
 pub(crate) const MAX_FRAME_DELTA: usize = 16 * 1024 * 1024;
+/// Reserved room in a frame for non-file service state (router, fences, ...).
+pub(crate) const FRAME_SLACK: usize = 4 * 1024 * 1024;
 
 /// One committed-or-pending append to a `/logs/...` file, as invoked by the
 /// guest or host. `file_offset` is the file's byte length immediately before.
@@ -34,6 +44,35 @@ pub(crate) struct Entry {
     pub path: String,
     pub file_offset: u64,
     pub len: u64,
+    /// Lowercase hex of the appended bytes (as stored in the entry).
+    pub hex: String,
+}
+
+/// One WAL frame's worth of stream: canonical JSONL plus its parsed entries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Delta {
+    pub bytes: Vec<u8>,
+    pub entries: Vec<Entry>,
+}
+
+impl Delta {
+    pub(crate) fn from_appends(appends: &[LogAppend]) -> Result<Self> {
+        let (bytes, entries) = encode(appends)?;
+        Ok(Self { bytes, entries })
+    }
+    /// Strictly parse stored canonical JSONL (empty text is the empty delta).
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        if bytes.is_empty() {
+            return Ok(Self::default());
+        }
+        Ok(Self {
+            entries: parse(bytes)?,
+            bytes: bytes.to_vec(),
+        })
+    }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
 }
 
 pub(crate) fn valid_log_path(path: &str) -> bool {
@@ -56,6 +95,7 @@ pub(crate) fn encode(appends: &[LogAppend]) -> Result<(Vec<u8>, Vec<Entry>)> {
                 path: append.path.clone(),
                 file_offset: offset,
                 len: chunk.len() as u64,
+                hex: hex::encode(chunk),
             });
             offset = offset
                 .checked_add(chunk.len() as u64)
@@ -116,31 +156,101 @@ pub(crate) fn parse(delta: &[u8]) -> Result<Vec<Entry>> {
             path: path.to_owned(),
             file_offset,
             len: bytes.len() as u64,
+            hex: hex_text.to_owned(),
         });
     }
     Ok(entries)
 }
 
-/// Current byte length of every `/logs/` file in a serialized service state.
-/// `None` when the state has no runtime file map (not a service state).
-pub(crate) fn lengths(state: &serde_json::Value) -> Option<BTreeMap<String, u64>> {
+/// Hex content of every `/logs/` file in a serialized service state. `None`
+/// when the state has no runtime file map (not a service state).
+fn log_files(state: &serde_json::Value) -> Option<BTreeMap<&str, &str>> {
     let files = state.get("runtime")?.get("files")?.as_object()?;
     Some(
         files
             .iter()
             .filter(|(path, _)| path.starts_with("/logs/"))
-            .map(|(path, hex)| (path.clone(), hex.as_str().map_or(0, |h| h.len() as u64 / 2)))
+            .map(|(path, hex)| (path.as_str(), hex.as_str().unwrap_or("")))
             .collect(),
     )
+}
+
+/// Prove that `entries` are EXACTLY the byte-level difference between the
+/// `/logs` files of the prior committed state and of `new`: per path the new
+/// content is the old content (an exact prefix) followed by that path's entry
+/// bytes in order, entries start at the file's current length, no file is
+/// removed, and nothing grows without an entry. An empty file may be created
+/// without an entry (nothing was appended). Applies even to commits with no
+/// entries, so a modern frame can never carry unexplained growth or rewrite.
+/// `prior == None` is genesis: provisioning bytes are adopted as the legacy
+/// prefix and no entry is possible yet.
+pub(crate) fn verify_growth(
+    prior: Option<&serde_json::Value>,
+    new: &serde_json::Value,
+    entries: &[Entry],
+) -> Result<()> {
+    let Some(new_files) = log_files(new) else {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        return Err("log stream entries require a service state".into());
+    };
+    let Some(old_files) = prior.and_then(log_files) else {
+        // Genesis (or a non-service predecessor): adopt the prefix as-is.
+        if entries.is_empty() {
+            return Ok(());
+        }
+        return Err("log stream entries require a prior service state".into());
+    };
+    let mut appended: BTreeMap<&str, String> = BTreeMap::new();
+    for entry in entries {
+        let old_len = old_files
+            .get(entry.path.as_str())
+            .map_or(0, |hex| hex.len() as u64 / 2);
+        let app = appended.entry(entry.path.as_str()).or_default();
+        let at = old_len
+            .checked_add(app.len() as u64 / 2)
+            .ok_or("log offset overflow")?;
+        if at != entry.file_offset {
+            return Err(format!(
+                "log stream offset mismatch for {}: file is {at}, entry says {}",
+                entry.path, entry.file_offset
+            ));
+        }
+        app.push_str(&entry.hex);
+    }
+    if let Some(path) = old_files.keys().find(|p| !new_files.contains_key(*p)) {
+        return Err(format!("log stream does not account for removal of {path}"));
+    }
+    for path in appended.keys() {
+        if !new_files.contains_key(path) {
+            return Err(format!("log stream entry for absent file {path}"));
+        }
+    }
+    for (path, new_hex) in &new_files {
+        let old = old_files.get(path).copied().unwrap_or("");
+        let app = appended.get(path).map_or("", String::as_str);
+        let exact = new_hex.len() == old.len() + app.len()
+            && new_hex.starts_with(old)
+            && new_hex.ends_with(app);
+        if !exact {
+            return Err(format!(
+                "log stream does not account for /logs growth or rewrite of {path}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The retained stream. Owned by the WAL; mutated only after a durable append.
 pub(crate) struct LogStream {
     bytes: Vec<u8>,
     paths: BTreeSet<String>,
-    lengths: BTreeMap<String, u64>,
     pub(crate) capacity: u64,
-    staged: Option<(String, Vec<LogAppend>)>,
+    /// Durable activation: set once a frame carrying the stream version marker
+    /// was adopted. From then on EVERY frame must carry it and be verified;
+    /// only frames before activation are genuine legacy custody.
+    active: bool,
 }
 
 impl LogStream {
@@ -148,10 +258,12 @@ impl LogStream {
         Self {
             bytes: Vec::new(),
             paths: BTreeSet::new(),
-            lengths: BTreeMap::new(),
             capacity: DEFAULT_CAPACITY,
-            staged: None,
+            active: false,
         }
+    }
+    pub(crate) fn active(&self) -> bool {
+        self.active
     }
     pub(crate) fn highwater(&self) -> u64 {
         self.bytes.len() as u64
@@ -167,16 +279,6 @@ impl LogStream {
         let end = start.saturating_add(max).min(self.bytes.len());
         Ok(&self.bytes[start..end])
     }
-    pub(crate) fn stage(&mut self, record_hash: String, appends: Vec<LogAppend>) {
-        self.staged = Some((record_hash, appends));
-    }
-    /// A staged delta is valid only for the very next record commit.
-    pub(crate) fn take_staged(&mut self, record_hash: Option<&str>) -> Vec<LogAppend> {
-        match (self.staged.take(), record_hash) {
-            (Some((staged, appends)), Some(hash)) if staged == hash => appends,
-            _ => Vec::new(),
-        }
-    }
     /// Refuse before commit when the retained stream could not hold `delta`.
     pub(crate) fn check_capacity(&self, delta: usize) -> Result<()> {
         if delta > MAX_FRAME_DELTA
@@ -188,57 +290,16 @@ impl LogStream {
         }
         Ok(())
     }
-    /// Verify that `entries` exactly explain `/logs` growth between the prior
-    /// committed state and `state`; return the adopted lengths. `strict`
-    /// commits require this even for no entries; open() applies it only to
-    /// frames that carry a delta so legacy frames retain their custody.
-    pub(crate) fn verify(
-        &self,
-        first_state: bool,
-        state: &serde_json::Value,
-        entries: &[Entry],
-        strict: bool,
-    ) -> Result<Option<BTreeMap<String, u64>>> {
-        let Some(new) = lengths(state) else {
-            if entries.is_empty() {
-                return Ok(None);
-            }
-            return Err("log stream entries require a service state".into());
-        };
-        if first_state && entries.is_empty() || !strict && entries.is_empty() {
-            return Ok(Some(new));
-        }
-        let mut current = self.lengths.clone();
-        for entry in entries {
-            let at = current.entry(entry.path.clone()).or_insert(0);
-            if *at != entry.file_offset {
-                return Err(format!(
-                    "log stream offset mismatch for {}: file is {at}, entry says {}",
-                    entry.path, entry.file_offset
-                ));
-            }
-            *at = at.checked_add(entry.len).ok_or("log offset overflow")?;
-        }
-        if current != new {
-            return Err("log stream does not account for /logs growth".into());
-        }
-        Ok(Some(new))
-    }
-    pub(crate) fn adopt(
-        &mut self,
-        delta: &[u8],
-        entries: &[Entry],
-        lengths: Option<BTreeMap<String, u64>>,
-    ) {
-        self.bytes.extend_from_slice(delta);
-        for entry in entries {
+    /// Adopt a durably written (or durably read) frame. `modern` frames carry
+    /// the version marker and activate the stream for all later frames.
+    pub(crate) fn adopt(&mut self, delta: &Delta, modern: bool) {
+        self.bytes.extend_from_slice(&delta.bytes);
+        for entry in &delta.entries {
             if !self.paths.contains(&entry.path) {
                 self.paths.insert(entry.path.clone());
             }
         }
-        if let Some(lengths) = lengths {
-            self.lengths = lengths;
-        }
+        self.active |= modern;
     }
 }
 
