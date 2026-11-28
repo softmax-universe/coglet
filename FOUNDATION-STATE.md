@@ -1,0 +1,63 @@
+# Views/focus foundation: portable acceptance ledger
+
+Owner: t_01a2212a69aa60b2. Branch:
+`foundation/softmax-app-views-focus-t_01a2212a69aa60b2`.
+This ledger is not qualification of the full PR. Preserve catalog bytes/pin and
+nine-operation provisioning. Controls/settings/sensitive action qualification
+belongs to t_01a2212b62283fd6 and t_01a2212bcee33604.
+
+## Evidence baseline
+
+Exact native source `b76400f8362bab866e4edd2a9c9890dade90f46d`:
+https://github.com/softmax-universe/coglet/actions/runs/46141056977
+Completed FAILURE; app/UI and RuntimeHost steps passed. Independently fetched
+full log and artifact inventories in the current run, not inferred from source.
+
+| Acceptance item | Status / exact evidence |
+| --- | --- |
+| Catalog/registry/shared routing/focus/native transport | Implemented, nine-op allowlist introduced 8289f3d; native b764 run passes `test_softmax_app_observe_views_and_focus` (20.749s), including actual closed/absent main and Settings liveness assertions. Full conformance still missing. |
+| AX: onboarding/Settings/about/disclosures/palette/pairing/chat/Face/shortcuts | Existing tests passed in b764 run. See `testCoverageLedgerAccountsForEveryAppWindow` and `COVERAGE-GAPS.md`; no blanket full-AX qualification. |
+| AX: menu popup | PASS b764: `testCatalogCoverageMenuBarNativeStatusItem` 19.924s; actual status item title and Dialog popup, full descendant comparison. |
+| AX: Sign out | PASS b764: `testCatalogCoverageSignOutConfirmationCancelAndReopen` 24.649s; default fixture negative 7.574s. Cancel-only, no identity mutation. |
+| AX: independent negative | PASS b764: `testCatalogCoverageDetectsNativeOmittedRegistration` 24.038s; do not recreate it. |
+| AX: orb action owner / passive HUD / Quit Cancel | MISSING implementation/native proof. Reuse grounded designs in COVERAGE-GAPS.md; do not start microphone/network or use destructive confirmation. |
+| Same-suite app/mock wire conformance | MISSING. Python nine-action reference cases are partial; Rust `app_surface_peer` is a driver, not mock surface. Need one common scenario/runner over both actual transports, plus required CI. |
+| Release private-proof exclusion | FAIL b764, diagnosis below; source repair follows b764, native qualification pending. |
+| Independent final full-diff review | MISSING. Historical bounded approvals and new source-only Release recommendation are NOT full PR approval. |
+| PR integration / exact required CI / merge queue | MISSING. PR180 still OPEN/DRAFT at a9d2df22e08ad09e80f2f20552c117861d55374b on current read. No merge SHA. |
+
+## Release first failure and bounded repair
+
+Artifact `Softmax-release-wire-proof-exclusion` id15263512502 at the exact run:
+`audit/release/0016-x86_64.strings.txt` lines1099872-3 contain only these
+AppSurfaceWireProof hits: `AppSurfaceWireProof.swift` and its
+`Objects-normal/x86_64/AppSurfaceWireProof.o` build path. Corresponding nm
+projection has no AppSurfaceWireProof match. The workflow packages the Release
+binary AFTER the failing auditor; that binary was not archived. Therefore no
+raw section/offset claim is made; the separate Softmax-macOS artifact is Debug,
+not a substitute Release image.
+
+Repair: target-local Release `EXCLUDED_SOURCE_FILE_NAMES` excludes the two
+entirely DEBUG-guarded proof source inputs (`AppSurfaceWireProof.swift`,
+`CatalogSignOutFixture.swift`), preserving inherited exclusions. This removes
+conditional-empty compiler inputs/filename metadata rather than permitting
+marker bytes. Debug sources, marker list, whole-image/all-slice inspection,
+nonempty checks and per-architecture Debug positives remain unchanged.
+Source regression first failed on missing configuration, then all22 auditor
+regressions and all38 script tests passed. Source configuration is not resolved
+Xcode settings or native build proof. Independent separate-session bounded
+review sa-0-c0612333 confirmed source safety and the evidence limitation.
+Reversal: revert the Release configuration and its regression together; this
+restores the diagnosed filename leak, not a passing Release build.
+
+## Next executable work
+
+1. Qualify the changed Release source repair once; inspect exact first failure,
+   never blindly rerun an unchanged required failure. Keep native results bound
+   to their tested heads. Do not redo passing menu/signout/negative work.
+2. Implement orb/HUD/Quit AX coverage with actual safe snapshots and Cancel-only
+   modal path, independent ids/roles/verbs/hierarchy/dynamic-state checks.
+3. Implement common wire scenario/runner for app and behavioral mock; coordinate
+   minimal shared CI seams per Ground rule7.
+4. Integrate scoped foundation into PR180/successor, full independent exact-head
+   review, exact required CI, actual queue, verify merge SHA/main ancestry.

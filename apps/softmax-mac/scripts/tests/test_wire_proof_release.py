@@ -12,6 +12,25 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'audit-wire-proof-release.py'
 
 
 class ReleaseGateTests(unittest.TestCase):
+    def test_private_proof_sources_are_release_only_excluded(self):
+        # #if DEBUG removes declarations, but compiling a conditional-empty
+        # Swift file can still embed its filename/object path in Release.
+        # Keep that compiler input out of Release, not out of Debug or the
+        # auditor. Native CI separately proves the generated Xcode behavior.
+        app = SCRIPT.parents[1]
+        project = (app / 'project.yml').read_text()
+        target = project.split('  SoftmaxApp:\n', 1)[1].split('  SoftmaxCoreTests:\n', 1)[0]
+        expected = ('      configs:\n'
+                    '        Release:\n'
+                    '          EXCLUDED_SOURCE_FILE_NAMES: '
+                    "'$(inherited) AppSurfaceWireProof.swift CatalogSignOutFixture.swift'\n")
+        self.assertIn(expected, target)
+        self.assertEqual(project.count('EXCLUDED_SOURCE_FILE_NAMES:'), 1)
+        for name in ('AppSurfaceWireProof.swift', 'CatalogSignOutFixture.swift'):
+            source = (app / 'Sources/SoftmaxApp' / name).read_text().strip()
+            self.assertTrue(source.startswith('#if DEBUG\n'), name)
+            self.assertTrue(source.endswith('\n#endif'), name)
+
     def test_boundary_fixture_handles_aliased_temporary_root(self):
         # macOS exposes the temporary root via /var -> /private/var. Exercise
         # that filesystem identity mismatch on every platform, without tools.
