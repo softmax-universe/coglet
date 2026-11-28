@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "softmax_app_views_focus_common_wire",
+  "steps": [
+    {"kind":"state", "window":{"window":"settings","open":false,"route":null}, "focus":null},
+    {"kind":"act", "operation":"softmax.app.open_window", "args":{"window":"settings"}, "event":{"kind":"softmax.app.window_changed","payload":{"window":"settings","open":true}}},
+    {"kind":"state", "window":{"window":"settings","open":true,"route":"general"}},
+    {"kind":"act", "operation":"softmax.app.navigate", "args":{"window":"settings","route":"audio"}, "event":{"kind":"softmax.app.view_changed","payload":{"window":"settings","route":"audio"}}},
+    {"kind":"state", "window":{"window":"settings","open":true,"route":"audio"}},
+    {"kind":"act", "operation":"softmax.app.navigate", "args":{"window":"settings","route":"general"}, "event":{"kind":"softmax.app.view_changed","payload":{"window":"settings","route":"general"}}},
+    {"kind":"state", "window":{"window":"settings","open":true,"route":"general"}},
+    {"kind":"controls", "window":"settings", "limit":2, "required":["settings.search"], "minimum_pages":2},
+    {"kind":"act", "operation":"softmax.app.set_focus", "args":{"window":"settings","control":"settings.search"}, "event":{"kind":"softmax.app.focus_changed","payload":{"window":"settings","control":"settings.search"}}},
+    {"kind":"state", "window":{"window":"settings","open":true,"route":"general"}, "focus":{"window":"settings","control":"settings.search"}},
+    {"kind":"retry_last_action"},
+    {"kind":"wrong_epoch"},
+    {"kind":"wrong_schema"},
+    {"kind":"idle_health_progress"},
+    {"kind":"state", "window":{"window":"settings","open":true,"route":"general"}, "focus":{"window":"settings","control":"settings.search"}},
+    {"kind":"act", "operation":"softmax.app.close_window", "args":{"window":"settings"}, "event":{"kind":"softmax.app.window_changed","payload":{"window":"settings","open":false,"route":null}}},
+    {"kind":"state", "window":{"window":"settings","open":false,"route":null}, "focus":null},
+    {"kind":"controls", "window":"settings", "limit":2, "required":[], "minimum_pages":1, "empty":true}
+  ]
+}

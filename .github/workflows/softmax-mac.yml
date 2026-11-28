@@ -93,6 +93,17 @@ jobs:
           cargo build --locked -p coglet-mock --example hub -j 2
           cargo test --locked -p coglet-mock --example app_surface_peer -j 2
           cargo build --locked -p coglet-mock --example app_surface_peer -j 2
+      - name: Common app wire scenario against behavioral mock
+        env:
+          SOFTMAX_APP_PEER: ${{ github.workspace }}/target/debug/examples/app_surface_peer
+          SOFTMAX_COMMON_EVIDENCE: ${{ runner.temp }}/softmax-common-mock-evidence
+        run: uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python -m unittest discover -s apps/softmax-mac/Surface/conformance -p 'test_*.py' -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-common-mock-wire-evidence
+          path: ${{ runner.temp }}/softmax-common-mock-evidence
+          if-no-files-found: error
       - name: HubConnectionTests against real coglet-mock
         env:
           SOFTMAX_HUB_HELPER: ${{ github.workspace }}/apps/softmax-mac/HubTransport/target/debug/softmax-hub-link

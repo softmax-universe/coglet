@@ -106,3 +106,4 @@ schemes:
       gatherCoverageData: true
       environmentVariables:
         SOFTMAX_APP_MOCK_PEER: $(SRCROOT)/../../target/debug/examples/app_surface_peer
+        SOFTMAX_APP_COMMON_RUNNER: $(SRCROOT)/Surface/conformance/common_wire.py

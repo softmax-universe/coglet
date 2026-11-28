@@ -12,6 +12,7 @@
 //!   {"kind":"act","operation":..,"args":{..},"id":..}   {"kind":"read",..same..}
 //!   {"kind":"retry","id":..} (re-sends the EXACT stored act bytes)   {"kind":"close"}
 //!   {"kind":"wrong_epoch","id":..} fixed foundation set_focus, epoch+1; MUST be refused
+//!   {"kind":"wrong_schema","id":..} fixed set_focus with one extra key; MUST be refused
 //! `close` waits until every retained command is answered (accept+outcome / read_reply);
 //! a command unanswered after 6 s local time fails the peer. stdout is drained by a bounded
 //! writer thread: a stalled consumer fails the peer closed instead of stalling the socket loop.
@@ -226,6 +227,7 @@ enum Cmd {
     Read { op: String, args: Json, id: String },
     Retry { id: String },
     WrongEpoch { id: String },
+    WrongSchema { id: String },
     Close,
 }
 
@@ -277,7 +279,7 @@ fn parse_cmd(line: &[u8]) -> Result<Cmd, String> {
     let obj = j.as_object().ok_or("command must be an object")?;
     let allowed: &[&str] = match text(&j, "kind")? {
         "act" | "read" => &["kind", "operation", "args", "id"],
-        "retry" | "wrong_epoch" => &["kind", "id"],
+        "retry" | "wrong_epoch" | "wrong_schema" => &["kind", "id"],
         "close" => &["kind"],
         k => return Err(format!("unknown command kind `{k}`")),
     };
@@ -301,6 +303,9 @@ fn parse_cmd(line: &[u8]) -> Result<Cmd, String> {
     if kind == "wrong_epoch" {
         return Ok(Cmd::WrongEpoch { id });
     }
+    if kind == "wrong_schema" {
+        return Ok(Cmd::WrongSchema { id });
+    }
     let (op, args) = (text(&j, "operation")?.to_owned(), get(&j, "args")?.clone());
     if !args.is_object() {
         return Err("args must be an object".into());
@@ -321,7 +326,7 @@ fn read_commands(mut input: impl BufRead, tx: SyncSender<Result<Cmd, String>>) {
             }
             Ok(_) => parse_cmd(&line[..line.len() - 1]),
         };
-        let stop = !matches!(res, Ok(Cmd::Act { .. } | Cmd::Read { .. } | Cmd::Retry { .. } | Cmd::WrongEpoch { .. }));
+        let stop = !matches!(res, Ok(Cmd::Act { .. } | Cmd::Read { .. } | Cmd::Retry { .. } | Cmd::WrongEpoch { .. } | Cmd::WrongSchema { .. }));
         if tx.send(res).is_err() || stop {
             return;
         }
@@ -596,6 +601,7 @@ impl Peer {
             return Err("commands are refused before capabilities and grants are verified".into());
         }
         let wrong_epoch = matches!(&cmd, Cmd::WrongEpoch { .. });
+        let wrong_schema = matches!(&cmd, Cmd::WrongSchema { .. });
         let (op, args, id, is_read) = match cmd {
             Cmd::Retry { id } => {
                 let r = self.retained.get_mut(&id).filter(|r| !r.is_read).ok_or("retry of an unknown act")?;
@@ -609,6 +615,8 @@ impl Peer {
             Cmd::Read { op, args, id } => (op, args, id, true),
             Cmd::WrongEpoch { id } => ("softmax.app.set_focus".to_owned(),
                 json!({"window":"settings", "control":"settings.shortcuts.open"}), id, false),
+            Cmd::WrongSchema { id } => ("softmax.app.set_focus".to_owned(),
+                json!({"window":"settings", "control":"settings.search", "unexpected":true}), id, false),
         };
         if self.retained.len() >= MAX_RETAINED {
             return Err("retained command limit reached".into());
@@ -621,7 +629,7 @@ impl Peer {
         if self.cat.ops[&op].direction != want {
             return Err(format!("{op} is not a {want}"));
         }
-        let negative = wrong_epoch || (!is_read && op == SENSITIVE);
+        let negative = wrong_epoch || wrong_schema || (!is_read && op == SENSITIVE);
         // Deferred operations (invoke, set_setting, control_changed) are refused locally; only the
         // explicit ungranted invoke_sensitive negative control may bypass the grant check.
         if op != SENSITIVE && !self.cat.is_foundation(&op) {
@@ -630,7 +638,12 @@ impl Peer {
         if op != SENSITIVE && (!self.granted.contains(&op) || self.clock >= self.expires) {
             return Err(format!("{op} is not granted (or the grant expired); refusing locally"));
         }
-        self.cat.check(&self.cat.ops[&op].input, &args)?;
+        // Exactly one closed negative case may carry invalid operation args;
+        // callers cannot supply its operation, payload or epoch. Normal act/read
+        // commands still validate locally and cannot use this as a schema escape.
+        if !wrong_schema {
+            self.cat.check(&self.cat.ops[&op].input, &args)?;
+        }
         let deadline = self.clock.checked_add(DEADLINE_AHEAD_US).ok_or("deadline overflows u64")?;
         let epoch = if wrong_epoch { self.epoch.checked_add(1).ok_or("epoch overflows u64")? } else { self.epoch };
         let body = if is_read {
@@ -1021,6 +1034,30 @@ mod tests {
         bad.command(command()).unwrap();
         assert!(bad.on_frame(&accept_frame(ID1, true)).is_err(), "wrong epoch accepted by surface must fail the proof");
         assert!(parse_cmd(format!(r#"{{"kind":"wrong_epoch","id":"{ID1}","epoch":999}}"#).as_bytes()).is_err());
+    }
+
+    #[test]
+    fn wrong_schema_negative_is_fixed_granted_operation_and_requires_refusal() {
+        let command = || parse_cmd(format!(r#"{{"kind":"wrong_schema","id":"{ID1}"}}"#).as_bytes()).unwrap();
+        let mut p = ready_peer();
+        let sent = decode_s02(&p.command(command()).unwrap());
+        assert_eq!(sent["body"]["grant_epoch"], json!(EPOCH));
+        assert_eq!(sent["body"]["action"]["capability"], "softmax.app.set_focus");
+        let invalid = json!({"window":"settings", "control":"settings.search", "unexpected":true});
+        assert_eq!(sent["body"]["action"]["args"], invalid);
+        assert!(p.cat.check(&p.cat.ops["softmax.app.set_focus"].input, &invalid).is_err());
+        p.on_frame(&accept_frame(ID1, false)).unwrap();
+        assert!(p.unanswered().is_empty());
+        let mut bad = ready_peer();
+        bad.command(command()).unwrap();
+        assert!(bad.on_frame(&accept_frame(ID1, true)).is_err(), "schema negative accepted by surface must fail proof");
+        for key in ["args", "operation", "epoch"] {
+            let mut value = json!({"kind":"wrong_schema", "id":ID1});
+            value[key] = json!("caller-controlled");
+            assert!(parse_cmd(serde_json::to_string(&value).unwrap().as_bytes()).is_err());
+        }
+        let mut normal = ready_peer();
+        assert!(normal.command(act("softmax.app.set_focus", invalid, ID1)).is_err(), "normal act cannot bypass validation");
     }
 
     #[test]

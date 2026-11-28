@@ -39,4 +39,16 @@ exact retry replays acceptance and outcome. Mutating an expectation makes the ca
   has no way to cause or await UI changes, so reads/events need an app-side driver (a
   native-CI step feeding `app_surface_peer` commands and diffing the printed frames), or a
   harness extension for fixture-triggered native mutations. Neither is added here; no native
-  registry entry is claimed.
+  registry entry is claimed by the fixed-timeline reference cases.
+
+## Common native/mock scenario (separate from the partial reference cases)
+
+The product-owned [common wire suite](../../apps/softmax-mac/Surface/conformance/README.md)
+now supplies one unchanged `views-focus.scenario` and external runner for the real
+native app transport and a real SDK behavioral-mock surface. It covers reads,
+committed state/events, navigation, bounded pagination, focus, exact retry,
+schema/epoch refusals, idle health progression and close. The Rust peer is its
+runtime-side driver, not its mock surface. The required Softmax Mac workflow runs
+the mock after building that peer and the native endpoint as a UI test; exact-head
+native execution remains pending. This does not upgrade the historical fixed
+reference cases above or claim mock output is native proof.
