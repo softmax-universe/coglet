@@ -20,7 +20,18 @@ Settings writes and sensitive qualification belong to t_01a2212b62283fd6 and
 | Idle native refresh pagination | Full-foundation independent review sa-0-d8fe13ff REQUEST CHANGES at15aefd0c: unconditional polling revision invalidates cursors. Repair compares validated safe state excluding revision + effective enabled/visible; actual mutation invalidation/mount/grant fences retained. Regression with legacy unconditional bump6FAIL (conflict + revision churn), repaired full Swift6.0.3 Linux package91PASS. Shared production/DEBUG helper, native compile/execution MISSING. |
 | Release private-proof exclusion | Still UNQUALIFIED: last20ff41b run skips audit behind Quit failure; no Release pass inferred from app/RuntimeHost. See diagnosis below. |
 | Final independent full-diff exact-head review | MISSING.15aefd0c full review requested changes; prior bounded approvals do not qualify finalPR. |
-| PR180 integration / exact required CI / queue | MISSING at ledger update; old PR180 OPEN/DRAFT a9d2df22. Need forward existing branch to preserved foundation, scope body, qualify exact native/common+requiredCI, independent review, actual queue and verified mergeSHA/main ancestry. |
+| PR180 integration / exact required CI / queue | PR180 fast-forwarded from a9d2df22 to e094b414, scoped body/title independently read back. GitHub CONFLICTING/DIRTY independently reproduced in4paths. Integrating main7c62ad9 to resolve actual conflicts, preserving ancestry and all native witnesses, not arbitrary catchup. Exact requiredCI/fullreview/queue/mergeSHA still MISSING. |
+
+Integration: RuntimeHost expected manifest now1.0 from main, original failure
+fences preserved. Native Settings selection retains main capture instrumentation
+and foundation invalidation; UI retains input metadata plus already-qualified
+Slash focus precondition before filtering. Main source-policy check initially
+failed on that extra precondition; repaired exact policy permits ONLY that one
+bounded focus witness while preserving exact key sequence/assertions. Selector
+trio now EXACT main with its matching rust.yml, eliminating inherited unrelated
+generation-policy edits. Combined Linux product91PASS, scripts49PASS, selector
+28PASS+path8PASS, rebuilt Rust peer24PASS, common mock10PASS; frontendparsePASS.
+Native combined-source qualification and full final review remain mandatory.
 
 ## Native evidence / failure lineage
 

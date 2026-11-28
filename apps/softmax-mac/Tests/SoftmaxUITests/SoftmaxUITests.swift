@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 final class SoftmaxUITests: XCTestCase {
@@ -510,15 +511,52 @@ final class SoftmaxUITests: XCTestCase {
     @MainActor
     func testSettingsFocusedSearchArrowNavigation() {
         let app = XCUIApplication()
+        let probe = FileManager.default.temporaryDirectory.appendingPathComponent("settings-arrow-\(UUID().uuidString).json")
+        app.launchEnvironment["SOFTMAX_SETTINGS_ARROW_PROBE"] = probe.path
+        var driver: [[String: Any]] = []
+        driver.reserveCapacity(32)
+        func input(_ operation: String, _ body: () -> Void) {
+            func mark(_ edge: String) {
+                guard driver.count < 32 else { XCTFail("Driver capture overflow"); return }
+                driver.append(["sequence": driver.count, "uptime": ProcessInfo.processInfo.systemUptime,
+                               "operation": operation, "edge": edge])
+            }
+            mark("begin")
+            body()
+            mark("end")
+        }
+        defer {
+            defer { app.terminate(); try? FileManager.default.removeItem(at: probe) }
+            let data = try? Data(contentsOf: probe)
+            let document = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let records = document?["records"] as? [[String: Any]] ?? []
+            let valid = document?["schema"] as? Int == 1
+                && document?["boundary"] as? String == "finalEscapeBeforeDispatch"
+                && document?["complete"] as? Bool == true
+                && records.last?["phase"] as? String == "arrival"
+                && records.last?["keyCode"] as? Int == 53
+                && records.contains { $0["phase"] as? String == "arrival" }
+                && driver.count == 28
+            let dropped = document?["dropped"] as? Int
+            let status = (dropped ?? 0) > 0 ? "overflow" : (valid && dropped == 0 ? "complete" : "missingOrInvalid")
+            var envelope: [String: Any] = ["schema": 1, "captureStatus": status, "driver": driver]
+            if let document { envelope["app"] = document }
+            if let evidence = try? JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]) {
+                let attachment = XCTAttachment(data: evidence, uniformTypeIdentifier: "public.json")
+                attachment.name = "settings-arrow-boundaries.json"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            } else { XCTFail("Unable to encode diagnostic evidence") }
+            XCTAssertEqual(status, "complete", "Incomplete boundary capture is inconclusive, not non-delivery proof")
+        }
         app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
         app.launch()
-        defer { app.terminate() }
         let onboarding = app.windows["Welcome to Softmax"]
         XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.typeText("/")
+        input("slash") { settings.typeText("/") }
         // Slash transfers focus asynchronously through the existing native
         // notification. Witness that precondition before sending field keys;
         // never click the field or retry a lost arrow to conceal a failure.
@@ -532,28 +570,117 @@ final class SoftmaxUITests: XCTestCase {
             XCTFail("Slash did not focus Settings search before keyboard navigation: \(settings.debugDescription)")
             return
         }
-        settings.typeText("o") // Multiple matches including General, Hotkey and Audio.
+        input("filter") { settings.typeText("o") } // Multiple matches including General, Hotkey and Audio.
         XCTAssertTrue(settings.buttons["General"].exists)
         XCTAssertTrue(settings.buttons["Hotkey"].exists)
         XCTAssertTrue(settings.buttons["Audio"].exists)
-        settings.typeKey(.downArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("firstDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("firstReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Focused search Down must select Hotkey")
-        settings.typeKey(.downArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("secondDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("secondReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.checkBoxes["Play sound cues"].exists, "Second Down must select Audio")
-        settings.typeKey(.upArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("up") { settings.typeKey(.upArrow, modifierFlags: []) }
+        input("upReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Up must return to Hotkey")
-        settings.typeKey("a", modifierFlags: .command)
-        settings.typeText("zz-no-matches")
+        input("selectAll") { settings.typeKey("a", modifierFlags: .command) }
+        input("noMatches") { settings.typeText("zz-no-matches") }
         XCTAssertTrue(settings.staticTexts["No matching settings"].exists)
-        settings.typeKey(.downArrow, modifierFlags: [])
-        settings.typeKey(.upArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("emptyDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("emptyUp") { settings.typeKey(.upArrow, modifierFlags: []) }
+        input("emptyReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Empty search must retain the current section")
-        settings.typeKey(.escape, modifierFlags: [])
+        input("escape") { settings.typeKey(.escape, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["General"].exists)
+    }
+
+    /// Matched enabled/default experiment for the AutoFill helper that appeared
+    /// before every lost first Down in native failures. Phase E (argument domain
+    /// re-enables AutoFill heuristics) qualifies the detector and records the
+    /// same boundaries as Phase D, which must never start the helper and must
+    /// navigate on immediate input. Mechanism evidence only; not a race reproducer.
+    @MainActor
+    func testSettingsSearchDoesNotStartAutoFillHelper() {
+        let helperID = "com.apple.SafariPlatformSupport.Helper"
+        func current() -> Set<Int32> {
+            Set(NSRunningApplication.runningApplications(withBundleIdentifier: helperID).map(\.processIdentifier))
+        }
+        func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+            let deadline = ProcessInfo.processInfo.systemUptime + seconds
+            while ProcessInfo.processInfo.systemUptime < deadline {
+                if condition() { return true }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+            }
+            return condition()
+        }
+        var evidence: [[String: Any]] = []
+        defer {
+            if let data = try? JSONSerialization.data(withJSONObject: ["schema": 1, "phases": evidence], options: [.sortedKeys]) {
+                let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+                attachment.name = "settings-autofill-helper.json"; attachment.lifetime = .keepAlways; add(attachment)
+            } else { XCTFail("Unable to encode AutoFill helper evidence") }
+        }
+        // Returns new helper PIDs (relative to the pre-launch baseline) and the
+        // selection result after the original immediate Down/Return sequence.
+        func phase(_ name: String, enableAutoFill: Bool) -> (helpers: Set<Int32>, hotkey: Bool) {
+            let baseline = current()
+            let sampler = AutoFillHelperSampler(bundleID: helperID)
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
+                + (enableAutoFill ? ["-NSAutoFillHeuristicsEnabled", "YES"] : [])
+            app.launch()
+            var record: [String: Any] = ["phase": name, "baseline": baseline.sorted()]
+            let onboarding = app.windows["Welcome to Softmax"]
+            XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
+            onboarding.buttons["Open Settings…"].click()
+            let settings = app.windows["Softmax Settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            let field = settings.textFields["Search settings"]
+            settings.typeText("/")
+            settings.typeText("o")
+            let filterEnd = ProcessInfo.processInfo.systemUptime
+            if enableAutoFill {
+                // Positive control: aim Down at the helper start window seen in failures.
+                let seen = waitUntil(5) { !current().subtracting(baseline).isEmpty }
+                record["positiveControlSeen"] = seen
+                XCTAssertTrue(seen, "Detector unqualified: re-enabled AutoFill never showed its helper")
+            }
+            record["focusBeforeDown"] = (field.value(forKey: "hasKeyboardFocus") as? Bool).map { $0 as Any } ?? NSNull()
+            record["settingsExistsBeforeDown"] = settings.exists
+            let downBegin = ProcessInfo.processInfo.systemUptime
+            settings.typeKey(.downArrow, modifierFlags: [])
+            let downEnd = ProcessInfo.processInfo.systemUptime
+            settings.typeKey(.return, modifierFlags: [])
+            let hotkey = settings.buttons["Record Hotkey…"].exists
+            record["filterToDown"] = downBegin - filterEnd
+            record["downDuration"] = downEnd - downBegin
+            record["hotkeySelected"] = hotkey
+            // Equal 5 s observation window from the end of filter input.
+            _ = waitUntil(max(0, filterEnd + 5 - ProcessInfo.processInfo.systemUptime)) { false }
+            app.terminate()
+            let (samples, overflow) = sampler.stop()
+            let started = samples.reduce(into: Set<Int32>()) { $0.formUnion($1.pids) }.subtracting(baseline)
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: helperID)
+            record["newHelpers"] = started.sorted().map { pid -> [String: Any] in
+                let launch = running.first { $0.processIdentifier == pid }?.launchDate?.timeIntervalSince1970
+                return ["pid": pid, "launchDate": launch.map { $0 as Any } ?? NSNull(),
+                        "firstSeenAfterFilter": (samples.first { $0.pids.contains(pid) }?.uptime ?? filterEnd) - filterEnd]
+            }
+            // Attribution: helpers started for this app exit after it terminates.
+            let exited = waitUntil(10) { current().isDisjoint(with: started) }
+            record["newHelpersExitedAfterTerminate"] = exited
+            record["samples"] = samples.count
+            record["samplerOverflow"] = overflow
+            XCTAssertFalse(overflow, "Helper sampler overflow is inconclusive")
+            if enableAutoFill { XCTAssertTrue(exited, "Positive-control helper not attributable to the app") }
+            evidence.append(record)
+            return (started, hotkey)
+        }
+        let enabled = phase("autoFillEnabled", enableAutoFill: true)
+        XCTAssertFalse(enabled.helpers.isEmpty, "Detector unqualified: no helper sampled with AutoFill enabled")
+        let product = phase("productDefault", enableAutoFill: false)
+        XCTAssertTrue(product.helpers.isEmpty, "Settings search must not start the AutoFill helper")
+        XCTAssertTrue(product.hotkey, "Immediate focused search Down must select Hotkey")
     }
 
     @MainActor
@@ -649,6 +776,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(sheet.secureTextFields["Pairing code"].exists)
         XCTAssertTrue(sheet.buttons["Import QR image…"].exists)
         XCTAssertFalse(sheet.buttons["Connect router"].isEnabled, "An empty code must never enroll")
+        // AutoFill heuristics are off; the secure pairing field must still accept typed input.
+        let code = sheet.secureTextFields["Pairing code"]
+        code.click()
+        code.typeText("abc")
+        XCTAssertFalse((code.value as? String ?? "").isEmpty, "Pairing code must accept typed input")
         sheet.buttons["Cancel"].click()
         XCTAssertFalse(sheet.exists)
         onboarding.buttons["Open Settings…"].click()
@@ -689,5 +821,35 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(automatic.exists)
         XCTAssertFalse(automatic.isEnabled)
         app.terminate()
+    }
+}
+
+/// Samples AutoFill helper PIDs off the XCUI input path (20 ms, bounded).
+private final class AutoFillHelperSampler: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [(uptime: TimeInterval, pids: [Int32])] = []
+    private var overflow = false
+    private let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+
+    init(bundleID: String) {
+        samples.reserveCapacity(1024)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+        timer.setEventHandler { [weak self] in
+            let pids = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .map(\.processIdentifier).sorted()
+            self?.append(ProcessInfo.processInfo.systemUptime, pids)
+        }
+        timer.resume()
+    }
+
+    private func append(_ uptime: TimeInterval, _ pids: [Int32]) {
+        lock.lock(); defer { lock.unlock() }
+        if samples.count < 1024 { samples.append((uptime, pids)) } else { overflow = true }
+    }
+
+    func stop() -> (samples: [(uptime: TimeInterval, pids: [Int32])], overflow: Bool) {
+        timer.cancel()
+        lock.lock(); defer { lock.unlock() }
+        return (samples, overflow)
     }
 }
