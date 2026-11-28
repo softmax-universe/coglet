@@ -20,7 +20,8 @@ full log and artifact inventories in the current run, not inferred from source.
 | AX: menu popup | PASS b764: `testCatalogCoverageMenuBarNativeStatusItem` 19.924s; actual status item title and Dialog popup, full descendant comparison. |
 | AX: Sign out | PASS b764: `testCatalogCoverageSignOutConfirmationCancelAndReopen` 24.649s; default fixture negative 7.574s. Cancel-only, no identity mutation. |
 | AX: independent negative | PASS b764: `testCatalogCoverageDetectsNativeOmittedRegistration` 24.038s; do not recreate it. |
-| AX: orb action owner / passive HUD / Quit Cancel | MISSING implementation/native proof. Reuse grounded designs in COVERAGE-GAPS.md; do not start microphone/network or use destructive confirmation. |
+| AX: orb action owner | Implemented after ac38cfc: real AppKit root/custom-action inventory plus full panel XCUI census, strict comparator negatives and native hide/remount/right-click checks. Swift6 Debug/nonDebug parse and actual extracted comparator XCTest pass on Linux; native execution MISSING. No custom-action selector-dispatch proof claimed. |
+| AX: passive HUD / Quit Cancel | MISSING implementation/native proof. Reuse grounded designs in COVERAGE-GAPS.md; do not start microphone/network or use destructive confirmation. |
 | Same-suite app/mock wire conformance | MISSING. Python nine-action reference cases are partial; Rust `app_surface_peer` is a driver, not mock surface. Need one common scenario/runner over both actual transports, plus required CI. |
 | Release private-proof exclusion | FAIL b764, diagnosis below; source repair follows b764, native qualification pending. |
 | Independent final full-diff review | MISSING. Historical bounded approvals and new source-only Release recommendation are NOT full PR approval. |
@@ -49,6 +50,14 @@ Xcode settings or native build proof. Independent separate-session bounded
 review sa-0-c0612333 confirmed source safety and the evidence limitation.
 Reversal: revert the Release configuration and its regression together; this
 restores the diagnosed filename leak, not a passing Release build.
+
+## Active qualification
+
+https://github.com/softmax-universe/coglet/actions/runs/46147413539
+was dispatched once and authenticated at exact
+`ac38cfc86031f8b24670ecc4ba88c88e12980a07` (Release source-input repair).
+It is NOT the later orb test head. Reconcile its first failure/artifacts or
+success before dispatching the later native changes; do not cancel/duplicate it.
 
 ## Next executable work
 

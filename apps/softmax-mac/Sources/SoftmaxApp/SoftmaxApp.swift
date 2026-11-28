@@ -702,6 +702,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let registrations: [ControlRegistry.Registration]
             let menuDiagnostics: CogletMenuButton.DiagnosticSnapshot
             let signOutFixture: CatalogSignOutFixture.Witness?
+            struct OrbOwner: Encodable {
+                let windowVisible: Bool
+                let rootIsButton: Bool
+                let rootID: String?
+                let rootRole: String?
+                let rootEnabled: Bool
+                let rootHidden: Bool
+                let customActions: [String]
+            }
+            let nativeOrbOwners: [OrbOwner]
         }
         catalogProbeTask = Task { @MainActor [weak self] in
             var lastRequest: String?
@@ -722,7 +732,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     registrationFailed: self.model.appControlRegistrationFailed,
                     registrations: self.model.appControls.registrationInventory(),
                     menuDiagnostics: CogletMenuButton.diagnosticSnapshot,
-                    signOutFixture: self.catalogSignOutFixture?.witness)
+                    signOutFixture: self.catalogSignOutFixture?.witness,
+                    // Independent AppKit owner/action inventory: never derive
+                    // custom action names or owning nodes from the registry.
+                    nativeOrbOwners: NSApp.windows.filter {
+                        $0.identifier?.rawValue == "softmax.orb"
+                    }.map { panel in
+                        let root = panel.contentView
+                        return Probe.OrbOwner(windowVisible: panel.isVisible && !panel.isMiniaturized,
+                            rootIsButton: root is NSButton,
+                            rootID: root?.accessibilityIdentifier(),
+                            rootRole: root?.accessibilityRole()?.rawValue,
+                            rootEnabled: (root as? NSButton)?.isEnabled == true,
+                            rootHidden: root?.isHiddenOrHasHiddenAncestor ?? true,
+                            customActions: root?.accessibilityCustomActions()?.map { $0.name } ?? [])
+                    })
                 do {
                     let output = try JSONEncoder().encode(probe)
                     try output.write(to: directory.appendingPathComponent("response.json"), options: .atomic)

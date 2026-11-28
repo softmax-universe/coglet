@@ -50,6 +50,16 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             let offline: Bool
         }
         let signOutFixture: SignOutFixture?
+        struct OrbOwner: Decodable {
+            let windowVisible: Bool
+            let rootIsButton: Bool
+            let rootID: String?
+            let rootRole: String?
+            let rootEnabled: Bool
+            let rootHidden: Bool
+            let customActions: [String]
+        }
+        let nativeOrbOwners: [OrbOwner]
     }
 
     private struct CoverageResult {
@@ -448,13 +458,13 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
     /// Nothing may be silently dropped, and unresolved ones carry a reason.
     func testCoverageLedgerAccountsForEveryAppWindow() {
         let baselineCovered: Set<String> = ["onboarding", "settings"]
-        let extensionCovered: Set<String> = ["command_palette", "about", "keyboard_shortcuts", "face", "chat", "hub_pairing"]
+        // Qualified at b764 by run46141056977, not by source presence.
+        let extensionCovered: Set<String> = ["command_palette", "about", "keyboard_shortcuts", "face", "chat", "hub_pairing", "menu_bar", "sign_out_confirmation"]
+        // The real wire test proves this window absent/closed, not actionable.
+        let qualifiedAbsent: Set<String> = ["main"]
         let unresolved: [String: String] = [
-            "main": "no native main window; explicit closed/null/read-empty/refused-open-navigation wire witnesses await native qualification",
-            "orb": "secondary gesture has a registry entry but no independent XCUI node; full gesture enumeration remains unqualified",
-            "menu_bar": "real status-item/popup census awaits native qualification; discovery uses actual native title, not label",
+            "orb": "independent native root/action census implemented; actual native execution remains unqualified",
             "hud": "passive panel needs safe presentation fixture, independent zero-action census and snapshot/lifecycle agreement",
-            "sign_out_confirmation": "UNRESOLVED: safe startup-error/Cancel checkpoint exists; actual native AX success is still required",
             "quit_confirmation": "OS-owned NSAlert (runModal) shown only during an active conversation; quit is sensitive",
         ]
         guard let source = sourceText("../../Sources/SoftmaxApp/SoftmaxApp.swift"),
@@ -468,12 +478,16 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             .filter { $0.offset % 2 == 1 }.map { String($0.element) }
         XCTAssertEqual(declared.count, 14)
         XCTAssertEqual(Set(declared).count, declared.count)
+        let nativeCovered = baselineCovered.union(extensionCovered)
         XCTAssertTrue(baselineCovered.isDisjoint(with: extensionCovered))
-        XCTAssertTrue(baselineCovered.union(extensionCovered).isDisjoint(with: Set(unresolved.keys)))
-        XCTAssertEqual(baselineCovered.union(extensionCovered).union(Set(unresolved.keys)), Set(declared),
-            "every product window must be covered or explicitly unresolved")
-        XCTAssertEqual(baselineCovered.count + extensionCovered.count, 8)
-        XCTAssertEqual(unresolved.count, 6)
+        XCTAssertTrue(nativeCovered.isDisjoint(with: qualifiedAbsent))
+        let qualified = nativeCovered.union(qualifiedAbsent)
+        XCTAssertTrue(qualified.isDisjoint(with: Set(unresolved.keys)))
+        XCTAssertEqual(qualified.union(Set(unresolved.keys)), Set(declared),
+            "every product window must be covered, independently absent, or explicitly unresolved")
+        XCTAssertEqual(nativeCovered.count, 10)
+        XCTAssertEqual(qualifiedAbsent.count, 1)
+        XCTAssertEqual(unresolved.count, 3)
         XCTAssertTrue(unresolved.values.allSatisfy { !$0.isEmpty })
     }
 
@@ -735,6 +749,106 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         try assertNoVisibleRegistrations(window: "face", tag: "reshown-hide")
     }
 
+
+    // MARK: - orb (one real button owning one secondary custom action)
+
+    /// The secondary gesture is not a second AX node. Admit that one semantic
+    /// mapping only with independently sampled AppKit ownership and the exact
+    /// native custom-action multiset. Never subtract a registry-only gesture.
+    private func orbActionOwnerFailures(nodeIDs: [String], ownerIDs: [String],
+        actions: [String], registered: Set<String>) -> [String] {
+        var failures = catalogMembershipFailures(actual: nodeIDs, registered: ["orb.open_chat"])
+        if ownerIDs != ["orb.open_chat"] { failures.append("wrong-action-owner") }
+        if actions != ["Open Voice"] { failures.append("wrong-custom-actions") }
+        if registered != ["orb.open_chat", "orb.open_voice"] { failures.append("wrong-registrations") }
+        return failures.sorted()
+    }
+
+    func testOrbActionOwnerComparatorFailsClosed() {
+        let registered: Set<String> = ["orb.open_chat", "orb.open_voice"]
+        XCTAssertEqual(orbActionOwnerFailures(nodeIDs: ["orb.open_chat"], ownerIDs: ["orb.open_chat"],
+            actions: ["Open Voice"], registered: registered), [])
+        for nodes in [[], ["orb.open_chat", ""], ["orb.open_chat", "orb.open_chat"]] {
+            XCTAssertFalse(orbActionOwnerFailures(nodeIDs: nodes, ownerIDs: ["orb.open_chat"],
+                actions: ["Open Voice"], registered: registered).isEmpty)
+        }
+        for owners in [[], ["other"], ["orb.open_chat", "orb.open_chat"]] {
+            XCTAssertTrue(orbActionOwnerFailures(nodeIDs: ["orb.open_chat"], ownerIDs: owners,
+                actions: ["Open Voice"], registered: registered).contains("wrong-action-owner"))
+        }
+        for actions in [[], ["Open Voice", "Open Voice"], ["Open Voice", "Unknown action"]] {
+            XCTAssertTrue(orbActionOwnerFailures(nodeIDs: ["orb.open_chat"], ownerIDs: ["orb.open_chat"],
+                actions: actions, registered: registered).contains("wrong-custom-actions"))
+        }
+        XCTAssertTrue(orbActionOwnerFailures(nodeIDs: ["orb.open_chat"], ownerIDs: ["orb.open_chat"],
+            actions: ["Open Voice"], registered: ["orb.open_chat"]).contains("wrong-registrations"))
+    }
+
+    @MainActor
+    private func captureOrbOwner(_ app: XCUIApplication, tag: String) throws {
+        let fresh = try XCTUnwrap(try freshProbe("orb-action-owner-" + tag))
+        let raw = XCTAttachment(data: fresh.bytes, uniformTypeIdentifier: "public.json")
+        raw.name = "orb-action-owner-" + tag; raw.lifetime = .keepAlways; add(raw)
+        let button = app.buttons["orb.open_chat"]
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "orb-action-owner-" + tag + "-native-hierarchy"
+        hierarchy.lifetime = .keepAlways; add(hierarchy)
+        XCTAssertFalse(fresh.probe.registrationFailed)
+        let owners = fresh.probe.nativeOrbOwners.filter { $0.windowVisible }
+        XCTAssertEqual(owners.count, 1, "exactly one native panel/action owner is required")
+        let owner = try XCTUnwrap(owners.first)
+        XCTAssertTrue(owner.rootIsButton)
+        XCTAssertEqual(owner.rootRole, "AXButton")
+        XCTAssertTrue(owner.rootEnabled)
+        XCTAssertFalse(owner.rootHidden)
+        XCTAssertTrue(button.exists)
+        XCTAssertTrue(button.isEnabled)
+        // Enumerate every actionable descendant of the independently discovered
+        // native orb panel, not only nodes matching registered identifiers.
+        // Exact b764 native hierarchy: Dialog, identifier softmax.orb,
+        // title Softmax Orb. Do not guess an XCUI parent API or scope to app.
+        let panel = app.dialogs["softmax.orb"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        var nodeIDs: [String] = []
+        for type in coverageTypes {
+            nodeIDs += panel.descendants(matching: type).allElementsBoundByIndex.map { $0.identifier }
+        }
+        let entries = fresh.probe.registrations.filter { $0.window == "orb" }
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(orbActionOwnerFailures(nodeIDs: nodeIDs, ownerIDs: owners.compactMap { $0.rootID },
+            actions: owner.customActions, registered: Set(entries.map { $0.id })), [])
+        for entry in entries {
+            XCTAssertEqual(entry.route, "orb")
+            XCTAssertEqual(entry.role, entry.id == "orb.open_voice" ? "gesture" : "button")
+            XCTAssertEqual(entry.verbs, ["press"])
+            XCTAssertTrue(entry.enabled); XCTAssertTrue(entry.visible); XCTAssertFalse(entry.sensitive)
+        }
+    }
+
+    @MainActor
+    func testCatalogCoverageOrbNativeCustomActionOwnerAndRemount() throws {
+        let app = try launchProbed()
+        defer { finish(app) }
+        guard enableOrb(app) else { XCTFail("orb did not appear after native Settings toggle"); return }
+        try captureOrbOwner(app, tag: "shown")
+        app.buttons["orb.open_chat"].rightClick()
+        let chat = app.dialogs["Softmax Conversation"]
+        XCTAssertTrue(chat.staticTexts["Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet."]
+            .waitForExistence(timeout: 5))
+        let toggle = app.windows["Softmax Settings"].checkBoxes["floatingOrbToggle"]
+        toggle.click()
+        XCTAssertTrue(app.buttons["orb.open_chat"].waitForNonExistence(timeout: 5))
+        try assertNoVisibleRegistrations(window: "orb", tag: "hidden")
+        let hidden = try XCTUnwrap(try freshProbe("orb-native-hidden"))
+        XCTAssertTrue(hidden.probe.nativeOrbOwners.allSatisfy { !$0.windowVisible })
+        XCTAssertFalse(hidden.probe.registrations.contains { $0.window == "orb" }, "both mounted actions must retire")
+        toggle.click()
+        XCTAssertTrue(app.buttons["orb.open_chat"].waitForExistence(timeout: 5))
+        try captureOrbOwner(app, tag: "remounted")
+        app.buttons["orb.open_chat"].rightClick()
+        XCTAssertTrue(chat.staticTexts["Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet."]
+            .waitForExistence(timeout: 5), "remounted secondary mouse command must still enter the real voice route")
+    }
 
     // MARK: - chat / voice (titled NSPanel; SwiftUI Menu popup)
 
