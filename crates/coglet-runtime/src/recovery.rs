@@ -289,9 +289,9 @@ impl RuntimeService {
             }
             match kind {
                 #[cfg(feature = "device")]
-                "runtime.debug_step" => {
-                    if !Self::receiver_valid_debug_wake(state, event) {
-                        return Err("recovered debug-step wake has no original operation".into());
+                "runtime.manage_step" | "runtime.debug_step" => {
+                    if !Self::receiver_valid_manage_wake(state, event) {
+                        return Err("recovered manage-step wake has no original operation".into());
                     }
                 }
                 "runtime.inbox" => {

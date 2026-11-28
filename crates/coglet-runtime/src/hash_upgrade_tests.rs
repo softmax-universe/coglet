@@ -659,14 +659,16 @@ fn hash_upgrade_preserves_staged_mutations_queue_and_retained_blobs() {
     assert_eq!(service.queued(), 1);
     assert_eq!(service.state.runtime.retained_blobs[&key], retained);
     let staged = service.state.staged_boundary.as_ref().unwrap();
-    assert_eq!(staged.changes, vec![change.clone()]);
+    let mut imported = change.clone();
+    imported["method"] = json!("manage.write");
+    assert_eq!(staged.changes, vec![imported.clone()]);
     assert_eq!(staged.runtime.files.files()["/data/count"], "31");
     assert_eq!(staged.runtime.manifest["version"], "1.0");
     assert_eq!(service.store.records(), &[record]);
     let id = service.state.runtime.trace_id.clone().unwrap();
     let boundary = service.seal_boundary(&id, 20, &[]).unwrap();
     assert_eq!(boundary["version"], "1.0");
-    assert_eq!(boundary["boundary"], json!([change]));
+    assert_eq!(boundary["boundary"], json!([imported]));
     drop(service);
     let service = RuntimeService::open(&path, &setup, 8).unwrap();
     assert_eq!(service.state.runtime.files.files()["/data/count"], "31");

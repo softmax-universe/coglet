@@ -23,7 +23,7 @@ reconciliation. It never rewrites an old record or re-enters the guest.
 | Cut discriminator, empty history, staged mutations/queues/blobs | remaining `hash_upgrade_tests` library cases |
 | Restricted code snapshot includes `/code` root | spec `code_tree_hash_is_restricted_snapshot_id` |
 | Independent engine and CLI replay identities | Wasmtime `cross_engine_state_hash`, `engine_trait_conformance`; CLI `cli_build_run_replay_equal_hash_list_and_inspect` |
-| Frozen debug0.1 CBOR identity is distinct from current ABI Git identity | `frozen_debug_hash_stays_cbor_while_current_abi_is_git`; receiver25 unchanged cases / independent oracle |
+| Current manage CAS/read/audit identity equals ABI Git-tree identity; frozen CBOR identity refused | `manage_hash_uses_current_abi_tree_and_refuses_frozen_cbor_identity`, `manage_step_audit_keeps_tree_identity_on_completion_and_recovery` |
 | Frozen serving Git-transfer artifacts remain available | runtime `tests/data/hub0/fetch.json`, byte-identical historical blob, receiver fetch cases |
 | Full runtime corpus and actual archived guest replay | `tools/check-abi.py`: 170 harness cases, zero skips; 5 named WAMR archive tests / all 32 guest records |
 | Runtime generator freshness, no spec corpus mutation | spec `test_runtime_abi_corpus_fresh_and_spec_unchanged` |

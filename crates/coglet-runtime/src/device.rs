@@ -27,9 +27,13 @@ use coglet_proto::{
 };
 use iroh::EndpointId;
 use receipt::receipt_scope;
-#[path = "back_channel.rs"]
-mod back_channel;
-pub use back_channel::BackChannelLimits;
+#[path = "manage_control.rs"]
+mod manage_control;
+pub use manage_control::ManageLimits;
+#[cfg(test)]
+#[path = "manage_control_tests.rs"]
+mod manage_control_tests;
+
 #[path = "receiver_fetch.rs"]
 mod receiver_fetch;
 pub use receiver_fetch::PublishedSnapshot;
@@ -82,7 +86,7 @@ pub struct TargetPin {
     #[serde(default)]
     pub fetch_snapshots: BTreeMap<String, PublishedSnapshot>,
     #[serde(default)]
-    pub back_channel: BackChannelLimits,
+    pub manage: ManageLimits,
     pub grant_generation: u64,
     pub delegation_generation: u64,
     #[serde(default)]
@@ -833,8 +837,8 @@ impl DeviceHandler {
         };
         match method {
             "hub.install" | "hub.start" | "hub.stop" | "hub.status" | "hub.receipt"
-            | "hub.inbox" | "hub.cancel" | "debug.read" | "debug.write" | "debug.pause"
-            | "debug.step" | "hub.actions" => {}
+            | "hub.inbox" | "hub.cancel" | "manage.read" | "manage.write" | "manage.pause"
+            | "manage.step" | "hub.actions" => {}
             "hub.git.push" | "hub.git.fetch" | "hub.events" | "hub.health" | "hub.enroll" => {
                 return fail(&request, "permission_denied");
             }
@@ -854,9 +858,9 @@ impl DeviceHandler {
                 self.receive_action(context, request.clone(), coglet, pin)
                     .await
             }
-            "debug.pause" | "debug.step" => {
+            "manage.pause" | "manage.step" => {
                 let first = self
-                    .back_channel(
+                    .manage_control(
                         context.clone(),
                         request.clone(),
                         coglet.clone(),
@@ -868,7 +872,7 @@ impl DeviceHandler {
                         match self.drain_receiver(&coglet).await {
                             Ok(()) => {
                                 let result = self
-                                    .back_channel(context, request.clone(), coglet, pin)
+                                    .manage_control(context, request.clone(), coglet, pin)
                                     .await;
                                 if result.as_ref().is_ok_and(|r| r["state"] == "queued") {
                                     Err("unavailable".into())
@@ -882,11 +886,11 @@ impl DeviceHandler {
                     other => other,
                 }
             }
-            "hub.inbox" | "hub.cancel" | "debug.read" | "debug.write" => {
+            "hub.inbox" | "hub.cancel" | "manage.read" | "manage.write" => {
                 // The owned retry driver drains durable queued work. Spawning
                 // one strong handler/permit waiter per admission would turn a
                 // full queue into an unbounded tail behind a single guest.
-                self.back_channel(context, request.clone(), coglet.clone(), pin)
+                self.manage_control(context, request.clone(), coglet.clone(), pin)
                     .await
             }
             _ => Err("permission_denied".into()),

@@ -11,7 +11,7 @@ pub use trusted_catalog::TrustedExtensionCatalog;
 mod device;
 #[cfg(feature = "device")]
 pub use device::{
-    AdapterConfig, BackChannelLimits, DeviceConfig, DeviceHandler, MAX_CODE_BYTES, TargetPin,
+    AdapterConfig, DeviceConfig, DeviceHandler, MAX_CODE_BYTES, ManageLimits, TargetPin,
 };
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
@@ -228,7 +228,13 @@ pub fn validate(rule: &str, value: &Value) -> Result<()> {
             | "abi::step-record"
             | "abi::boundary-record"
     ) || rule.starts_with("database::");
-    if abi && !(hash_upgrade::historical() && hash_upgrade::legacy_version(&value["version"])) {
+    if (rule == "boundary-change" && !hash_upgrade::historical())
+        || (rule == "hub-request"
+            && value["method"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("manage.")))
+        || (abi && !(hash_upgrade::historical() && hash_upgrade::legacy_version(&value["version"])))
+    {
         validate_current_json(rule, value)
     } else {
         // Selected surface02 roots route to the current types; every other

@@ -18,7 +18,12 @@ impl RuntimeService {
         let removed: Vec<_> = next
             .router
             .entries()
-            .filter(|(_, e)| e["kind"] == "runtime.debug_step" && e["correlation_id"] == id)
+            .filter(|(_, e)| {
+                matches!(
+                    e["kind"].as_str(),
+                    Some("runtime.manage_step" | "runtime.debug_step")
+                ) && e["correlation_id"] == id
+            })
             .map(|(n, e)| (*n, e.clone()))
             .collect();
         next.router
@@ -37,7 +42,7 @@ impl RuntimeService {
             .and_then(|op| op.response.clone())
             .ok_or("unavailable".into())
     }
-    pub(in crate::execution) fn receiver_valid_debug_wake(
+    pub(in crate::execution) fn receiver_valid_manage_wake(
         state: &ServiceState,
         event: &Value,
     ) -> bool {
@@ -46,7 +51,8 @@ impl RuntimeService {
         };
         state.receiver.pending.first().map(String::as_str) == Some(id)
             && state.receiver.operations.get(id).is_some_and(|op| {
-                op.scope.method == "debug.step" && op.receipt["state"] == "queued"
+                step_event(&op.scope.method) == event["kind"].as_str()
+                    && op.receipt["state"] == "queued"
             })
             && event["source"] == state.runtime.manifest["id"]
             && event["payload"] == json!({})
@@ -54,7 +60,7 @@ impl RuntimeService {
     }
 
     pub(in crate::execution) fn receiver_step_active(&self) -> bool {
-        self.debug_executing && self.state.receiver.active_step.is_some()
+        self.manage_executing && self.state.receiver.active_step.is_some()
     }
 
     pub(in crate::execution) fn receiver_finish_step(
@@ -84,9 +90,20 @@ impl RuntimeService {
             failed.then_some("unavailable"),
         );
         saved.response = Some(json!({"step":step,"receipt":saved.receipt}));
+        let historical = saved.scope.method == "debug.step";
+        let before_hash = if historical {
+            digest(&cbor(&json!(before.files()))?)
+        } else {
+            before.tree_hash()?
+        };
+        let after_hash = if historical {
+            digest(&cbor(&json!(next.runtime.files.files()))?)
+        } else {
+            next.runtime.files.tree_hash()?
+        };
         next.receiver.audit.push(json!({"operation_id":id,"actor":saved.scope.actor,"ticket":saved.scope.ticket,
-            "method":"debug.step","target":saved.request["target"],"step":step,"before_hash":before.frozen_hub0_hash()?,
-            "after_hash":next.runtime.files.frozen_hub0_hash()?,"outcome":saved.receipt["state"]}));
+            "method":saved.scope.method,"target":saved.request["target"],"step":step,"before_hash":before_hash,
+            "after_hash":after_hash,"outcome":saved.receipt["state"]}));
         next.receiver.pending.remove(0);
         Ok(())
     }
@@ -144,7 +161,7 @@ impl RuntimeService {
                     staged.runtime.next_source_seq = next.runtime.next_source_seq;
                 }
                 next.router.enqueue(
-                    json!({"source":next.runtime.manifest["id"],"kind":"runtime.debug_step",
+                    json!({"source":next.runtime.manifest["id"],"kind":"runtime.manage_step",
                     "seq":seq,"logical_time":now,"payload":{},"correlation_id":id}),
                 )?;
             }
@@ -156,7 +173,7 @@ impl RuntimeService {
             let context = json!({"trace_id":config.trace_id,"logical_time":now,"seed":seed,
                 "budgets":self.state.runtime.manifest["budgets"],"grants":grants,"boundary":[]});
             authorized()?;
-            self.debug_executing = true;
+            self.manage_executing = true;
             let run = self.prepare_detached(&context)?.ok_or("unavailable")?;
             let (config, engine) = self.native.take().ok_or("unavailable")?;
             Ok(Some((run, config, engine)))
@@ -164,7 +181,7 @@ impl RuntimeService {
         // An entered/unreported attempt is never retried or converted into a
         // fabricated terminal result. Reconciliation owns that original attempt.
         if result.is_err() && self.state.runtime.unresolved_attempt.is_none() {
-            self.debug_executing = false;
+            self.manage_executing = false;
             self.receiver_apply(id, &|| Err("unavailable".into()))?;
             return Ok(None);
         }
@@ -178,7 +195,7 @@ impl RuntimeService {
         config: native_engine::NativeSchedule,
         engine: native_engine::NativeEngine,
     ) -> Result<()> {
-        self.debug_executing = false;
+        self.manage_executing = false;
         self.native = Some((config, engine));
         self.detached_execution = false;
         if self.state.runtime.unresolved_attempt.is_none()

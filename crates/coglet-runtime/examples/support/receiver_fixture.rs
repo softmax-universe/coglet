@@ -451,7 +451,7 @@ impl Fixture {
             "grant_generation": GRANT_GEN,
             "delegation_generation": DELEGATION_GEN,
             "native_schedule": {"trace_id":"11".repeat(16),"seed":1u64,"runtime_bytes":runtime_bytes,"stack_bytes":65_536u32},
-            "back_channel": {"read_paths":["/data/","@step/"],"write_paths":write_paths(case)},
+            "manage": {"read_paths":["/data/","@step/"],"write_paths":write_paths(case)},
             "fetch_snapshots": {"refs/heads/logs": fetch_logs_snapshot()?},
         });
         let mut targets = BTreeMap::new();

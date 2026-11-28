@@ -136,7 +136,7 @@ fn correlation(n: u64) -> String {
 /// Scenario knobs. Defaults are the happy path.
 #[derive(Clone)]
 struct Options {
-    back_channel: bool,
+    manage: bool,
     delegation_methods: Vec<&'static str>,
     pin_grant_generation: u64,
     pin_delegation_generation: u64,
@@ -148,7 +148,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            back_channel: false,
+            manage: false,
             delegation_methods: vec![
                 "hub.install",
                 "hub.start",
@@ -231,17 +231,17 @@ impl Env {
                 .copied()
                 .chain(
                     [
-                        "debug.read",
-                        "debug.write",
+                        "manage.read",
+                        "manage.write",
                         "hub.inbox",
                         "hub.cancel",
-                        "debug.pause",
-                        "debug.step",
+                        "manage.pause",
+                        "manage.step",
                         "hub.actions",
                         "hub.git.fetch",
                     ]
                     .into_iter()
-                    .filter(|_| options.back_channel),
+                    .filter(|_| options.manage),
                 )
                 .map(|method| Grant {
                     method: method.into(),
@@ -315,7 +315,7 @@ impl Env {
                 "grant_generation": options.pin_grant_generation,
                 "delegation_generation": options.pin_delegation_generation,
                 "native_schedule": native_schedule,
-                "back_channel": if options.back_channel { json!({"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]}) } else { json!({}) },
+                "manage": if options.manage { json!({"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]}) } else { json!({}) },
             }))?,
         );
         std::fs::write(root.join("kill.json"), b"{\"latched\":false}")?;

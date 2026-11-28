@@ -72,7 +72,7 @@ fn inbox_and_empty_successor_retain_explicit_local_profile() {
     let trace_id = json!("6".repeat(32));
     let change = json!({"actor":format!("hub:{}", "a".repeat(64)),
         "target":setup["manifest"]["id"],"audit_id":"8".repeat(32),"ticket":null,
-        "method":"debug.write","path":"/data/note","before":null,"after":"61"});
+        "method":"manage.write","path":"/data/note","before":null,"after":"61"});
     runtime.seal_boundary(&trace_id, 1, &[change]).unwrap();
     let next_id = json!("7".repeat(32));
     let next = runtime.start_segment(&next_id).unwrap();

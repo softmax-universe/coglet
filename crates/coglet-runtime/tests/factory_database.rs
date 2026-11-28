@@ -553,7 +553,7 @@ fn scenario<E: SharedEngine>(engine: E, fx: Fx) {
     // No guest step at this cutoff: the versioned seal and nonzero observed
     // DB revision must survive WAL reopen and an empty successor segment.
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":C,
-        "audit_id":"d".repeat(32),"ticket":null,"method":"debug.write",
+        "audit_id":"d".repeat(32),"ticket":null,"method":"manage.write",
         "path":"/data/archive-cutoff","before":null,"after":"31"});
     service.seal_boundary(&trace_id, 23, &[change]).unwrap();
     drop(service);

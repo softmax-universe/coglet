@@ -1,4 +1,4 @@
-//! Authenticated back-channel serving on the production router connection.
+//! Authenticated manage control serving on the production router connection.
 use super::*;
 use crate::execution::receiver::receiver_scope;
 
@@ -6,18 +6,18 @@ use crate::execution::receiver::receiver_scope;
 /// admits canonical descendants; other entries name one exact file/step record.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct BackChannelLimits {
+pub struct ManageLimits {
     #[serde(default)]
     pub read_paths: Vec<String>,
     #[serde(default)]
     pub write_paths: Vec<String>,
 }
 
-impl BackChannelLimits {
+impl ManageLimits {
     fn permits(&self, method: &str, request: &Value) -> bool {
         let entries = match method {
-            "debug.read" => &self.read_paths,
-            "debug.write" => &self.write_paths,
+            "manage.read" => &self.read_paths,
+            "manage.write" => &self.write_paths,
             _ => return true,
         };
         let Some(path) = request["params"]["path"].as_str() else {
@@ -47,7 +47,7 @@ impl DeviceHandler {
         let id = request["correlation_id"]
             .as_str()
             .ok_or("invalid_argument")?;
-        let grant = Self::grant("debug.step", coglet, pin.grant_generation);
+        let grant = Self::grant("manage.step", coglet, pin.grant_generation);
         let prepared = self.inner.authority.runtime_boundary_operation(
             self.inner.config.hub,
             self.inner.config.device,
@@ -143,7 +143,7 @@ impl DeviceHandler {
         outcome
     }
 
-    pub(super) async fn back_channel(
+    pub(super) async fn manage_control(
         &self,
         context: RequestContext,
         request: Value,
@@ -168,7 +168,7 @@ impl DeviceHandler {
                 None,
                 matches!(
                     method,
-                    "debug.write" | "hub.inbox" | "debug.pause" | "debug.step" | "hub.cancel"
+                    "manage.write" | "hub.inbox" | "manage.pause" | "manage.step" | "hub.cancel"
                 )
                 .then(|| request["correlation_id"].as_str())
                 .flatten(),
@@ -176,7 +176,7 @@ impl DeviceHandler {
                 |_, recheck| {
                     let gate = || deadline_gate(&context, recheck).map(|_| ());
                     gate()?;
-                    if !pin.back_channel.permits(method, &request) {
+                    if !pin.manage.permits(method, &request) {
                         return Err("permission_denied".into());
                     }
                     let setup = handler
@@ -189,7 +189,7 @@ impl DeviceHandler {
                         return Err("permission_denied".into());
                     }
                     let mut result = match method {
-                        "debug.read" => locked.receiver_read(
+                        "manage.read" => locked.receiver_read(
                             request["params"]["path"]
                                 .as_str()
                                 .ok_or("invalid_argument")?,
@@ -200,13 +200,13 @@ impl DeviceHandler {
                                 .as_u64()
                                 .ok_or("invalid_argument")?,
                         ),
-                        "debug.write" | "hub.inbox" | "debug.pause" | "debug.step" => {
+                        "manage.write" | "hub.inbox" | "manage.pause" | "manage.step" => {
                             locked.receiver_admit(&request)
                         }
                         "hub.cancel" => locked.receiver_cancel_request(&request),
                         _ => Err("invalid_argument".into()),
                     }?;
-                    if matches!(method, "hub.inbox" | "debug.write")
+                    if matches!(method, "hub.inbox" | "manage.write")
                         && result["state"] == "queued"
                         && locked
                             .receiver_pending()
@@ -222,7 +222,7 @@ impl DeviceHandler {
                         // checks govern materialization (as in the retry driver).
                         locked.receiver_apply(id, &|| {
                             recheck()?;
-                            if !pin.back_channel.permits(method, &request) {
+                            if !pin.manage.permits(method, &request) {
                                 return Err("permission_denied".into());
                             }
                             Ok(())
@@ -230,7 +230,7 @@ impl DeviceHandler {
                         result = locked.receiver_admit(&request)?;
                     }
                     gate()?;
-                    if method == "debug.step" && result["state"] != "queued" {
+                    if method == "manage.step" && result["state"] != "queued" {
                         return locked.receiver_step_result(
                             request["correlation_id"]
                                 .as_str()
@@ -321,7 +321,7 @@ impl DeviceHandler {
                 Ok(!locked.code_pending()
                     && locked
                         .receiver_pending()
-                        .is_some_and(|r| r["method"] == "debug.step"))
+                        .is_some_and(|r| r["method"] == "manage.step"))
             })
             .await
             .map_err(|_| "unavailable")??;
@@ -359,7 +359,7 @@ impl DeviceHandler {
                     .ok_or("invalid_argument")?
                     .to_owned();
                 #[cfg(feature = "native-engine")]
-                if method == "debug.step" {
+                if method == "manage.step" {
                     let Some(live_setup) = live_setup.as_ref() else {
                         return Ok(());
                     };
@@ -386,12 +386,12 @@ impl DeviceHandler {
                         let mut locked = service.lock().map_err(|_| "unavailable")?;
                         let gate = || {
                             recheck()?;
-                            if !pin.back_channel.permits(&method, &request) {
+                            if !pin.manage.permits(&method, &request) {
                                 return Err("permission_denied".into());
                             }
                             Ok(())
                         };
-                        if method == "debug.step" {
+                        if method == "manage.step" {
                             gate()?;
                             let preflight = handler.require_kill_clear().and_then(|()| {
                                 admit_manifest(

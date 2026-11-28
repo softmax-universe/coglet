@@ -47,7 +47,7 @@ struct Opts {
     barrier: bool,
     /// LD_PRELOAD WAL-write/BOOTTIME fault shim (inert until armed).
     shim: bool,
-    /// Valid receiver authority (hub.inbox/debug.pause grants, delegation and back-channel pin).
+    /// Valid receiver authority (hub.inbox/manage.pause grants, delegation and back-channel pin).
     receiver: bool,
 }
 impl Daemon {
@@ -58,10 +58,10 @@ impl Daemon {
         let mut options = Options::receipts();
         options.delegation_methods.push("hub.git.push");
         if opts.receiver {
-            options.back_channel = true;
+            options.manage = true;
             options
                 .delegation_methods
-                .extend(["hub.inbox", "debug.pause"]);
+                .extend(["hub.inbox", "manage.pause"]);
         }
         let mut env = Env::new(seed, options.clone()).await.unwrap();
         let device_key = key(seed, 4);
@@ -89,7 +89,7 @@ impl Daemon {
             let grants: Vec<_> = METHODS
                 .into_iter()
                 .chain(opts.receiver.then_some("hub.inbox"))
-                .chain(opts.receiver.then_some("debug.pause"))
+                .chain(opts.receiver.then_some("manage.pause"))
                 .map(|method| Grant {
                     method: method.into(),
                     // Receiver authority is valid, so only the ID can collide.
@@ -228,7 +228,7 @@ impl Daemon {
             "catalog":if opts.action { act_catalog() } else { restart_adapter::catalog() },
             "grants":{"coglet":env.coglet,"operations":operations(opts.action),"resources":["audio.mic","audio.speaker"]},
             "targets":{(env.coglet.clone()):{"grant_generation":GRANT_GEN,"delegation_generation":DELEGATION_GEN,
-                "back_channel": if opts.receiver { json!({"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]}) } else { json!({}) },
+                "manage": if opts.receiver { json!({"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]}) } else { json!({}) },
                 "native_schedule":{"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8_388_608,"stack_bytes":65_536}}},
             "kill_switch":env.root.join("kill.json"),"hub_addr":env.hub.addr().ip_addrs().next().unwrap(),"invite":invite,
             "adapter":{"socket":socket,"binding":binding,"uid":unsafe {libc::geteuid()},"coglet":env.coglet},
@@ -788,7 +788,7 @@ async fn pause_health_is_unavailable_after_restart() {
     let before = d.local("observe_health", d.pins(&a)).await;
     assert_eq!(before["ok"], true, "{before}");
     assert!(before["result"]["counters"]["committed"].as_u64().unwrap() > 0);
-    applied(&d.env.simple("debug.pause").await);
+    applied(&d.env.simple("manage.pause").await);
     assert_eq!(
         d.env.simple("hub.status").await["result"]["state"],
         "paused"

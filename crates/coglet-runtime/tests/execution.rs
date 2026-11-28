@@ -239,7 +239,7 @@ fn replay_reexecutes_engine_and_detects_changed_guest_program() {
 #[test]
 fn scripted_abort_and_host_validation_regressions() {
     for name in [
-        "debug-step",
+        "manage-step",
         "abort-wall",
         "abort-compute",
         "abort-memory",

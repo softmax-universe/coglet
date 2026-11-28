@@ -1,6 +1,20 @@
 # Runtime receiver qualification
 
-## Scope and current evidence
+## Current conversion boundary
+
+The production control receiver now uses `manage.read/write/pause/step`,
+`runtime.manage_step`, `ManageLimits` and `TargetPin.manage`. Reads, write CAS and
+new audit hashes use the current ABI Git-tree identity. The library test
+`production_manage_control_current_hash_scope_and_wal_reopen` exercises encrypted
+iroh through the real receiver with locally seeded installed lifecycle state;
+it is not install, patch activation, native-step or daemon-crash qualification.
+Predecessor receiver requests/intents/receipts remain byte-identical on reopen;
+previously queued old-name requests are refused without guest entry, and an
+already unknown old attempt still requires original journal reconciliation.
+The legacy qualification below describes the predecessor implementation, NOT
+current router conformance. Its wire harness still needs complete conversion.
+
+## Historical evidence (predecessor implementation)
 
 The runtime serves the frozen device-side `debug.read/write/pause/step`,
 `hub.inbox/cancel`, scoped `hub.status`, immutable published `hub.git.fetch`, and

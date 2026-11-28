@@ -201,7 +201,7 @@ pub struct RuntimeService {
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
     #[cfg(feature = "device")]
-    debug_executing: bool,
+    manage_executing: bool,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
@@ -521,7 +521,7 @@ impl RuntimeService {
             #[cfg(feature = "native-engine")]
             detached_execution: false,
             #[cfg(feature = "device")]
-            debug_executing: false,
+            manage_executing: false,
             #[cfg(test)]
             test_clock_sample: None,
             state,

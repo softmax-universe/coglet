@@ -172,10 +172,15 @@ impl RuntimeService {
             hash_upgrade: true,
         });
         next.runtime = successor;
-        // Already acknowledged host mutations stay pending, with identical
-        // change bytes and queue reservations. They belong to the successor's
-        // first actual boundary, not to a fabricated empty predecessor record.
+        // Already acknowledged mutations are imported onto the NEW trace.
+        // Preserve their actor/audit/path/bytes; canonicalize only the retired
+        // method spelling here, never historical records or prior WAL frames.
         if let Some(staged) = &mut next.staged_boundary {
+            for change in &mut staged.changes {
+                if change["method"] == "debug.write" {
+                    change["method"] = json!("manage.write");
+                }
+            }
             let mut runtime = next.runtime.clone();
             runtime.apply_boundary_changes(&staged.changes)?;
             runtime.next_source_seq = staged.runtime.next_source_seq;

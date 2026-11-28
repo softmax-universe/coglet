@@ -1216,7 +1216,7 @@ fn durable_segment_transfer_retains_pending_actions_llm_inbox_and_dispatch_recei
     let bytes = service.prepare_dispatch(&s, &id, 130).unwrap();
     let before = setup["initial_files"]["/data/count"].clone();
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":C,"audit_id":"d".repeat(32),
-        "ticket":null,"method":"debug.write","path":"/data/count","before":before,"after":"31"});
+        "ticket":null,"method":"manage.write","path":"/data/count","before":before,"after":"31"});
     service
         .seal_boundary(
             &setup["inputs"]["trace_id"],
