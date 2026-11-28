@@ -132,16 +132,19 @@ class SettingsSafety:
         grants = [f for f in self.peer.frames if f.get('type') == 'grants']
         resources = {r for f in grants for e in body(f)['entries'] for r in e['resources']}
         require(('softmax.app_sensitive_control' in resources) is sensitive_resource, 'sensitive authority inferred')
-        routes = [('general', 'settings.general.login_enable'), ('general', 'settings.general.login_disable'),
-                  ('general', 'settings.general.login_settings'), ('hotkey', 'settings.hotkey.input_monitoring'),
-                  ('privacy', 'settings.privacy.microphone_settings'), ('privacy', 'settings.privacy.input_monitoring_settings'),
-                  ('coglets', 'restartRuntime')]
-        for route, control in routes:
-            row = self.navigate(route, control)
-            require(row['sensitive'] is True, 'protected target is ordinary')
-            args = dict(window='settings', control=control, verb='press')
-            self.action('invoke', args, 'permission_denied')
-            self.action('invoke_sensitive', args, 'unavailable' if sensitive_resource else 'permission_denied')
+        protected = {
+            'general': ['settings.general.login_enable', 'settings.general.login_disable', 'settings.general.login_settings'],
+            'hotkey': ['settings.hotkey.input_monitoring'],
+            'privacy': ['settings.privacy.microphone_settings', 'settings.privacy.input_monitoring_settings'],
+            'coglets': ['restartRuntime'],
+        }
+        for route, controls in protected.items():
+            for control in controls:
+                row = self.navigate(route, control)
+                require(row['sensitive'] is True, 'protected target is ordinary')
+                args = dict(window='settings', control=control, verb='press')
+                self.action('invoke', args, 'permission_denied')
+                self.action('invoke_sensitive', args, 'unavailable' if sensitive_resource else 'permission_denied')
         self.navigate('general', 'floatingOrbToggle')
         self.action('invoke_sensitive', dict(window='settings', control='floatingOrbToggle', verb='toggle', value=True), 'permission_denied')
 
