@@ -8,13 +8,62 @@ import FaceMac
 private struct NativeRuntimeBoundaryFailure: Swift.Error {}
 
 final class RuntimeHostTests: XCTestCase {
+    @MainActor private static func stopForTeardown(_ host: RuntimeHost) async {
+        await host.stop()
+        host.onAction = nil
+        host.onStopOutput = nil
+    }
+
+    private static func provision(_ directory: URL, from source: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("surface"), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try Data(CBORCodec.encodeProfile(.map([]))).write(to: directory.appendingPathComponent("surface/ledger.cbor"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: directory.appendingPathComponent("surface/ledger.cbor").path)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: source).appendingPathComponent("binding.json"), to: directory.appendingPathComponent("binding.json"))
+        let data = try Data(contentsOf: URL(fileURLWithPath: source).appendingPathComponent("runtime.json"))
+        var config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        config["wal"] = directory.appendingPathComponent("state.wal").path
+        try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]).write(to: directory.appendingPathComponent("runtime.json"))
+    }
+
+    @MainActor func testNativeEarlyBoundaryFailureReleasesRuntimeForFreshHost() async throws {
+        let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-early-failure-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        try Self.provision(root, from: source)
+        let first = RuntimeHost(directory: root)
+        first.automaticallyPolls = false
+        addTeardownBlock { @MainActor in await Self.stopForTeardown(first) }
+        // Model a throw at the first assertion boundary while the real C ABI
+        // runtime is still running. Use exactly the unconditional cleanup below.
+        do {
+            await first.start()
+            XCTAssertEqual(first.state, .running)
+            guard first.state == .running else { return }
+            first.onAction = { action in first.complete(action, error: "unavailable") }
+            throw NativeRuntimeBoundaryFailure()
+        } catch is NativeRuntimeBoundaryFailure {
+            await Self.stopForTeardown(first)
+        }
+        XCTAssertEqual(first.state, .stopped)
+        XCTAssertNil(first.onAction, "teardown must break the host callback cycle")
+        let successor = RuntimeHost(directory: root)
+        successor.automaticallyPolls = false
+        addTeardownBlock { @MainActor in await Self.stopForTeardown(successor) }
+        await successor.start()
+        XCTAssertEqual(successor.state, .running, "fresh host must reacquire the actual runtime and ledger lock")
+        await Self.stopForTeardown(successor)
+    }
+
     @MainActor func testNativeEchoGuestTrapCaughtPanicAndRestart() async throws {
         let env = ProcessInfo.processInfo.environment
         let source = try XCTUnwrap(env["SOFTMAX_ECHO_INSTALL"])
         let trap = try XCTUnwrap(env["SOFTMAX_TRAP_INSTALL"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-host-" + UUID().uuidString)
-        var returnFromPreservationFailure = false
-        defer {
+        // Registered first: XCTest executes teardown blocks in reverse order,
+        // so every async host stop below completes BEFORE evidence/file cleanup.
+        addTeardownBlock {
+            var returnFromPreservationFailure = false
             if let path = env["SOFTMAX_RUNTIME_DIAGNOSTICS_DIR"] {
                 let target = URL(fileURLWithPath: path).appendingPathComponent(root.lastPathComponent)
                 do {
@@ -28,20 +77,10 @@ final class RuntimeHostTests: XCTestCase {
             }
             if !returnFromPreservationFailure { try? FileManager.default.removeItem(at: root) }
         }
-        func provision(_ directory: URL, from source: String) throws {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try FileManager.default.createDirectory(at: directory.appendingPathComponent("surface"), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            try Data(CBORCodec.encodeProfile(.map([]))).write(to: directory.appendingPathComponent("surface/ledger.cbor"))
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: directory.appendingPathComponent("surface/ledger.cbor").path)
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: source).appendingPathComponent("binding.json"), to: directory.appendingPathComponent("binding.json"))
-            let data = try Data(contentsOf: URL(fileURLWithPath: source).appendingPathComponent("runtime.json"))
-            var config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            config["wal"] = directory.appendingPathComponent("state.wal").path
-            try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]).write(to: directory.appendingPathComponent("runtime.json"))
-        }
         let good = root.appendingPathComponent("good")
-        try provision(good, from: source)
+        try Self.provision(good, from: source)
         let host = RuntimeHost(directory: good)
+        addTeardownBlock { @MainActor in await Self.stopForTeardown(host) }
         host.automaticallyPolls = false
         let device = RuntimeNativePlaybackDevice()
         let speech = FaceSpeechSink(device: device)
@@ -240,8 +279,9 @@ final class RuntimeHostTests: XCTestCase {
         await host.stop()
 
         let bad = root.appendingPathComponent("trap")
-        try provision(bad, from: trap)
+        try Self.provision(bad, from: trap)
         let faultHost = RuntimeHost(directory: bad)
+        addTeardownBlock { @MainActor in await Self.stopForTeardown(faultHost) }
         await faultHost.start()
         try await requireRunning(faultHost, boundary: "trap host expected running")
         await faultHost.submitTranscript("This executes unreachable in the guest", generation: faultHost.generation)
