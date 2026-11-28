@@ -14,6 +14,30 @@ already unknown old attempt still requires original journal reconciliation.
 The legacy qualification below describes the predecessor implementation, NOT
 current router conformance. Its wire harness still needs complete conversion.
 
+## Filesystem patch install increment (not full conversion)
+
+`production_patch_install_status_successor_reopen_and_start` in
+`tests/manage_install_iroh.rs` drives the actual encrypted Session -> DeviceHandler
+path: signed root patch at generation 5, no preinstall WAL/private service,
+refused unknown tree/expired install scope/patch-ID collision, exact install,
+separate original patch and install receipts, successor patch at generation 6,
+and handler retirement/recovery. No seeded install or Git validator is used.
+
+| Requirement | Named test / observation |
+| --- | --- |
+| Install consumes applied original patch custody under SQL writer, not a staging read | `authority::patches_tests::install_consumption_rederives_exact_original_patch_under_sql_writer`; actual encrypted production test above |
+| Initial status reports staged tree's generation only after install | Production test: live_tree + generation 5 after install, 6 after successor |
+| Current install authority, exact tree and cross-method IDs | Production test: expired ticket-scope install denies with no WAL; wrong tree and patch-ID collision deny; original install retry returns original receipt |
+| Signed root/successor replay without Git | Production test retires handler, recovers same original WAL, retries original install and starts with current policy |
+| Native guest after running recovery | Same test with `--features native-engine`: start, retire/recover running, pause and actual manage.step; committed journal has native engine policy, nonzero measured compute, exact executable hash and synthetic runtime.manage_step correlation; another retirement/reopen preserves that exact journal |
+
+Default build asserts start refusal, not native execution. Native evidence is an
+in-process handler/runtime/WAL restart, **not** a cogletd SIGKILL/subprocess proof,
+not changed-Wasm execution, not authenticated router-build qualification, and not
+full router conformance. The broader daemon tail/deploy/mock/CLI/Git removal and
+whole-workspace qualification remain incomplete. Historical Git install roots
+and mixed legacy-root/patch histories still need final conversion qualification.
+
 ## Historical evidence (predecessor implementation)
 
 The runtime serves the frozen device-side `debug.read/write/pause/step`,

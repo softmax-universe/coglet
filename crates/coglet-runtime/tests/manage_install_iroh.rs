@@ -165,6 +165,8 @@ async fn production_patch_install_status_successor_reopen_and_start() {
         "hub.status",
         "hub.receipt",
         "manage.patch",
+        "manage.pause",
+        "manage.step",
     ];
     let grants: Vec<Grant> = methods
         .iter()
@@ -260,6 +262,36 @@ async fn production_patch_install_status_successor_reopen_and_start() {
         .await;
     // The current transport schema rejects the old signed-ref shape before send.
     assert!(legacy.is_err(), "{legacy:?}");
+    assert_eq!(
+        std::fs::read_dir(root.path().join("wal")).unwrap().count(),
+        0
+    );
+
+    // The applied root is not a capability: an expired current install scope
+    // must refuse before any private WAL, even though staging stays applied.
+    let install_grant = grants.iter().find(|g| g.method == "hub.install").unwrap();
+    let mut expired = install_grant.clone();
+    expired.expires = 10;
+    let expired_scope = Scope {
+        actor: actor.actor.clone(),
+        ticket: Some("ef".repeat(16)),
+    };
+    authority
+        .provision_scope(hub.id(), &expired_scope, &expired)
+        .unwrap();
+    let mut expired_request = lifecycle(
+        &hub_key,
+        &coglet,
+        0x1f,
+        "hub.install",
+        json!({"delegation":delegation,"initial":tree}),
+    );
+    expired_request["context"]["ticket"] = json!(expired_scope.ticket);
+    let no_authority = hub_session.request(expired_request).await.unwrap();
+    assert_eq!(
+        no_authority["error"]["code"], "permission_denied",
+        "{no_authority}"
+    );
     assert_eq!(
         std::fs::read_dir(root.path().join("wal")).unwrap().count(),
         0
@@ -361,7 +393,10 @@ async fn production_patch_install_status_successor_reopen_and_start() {
                 second = Some(h);
                 break;
             }
-            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(error) if error.starts_with("WAL already owned:") => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(error) => panic!("unexpected handler reopen failure: {error}"),
         }
     }
     let second = second.expect("reopened DeviceHandler");
@@ -417,7 +452,10 @@ async fn production_patch_install_status_successor_reopen_and_start() {
                     third = Some(h);
                     break;
                 }
-                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                Err(error) if error.starts_with("WAL already owned:") => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(error) => panic!("unexpected handler reopen failure: {error}"),
             }
         }
         let third = third.expect("third DeviceHandler");
@@ -431,10 +469,67 @@ async fn production_patch_install_status_successor_reopen_and_start() {
         assert_eq!(status["result"]["state"], "running", "{status}");
         assert_eq!(status["result"]["live_tree"], next_tree);
         assert_eq!(status["result"]["generation"], 6);
+        // `running` alone proves admission, not a handle invocation. Drive an
+        // actual synthetic manage-step AFTER running recovery and read back its
+        // committed native journal, code pin and measured compute.
+        let paused = hub_session
+            .request(lifecycle(
+                &hub_key,
+                &coglet,
+                0x2c,
+                "manage.pause",
+                json!({}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(paused["result"]["state"], "applied", "{paused}");
+        let stepped = hub_session
+            .request(lifecycle(&hub_key, &coglet, 0x2d, "manage.step", json!({})))
+            .await
+            .unwrap();
+        assert!(stepped.get("error").is_none(), "{stepped}");
+        let service = third.share_service(&coglet).unwrap();
+        let journal = {
+            let locked = service.lock().unwrap();
+            let record = locked.records().last().expect("native step journal");
+            assert_eq!(record["status"], "committed", "{record}");
+            assert_eq!(record["engine"]["policy"], compute_mode());
+            assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
+            assert_eq!(
+                record["code_hash"],
+                hash(&hex::decode(&root_files["bin/step.wasm"]).unwrap())
+            );
+            assert_eq!(record["events"][0]["kind"], "runtime.manage_step");
+            record.clone()
+        };
+        assert_eq!(journal["events"][0]["correlation_id"], "2d".repeat(16));
+        drop(service);
         serving_hub.abort();
         serving_device.abort();
         let _ = serving_hub.await;
         let _ = serving_device.await;
+        drop(third);
+        let mut fourth = None;
+        for _ in 0..100 {
+            match handler(
+                config(root.path(), &hub, &device, &coglet),
+                &authority,
+                root.path(),
+            ) {
+                Ok(h) => {
+                    fourth = Some(h);
+                    break;
+                }
+                Err(error) if error.starts_with("WAL already owned:") => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(error) => panic!("unexpected post-step reopen failure: {error}"),
+            }
+        }
+        let fourth = fourth.expect("post-native-step DeviceHandler");
+        fourth.recover_running().await.unwrap();
+        let recovered = fourth.share_service(&coglet).unwrap();
+        assert_eq!(recovered.lock().unwrap().records().last(), Some(&journal));
         hub.close().await;
         device.close().await;
         return;
