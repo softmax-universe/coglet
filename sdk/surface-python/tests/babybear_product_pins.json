@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "source_repository": "softmax-universe/babybear",
+  "source_commit": "a057436be554d95cf01103e1f0b9cbfd863a9889",
+  "catalogs": {
+    "coglets/catalogs/transcript.json": "fb948fcf73a273d954803f8582494d91ad878d4627a64d389d3455ef7dd0dd35",
+    "coglets/catalogs/face.json": "f21d18d0e49dc6fecec54caa0ef09d6453fa520aa6dac2d7fbe2ba3914cb42d5",
+    "coglets/catalogs/home.json": "bee5647e317fde97450ecb66b6ad8ef93c41e199a0ca3576a1e4ea48e982e18c",
+    "coglets/catalogs/camera.json": "fbd1d087c2b1aab4212ef29555c192f2ad399583f8660a09d5b114535abd13b0",
+    "coglets/catalogs/airplay.json": "7e05554c3abcf576809ec037dcda852579aa228a85d501a9b103d589bcce5b50",
+    "coglets/catalogs/findmy.json": "cf9de36abbc93e25dbb6dd402e2d859b0aad60cff71d7f4f66290780ca71d5cd"
+  },
+  "messages": {
+    "spec/products/babybear/app-conversation.json": "8a898674fc4a21819f44b1965e699be82b3cf5e0a9989549c9e40b9d54fe05f0",
+    "spec/products/babybear/app-identity.json": "63a3b1a8bffa1c91ee0389149cffdde125ab42bef01098849fe8588389b7b65c"
+  },
+  "manifests": {
+    "coglets/catalogs/pins.json": "05a42e29b86ee85b9ea8a5c1c2f6f478e71ff2385e0851f068b4f82150298bc4",
+    "spec/products/babybear/app-pins.json": "39853388f56058afe388c8ea2d63213f11cd1b70cc037d6d252a467a15c14c51"
+  }
+}
