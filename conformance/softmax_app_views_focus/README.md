@@ -15,6 +15,10 @@ uv run --with cbor2 --with jsonschema python3 -m unittest discover \
 ```
 
 ## What is covered (Linux, executed)
+These top-level reference cases are **manual-only**: no required workflow invokes
+this directory. The commands above are the explicit manual entry points. Required
+app conformance is the common native/mock scenario linked below, not these cases.
+
 Operations `navigate`, `open_window`, `close_window`, `set_focus`, against the **real pinned
 app catalog** `apps/softmax-mac/Surface/catalog.v1.json` (sha256 `3b2ad502…54f9`, checked by test):
 0.2 selection; `softmax.app` entry advertisement with exclusive `softmax.app_control`; each action
@@ -50,5 +54,7 @@ committed state/events, navigation, bounded pagination, focus, exact retry,
 schema/epoch refusals, idle health progression and close. The Rust peer is its
 runtime-side driver, not its mock surface. The required Softmax Mac workflow runs
 the mock after building that peer and the native endpoint as a UI test; exact-head
-native execution remains pending. This does not upgrade the historical fixed
+native execution passed at foundation merge `9100e7a5`, queue run
+[46181737759](https://github.com/softmax-universe/coglet/actions/runs/46181737759).
+This does not upgrade the historical fixed
 reference cases above or claim mock output is native proof.

@@ -42,7 +42,32 @@ paths; the existing required Softmax Mac app unit/UI step executes it. The
 behavioral-mock endpoint runs after the real Rust peer build in the same required
 workflow and archives its evidence separately. No frozen harness case is edited.
 
-Evidence boundaries: actual Linux mock integration and direct tests pass; native
-compilation/execution of this new common test still requires its exact-head CI.
+Evidence boundaries: the views/focus foundation passed native queue run
+[46181737759](https://github.com/softmax-universe/coglet/actions/runs/46181737759)
+at merge `9100e7a5`. Later changes need their own exact-head native CI.
 Passing mock output is never native AX coverage or full-PR approval. No permission,
 identity, secret, audio, guest, provider or network mutation is selected here.
+
+## Ordinary controls (slice 2/3)
+
+`controls.scenario` is the second language-neutral scenario for the same runner.
+The `controls` profile adds only `invoke` and `control_changed` to the original
+nine operations, with no sensitive resource. `controls_mock.py` models the same
+Settings controls through the real Python SDK. Each `change_control` step reads
+the original value, chooses a genuinely different toggle/selection/text value,
+invokes it once, checks a fresh committed event and exact readback, restores via
+the ordinary action, then exercises retained retry receipts. Pressing the actual
+Settings Audio tab is checked through a resulting route/event/read. No test
+imports the native or mock model into the oracle.
+
+`test_softmax_app_controls_common_wire_conformance` runs that identical scenario
+against the native app. `test_softmax_app_observe_and_control` independently
+checks rendered checkbox, text and radio values plus a shared native button
+callback count and replay non-duplication. No production UI currently registers
+`set_value`; `OrdinaryControlVerbTests` exercises its generated contract and
+committed event/readback along with all other verbs without inventing a slider
+in the real app. Native controls execution remains pending the controls PR CI.
+
+The existing required workflow discovers both mock tests. Set
+`SOFTMAX_COMMON_EVIDENCE=/new/path` to retain views/focus evidence there and
+controls evidence in `/new/path-controls`. The upload glob retains both.

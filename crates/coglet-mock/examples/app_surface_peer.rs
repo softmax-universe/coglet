@@ -16,13 +16,11 @@
 //! `close` waits until every retained command is answered (accept+outcome / read_reply);
 //! a command unanswered after 6 s local time fails the peer. stdout is drained by a bounded
 //! writer thread: a stalled consumer fails the peer closed instead of stalling the socket loop.
-//! Only the 9 foundation operations are expected, granted or sent (events view_changed,
-//! focus_changed, window_changed; reads state, controls; actions navigate, open_window,
-//! close_window, set_focus). The immutable 13-name catalog pin is unchanged; the other catalog
-//! names (control_changed, invoke, set_setting) are DEFERRED: never expected in caps, never in
-//! grants, refused locally as commands and refused as incoming events.
-//! `act invoke_sensitive` is an explicit negative control only: it is sent without any
-//! grant and the peer fails if the app ever accepts or succeeds it.
+//! Defaults to the unchanged nine-operation views/focus proof. Optional `controls`
+//! adds ordinary invoke/control_changed. `settings_safety` adds the separate sensitive
+//! entry and set_setting; its lease is absent unless `sensitive_resource` is explicit.
+//! The peer checks exact inventories and rejects unexpected extra authority. Without
+//! the sensitive lease, invoke_sensitive remains a refusal-only negative control.
 
 use coglet_surface_rust::codec::to_profile;
 use coglet_surface_rust::transport::{FrameDecoder, write_frame};
@@ -925,6 +923,7 @@ fn emit(tx: &SyncSender<String>, line: String) -> Result<(), String> {
 /// Stdout is owned by a writer thread behind a bounded queue, so a blocked consumer can
 /// never stall the socket loop. Clean exit waits (bounded) for the queue to drain; a failure
 /// exit waits only briefly and never joins a thread that may be blocked in `write`.
+#[cfg(test)]
 fn run(
     s: UnixStream,
     cmds: Receiver<Result<Cmd, String>>,
