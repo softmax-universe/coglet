@@ -72,7 +72,10 @@ final class SettingsSafetyWireTests: XCTestCase {
                 }
             }
             for file in ["failure.json", "status", "credential-witness", "runner-stdout", "runner-stderr"] {
-                if let bytes = try? Data(contentsOf: directory.appendingPathComponent(file)) {
+                let url = directory.appendingPathComponent(file)
+                // Do not let a known-absent optional diagnostic read overwrite
+                // the original thrown runner/witness error in XCTest reporting.
+                if FileManager.default.fileExists(atPath: url.path), let bytes = try? Data(contentsOf: url) {
                     let attachment = XCTAttachment(data: safe(bytes), uniformTypeIdentifier: "public.data")
                     attachment.name = "settings-safety-" + name + "-" + file
                     attachment.lifetime = .keepAlways; add(attachment)

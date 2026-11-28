@@ -116,7 +116,13 @@ class SettingsSafety:
             if current == value:
                 alternate = {'appearance': 'Light', 'text_size': 'largest',
                              'floating_orb': True, 'talk_mode': 'hold', 'sound_cues': True}[key]
-                self.action('set_setting', dict(key=key, value=alternate))
+                _, alternate_mark = self.action('set_setting', dict(key=key, value=alternate))
+                # Terminal action receipts may precede SwiftUI onChange. Consume
+                # the reset publication before the target action establishes its
+                # event watermark; never mistake the reset for the target event.
+                alternate_projection = (alternate == 'toggle') if key == 'talk_mode' else alternate
+                self.changed(alternate_mark, 'settings', control, dict(kind=kind, value=alternate_projection))
+                require(self.state()['settings'][key] == alternate, 'Settings reset readback differs')
             _, mark = self.action('set_setting', dict(key=key, value=value))
             projected = (value == 'toggle') if key == 'talk_mode' else value
             self.changed(mark, 'settings', control, dict(kind=kind, value=projected))

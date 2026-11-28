@@ -20,6 +20,37 @@ from settings_safety_wire import SettingsSafety
 
 
 class OracleNegatives(unittest.TestCase):
+    def test_settings_drains_alternate_publication_before_target_action(self):
+        class DelayedPublication(SettingsSafety):
+            def __init__(self):
+                self.values = dict(appearance='Dark', text_size='large', floating_orb=False,
+                                   talk_mode='toggle', sound_cues=False, launch_at_login=False, hotkey={})
+                self.pending = None
+                self.observed = 0
+            def navigate(self, *args): pass
+            def state(self): return {'settings': self.values.copy()}
+            def action(self, operation, args, error=None):
+                if error is not None: return None, 0
+                # Model terminal outcome arriving before its onChange event.
+                if self.pending is not None:
+                    raise AssertionError('previous publication not drained')
+                self.values[args['key']] = args['value']
+                self.pending = args.copy()
+                return None, self.observed
+            def changed(self, mark, window, control, value):
+                self.assert_projection(value)
+                self.pending = None
+                self.observed += 1
+            def assert_projection(self, value):
+                assert self.pending is not None
+                key, expected = self.pending['key'], self.pending['value']
+                if key == 'talk_mode': expected = expected == 'toggle'
+                assert value['value'] == expected
+            def checkpoint(self, *args): pass
+        suite = DelayedPublication()
+        suite.settings()
+        self.assertEqual(suite.observed, 10)
+
     def test_observation_scanner_rejects_secure_input_echo(self):
         class Peer:
             frames = [{'type': 'read_reply', 'body': {'value': {'kind': 'redacted'}}}]
