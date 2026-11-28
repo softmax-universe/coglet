@@ -352,6 +352,7 @@ name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
  "ciborium",
+ "coglet-fs",
  "coglet-types-hub0",
  "ed25519-dalek 2.2.0",
  "flate2",

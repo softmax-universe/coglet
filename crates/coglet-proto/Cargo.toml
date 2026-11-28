@@ -10,6 +10,7 @@ default = []
 test-controls = []
 
 [dependencies]
+coglet-fs = { path = "../coglet-fs" }
 # ADR-0031: existing implementation remains hub/0 until its separate migration.
 coglet-types = { package = "coglet-types-hub0", path = "../coglet-types-hub0" }
 ciborium = "0.2"
