@@ -1060,6 +1060,9 @@ fn old_policy_code_revision_wal(path: &Path) -> (Value, CodeRevision) {
         .retain(|p, _| p.starts_with("/code/"));
     code["/code/revision.txt"] = json!(hex::encode("2"));
     let revision = CodeRevision {
+        patch: None,
+        router: None,
+        target: None,
         setup: json!({"manifest": old["manifest"], "initial_files": code}),
         signed_ref: signed,
         operation_id: "3".repeat(32),

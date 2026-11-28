@@ -100,10 +100,20 @@ impl ManagedState {
             .and_then(Value::as_u64)
             .unwrap_or(0);
         let mut ids = std::collections::BTreeSet::new();
+        let mut router = self
+            .identity
+            .pointer("/policy_admission/router")
+            .or_else(|| self.identity.pointer("/initial/signer"))
+            .and_then(Value::as_str);
         for revision in segments.iter().filter_map(|s| s.code_revision.as_ref()) {
-            let next_generation = revision.signed_ref["statement"]["generation"]
-                .as_u64()
-                .ok_or("missing code generation")?;
+            if revision.patch.is_some() {
+                let signer = revision.router.as_deref().ok_or("missing patch router")?;
+                if router.is_some_and(|r| r != signer) {
+                    return Err("recovered patch router differs from installed authority".into());
+                }
+                router = Some(signer);
+            }
+            let next_generation = revision.generation()?;
             if next_generation <= generation || !ids.insert(&revision.operation_id) {
                 return Err("recovered code generation/operation did not advance".into());
             }
@@ -118,13 +128,13 @@ impl ManagedState {
                 return Err("recovered code receipt differs from transition".into());
             }
             generation = next_generation;
-            commit = &revision.signed_ref["statement"]["new"];
+            commit = revision.code_pin();
         }
         if commit != &self.live_commit
             || self.operations.iter().any(|(id, op)| {
                 op.scope
                     .as_ref()
-                    .is_some_and(|s| s.method == "hub.git.push")
+                    .is_some_and(|s| matches!(s.method.as_str(), "hub.git.push" | "manage.patch"))
                     && op.receipt["state"] == "applied"
                     && !ids.contains(id)
             })
@@ -139,7 +149,17 @@ impl ManagedState {
         if !self.identity.is_object() || (self.running && self.cancellation_pending) {
             return Err("invalid recovered managed lifecycle".into());
         }
-        validate("hub-oid", &self.live_commit)?;
+        if self.live_commit.as_str().is_some_and(|s| s.len() == 64) {
+            let s = self.live_commit.as_str().unwrap();
+            if !s
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err("invalid recovered code tree".into());
+            }
+        } else {
+            validate("hub-oid", &self.live_commit)?;
+        }
         validate("hub-mutation-receipt", &self.install_receipt)?;
         if self.install_receipt["state"] != "applied" || self.install_receipt["step"] != 0 {
             return Err("invalid recovered managed install receipt".into());
@@ -153,7 +173,7 @@ impl ManagedState {
             && !self.operations.values().any(|op| {
                 op.scope
                     .as_ref()
-                    .is_some_and(|s| s.method == "hub.git.push")
+                    .is_some_and(|s| matches!(s.method.as_str(), "hub.git.push" | "manage.patch"))
                     && op.receipt["state"] == "applied"
             })
         {
@@ -744,11 +764,24 @@ impl RuntimeService {
                 .cloned()
                 .unwrap_or(Value::Null)
         };
-        json!({"state":if fault.is_some() {"faulted"} else if self.managed_paused() {"paused"} else if self.managed_running() {"running"} else {"stopped"},
+        let mut status = json!({"state":if fault.is_some() {"faulted"} else if self.managed_paused() {"paused"} else if self.managed_running() {"running"} else {"stopped"},
             "live_commit":self.state.managed.as_ref().map(|m| &m.live_commit),
             "step":self.managed_last_step(),
             // Event batches and adapter receipts are not router mutations.
-            "pending":self.receiver_pending_count(),"error":error})
+            "pending":self.receiver_pending_count(),"error":error});
+        if let Some(revision) = self
+            .state
+            .completed_segments
+            .iter()
+            .rev()
+            .find_map(|s| s.code_revision.as_ref())
+            && revision.patch.is_some()
+        {
+            status.as_object_mut().unwrap().remove("live_commit");
+            status["live_tree"] = revision.code_pin().clone();
+            status["generation"] = json!(revision.generation().ok());
+        }
+        status
     }
 
     pub(super) fn managed_paused(&self) -> bool {

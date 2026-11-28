@@ -84,6 +84,9 @@ impl DeviceHandler {
                     let op = PushOperation::new(handler.inner.config.hub, &pending.request)
                         .map_err(store_text)?;
                     let revision = CodeRevision {
+                        patch: None,
+                        router: None,
+                        target: None,
                         setup,
                         signed_ref: pending.metadata.signed().clone(),
                         operation_id: pending.request["correlation_id"]

@@ -7,6 +7,8 @@ use crate::hash_upgrade::{historical_scope, legacy_version};
 #[serde(deny_unknown_fields)]
 struct Admission {
     signed_ref: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    patch: Option<Value>,
     operation_id: String,
     intent: String,
     scope: ReceiptScope,
@@ -227,22 +229,38 @@ impl ManagedState {
         let Some(policy) = &mut self.policy else {
             return Ok(());
         };
-        verify_ref(
-            &revision.signed_ref,
-            &policy.applied.router,
-            &policy.applied.target,
-        )?;
-        let generation = revision.signed_ref["statement"]["generation"]
-            .as_u64()
-            .ok_or("missing policy generation")?;
+        if let Some(patch) = &revision.patch {
+            if revision.router.as_deref() != Some(policy.applied.router.as_str())
+                || revision.target.as_deref() != Some(policy.applied.target.as_str())
+            {
+                return Err("patch policy signer or target differs".into());
+            }
+            #[cfg(any(feature = "device", test))]
+            coglet_proto::manage_patch::Patch::from_value(patch.clone())
+                .and_then(|p| p.verify(&policy.applied.router, &policy.applied.target))
+                .map_err(|e| e.to_string())?;
+            #[cfg(not(any(feature = "device", test)))]
+            {
+                let _ = patch;
+                return Err("patch policy verification unavailable".into());
+            }
+        } else {
+            verify_ref(
+                &revision.signed_ref,
+                &policy.applied.router,
+                &policy.applied.target,
+            )?;
+        }
+        let generation = revision.generation()?;
         if generation <= policy.applied.generation {
             return Err("policy generation did not advance".into());
         }
         policy.applied.generation = generation;
-        policy.applied.commit = revision.signed_ref["statement"]["new"].clone();
+        policy.applied.commit = revision.code_pin().clone();
         policy.applied.executable_sha256 = executable(runtime)?;
         policy.applied.code = Admission {
             signed_ref: revision.signed_ref.clone(),
+            patch: revision.patch.clone(),
             operation_id: revision.operation_id.clone(),
             intent: revision.intent.clone(),
             scope: revision.scope.clone(),
@@ -701,6 +719,57 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "device")]
+    #[test]
+    fn policy_signed_patch_preserves_original_provenance_on_reopen() {
+        let (dir, setup, mut service) = installed();
+        let (mut files, base, _) = service.managed_patch_basis().unwrap();
+        files.insert("policy.txt".into(), "aa".into());
+        let key = iroh::SecretKey::from_bytes(&[37; 32]);
+        let router = key.public().to_string();
+        let target = setup["manifest"]["id"].as_str().unwrap();
+        let tree = coglet_proto::manage_patch::code_tree_hash(&files).unwrap();
+        let mut patch = json!({"base":base,"revision":tree,"generation":2,
+            "files":[{"path":"policy.txt","bytes":"aa"}],"signature":"0".repeat(128)});
+        let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+            .unwrap()
+            .preimage(&router, target)
+            .unwrap();
+        patch["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+        let code: serde_json::Map<String, Value> = files
+            .into_iter()
+            .map(|(p, b)| (format!("/code/{p}"), json!(b)))
+            .collect();
+        let revision = CodeRevision::from_patch(
+            json!({"manifest":setup["manifest"],"initial_files":code}),
+            patch.clone(),
+            router,
+            "3".repeat(32),
+            "e".repeat(64),
+            ReceiptScope {
+                actor: "patch-actor".into(),
+                ticket: None,
+                method: "manage.patch".into(),
+            },
+        );
+        service
+            .complete_code_revision(&revision, &|| Ok(0))
+            .unwrap();
+        let applied = service.policy_attest_applied(target, 2, &tree).unwrap();
+        assert_eq!(applied["code"]["patch"], patch);
+        assert!(applied["code"]["signed_ref"].is_null());
+        assert_eq!(
+            applied["initial"]["code"]["scope"]["method"],
+            "hub.git.push"
+        );
+        drop(service);
+        let reopened = RuntimeService::open(&dir.path().join("policy.wal"), &setup, 8).unwrap();
+        assert_eq!(
+            reopened.policy_attest_applied(target, 2, &tree).unwrap(),
+            applied
+        );
+    }
+
     #[test]
     fn policy_admission_is_closed_and_retains_absent_ticket() {
         let scope = ReceiptScope {
@@ -709,6 +778,7 @@ mod tests {
             method: "hub.git.push".into(),
         };
         let admission = Admission {
+            patch: None,
             signed_ref: json!({"signature":"original"}),
             operation_id: "1".repeat(32),
             intent: "a".repeat(64),

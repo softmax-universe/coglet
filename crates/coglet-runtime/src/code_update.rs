@@ -10,24 +10,117 @@ use super::*;
 pub(crate) struct CodeRevision {
     pub(crate) setup: Value,
     pub(crate) signed_ref: Value,
+    /// Original signed manage.patch value, never relabeled as a Git statement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) patch: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) router: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target: Option<String>,
     pub(crate) operation_id: String,
     pub(crate) intent: String,
     pub(crate) scope: ReceiptScope,
 }
 
 impl CodeRevision {
+    #[cfg(any(feature = "device", test))]
+    pub(crate) fn from_patch(
+        setup: Value,
+        patch: Value,
+        router: String,
+        operation_id: String,
+        intent: String,
+        scope: ReceiptScope,
+    ) -> Self {
+        let target = setup["manifest"]["id"].as_str().map(str::to_owned);
+        Self {
+            setup,
+            signed_ref: Value::Null,
+            patch: Some(patch),
+            router: Some(router),
+            target,
+            operation_id,
+            intent,
+            scope,
+        }
+    }
+    pub(crate) fn generation(&self) -> Result<u64> {
+        self.patch
+            .as_ref()
+            .map(|p| &p["generation"])
+            .unwrap_or(&self.signed_ref["statement"]["generation"])
+            .as_u64()
+            .ok_or_else(|| "missing code generation".into())
+    }
+    pub(crate) fn code_pin(&self) -> &Value {
+        self.patch
+            .as_ref()
+            .map(|p| &p["revision"])
+            .unwrap_or(&self.signed_ref["statement"]["new"])
+    }
+    fn verify_patch_code(
+        &self,
+        old: &Runtime,
+        code: &serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        #[cfg(any(feature = "device", test))]
+        {
+            use coglet_proto::manage_patch::{Patch, code_tree_hash};
+            if !self.signed_ref.is_null() || self.target.as_deref() != old.manifest["id"].as_str() {
+                return Err("patch target or format differs".into());
+            }
+            let router = self.router.as_deref().ok_or("missing patch router")?;
+            let files = relative_code(old);
+            let tree = code_tree_hash(&files).map_err(|e| e.to_string())?;
+            let patch = Patch::from_value(self.patch.clone().ok_or("missing patch")?)
+                .map_err(|e| e.to_string())?;
+            let candidate = patch
+                .prepare(
+                    router,
+                    self.target.as_deref().unwrap(),
+                    &files,
+                    Some(&tree),
+                    0,
+                    |_| Ok(()),
+                )
+                .map_err(|e| e.to_string())?;
+            let expected: serde_json::Map<String, Value> = candidate
+                .files()
+                .iter()
+                .map(|(p, b)| (format!("/code/{p}"), json!(b)))
+                .collect();
+            if &expected != code {
+                return Err("patch successor differs from signed changes".into());
+            }
+            Ok(())
+        }
+        #[cfg(not(any(feature = "device", test)))]
+        {
+            let _ = (old, code);
+            Err("patch verification unavailable".into())
+        }
+    }
+
     pub(crate) fn successor(&self, old: &Runtime, trace_id: &Value) -> Result<Runtime> {
         validate("correlation-id", &json!(self.operation_id))?;
-        validate("hub-oid", &self.signed_ref["statement"]["new"])?;
+        if self.patch.is_none() {
+            if self.router.is_some() || self.target.is_some() {
+                return Err("mixed code revision formats".into());
+            }
+            validate("hub-oid", &self.signed_ref["statement"]["new"])?;
+        }
         if self.intent.len() != 64
             || !self
                 .intent
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            || self.scope.method != "hub.git.push"
-            || self.signed_ref["statement"]["generation"]
-                .as_u64()
-                .is_none()
+            || self.scope.method
+                != if self.patch.is_some() {
+                    "manage.patch"
+                } else {
+                    "hub.git.push"
+                }
+            || self.generation().is_err()
         {
             return Err("invalid code revision custody".into());
         }
@@ -36,6 +129,9 @@ impl CodeRevision {
             .ok_or("missing replacement code")?;
         if code.is_empty() || code.keys().any(|p| !p.starts_with("/code/")) {
             return Err("replacement code cannot contain private files".into());
+        }
+        if self.patch.is_some() {
+            self.verify_patch_code(old, code)?;
         }
         if self.setup["manifest"]["id"] != old.manifest["id"] {
             return Err("replacement manifest identity differs".into());
@@ -65,7 +161,46 @@ impl CodeRevision {
 }
 
 #[cfg(any(feature = "device", test))]
+fn relative_code(runtime: &Runtime) -> BTreeMap<String, String> {
+    runtime
+        .files
+        .files()
+        .iter()
+        .filter_map(|(p, b)| p.strip_prefix("/code/").map(|p| (p.to_owned(), b.clone())))
+        .collect()
+}
+
+#[cfg(any(feature = "device", test))]
 impl RuntimeService {
+    /// Exact live boundary basis, never the detached executable's admission snapshot.
+    pub(crate) fn managed_patch_basis(&self) -> Result<(BTreeMap<String, String>, String, u64)> {
+        let managed = self.state.managed.as_ref().ok_or("not installed")?;
+        if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
+            return Err("unavailable: unresolved runtime custody prevents code change".into());
+        }
+        #[cfg(feature = "native-engine")]
+        if self.detached_execution {
+            return Err("unavailable: detached runtime custody prevents code change".into());
+        }
+        let files = relative_code(&self.state.runtime);
+        let tree = coglet_proto::manage_patch::code_tree_hash(&files).map_err(|e| e.to_string())?;
+        let generation = self
+            .state
+            .completed_segments
+            .iter()
+            .rev()
+            .find_map(|s| s.code_revision.as_ref())
+            .map(|r| r.generation())
+            .transpose()?
+            .or_else(|| {
+                managed
+                    .identity
+                    .pointer("/initial/statement/generation")
+                    .and_then(Value::as_u64)
+            })
+            .unwrap_or(0);
+        Ok((files, tree, generation))
+    }
     /// Reconciliation never invokes a guest. Confirmed WAL receipts win over
     /// later authority changes; only new effects need the supplied fresh gate.
     pub(crate) fn complete_code_revision(
@@ -149,13 +284,17 @@ impl RuntimeService {
             .rev()
             .find_map(|s| s.code_revision.as_ref());
         let previous_generation = previous
-            .map(|r| &r.signed_ref["statement"]["generation"])
-            .or_else(|| managed.identity.pointer("/initial/statement/generation"))
-            .and_then(Value::as_u64)
+            .and_then(|r| r.generation().ok())
+            .or_else(|| {
+                managed
+                    .identity
+                    .pointer("/initial/statement/generation")
+                    .and_then(Value::as_u64)
+            })
             .unwrap_or(0);
-        if revision.signed_ref["statement"]["generation"]
-            .as_u64()
-            .is_none_or(|g| g <= previous_generation)
+        if revision
+            .generation()
+            .map_or(true, |g| g <= previous_generation)
         {
             return Err("conflict: code generation did not advance".into());
         }
@@ -215,7 +354,7 @@ impl RuntimeService {
         next.runtime = successor;
         next.fenced_staged_prefix = None;
         let managed = next.managed.as_mut().unwrap();
-        managed.live_commit = revision.signed_ref["statement"]["new"].clone();
+        managed.live_commit = revision.code_pin().clone();
         managed.operations.insert(
             revision.operation_id.clone(),
             OperationReceipt {
@@ -230,6 +369,7 @@ impl RuntimeService {
             &receipt,
             self.store.records().len() + usize::from(boundary.is_some()),
         )?;
+        managed.validate_code_history(&next.completed_segments)?;
         #[cfg(feature = "native-engine")]
         let replacement = self
             .native
