@@ -110,6 +110,12 @@ impl Daemon {
 }
 impl Drop for Daemon {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!(
+                "actual cogletd stderr: {}",
+                std::fs::read_to_string(&self.log).unwrap_or_default()
+            );
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -172,6 +178,31 @@ pub async fn event(path: &Path, surface: &str, coglet: &str, epoch: u64, seq: u6
     .await;
     send(&mut link,"grants",json!({"epoch":epoch,"entries":[{"coglet":coglet,"operations":["speech.start"],"resources":["audio.mic","audio.speaker"],"expires":100_000_000}],"correlation_id":"c".repeat(32)})).await;
     send(&mut link,"event",json!({"source":surface,"seq":seq,"logical_time":2000+seq,"kind":"speech.start","payload":{"utterance":correlation(seq),"position_ms":0},"correlation_id":correlation(seq)})).await;
+    let health_id = correlation(0x1000 + seq);
+    send(
+        &mut link,
+        "health",
+        json!({"state":"ready","clock":3000+seq,"pending":0,"correlation_id":health_id}),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let n = link.read_u32().await.unwrap();
+            assert!(n <= 1_048_576);
+            let mut raw = vec![0; n as usize];
+            link.read_exact(&mut raw).await.unwrap();
+            let frame: Value = coglet_types::decode("surface-message", &raw)
+                .unwrap()
+                .deserialized()
+                .unwrap();
+            assert_ne!(frame["type"], "error", "adapter refused input: {frame}");
+            if frame["type"] == "health" && frame["body"]["correlation_id"] == health_id {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("adapter processed exact event barrier");
     link
 }
 pub async fn step(

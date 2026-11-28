@@ -38,6 +38,34 @@ full router conformance. The broader daemon tail/deploy/mock/CLI/Git removal and
 whole-workspace qualification remain incomplete. Historical Git install roots
 and mixed legacy-root/patch histories still need final conversion qualification.
 
+## Durable logs and bounded tail increment (not full conversion)
+
+| Requirement | Named test / observation |
+| --- | --- |
+| Canonical JSONL, full UTF-8 paths, invocation order and 32768-byte entry split | `tests/log_stream.rs`; real WAMR `native_log_stream_orders_stdio_files_and_host_output_by_invocation` interleaves stdout/stderr, a guest file and structured host output |
+| Exact append bytes and prior prefix, empty files, durable modern-marker fence | `log_stream_forgery_tests`: same-length forgery rejected live/on reopen; empty create/reopen; missing marker/delta refused after activation |
+| Capacity refusal before commit and no failed-step visibility | `capacity_refusal_is_a_recorded_abort_before_commit_and_never_drops_history`; failed-step and torn-WAL log stream tests |
+| Unknown-attempt reconciliation with original ordered append custody | `recover_attempt_with_logs` regressions; record-only recovery refuses log growth without inventing order; original detached worker publishes explicit delta |
+| Database prepared artifacts retain exact ordered delta through recovery | `crash_publish_takes_ordered_logs_from_exact_artifacts_not_ambient_staging`; forged prepared stream is refused against derived output |
+| Bounded wire stream, cumulative credit, invalid cursor, highwater wait/timeout, FIN, actor and delegation revocation, all historical paths | `production_tail_wait_credit_cursor_chunks_paths_and_revocation` over encrypted iroh; seeded install/test Engine is explicit |
+| Actual daemon root-patch install, real WASI logging, SIGKILL, stable cursor and later real Wasm without another start | Linux/native `production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm`: no seeded install; generation 5/root signed patch and original patch/install receipts; native journal has exact module hash, nonzero compute and stdout marker before and after restart |
+| Current daemon/reference-router enrollment | `enrollment_selects_current_router_and_refused_offer_keeps_original_invite`; actual daemon test negotiates 2.0 through shared reference Kernel/MockHub |
+
+The daemon test's supervisor removes **only its exact reaped child's stale adapter
+socket**. It does not prove daemon-owned socket reclamation. Native executable
+and provenance bytes pass local receiver policy, not a qualified router build/H
+saga. Legacy log prefixes retain original custody without fabricating historical
+append order; only new committed appends receive stream offsets. Modern frames
+are strictly marked and verified thereafter. The retained stream is bounded at
+256 MiB and never drops history; the WAL frame still embeds full file state and
+therefore has a smaller effective per-step capacity. Rotation must preserve the
+logical stream; no product rotation mechanism is qualified by these tests.
+
+This increment does not qualify a queued patch's original-ID daemon crash
+recovery, a changed-Wasm/tampered-artifact daemon cut, mixed legacy-install-root
+plus patch-successor start, full reference/mock conformance, deploy/promotion,
+CLI, deletion of Git control paths, or whole-workspace/CI acceptance.
+
 ## Historical evidence (predecessor implementation)
 
 The runtime serves the frozen device-side `debug.read/write/pause/step`,

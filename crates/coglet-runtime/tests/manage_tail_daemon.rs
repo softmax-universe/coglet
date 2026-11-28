@@ -36,6 +36,8 @@ async fn qualify() {
         .tempdir()
         .unwrap();
     let root = root.path();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
     let hub_key = SecretKey::from_bytes(&[81; 32]);
     let device_key = SecretKey::from_bytes(&[82; 32]);
     let coglet_key = SecretKey::from_bytes(&[83; 32]);
@@ -173,7 +175,7 @@ async fn qualify() {
         .unwrap();
     assert_eq!(started["result"]["state"], "applied", "{started}");
     let adapter = event(&socket, &surface, &coglet, 1, 1).await;
-    let before = step(&first, &hub_key, &coglet, 1, 0x24).await;
+    let before = step(&first, &hub_key, &coglet, 0, 0x24).await;
     let (prefix, cursor) = tail(&first, &hub_key, &coglet, 0x25, 0).await;
     assert!(
         prefix.len() > 32768,
@@ -215,7 +217,14 @@ async fn qualify() {
     let mut restarted = Daemon::spawn(&config_path, &root.join("restart.log"));
     let second = session(&hub, device, &mut restarted).await;
     // No second hub.start: persisted running state must reconstruct the engine.
-    let status = step(&second, &hub_key, &coglet, 1, 0x30).await;
+    let status = step(
+        &second,
+        &hub_key,
+        &coglet,
+        before["result"]["step"].as_u64().unwrap(),
+        0x30,
+    )
+    .await;
     assert_eq!(status["result"]["live_tree"], tree);
     assert_eq!(status["result"]["generation"], 5);
     assert_eq!(status["result"]["step"], before["result"]["step"]);

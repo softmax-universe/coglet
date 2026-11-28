@@ -14,6 +14,8 @@ pub enum Error {
     Conflict(u64),
     #[error("invalid_argument")]
     Invalid,
+    #[error("unsupported_version")]
+    UnsupportedVersion,
     #[error("resource_exhausted")]
     Full,
     #[error("permission_denied")]

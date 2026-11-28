@@ -79,7 +79,8 @@ pub struct Kernel {
 }
 fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
-        coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+        coglet_types_current::decode_profile(&bytes)
+            .is_ok_and(|v| coglet_types_current::validate(rule, &v).is_ok())
     })
 }
 impl State {
@@ -155,12 +156,20 @@ impl State {
             "hub.enroll" => {
                 // A pre-commit attempt record makes an interrupted enrollment recoverable
                 // without ever storing the invite, including when the final audit fails.
+                // Negotiate the implemented router revision before consuming a
+                // one-use invite. Presence 2.1 is owned by its separate rollout.
+                let supports_current = request["params"]["offer"]["versions"]
+                    .as_array()
+                    .is_some_and(|versions| versions.iter().any(|v| v == "2.0"));
+                if !supports_current {
+                    return Err(Error::UnsupportedVersion);
+                }
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"attempt"}))?;
                 self.authority
                     .enroll(peer, request["params"]["invite"].as_str())?;
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"enrolled"}))?;
                 Ok(
-                    json!({"selection":{"version":"0.1"},"device":peer.to_string(),"hub":self.hub.to_string()}),
+                    json!({"selection":{"version":"2.0"},"device":peer.to_string(),"hub":self.hub.to_string()}),
                 )
             }
             "hub.events" => {
@@ -600,6 +609,7 @@ fn failure(id: Value, error: Error) -> Value {
     let code = match &error {
         Error::Conflict(_) => "conflict",
         Error::Invalid => "invalid_argument",
+        Error::UnsupportedVersion => "unsupported_version",
         Error::Full => "resource_exhausted",
         Error::Denied => "permission_denied",
         Error::Authority(e) => match e {
