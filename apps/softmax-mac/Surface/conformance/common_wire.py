@@ -175,13 +175,17 @@ def run(peer, scenario):
             for page_number in range(64):
                 page = peer.read('softmax.app.controls', dict(window=step['window'], limit=step['limit'], after=after, revision=revision))
                 revision, after = check_page(page, step['window'], step['limit'], revision, seen, cursors)
+                if step.get('none_visible'):
+                    # Hidden mounted controls remain registered (ADR-0030).
+                    # Inspect every page, including retained cached native views.
+                    require(all(row['visible'] is False for row in page['controls']),
+                            'closed window exposes visible controls')
                 if after is None:
                     break
             else:
                 raise AssertionError('pagination did not terminate')
             require(page_number + 1 >= step['minimum_pages'], 'pagination not actually exercised')
             require(set(step['required']) <= seen, 'required controls absent')
-            require(not step.get('empty') or not seen, 'closed window controls not empty')
         elif kind == 'retry_last_action':
             require(last is not None, 'retry without original action')
             accepts, outcomes = peer.receipts(last)

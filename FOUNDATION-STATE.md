@@ -21,7 +21,25 @@ qualification stays on t_01a2212b62283fd6 and t_01a2212bcee33604.
 | Full independent review | Whole-source exactc5e4b8ef APPROVE sa-0-ca7fad63, report review-final-integration.md in task workspace; includes separate A/B/C and coverage supplements. Native/CI excluded. Later delta needs independent exact-head supplement. |
 | Integration/requiredCI/queue | PR180 DRAFT atc5e4b8ef before current repair. Main integrated only for actual4path conflicts (+later actual lifecycle helper conflict), both owners' changes retained. Native/common/Release, requiredCI, actualqueue and mergeSHA still missing. |
 
-## Current first failure and repair
+## Latest qualification and oracle repair
+
+Exact6aee8ec run46170009920 COMPLETED/FAILURE. Darwin common mock23-predecessor
+suite22PASS, actual kernel UID/refusal tests and RuntimeHost step PASS. Native
+xcresult artifact15274587238 independently decoded/read: all16 catalog/UI tests
+PASS including real Quit Cancel/reopen17.322s, orb20.613s, HUD26.725s, omitted
+registration23.165s; native views/focus14.091s PASS. Common native alone fails:
+`closed window controls not empty`. Actual11pages/21controls revision147 have
+Settings closed, focus null, every retained mounted control visible=false.
+ADR0030 retains mounted hidden controls; separate analysis sa-0-85580ffc confirms
+invalid empty-tree oracle. Replace final scenario assertion with all-controls
+strict visible=false on EVERY page. No registry/dispatch/authority changes.
+Regression actualRED -> PASS covers empty/hidden positives, visible and wrong-type
+last-page negatives. Actual captured11page replay PASS plus visible last-page
+mutation refused (not a fresh native proof). Linux common23PASS0skip with compiled
+Rust peer. Native same-run remaining proofs pass, but common and Release remain
+unqualified until changed-head required native run. No same-head rerun.
+
+## Previous first failure and repair
 
 Exactc5e4b8ef run46167884707 COMPLETED/FAILURE (no same-head rerun).
 Artifact15273091486 `Softmax-common-mock-wire-evidence/mock-stderr.txt`:
@@ -73,7 +91,7 @@ native libc/socket execution is not inferred from portable simulation.
 `apps/softmax-mac/Surface/conformance/views-focus.scenario` + `common_wire.py`
 run unchanged for both endpoints.18steps cover read/open/navigation/events,
 pagination, focus/read/event, exactretry, wrongepoch/schema refusal then liveness,
-two idle health frames with no focus events, close/nullfocus/emptycontrols.
+two idle health frames with no focus events, close/nullfocus/no-visible-controls.
 AX is extra witness, not wire substitute. Python finally closes owned peer;
 Swift bounded terminate/kill/wait retains commands/step counts/hash/closed ledger.
 Shared workflow seam coordinated with merged171 owner (hub267583/267621);

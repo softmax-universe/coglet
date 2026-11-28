@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from common_wire import check_page, subset
+from common_wire import check_page, run, subset
 
 HERE = Path(__file__).resolve().parent
 
@@ -27,6 +27,41 @@ class CommonAssertions(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check_page(bad, 'settings', 2, 4, set(seen), set(cursors))
         self.assertEqual(check_page(page(['c']), 'settings', 2, 4, seen, cursors), (4, None))
+
+    def test_closed_window_checks_visibility_on_every_page(self):
+        # AppKit may cache mounted SwiftUI controls after closing Settings.
+        # ADR-0030 retains hidden mounts; closure must not expose visible ones.
+        class Pages:
+            def __init__(self, rows):
+                self.rows, self.count, self.closed = rows, 0, False
+
+            def wait(self, predicate):
+                assert predicate([{'type': 'grants'}])
+
+            def read(self, operation, args):
+                assert operation == 'softmax.app.controls'
+                offset = 0 if args['after'] is None else int(args['after'])
+                end = min(offset + args['limit'], len(self.rows))
+                self.count += 1
+                return dict(window='settings', revision=147, controls=self.rows[offset:end],
+                            next=str(end) if end < len(self.rows) else None)
+
+            def close(self):
+                self.closed = True
+
+        scenario = json.loads((HERE / 'views-focus.scenario').read_text())
+        scenario['steps'] = [scenario['steps'][-1]]
+        for visibility in ([], [False, False, False], [False, False, True], [False, False, 0],
+                           [False, False, None]):
+            with self.subTest(visibility=visibility):
+                peer = Pages([dict(id=str(i), visible=v) for i, v in enumerate(visibility)])
+                if all(v is False for v in visibility):
+                    self.assertEqual(run(peer, scenario)['status'], 'passed')
+                    self.assertTrue(peer.closed)
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'closed window exposes visible controls'):
+                        run(peer, scenario)
+                    self.assertFalse(peer.closed)
 
 
 class CommonWireAgainstBehavioralMock(unittest.TestCase):

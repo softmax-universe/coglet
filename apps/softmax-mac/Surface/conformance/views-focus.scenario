@@ -19,6 +19,6 @@
     {"kind":"state", "window":{"window":"settings","open":true,"route":"general"}, "focus":{"window":"settings","control":"settings.search"}},
     {"kind":"act", "operation":"softmax.app.close_window", "args":{"window":"settings"}, "event":{"kind":"softmax.app.window_changed","payload":{"window":"settings","open":false,"route":null}}},
     {"kind":"state", "window":{"window":"settings","open":false,"route":null}, "focus":null},
-    {"kind":"controls", "window":"settings", "limit":2, "required":[], "minimum_pages":1, "empty":true}
+    {"kind":"controls", "window":"settings", "limit":2, "required":[], "minimum_pages":1, "none_visible":true}
   ]
 }
