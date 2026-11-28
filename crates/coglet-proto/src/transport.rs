@@ -569,7 +569,7 @@ impl Session {
     /// operations initiated by the other endpoint on the same connection.
     pub async fn request(&self, request: Value) -> Result<Value, TransportError> {
         let request = self.canonical_request(request)?;
-        validate("hub-request", &request)?;
+        self.validate_request(&request)?;
         if matches!(
             request["method"].as_str(),
             Some("manage.patch" | "manage.tail_log")
@@ -993,6 +993,14 @@ impl Session {
             .find(|v| offers.contains(&json!(version_name(*v))))
     }
 
+    fn validate_request(&self, request: &Value) -> Result<(), TransportError> {
+        if request["method"] == "hub.install" {
+            crate::signing::validate_install_request(request, (self.clock)()).map_err(error)
+        } else {
+            validate("hub-request", request)
+        }
+    }
+
     fn canonical_request(&self, mut request: Value) -> Result<Value, TransportError> {
         if let Some(method) = request["method"].as_str() {
             let canonical =
@@ -1054,7 +1062,7 @@ impl Session {
             let received = Instant::now();
             let arrival_version = self.selected.load(Ordering::Acquire);
             let request = self.canonical_request(request)?;
-            validate("hub-request", &request)?;
+            self.validate_request(&request)?;
             // Charge both retained request and the owned handler copy. Raw frame
             // buffers are separately bounded by the two classification slots.
             let bytes = serde_json::to_vec(&request).map_err(error)?.len() * 2;

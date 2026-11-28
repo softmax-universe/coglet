@@ -12,6 +12,56 @@ fn signed(key: &SecretKey, hub: &SecretKey, device: &SecretKey, methods: &[&str]
 }
 
 #[test]
+fn install_projection_checks_original_signature_cutoff_and_closed_envelope_without_mutation() {
+    let key = SecretKey::generate();
+    let hub = SecretKey::generate();
+    let device = SecretKey::generate();
+    let proof = signed(&key, &hub, &device, &["hub.install", "debug.read"]);
+    let request = json!({"method":"hub.install", "correlation_id":"ab".repeat(16),
+        "target":format!("coglet:{}",key.public()), "context":{"actor":format!("hub:{}",hub.public())},
+        "params":{"initial":"aa".repeat(32),"delegation":proof}, "timeout_ms":10000});
+    let original = request.clone();
+    signing::validate_install_request(&request, Some(CUT - 1)).unwrap();
+    assert_eq!(request, original);
+    assert!(signing::validate_install_request(&request, Some(CUT)).is_err());
+    assert!(signing::validate_install_request(&request, None).is_err());
+    let mut rewritten = request.clone();
+    rewritten["params"]["delegation"]["statement"]["methods"] =
+        json!(["hub.install", "manage.read"]);
+    assert!(signing::validate_install_request(&rewritten, Some(CUT - 1)).is_err());
+    for pointer in [
+        "/extra",
+        "/params/extra",
+        "/params/delegation/extra",
+        "/params/delegation/statement/extra",
+    ] {
+        let mut extra = request.clone();
+        let (parent, field) = pointer.rsplit_once('/').unwrap();
+        extra
+            .pointer_mut(parent)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert(field.into(), json!(true));
+        assert!(
+            signing::validate_install_request(&extra, Some(CUT - 1)).is_err(),
+            "{pointer}"
+        );
+    }
+    let mut wrong_target = request.clone();
+    wrong_target["target"] = json!(format!("coglet:{}", SecretKey::generate().public()));
+    assert!(signing::validate_install_request(&wrong_target, Some(CUT - 1)).is_err());
+    let mut legacy = request.clone();
+    legacy["params"]["initial"] = json!({"statement":{}});
+    assert!(signing::validate_install_request(&legacy, Some(CUT - 1)).is_err());
+    let mut canonical = request;
+    canonical["params"]["delegation"] =
+        signed(&key, &hub, &device, &["hub.install", "manage.read"]);
+    signing::validate_install_request(&canonical, Some(CUT)).unwrap();
+    signing::validate_install_request(&canonical, None).unwrap();
+}
+
+#[test]
 fn verified_original_alias_methods_authorize_only_the_same_canonical_method_until_cutoff() {
     let path = std::env::temp_dir().join(format!(
         "coglet-manage-alias-{}.sqlite",

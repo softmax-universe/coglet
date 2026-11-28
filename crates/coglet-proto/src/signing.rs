@@ -49,6 +49,29 @@ pub fn delegation_methods(
     Ok(methods)
 }
 
+/// Validate the current install envelope using a verified projection of its
+/// embedded delegation. The caller keeps and transmits the ORIGINAL request;
+/// the projection is validation-only, not new signed or persisted custody.
+/// This is not install authorization: peer/device pins, expiry, generation,
+/// original scope and exact staged patch must still be checked at application.
+pub fn validate_install_request(
+    request: &Value,
+    trusted_unix: Option<u64>,
+) -> Result<(), InvalidSignature> {
+    if request["method"] != "hub.install" {
+        return Err(InvalidSignature);
+    }
+    let signer = request["target"]
+        .as_str()
+        .and_then(|target| target.strip_prefix("coglet:"))
+        .ok_or(InvalidSignature)?;
+    let methods = delegation_methods(&request["params"]["delegation"], signer, trusted_unix)?;
+    let mut projected = request.clone();
+    projected["params"]["delegation"]["statement"]["methods"] = serde_json::json!(methods);
+    let value = crate::wire::profile(&projected).map_err(|_| InvalidSignature)?;
+    coglet_router_types::validate("hub-request", &value).map_err(|_| InvalidSignature)
+}
+
 /// Checks closed signed shape, selected purpose, pinned signer and strict Ed25519.
 /// Canonical delegations need no alias clock. Call `delegation_methods` with the
 /// current trusted sample where dated input aliases are allowed. Historical ref

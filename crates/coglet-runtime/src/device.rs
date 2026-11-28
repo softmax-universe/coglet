@@ -883,7 +883,13 @@ impl DeviceHandler {
     }
 
     async fn handle_lifecycle(&self, context: RequestContext, request: Value) -> Value {
-        if validate("hub-request", &request).is_err() {
+        let shape = if request["method"] == "hub.install" {
+            coglet_proto::signing::validate_install_request(&request, (self.inner.clock)())
+                .map_err(|e| e.to_string())
+        } else {
+            validate("hub-request", &request)
+        };
+        if shape.is_err() {
             return fail(&request, "invalid_argument");
         }
         if let Err(code) = self.pinned_peer(&context) {

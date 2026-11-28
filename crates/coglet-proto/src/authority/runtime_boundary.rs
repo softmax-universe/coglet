@@ -180,7 +180,6 @@ impl Authority {
         let denied = || "permission_denied".to_owned();
         if grant.target.as_deref() != Some(coglet)
             || !scope.valid()
-            || !valid("hub-method", &serde_json::json!(grant.method))
             || !valid("coglet-id", &serde_json::json!(coglet))
         {
             return Err(denied());
@@ -191,9 +190,10 @@ impl Authority {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "authority storage unavailable")?;
         let now = clock().ok_or_else(denied)?;
+        let method = grant_method(&grant.method, Some(now)).map_err(|_| denied())?;
         let row: Option<(String,String,String,String)> = tx.query_row(
             "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?4 AND s.target=?5 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
-            params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,coglet],
+            params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),method,coglet],
             |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
         ).optional().map_err(|_| "authority storage unavailable")?;
         let (grant_expiry, scope_expiry) = row
@@ -217,9 +217,7 @@ impl Authority {
         let (current_generation, methods) =
             delegation::verified_methods(hub, device, coglet, &signed, || Some(now))
                 .map_err(|_| denied())?;
-        if current_generation != delegation_generation
-            || !methods.iter().any(|m| m == &grant.method)
-        {
+        if current_generation != delegation_generation || !methods.iter().any(|m| m == method) {
             return Err(denied());
         }
         if let Some(expected) = expected_ref {
@@ -287,13 +285,14 @@ impl Authority {
                 return Err("conflict".into());
             }
         }
-        let alias_expiry = if signed["statement"]["methods"]
-            .as_array()
-            .is_some_and(|raw| {
-                raw.iter()
-                    .zip(&methods)
-                    .any(|(raw, method)| raw.as_str() != Some(method))
-            }) {
+        let alias_expiry = if method != grant.method
+            || signed["statement"]["methods"]
+                .as_array()
+                .is_some_and(|raw| {
+                    raw.iter()
+                        .zip(&methods)
+                        .any(|(raw, method)| raw.as_str() != Some(method))
+                }) {
             crate::manage_names::ALIAS_CUTOFF_UNIX_SECONDS
         } else {
             u64::MAX

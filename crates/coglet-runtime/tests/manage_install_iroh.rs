@@ -136,6 +136,15 @@ fn handler(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_status_successor_reopen_and_start() {
+    patch_install_status_successor_reopen_and_start(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_patch_install_original_signed_aliases_and_canonical_grants_reopen() {
+    patch_install_status_successor_reopen_and_start(true).await;
+}
+
+async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
     let root = tempfile::tempdir().unwrap();
     let hub_key = SecretKey::from_bytes(&[2; 32]);
     let device_key = SecretKey::from_bytes(&[4; 32]);
@@ -188,7 +197,15 @@ async fn production_patch_install_status_successor_reopen_and_start() {
     for grant in &grants {
         authority.provision_scope(hub.id(), &actor, grant).unwrap();
     }
-    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":methods});
+    let signed_methods: Vec<_> = methods
+        .iter()
+        .map(|method| match (*method, aliases) {
+            ("manage.pause", true) => "debug.pause",
+            ("manage.step", true) => "debug.step",
+            (method, _) => method,
+        })
+        .collect();
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":signed_methods});
     let signature = coglet_key.sign(&signing::preimage("delegation", &statement).unwrap());
     let delegation = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(signature.to_bytes())});
     authority
@@ -305,8 +322,44 @@ async fn production_patch_install_status_successor_reopen_and_start() {
         "hub.install",
         json!({"delegation":delegation,"initial":tree}),
     );
+    if aliases {
+        let mut forged = install.clone();
+        forged["params"]["delegation"]["statement"]["methods"] = json!(methods);
+        assert!(
+            hub_session.request(forged.clone()).await.is_err(),
+            "sender must not canonicalize signed proof in place"
+        );
+        // Bypass Session's outgoing validation to exercise the production
+        // receiver independently; forged proof must not create private state.
+        let denied = first
+            .handle(
+                RequestContext {
+                    peer: hub.id(),
+                    local: device.id(),
+                    deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+                },
+                forged,
+            )
+            .await;
+        assert_eq!(denied["error"]["code"], "invalid_argument", "{denied}");
+        assert_eq!(
+            std::fs::read_dir(root.path().join("wal")).unwrap().count(),
+            0
+        );
+    }
     let installed = hub_session.request(install.clone()).await.unwrap();
     assert_eq!(installed["result"]["state"], "applied", "{installed}");
+    assert_eq!(
+        first
+            .share_service(&coglet)
+            .unwrap()
+            .lock()
+            .unwrap()
+            .managed_identity()
+            .unwrap()["delegation"],
+        delegation,
+        "install retains ORIGINAL signed bytes, never the validation projection"
+    );
     assert_eq!(
         installed["result"]["operation_id"],
         install["correlation_id"]
