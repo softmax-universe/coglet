@@ -277,13 +277,22 @@ final class CogletRadioGroupTests: XCTestCase {
         configure(second, registry: registry, choices: choices, id: "settings.general.text_size",
             selection: Binding(get: { size }, set: { size = $0 }))
         window.contentView?.addSubview(second)
+        try registry.synchronizeNativeState(windows: ["settings"])
         var events: [CBORValue] = []
         registry.onChange = { if $0 == "softmax.app.focus_changed" { events.append($1) } }
-        for id in [appearance[0].id, choices[1].id] {
+        for (index, id) in [appearance[0].id, choices[1].id].enumerated() {
             let token = try registry.prepareFocus(.map([.init("window", .text("settings")), .init("control", .text(id))]))
             try registry.setFocus(token, authorized: { true })
             // Drain deferred native responder observations from BOTH groups.
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            try registry.synchronizeNativeState(windows: ["settings"])
+            XCTAssertEqual(events.count, index + 1, "one event per actual native focus transition")
+            let revision = registry.revision
+            try registry.setFocus(token, authorized: { true })
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            try registry.synchronizeNativeState(windows: ["settings"])
+            XCTAssertEqual(events.count, index + 1, "already-focused plus native callback/poll is unchanged")
+            XCTAssertEqual(registry.revision, revision)
         }
         XCTAssertTrue(window.firstResponder === second.buttons[1])
         first.dismantle()

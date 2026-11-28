@@ -51,8 +51,48 @@ final class FocusObservationTests: XCTestCase, @unchecked Sendable {
         }
     }
 
-    // Characterizes a43 without the new initializer argument: interaction policy
-    // alone never arbitrates the two independent local focus witnesses.
+    func testSynchronousFocusDeduplicatesPassivePoll() async throws {
+        try await MainActor.run {
+            let fixture = Fixture()
+            fixture.searchFocused = false
+            try fixture.mount(on: fixture.registry)
+            try fixture.observe()
+            fixture.registry.onChange = { fixture.events.append(($0, $1)) }
+            let mount = try fixture.registry.prepareFocus(focus("settings", "settings.search"))
+            try fixture.registry.setFocus(mount, authorized: { true })
+            XCTAssertEqual(fixture.focusEvents.count, 1)
+            let revision = fixture.registry.revision
+            try fixture.observe()
+            XCTAssertEqual(fixture.focusEvents.count, 1, "one actual focus transition")
+            XCTAssertEqual(fixture.registry.revision, revision)
+            try fixture.registry.setFocus(mount, authorized: { true })
+            XCTAssertEqual(fixture.focusEvents.count, 1, "already-focused command is no change")
+            XCTAssertEqual(fixture.registry.revision, revision)
+        }
+    }
+
+    func testFocusCompletionCursorSurvivesUnchangedNativeFocusNotification() async throws {
+        try await MainActor.run {
+            var focused = false
+            let registry = ControlRegistry(revision: 0) { _ in "general" }
+            let none = Host.obj(["kind": .text("none")])
+            let mount = try registry.mount(id: "a", window: "settings", route: "general", role: "button",
+                label: "A", verbs: ["press"], value: { none },
+                focus: { focused = true; return true }, focused: { focused }, invoke: { _ in })
+            _ = try registry.mount(id: "b", window: "settings", route: "general", role: "button",
+                label: "B", verbs: ["press"], value: { none }, invoke: { _ in })
+            try registry.synchronizeNativeState(windows: ["settings"])
+            try registry.setFocus(mount, authorized: { true })
+            let page = try registry.page(window: "settings", limit: 1)
+            guard case .text(let after)? = page["next"], case .unsigned(let revision)? = page["revision"] else {
+                return XCTFail("expected a real pagination cursor")
+            }
+            try registry.synchronizeNativeState(windows: ["settings"])
+            XCTAssertEqual(registry.revision, revision)
+            XCTAssertNoThrow(try registry.page(window: "settings", after: after, revision: revision, limit: 1))
+        }
+    }
+
     func testDefaultEligibilityRetainsOriginalDualWitnessConflict() async throws {
         try await MainActor.run {
             let fixture = Fixture()

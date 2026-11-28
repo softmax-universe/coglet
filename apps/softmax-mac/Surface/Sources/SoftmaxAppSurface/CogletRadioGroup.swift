@@ -298,22 +298,13 @@ public struct CogletRadioGroup: NSViewRepresentable {
             publishFocus(index.map { identity.choices[$0].id })
         }
         private func publishFocus(_ next: String?) {
-            guard next != observedFocus, let registry, let identity else { return }
+            guard next != observedFocus, let registry else { return }
             do {
-                // A group's resignation is not a global focus clear. Another
-                // registered native control may already own firstResponder.
-                if next == nil, case .map = try registry.focusedControl() {
-                    observedFocus = nil
-                    return
-                }
-                // Do not call synchronizeNativeState with a partial window
-                // inventory: that would falsely close the host's other windows.
-                try registry.nativeStateChanged()
-                let payload = CBORValue.map([.init("revision", .unsigned(registry.revision)),
-                    .init("window", .text(identity.window)), .init("control", next.map(CBORValue.text) ?? .null)])
-                try CBORCodec.validate("app-focus-changed", payload)
+                // Native callbacks and passive polls share the global witness
+                // and deduplication memory. No partial window inventory and no
+                // independent event/revision publisher on the view.
+                try registry.synchronizeNativeFocus()
                 observedFocus = next
-                registry.onChange?("softmax.app.focus_changed", payload)
             } catch { report(error) }
         }
         fileprivate func moveSelection(from button: NSButton, offset: Int) {

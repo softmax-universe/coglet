@@ -45,10 +45,18 @@ const S01: &str = "surface::surface-message";
 const S02: &str = "surface02::s02-surface-message";
 /// The foundation subset of the pinned catalog: the ONLY operations this peer expects, grants or
 /// sends. Everything else in the catalog is deferred (and kept pinned for grammar validation).
-const FOUNDATION_EVENTS: [&str; 3] = ["softmax.app.focus_changed", "softmax.app.view_changed", "softmax.app.window_changed"];
+const FOUNDATION_EVENTS: [&str; 3] = [
+    "softmax.app.focus_changed",
+    "softmax.app.view_changed",
+    "softmax.app.window_changed",
+];
 const FOUNDATION_READS: [&str; 2] = ["softmax.app.controls", "softmax.app.state"];
-const FOUNDATION_ACTIONS: [&str; 4] =
-    ["softmax.app.close_window", "softmax.app.navigate", "softmax.app.open_window", "softmax.app.set_focus"];
+const FOUNDATION_ACTIONS: [&str; 4] = [
+    "softmax.app.close_window",
+    "softmax.app.navigate",
+    "softmax.app.open_window",
+    "softmax.app.set_focus",
+];
 const MAX_LINE: usize = 64 * 1024;
 /// Test-peer lifetime cap on retained commands (acts are kept for exact replay, completed reads
 /// are kept as evidence; nothing is ever evicted). 256 covers the native wire test's inventory
@@ -95,7 +103,9 @@ fn to_json(v: &Value) -> Result<Json, String> {
         Value::Map(m) => {
             let mut o = serde_json::Map::new();
             for (k, x) in m {
-                let Value::Text(k) = k else { return Err("non-text map key".into()) };
+                let Value::Text(k) = k else {
+                    return Err("non-text map key".into());
+                };
                 if o.insert(k.clone(), to_json(x)?).is_some() {
                     return Err("duplicate map key".into());
                 }
@@ -113,10 +123,14 @@ fn get<'a>(j: &'a Json, k: &str) -> Result<&'a Json, String> {
     j.get(k).ok_or_else(|| format!("missing `{k}`"))
 }
 fn text<'a>(j: &'a Json, k: &str) -> Result<&'a str, String> {
-    get(j, k)?.as_str().ok_or_else(|| format!("`{k}` is not text"))
+    get(j, k)?
+        .as_str()
+        .ok_or_else(|| format!("`{k}` is not text"))
 }
 fn uint(j: &Json, k: &str) -> Result<u64, String> {
-    get(j, k)?.as_u64().ok_or_else(|| format!("`{k}` is not a u64"))
+    get(j, k)?
+        .as_u64()
+        .ok_or_else(|| format!("`{k}` is not a u64"))
 }
 fn is_id(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -167,7 +181,11 @@ impl Catalog {
             .iter()
             .map(|(k, v)| Ok((k.clone(), v.as_str().ok_or("schema rule")?.to_owned())))
             .collect::<Result<_, String>>()?;
-        let c = Catalog { ops, rules: serde_json::to_string(&j["rules"]).map_err(|e| e.to_string())?, schemas };
+        let c = Catalog {
+            ops,
+            rules: serde_json::to_string(&j["rules"]).map_err(|e| e.to_string())?,
+            schemas,
+        };
         for o in c.ops.values() {
             for uri in std::iter::once(&o.input).chain(o.output.iter()) {
                 if !c.schemas.contains_key(uri) {
@@ -193,30 +211,50 @@ impl Catalog {
         };
         let mut v: Vec<String> = sel
             .iter()
-            .filter(|n| self.ops.get(**n).is_some_and(|o| o.entry == ENTRY && o.direction == direction))
+            .filter(|n| {
+                self.ops
+                    .get(**n)
+                    .is_some_and(|o| o.entry == ENTRY && o.direction == direction)
+            })
             .map(|n| n.to_string())
             .collect();
         v.sort();
         v
     }
     fn is_foundation(&self, name: &str) -> bool {
-        ["event", "read", "action"].iter().any(|d| self.ordinary(d).iter().any(|n| n == name))
+        ["event", "read", "action"]
+            .iter()
+            .any(|d| self.ordinary(d).iter().any(|n| n == name))
     }
     fn schema_uri(&self, op: &str) -> &str {
         let o = &self.ops[op];
-        if o.direction == "read" { o.output.as_deref().unwrap_or(&o.input) } else { &o.input }
+        if o.direction == "read" {
+            o.output.as_deref().unwrap_or(&o.input)
+        } else {
+            &o.input
+        }
     }
     fn expected_caps_entry(&self) -> Json {
-        let all: Vec<String> = ["event", "read", "action"].iter().flat_map(|d| self.ordinary(d)).collect();
-        let exclusive: BTreeSet<&String> = all.iter().flat_map(|n| &self.ops[n].resources).collect();
-        let schemas: serde_json::Map<String, Json> =
-            all.iter().map(|n| (n.clone(), json!(self.schema_uri(n)))).collect();
+        let all: Vec<String> = ["event", "read", "action"]
+            .iter()
+            .flat_map(|d| self.ordinary(d))
+            .collect();
+        let exclusive: BTreeSet<&String> =
+            all.iter().flat_map(|n| &self.ops[n].resources).collect();
+        let schemas: serde_json::Map<String, Json> = all
+            .iter()
+            .map(|n| (n.clone(), json!(self.schema_uri(n))))
+            .collect();
         json!({"name": ENTRY, "events": self.ordinary("event"), "reads": self.ordinary("read"),
                "actions": self.ordinary("action"), "exclusive": exclusive, "schemas": schemas})
     }
     fn resolve(&self, name: &str) -> Result<String, String> {
         // Full catalog names only: the command log must be exact.
-        if self.ops.contains_key(name) { Ok(name.to_owned()) } else { Err(format!("unknown operation `{name}`")) }
+        if self.ops.contains_key(name) {
+            Ok(name.to_owned())
+        } else {
+            Err(format!("unknown operation `{name}`"))
+        }
     }
 }
 
@@ -246,12 +284,24 @@ impl<'de> serde::de::Visitor<'de> for NoDupVisitor {
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("any JSON value")
     }
-    fn visit_bool<E>(self, _: bool) -> Result<NoDup, E> { Ok(NoDup) }
-    fn visit_i64<E>(self, _: i64) -> Result<NoDup, E> { Ok(NoDup) }
-    fn visit_u64<E>(self, _: u64) -> Result<NoDup, E> { Ok(NoDup) }
-    fn visit_f64<E>(self, _: f64) -> Result<NoDup, E> { Ok(NoDup) }
-    fn visit_str<E>(self, _: &str) -> Result<NoDup, E> { Ok(NoDup) }
-    fn visit_unit<E>(self) -> Result<NoDup, E> { Ok(NoDup) }
+    fn visit_bool<E>(self, _: bool) -> Result<NoDup, E> {
+        Ok(NoDup)
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<NoDup, E> {
+        Ok(NoDup)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<NoDup, E> {
+        Ok(NoDup)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<NoDup, E> {
+        Ok(NoDup)
+    }
+    fn visit_str<E>(self, _: &str) -> Result<NoDup, E> {
+        Ok(NoDup)
+    }
+    fn visit_unit<E>(self) -> Result<NoDup, E> {
+        Ok(NoDup)
+    }
     fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<NoDup, A::Error> {
         while a.next_element::<NoDup>()?.is_some() {}
         Ok(NoDup)
@@ -273,7 +323,9 @@ fn parse_cmd(line: &[u8]) -> Result<Cmd, String> {
         return Err("command line over 64 KiB".into());
     }
     let mut de = serde_json::Deserializer::from_slice(line);
-    serde::Deserialize::deserialize(&mut de).map(|_: NoDup| ()).map_err(|e| format!("bad command JSON: {e}"))?;
+    serde::Deserialize::deserialize(&mut de)
+        .map(|_: NoDup| ())
+        .map_err(|e| format!("bad command JSON: {e}"))?;
     de.end().map_err(|e| format!("bad command JSON: {e}"))?;
     let j: Json = serde_json::from_slice(line).map_err(|e| format!("bad command JSON: {e}"))?;
     let obj = j.as_object().ok_or("command must be an object")?;
@@ -310,23 +362,39 @@ fn parse_cmd(line: &[u8]) -> Result<Cmd, String> {
     if !args.is_object() {
         return Err("args must be an object".into());
     }
-    Ok(if kind == "act" { Cmd::Act { op, args, id } } else { Cmd::Read { op, args, id } })
+    Ok(if kind == "act" {
+        Cmd::Act { op, args, id }
+    } else {
+        Cmd::Read { op, args, id }
+    })
 }
 
 /// Reads commands (one JSON line each) until `close`, EOF or error; never blocks the socket loop.
 fn read_commands(mut input: impl BufRead, tx: SyncSender<Result<Cmd, String>>) {
     loop {
         let mut line = Vec::new();
-        let n = (&mut input).take(MAX_LINE as u64 + 2).read_until(b'\n', &mut line);
+        let n = (&mut input)
+            .take(MAX_LINE as u64 + 2)
+            .read_until(b'\n', &mut line);
         let res = match n {
             Err(e) => Err(format!("stdin: {e}")),
             Ok(0) => Err("stdin EOF without close".into()),
-            Ok(_) if line.last() != Some(&b'\n') => {
-                Err(if line.len() > MAX_LINE { "command line over 64 KiB" } else { "stdin EOF inside command" }.into())
+            Ok(_) if line.last() != Some(&b'\n') => Err(if line.len() > MAX_LINE {
+                "command line over 64 KiB"
+            } else {
+                "stdin EOF inside command"
             }
+            .into()),
             Ok(_) => parse_cmd(&line[..line.len() - 1]),
         };
-        let stop = !matches!(res, Ok(Cmd::Act { .. } | Cmd::Read { .. } | Cmd::Retry { .. } | Cmd::WrongEpoch { .. } | Cmd::WrongSchema { .. }));
+        let stop = !matches!(
+            res,
+            Ok(Cmd::Act { .. }
+                | Cmd::Read { .. }
+                | Cmd::Retry { .. }
+                | Cmd::WrongEpoch { .. }
+                | Cmd::WrongSchema { .. })
+        );
         if tx.send(res).is_err() || stop {
             return;
         }
@@ -363,7 +431,8 @@ impl Retained {
         if self.is_read {
             return self.finals >= 1;
         }
-        self.accepts >= sends && (self.accepted == Some(false) || self.finals >= self.required_finals)
+        self.accepts >= sends
+            && (self.accepted == Some(false) || self.finals >= self.required_finals)
     }
 }
 struct Incoming {
@@ -424,7 +493,11 @@ impl Peer {
 
     /// Validate one incoming frame; returns the line to print and frames to send.
     fn on_frame(&mut self, raw: &[u8]) -> Result<Incoming, String> {
-        let rule = if self.phase == Phase::AwaitHello { S01 } else { S02 };
+        let rule = if self.phase == Phase::AwaitHello {
+            S01
+        } else {
+            S02
+        };
         let msg = to_json(&coglet_types::decode(rule, raw)?)?;
         let (ty, b) = (text(&msg, "type")?.to_owned(), get(&msg, "body")?.clone());
         let (mut out, mut fatal) = (Vec::new(), None);
@@ -449,11 +522,17 @@ impl Peer {
             (Phase::Ready, "read_reply") => self.read_reply(&b)?,
             (p, t) => return Err(format!("{t} is invalid in phase {p:?}")),
         }
-        Ok(Incoming { json: msg, out, fatal })
+        Ok(Incoming {
+            json: msg,
+            out,
+            fatal,
+        })
     }
 
     fn hello(&mut self, b: &Json) -> Result<Vec<u8>, String> {
-        let offered = get(get(b, "offer")?, "versions")?.as_array().ok_or("versions")?;
+        let offered = get(get(b, "offer")?, "versions")?
+            .as_array()
+            .ok_or("versions")?;
         if !offered.iter().any(|v| v == "0.2") {
             return Err("surface did not offer 0.2".into());
         }
@@ -472,24 +551,36 @@ impl Peer {
     fn caps(&mut self, b: &Json) -> Result<(), String> {
         self.advance_clock(uint(b, "clock")?)?;
         if get(b, "entries")? != &json!([self.cat.expected_caps_entry()]) {
-            return Err(format!("capabilities differ from the foundation operations: {}", get(b, "entries")?));
+            return Err(format!(
+                "capabilities differ from the foundation operations: {}",
+                get(b, "entries")?
+            ));
         }
         Ok(())
     }
 
     fn grants(&mut self, b: &Json) -> Result<(), String> {
         let entries = get(b, "entries")?.as_array().ok_or("entries")?;
-        let [g] = entries.as_slice() else { return Err("grants must hold exactly one entry".into()) };
+        let [g] = entries.as_slice() else {
+            return Err("grants must hold exactly one entry".into());
+        };
         if text(g, "coglet")? != owner() {
             return Err("grant owner mismatch".into());
         }
         if get(g, "resources")? != &json!([RESOURCE]) {
             return Err("grant resources must be exactly [softmax.app_control]".into());
         }
-        let ops: Vec<&str> =
-            get(g, "operations")?.as_array().ok_or("operations")?.iter().map(|o| o.as_str().ok_or("op")).collect::<Result<_, _>>()?;
+        let ops: Vec<&str> = get(g, "operations")?
+            .as_array()
+            .ok_or("operations")?
+            .iter()
+            .map(|o| o.as_str().ok_or("op"))
+            .collect::<Result<_, _>>()?;
         let set: BTreeSet<String> = ops.iter().map(|s| s.to_string()).collect();
-        let ordinary: BTreeSet<String> = ["event", "read", "action"].iter().flat_map(|d| self.cat.ordinary(d)).collect();
+        let ordinary: BTreeSet<String> = ["event", "read", "action"]
+            .iter()
+            .flat_map(|d| self.cat.ordinary(d))
+            .collect();
         if set.len() != ops.len() || set != ordinary {
             return Err("grant operations are not exactly the foundation operations".into());
         }
@@ -520,7 +611,9 @@ impl Peer {
             return self.outcome(p, text(b, "correlation_id")?);
         }
         match self.cat.ops.get(kind) {
-            Some(o) if o.direction == "event" && o.entry == ENTRY && self.cat.is_foundation(kind) => {
+            Some(o)
+                if o.direction == "event" && o.entry == ENTRY && self.cat.is_foundation(kind) =>
+            {
                 self.cat.check(&o.input, p)?;
                 if let Some(rev) = p.get("revision").and_then(Json::as_u64) {
                     if rev < self.last_revision {
@@ -540,7 +633,11 @@ impl Peer {
         if text(p, "correlation_id")? != id || event_corr != id {
             return Err("outcome correlation differs from the action".into());
         }
-        let r = self.retained.get_mut(id).filter(|r| !r.is_read).ok_or("outcome for an unknown action")?;
+        let r = self
+            .retained
+            .get_mut(id)
+            .filter(|r| !r.is_read)
+            .ok_or("outcome for an unknown action")?;
         let status = text(p, "status")?;
         if r.accepted != Some(true) {
             return Err("outcome without a prior accept{accepted:true}".into());
@@ -552,7 +649,10 @@ impl Peer {
             if r.negative {
                 return Err("negative authority control unexpectedly succeeded".into());
             }
-            let uri = self.cat.ops[&r.op].output.as_deref().ok_or("no output schema")?;
+            let uri = self.cat.ops[&r.op]
+                .output
+                .as_deref()
+                .ok_or("no output schema")?;
             self.cat.check(uri, get(p, "result")?)?;
         }
         r.finals += 1;
@@ -562,12 +662,18 @@ impl Peer {
 
     fn accept(&mut self, b: &Json) -> Result<(), String> {
         let id = text(b, "id")?;
-        let r = self.retained.get_mut(id).filter(|r| !r.is_read).ok_or("accept for an unknown action")?;
+        let r = self
+            .retained
+            .get_mut(id)
+            .filter(|r| !r.is_read)
+            .ok_or("accept for an unknown action")?;
         let next = r.accepts + 1;
         if text(b, "correlation_id")? != id || next > r.retries + 1 {
             return Err("accept correlation or count mismatch".into());
         }
-        let accepted = get(b, "accepted")?.as_bool().ok_or("`accepted` is not a bool")?;
+        let accepted = get(b, "accepted")?
+            .as_bool()
+            .ok_or("`accepted` is not a bool")?;
         if r.negative && accepted {
             return Err("negative authority control unexpectedly accepted".into());
         }
@@ -583,12 +689,19 @@ impl Peer {
 
     fn read_reply(&mut self, b: &Json) -> Result<(), String> {
         let id = text(b, "correlation_id")?;
-        let r = self.retained.get_mut(id).filter(|r| r.is_read).ok_or("read_reply for an unknown read")?;
+        let r = self
+            .retained
+            .get_mut(id)
+            .filter(|r| r.is_read)
+            .ok_or("read_reply for an unknown read")?;
         if r.finals > 0 {
             return Err("duplicate read_reply".into());
         }
         if get(b, "ok")? == &json!(true) {
-            let uri = self.cat.ops[&r.op].output.as_deref().ok_or("no output schema")?;
+            let uri = self.cat.ops[&r.op]
+                .output
+                .as_deref()
+                .ok_or("no output schema")?;
             self.cat.check(uri, get(b, "value")?)?;
         }
         r.finals = 1;
@@ -604,19 +717,33 @@ impl Peer {
         let wrong_schema = matches!(&cmd, Cmd::WrongSchema { .. });
         let (op, args, id, is_read) = match cmd {
             Cmd::Retry { id } => {
-                let r = self.retained.get_mut(&id).filter(|r| !r.is_read).ok_or("retry of an unknown act")?;
+                let r = self
+                    .retained
+                    .get_mut(&id)
+                    .filter(|r| !r.is_read)
+                    .ok_or("retry of an unknown act")?;
                 r.retries += 1;
-                if r.first_final.is_some() { r.required_finals += 1; }
+                if r.first_final.is_some() {
+                    r.required_finals += 1;
+                }
                 r.sent_at = Instant::now();
                 return Ok(r.raw.clone());
             }
             Cmd::Close => return Err("close is handled by the loop".into()),
             Cmd::Act { op, args, id } => (op, args, id, false),
             Cmd::Read { op, args, id } => (op, args, id, true),
-            Cmd::WrongEpoch { id } => ("softmax.app.set_focus".to_owned(),
-                json!({"window":"settings", "control":"settings.shortcuts.open"}), id, false),
-            Cmd::WrongSchema { id } => ("softmax.app.set_focus".to_owned(),
-                json!({"window":"settings", "control":"settings.search", "unexpected":true}), id, false),
+            Cmd::WrongEpoch { id } => (
+                "softmax.app.set_focus".to_owned(),
+                json!({"window":"settings", "control":"settings.shortcuts.open"}),
+                id,
+                false,
+            ),
+            Cmd::WrongSchema { id } => (
+                "softmax.app.set_focus".to_owned(),
+                json!({"window":"settings", "control":"settings.search", "unexpected":true}),
+                id,
+                false,
+            ),
         };
         if self.retained.len() >= MAX_RETAINED {
             return Err("retained command limit reached".into());
@@ -633,10 +760,14 @@ impl Peer {
         // Deferred operations (invoke, set_setting, control_changed) are refused locally; only the
         // explicit ungranted invoke_sensitive negative control may bypass the grant check.
         if op != SENSITIVE && !self.cat.is_foundation(&op) {
-            return Err(format!("{op} is deferred (not a foundation operation); refusing locally"));
+            return Err(format!(
+                "{op} is deferred (not a foundation operation); refusing locally"
+            ));
         }
         if op != SENSITIVE && (!self.granted.contains(&op) || self.clock >= self.expires) {
-            return Err(format!("{op} is not granted (or the grant expired); refusing locally"));
+            return Err(format!(
+                "{op} is not granted (or the grant expired); refusing locally"
+            ));
         }
         // Exactly one closed negative case may carry invalid operation args;
         // callers cannot supply its operation, payload or epoch. Normal act/read
@@ -644,8 +775,15 @@ impl Peer {
         if !wrong_schema {
             self.cat.check(&self.cat.ops[&op].input, &args)?;
         }
-        let deadline = self.clock.checked_add(DEADLINE_AHEAD_US).ok_or("deadline overflows u64")?;
-        let epoch = if wrong_epoch { self.epoch.checked_add(1).ok_or("epoch overflows u64")? } else { self.epoch };
+        let deadline = self
+            .clock
+            .checked_add(DEADLINE_AHEAD_US)
+            .ok_or("deadline overflows u64")?;
+        let epoch = if wrong_epoch {
+            self.epoch.checked_add(1).ok_or("epoch overflows u64")?
+        } else {
+            self.epoch
+        };
         let body = if is_read {
             json!({"coglet": owner(), "capability": op, "args": args, "grant_epoch": self.epoch,
                    "deadline": deadline, "correlation_id": id})
@@ -653,19 +791,45 @@ impl Peer {
             json!({"grant_epoch": epoch, "action": {"id": id, "coglet": owner(), "capability": op,
                    "args": args, "deadline": deadline, "correlation_id": id}})
         };
-        let raw = encode_msg(S02, &json!({"type": if is_read { "read" } else { "act" }, "body": body}))?;
-        self.retained.insert(id, Retained { op, is_read, negative, raw: raw.clone(), retries: 0, accepts: 0, finals: 0, required_finals: 1, sent_at: Instant::now(), accepted: None, accept_body: None, first_final: None });
+        let raw = encode_msg(
+            S02,
+            &json!({"type": if is_read { "read" } else { "act" }, "body": body}),
+        )?;
+        self.retained.insert(
+            id,
+            Retained {
+                op,
+                is_read,
+                negative,
+                raw: raw.clone(),
+                retries: 0,
+                accepts: 0,
+                finals: 0,
+                required_finals: 1,
+                sent_at: Instant::now(),
+                accepted: None,
+                accept_body: None,
+                first_final: None,
+            },
+        );
         Ok(raw)
     }
 
     fn unanswered(&self) -> Vec<&str> {
-        self.retained.iter().filter(|(_, r)| !r.answered()).map(|(id, _)| id.as_str()).collect()
+        self.retained
+            .iter()
+            .filter(|(_, r)| !r.answered())
+            .map(|(id, _)| id.as_str())
+            .collect()
     }
     /// Fails if any command has had no answer for longer than the pending window.
     fn check_pending(&self, now: Instant) -> Result<(), String> {
         for (id, r) in &self.retained {
             if !r.answered() && now.saturating_duration_since(r.sent_at) > self.pending_window {
-                return Err(format!("no answer to command {id} within {:?}", self.pending_window));
+                return Err(format!(
+                    "no answer to command {id} within {:?}",
+                    self.pending_window
+                ));
             }
         }
         Ok(())
@@ -676,11 +840,17 @@ impl Peer {
         if self.phase == Phase::AwaitHello {
             return Err("health before hello".into());
         }
-        let c = self.hello_clock.checked_add(elapsed_us).ok_or("health clock overflows u64")?;
+        let c = self
+            .hello_clock
+            .checked_add(elapsed_us)
+            .ok_or("health clock overflows u64")?;
         self.health_clock = self.health_clock.max(c);
         self.health_n += 1;
         let corr = format!("ffff{:028x}", self.health_n);
-        encode_msg(S02, &json!({"type": "health", "body": {"state": "ready", "clock": self.health_clock, "pending": 0, "correlation_id": corr}}))
+        encode_msg(
+            S02,
+            &json!({"type": "health", "body": {"state": "ready", "clock": self.health_clock, "pending": 0, "correlation_id": corr}}),
+        )
     }
 }
 
@@ -715,13 +885,18 @@ fn run(
     let (done_tx, done_rx) = sync_channel::<Result<(), String>>(1);
     std::thread::spawn(move || {
         let mut out = out;
-        let res = rx.iter().try_for_each(|l| out.write_all(l.as_bytes()).and_then(|()| out.flush())).map_err(|e| format!("stdout: {e}"));
+        let res = rx
+            .iter()
+            .try_for_each(|l| out.write_all(l.as_bytes()).and_then(|()| out.flush()))
+            .map_err(|e| format!("stdout: {e}"));
         let _ = done_tx.send(res);
     });
     let result = run_loop(s, cmds, &tx, pending);
     drop(tx);
     match result {
-        Ok(()) => done_rx.recv_timeout(STDOUT_DRAIN).map_err(|_| "stdout consumer stalled at close".to_owned())?,
+        Ok(()) => done_rx
+            .recv_timeout(STDOUT_DRAIN)
+            .map_err(|_| "stdout consumer stalled at close".to_owned())?,
         Err(m) => {
             let _ = done_rx.recv_timeout(Duration::from_millis(300));
             Err(m)
@@ -730,12 +905,18 @@ fn run(
 }
 
 /// Single-owner nonblocking loop: partial writes stay queued, health runs regardless of stdin.
-fn run_loop(mut s: UnixStream, cmds: Receiver<Result<Cmd, String>>, out: &SyncSender<String>, pending: Duration) -> Result<(), String> {
+fn run_loop(
+    mut s: UnixStream,
+    cmds: Receiver<Result<Cmd, String>>,
+    out: &SyncSender<String>,
+    pending: Duration,
+) -> Result<(), String> {
     let e = |e: io::Error| e.to_string();
     s.set_nonblocking(true).map_err(e)?;
     let mut peer = Peer::new(Catalog::load()?, pending);
     let (mut dec, mut q, mut off) = (FrameDecoder::default(), VecDeque::<Vec<u8>>::new(), 0usize);
-    let (mut hello_at, mut last_health, mut last_rx) = (None::<Instant>, Instant::now(), Instant::now());
+    let (mut hello_at, mut last_health, mut last_rx) =
+        (None::<Instant>, Instant::now(), Instant::now());
     let (mut stalled, mut closing) = (None::<Instant>, false);
     loop {
         let mut busy = false;
@@ -749,7 +930,10 @@ fn run_loop(mut s: UnixStream, cmds: Receiver<Result<Cmd, String>>, out: &SyncSe
                 busy = true;
                 for f in dec.push(&buf[..n]).map_err(e)? {
                     let inc = peer.on_frame(&f)?;
-                    emit(out, serde_json::to_string(&inc.json).map_err(|x| x.to_string())? + "\n")?;
+                    emit(
+                        out,
+                        serde_json::to_string(&inc.json).map_err(|x| x.to_string())? + "\n",
+                    )?;
                     if let Some(m) = inc.fatal {
                         return Err(m);
                     }
@@ -760,7 +944,11 @@ fn run_loop(mut s: UnixStream, cmds: Receiver<Result<Cmd, String>>, out: &SyncSe
                     last_rx = Instant::now();
                 }
             }
-            Err(x) if matches!(x.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
+            Err(x)
+                if matches!(
+                    x.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
             Err(x) => return Err(x.to_string()),
         }
         if last_rx.elapsed() > SILENCE {
@@ -860,7 +1048,10 @@ mod tests {
         ("view_changed", "app-view-changed"),
         ("window_changed", "app-window-changed"),
     ];
-    const READS: [(&str, &str); 2] = [("controls", "app-controls-result"), ("state", "app-state-result")];
+    const READS: [(&str, &str); 2] = [
+        ("controls", "app-controls-result"),
+        ("state", "app-state-result"),
+    ];
     const ACTIONS: [(&str, &str); 4] = [
         ("close_window", "app-window-args"),
         ("navigate", "app-location"),
@@ -884,8 +1075,17 @@ mod tests {
         encode_msg(S01, &json!({"type": "hello", "body": b})).unwrap()
     }
     fn caps_json() -> Json {
-        let schemas: serde_json::Map<String, Json> = EVENTS.iter().chain(&READS).chain(&ACTIONS)
-            .map(|(n, leaf)| (full(n), json!(format!("https://softmax.com/schemas/app/v1/{leaf}")))).collect();
+        let schemas: serde_json::Map<String, Json> = EVENTS
+            .iter()
+            .chain(&READS)
+            .chain(&ACTIONS)
+            .map(|(n, leaf)| {
+                (
+                    full(n),
+                    json!(format!("https://softmax.com/schemas/app/v1/{leaf}")),
+                )
+            })
+            .collect();
         json!({"name": "softmax.app", "events": names(&EVENTS), "reads": names(&READS), "actions": names(&ACTIONS),
                "exclusive": ["softmax.app_control"], "schemas": schemas})
     }
@@ -893,20 +1093,32 @@ mod tests {
         caps_frame_at(HELLO_CLOCK, entry)
     }
     fn caps_frame_at(clock: u64, entry: Json) -> Vec<u8> {
-        s02(json!({"type": "capabilities", "body": {"revision": 1, "clock": clock, "entries": [entry], "correlation_id": "c".repeat(32)}}))
+        s02(
+            json!({"type": "capabilities", "body": {"revision": 1, "clock": clock, "entries": [entry], "correlation_id": "c".repeat(32)}}),
+        )
     }
     fn grant_json() -> Json {
-        let ops: Vec<String> = [&EVENTS[..], &READS[..], &ACTIONS[..]].concat().iter().map(|(n, _)| full(n)).collect();
+        let ops: Vec<String> = [&EVENTS[..], &READS[..], &ACTIONS[..]]
+            .concat()
+            .iter()
+            .map(|(n, _)| full(n))
+            .collect();
         json!({"coglet": OWNER, "operations": ops, "resources": ["softmax.app_control"], "expires": HELLO_CLOCK + 600_000_000})
     }
     fn grants_frame(entries: Json) -> Vec<u8> {
-        s02(json!({"type": "grants", "body": {"epoch": EPOCH, "entries": entries, "correlation_id": "d".repeat(32)}}))
+        s02(
+            json!({"type": "grants", "body": {"epoch": EPOCH, "entries": entries, "correlation_id": "d".repeat(32)}}),
+        )
     }
     fn peer_at(hello_clock: u64) -> Peer {
         let mut p = Peer::new(Catalog::load().unwrap(), WINDOW);
-        let out = p.on_frame(&hello_frame(hello_clock, json!(["0.2", "0.1"]))).unwrap().out;
+        let out = p
+            .on_frame(&hello_frame(hello_clock, json!(["0.2", "0.1"])))
+            .unwrap()
+            .out;
         assert_eq!(out.len(), 1);
-        p.on_frame(&caps_frame_at(hello_clock, caps_json())).unwrap();
+        p.on_frame(&caps_frame_at(hello_clock, caps_json()))
+            .unwrap();
         p
     }
     fn ready_peer() -> Peer {
@@ -916,7 +1128,11 @@ mod tests {
         p
     }
     fn act(op: &str, args: Json, id: &str) -> Cmd {
-        Cmd::Act { op: op.into(), args, id: id.into() }
+        Cmd::Act {
+            op: op.into(),
+            args,
+            id: id.into(),
+        }
     }
     fn nav() -> Json {
         json!({"window": "settings", "route": "general"})
@@ -925,26 +1141,41 @@ mod tests {
         to_json(&coglet_types::decode(S02, raw).unwrap()).unwrap()
     }
     fn outcome_event(seq: u64, id: &str, status: &str) -> Vec<u8> {
-        let p = if status == "succeeded" { json!({"id": id, "correlation_id": id, "status": status, "result": {}}) }
-        else { json!({"id": id, "correlation_id": id, "status": status, "error": {"code": "permission_denied", "message": "no", "retryable": false}}) };
-        s02(json!({"type": "event", "body": {"source": surface_id(), "kind": "action.outcome", "seq": seq, "logical_time": 1, "payload": p, "correlation_id": id}}))
+        let p = if status == "succeeded" {
+            json!({"id": id, "correlation_id": id, "status": status, "result": {}})
+        } else {
+            json!({"id": id, "correlation_id": id, "status": status, "error": {"code": "permission_denied", "message": "no", "retryable": false}})
+        };
+        s02(
+            json!({"type": "event", "body": {"source": surface_id(), "kind": "action.outcome", "seq": seq, "logical_time": 1, "payload": p, "correlation_id": id}}),
+        )
     }
     fn accept_frame(id: &str, accepted: bool) -> Vec<u8> {
         let mut b = json!({"id": id, "correlation_id": id, "accepted": accepted});
-        if !accepted { b["error"] = json!({"code": "permission_denied", "message": "no", "retryable": false}); }
+        if !accepted {
+            b["error"] = json!({"code": "permission_denied", "message": "no", "retryable": false});
+        }
         s02(json!({"type": "accept", "body": b}))
     }
     fn view_event(seq: u64, payload: Json) -> Vec<u8> {
         view_event_at(seq, 1, &surface_id(), payload)
     }
     fn view_event_at(seq: u64, logical: u64, source: &str, payload: Json) -> Vec<u8> {
-        s02(json!({"type": "event", "body": {"source": source, "kind": "softmax.app.view_changed", "seq": seq, "logical_time": logical, "payload": payload, "correlation_id": "e".repeat(32)}}))
+        s02(
+            json!({"type": "event", "body": {"source": source, "kind": "softmax.app.view_changed", "seq": seq, "logical_time": logical, "payload": payload, "correlation_id": "e".repeat(32)}}),
+        )
     }
 
     #[test]
     fn sha256_vector_and_catalog_pin() {
-        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        assert_eq!(sha256_hex(&[b'a'; 1000]), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_hex(&[b'a'; 1000]),
+            "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+        );
         assert_eq!(sha256_hex(CATALOG), PIN);
         assert!(Catalog::load().is_ok());
     }
@@ -953,40 +1184,80 @@ mod tests {
     fn handshake_replies_0_2_with_hello_correlation_and_withholds_commands_until_grants() {
         let mut p = Peer::new(Catalog::load().unwrap(), WINDOW);
         assert!(p.command(act(&full("navigate"), nav(), ID1)).is_err());
-        let inc = p.on_frame(&hello_frame(HELLO_CLOCK, json!(["0.2", "0.1"]))).unwrap();
+        let inc = p
+            .on_frame(&hello_frame(HELLO_CLOCK, json!(["0.2", "0.1"])))
+            .unwrap();
         let reply = to_json(&coglet_types::decode(S01, &inc.out[0]).unwrap()).unwrap();
-        assert_eq!(reply, json!({"type": "hello_reply", "body": {"selection": {"version": "0.2"}, "correlation_id": "0123456789abcdef0123456789abcdef"}}));
-        assert!(p.command(act(&full("navigate"), nav(), ID1)).is_err(), "no commands before caps/grants");
+        assert_eq!(
+            reply,
+            json!({"type": "hello_reply", "body": {"selection": {"version": "0.2"}, "correlation_id": "0123456789abcdef0123456789abcdef"}})
+        );
+        assert!(
+            p.command(act(&full("navigate"), nav(), ID1)).is_err(),
+            "no commands before caps/grants"
+        );
         p.on_frame(&caps_frame(caps_json())).unwrap();
         assert!(p.command(act(&full("navigate"), nav(), ID1)).is_err());
         p.on_frame(&grants_frame(json!([grant_json()]))).unwrap();
         assert!(p.command(act(&full("navigate"), nav(), ID1)).is_ok());
-        assert!(Peer::new(Catalog::load().unwrap(), WINDOW).on_frame(&hello_frame(1, json!(["0.1"]))).is_err(), "0.2 must be offered");
-        assert!(Peer::new(Catalog::load().unwrap(), WINDOW).on_frame(&caps_frame(caps_json())).is_err(), "hello first");
+        assert!(
+            Peer::new(Catalog::load().unwrap(), WINDOW)
+                .on_frame(&hello_frame(1, json!(["0.1"])))
+                .is_err(),
+            "0.2 must be offered"
+        );
+        assert!(
+            Peer::new(Catalog::load().unwrap(), WINDOW)
+                .on_frame(&caps_frame(caps_json()))
+                .is_err(),
+            "hello first"
+        );
     }
 
     #[test]
     fn caps_and_grants_mismatches_are_refused() {
         let mutations: Vec<Box<dyn Fn(&mut Json)>> = vec![
-            Box::new(|c| { c["actions"].as_array_mut().unwrap().pop(); }),
+            Box::new(|c| {
+                c["actions"].as_array_mut().unwrap().pop();
+            }),
             Box::new(|c| c["actions"].as_array_mut().unwrap().push(json!(SENSITIVE))),
-            Box::new(|c| c["actions"].as_array_mut().unwrap().push(json!("softmax.app.invoke"))),
-            Box::new(|c| c["actions"].as_array_mut().unwrap().push(json!("softmax.app.set_setting"))),
-            Box::new(|c| c["events"].as_array_mut().unwrap().push(json!("softmax.app.control_changed"))),
+            Box::new(|c| {
+                c["actions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("softmax.app.invoke"))
+            }),
+            Box::new(|c| {
+                c["actions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("softmax.app.set_setting"))
+            }),
+            Box::new(|c| {
+                c["events"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("softmax.app.control_changed"))
+            }),
             Box::new(|c| c["exclusive"] = json!(["softmax.app_control", "audio.mic"])),
             Box::new(|c| c["exclusive"] = json!([])),
-            Box::new(|c| c["schemas"]["softmax.app.navigate"] = json!("https://softmax.com/schemas/app/v1/app-empty")),
+            Box::new(|c| {
+                c["schemas"]["softmax.app.navigate"] =
+                    json!("https://softmax.com/schemas/app/v1/app-empty")
+            }),
             Box::new(|c| c["name"] = json!("softmax.app_sensitive")),
         ];
         for m in mutations {
             let mut c = caps_json();
             m(&mut c);
             let mut p = Peer::new(Catalog::load().unwrap(), WINDOW);
-            p.on_frame(&hello_frame(HELLO_CLOCK, json!(["0.2"]))).unwrap();
+            p.on_frame(&hello_frame(HELLO_CLOCK, json!(["0.2"])))
+                .unwrap();
             assert!(p.on_frame(&caps_frame(c)).is_err());
         }
         let mut p = Peer::new(Catalog::load().unwrap(), WINDOW);
-        p.on_frame(&hello_frame(HELLO_CLOCK, json!(["0.2"]))).unwrap();
+        p.on_frame(&hello_frame(HELLO_CLOCK, json!(["0.2"])))
+            .unwrap();
         assert!(p.on_frame(&caps_frame(json!({"name": "x.y", "events": [], "reads": [], "actions": [], "exclusive": [], "schemas": {}}))).is_err());
         let g = grant_json();
         let with = |k: &str, v: Json| {
@@ -1014,50 +1285,82 @@ mod tests {
         ];
         for entries in bad {
             let mut p = peer_at(HELLO_CLOCK);
-            assert!(p.on_frame(&grants_frame(entries.clone())).is_err(), "{entries}");
+            assert!(
+                p.on_frame(&grants_frame(entries.clone())).is_err(),
+                "{entries}"
+            );
         }
     }
 
     #[test]
     fn wrong_epoch_negative_uses_foundation_set_focus_and_requires_refusal() {
-        let command = || parse_cmd(format!(r#"{{"kind":"wrong_epoch","id":"{ID1}"}}"#).as_bytes()).unwrap();
+        let command =
+            || parse_cmd(format!(r#"{{"kind":"wrong_epoch","id":"{ID1}"}}"#).as_bytes()).unwrap();
         let mut p = ready_peer();
         let raw = p.command(command()).unwrap();
         let sent = decode_s02(&raw);
         assert_eq!(sent["body"]["grant_epoch"], json!(EPOCH + 1));
-        assert_eq!(sent["body"]["action"]["capability"], "softmax.app.set_focus");
-        assert_eq!(sent["body"]["action"]["args"], json!({"window":"settings", "control":"settings.shortcuts.open"}));
+        assert_eq!(
+            sent["body"]["action"]["capability"],
+            "softmax.app.set_focus"
+        );
+        assert_eq!(
+            sent["body"]["action"]["args"],
+            json!({"window":"settings", "control":"settings.shortcuts.open"})
+        );
         p.on_frame(&accept_frame(ID1, false)).unwrap();
         assert!(p.unanswered().is_empty());
         assert_eq!(p.command(Cmd::Retry { id: ID1.into() }).unwrap(), raw);
         let mut bad = ready_peer();
         bad.command(command()).unwrap();
-        assert!(bad.on_frame(&accept_frame(ID1, true)).is_err(), "wrong epoch accepted by surface must fail the proof");
-        assert!(parse_cmd(format!(r#"{{"kind":"wrong_epoch","id":"{ID1}","epoch":999}}"#).as_bytes()).is_err());
+        assert!(
+            bad.on_frame(&accept_frame(ID1, true)).is_err(),
+            "wrong epoch accepted by surface must fail the proof"
+        );
+        assert!(
+            parse_cmd(format!(r#"{{"kind":"wrong_epoch","id":"{ID1}","epoch":999}}"#).as_bytes())
+                .is_err()
+        );
     }
 
     #[test]
     fn wrong_schema_negative_is_fixed_granted_operation_and_requires_refusal() {
-        let command = || parse_cmd(format!(r#"{{"kind":"wrong_schema","id":"{ID1}"}}"#).as_bytes()).unwrap();
+        let command =
+            || parse_cmd(format!(r#"{{"kind":"wrong_schema","id":"{ID1}"}}"#).as_bytes()).unwrap();
         let mut p = ready_peer();
         let sent = decode_s02(&p.command(command()).unwrap());
         assert_eq!(sent["body"]["grant_epoch"], json!(EPOCH));
-        assert_eq!(sent["body"]["action"]["capability"], "softmax.app.set_focus");
+        assert_eq!(
+            sent["body"]["action"]["capability"],
+            "softmax.app.set_focus"
+        );
         let invalid = json!({"window":"settings", "control":"settings.search", "unexpected":true});
         assert_eq!(sent["body"]["action"]["args"], invalid);
-        assert!(p.cat.check(&p.cat.ops["softmax.app.set_focus"].input, &invalid).is_err());
+        assert!(
+            p.cat
+                .check(&p.cat.ops["softmax.app.set_focus"].input, &invalid)
+                .is_err()
+        );
         p.on_frame(&accept_frame(ID1, false)).unwrap();
         assert!(p.unanswered().is_empty());
         let mut bad = ready_peer();
         bad.command(command()).unwrap();
-        assert!(bad.on_frame(&accept_frame(ID1, true)).is_err(), "schema negative accepted by surface must fail proof");
+        assert!(
+            bad.on_frame(&accept_frame(ID1, true)).is_err(),
+            "schema negative accepted by surface must fail proof"
+        );
         for key in ["args", "operation", "epoch"] {
             let mut value = json!({"kind":"wrong_schema", "id":ID1});
             value[key] = json!("caller-controlled");
             assert!(parse_cmd(serde_json::to_string(&value).unwrap().as_bytes()).is_err());
         }
         let mut normal = ready_peer();
-        assert!(normal.command(act("softmax.app.set_focus", invalid, ID1)).is_err(), "normal act cannot bypass validation");
+        assert!(
+            normal
+                .command(act("softmax.app.set_focus", invalid, ID1))
+                .is_err(),
+            "normal act cannot bypass validation"
+        );
     }
 
     #[test]
@@ -1069,74 +1372,158 @@ mod tests {
         assert_eq!(decode_s02(&raw), expected);
         // Latest surface clock (health) moves the next deadline.
         p.on_frame(&s02(json!({"type": "health", "body": {"state": "ready", "clock": HELLO_CLOCK + 900, "pending": 0, "correlation_id": "f".repeat(32)}}))).unwrap();
-        let r = p.command(Cmd::Read { op: "softmax.app.controls".into(), args: json!({"window": "main", "after": null, "limit": 5, "revision": null}), id: ID2.into() }).unwrap();
-        assert_eq!(decode_s02(&r), json!({"type": "read", "body": {"coglet": OWNER, "capability": "softmax.app.controls",
+        let r = p
+            .command(Cmd::Read {
+                op: "softmax.app.controls".into(),
+                args: json!({"window": "main", "after": null, "limit": 5, "revision": null}),
+                id: ID2.into(),
+            })
+            .unwrap();
+        assert_eq!(
+            decode_s02(&r),
+            json!({"type": "read", "body": {"coglet": OWNER, "capability": "softmax.app.controls",
             "args": {"window": "main", "after": null, "limit": 5, "revision": null}, "grant_epoch": EPOCH,
-            "deadline": HELLO_CLOCK + 900 + 5_000_000, "correlation_id": ID2}}));
+            "deadline": HELLO_CLOCK + 900 + 5_000_000, "correlation_id": ID2}})
+        );
         assert!(p.on_frame(&s02(json!({"type": "health", "body": {"state": "ready", "clock": HELLO_CLOCK, "pending": 0, "correlation_id": "f".repeat(32)}}))).is_err(), "clock must not decrease");
     }
 
     #[test]
     fn retry_resends_exact_bytes_and_conflicting_ids_are_refused() {
         let mut p = ready_peer();
-        let first = p.command(act(&full("set_focus"), json!({"window": "settings", "control": "a"}), ID1)).unwrap();
+        let first = p
+            .command(act(
+                &full("set_focus"),
+                json!({"window": "settings", "control": "a"}),
+                ID1,
+            ))
+            .unwrap();
         p.on_frame(&s02(json!({"type": "health", "body": {"state": "ready", "clock": HELLO_CLOCK + 2_000_000, "pending": 0, "correlation_id": "f".repeat(32)}}))).unwrap();
-        assert_eq!(p.command(Cmd::Retry { id: ID1.into() }).unwrap(), first, "exact stored bytes, not rebuilt with a new deadline");
+        assert_eq!(
+            p.command(Cmd::Retry { id: ID1.into() }).unwrap(),
+            first,
+            "exact stored bytes, not rebuilt with a new deadline"
+        );
         assert_eq!(p.command(Cmd::Retry { id: ID1.into() }).unwrap(), first);
-        assert!(p.command(act(&full("set_focus"), json!({"window": "settings", "control": "b"}), ID1)).is_err(), "same id, other bytes");
-        assert!(p.command(act(&full("set_focus"), json!({"window": "settings", "control": "a"}), ID1)).is_err(), "same id never replaces");
+        assert!(
+            p.command(act(
+                &full("set_focus"),
+                json!({"window": "settings", "control": "b"}),
+                ID1
+            ))
+            .is_err(),
+            "same id, other bytes"
+        );
+        assert!(
+            p.command(act(
+                &full("set_focus"),
+                json!({"window": "settings", "control": "a"}),
+                ID1
+            ))
+            .is_err(),
+            "same id never replaces"
+        );
         assert_eq!(p.command(Cmd::Retry { id: ID1.into() }).unwrap(), first);
         assert!(p.command(Cmd::Retry { id: ID2.into() }).is_err());
-        p.command(Cmd::Read { op: full("state"), args: json!({}), id: ID2.into() }).unwrap();
-        assert!(p.command(Cmd::Retry { id: ID2.into() }).is_err(), "reads are not retried");
+        p.command(Cmd::Read {
+            op: full("state"),
+            args: json!({}),
+            id: ID2.into(),
+        })
+        .unwrap();
+        assert!(
+            p.command(Cmd::Retry { id: ID2.into() }).is_err(),
+            "reads are not retried"
+        );
     }
 
     #[test]
     fn wrong_schema_sibling_float_ungranted_and_direction_are_refused() {
         let mut p = ready_peer();
         let bad = [
-            ("softmax.app.set_focus", json!({"window": "main", "control": "x", "extra": 1})),
+            (
+                "softmax.app.set_focus",
+                json!({"window": "main", "control": "x", "extra": 1}),
+            ),
             ("softmax.app.open_window", json!({"window": "nonexistent"})),
             // Deferred operations are in the pinned catalog but refused locally, even with valid args.
-            ("softmax.app.set_setting", json!({"key": "floating_orb", "value": true})),
-            ("softmax.app.invoke", json!({"window": "settings", "control": "settings.shortcuts.open", "verb": "press"})),
+            (
+                "softmax.app.set_setting",
+                json!({"key": "floating_orb", "value": true}),
+            ),
+            (
+                "softmax.app.invoke",
+                json!({"window": "settings", "control": "settings.shortcuts.open", "verb": "press"}),
+            ),
             ("softmax.app.control_changed", json!({})),
-            ("softmax.app.navigate", json!({"window": "settings", "route": "main"})),
+            (
+                "softmax.app.navigate",
+                json!({"window": "settings", "route": "main"}),
+            ),
             ("softmax.app.navigate", json!({"window": "main"})),
-            ("softmax.app.set_focus", json!({"window": "main", "control": 5})),
+            (
+                "softmax.app.set_focus",
+                json!({"window": "main", "control": 5}),
+            ),
             ("softmax.app.state", json!({})),
             ("softmax.app.view_changed", json!({})),
             ("softmax.app.nonexistent", json!({})),
         ];
         for (i, (op, args)) in bad.iter().enumerate() {
-            assert!(p.command(act(op, args.clone(), &format!("{i:032x}"))).is_err(), "{op} {args}");
+            assert!(
+                p.command(act(op, args.clone(), &format!("{i:032x}")))
+                    .is_err(),
+                "{op} {args}"
+            );
         }
-        assert!(p.command(Cmd::Read { op: full("navigate"), args: nav(), id: ID2.into() }).is_err());
+        assert!(
+            p.command(Cmd::Read {
+                op: full("navigate"),
+                args: nav(),
+                id: ID2.into()
+            })
+            .is_err()
+        );
         let float = br#"{"kind":"act","operation":"softmax.app.set_focus","args":{"window":"main","control":1.5},"id":"11111111111111111111111111111111"}"#;
-        let Cmd::Act { op, args, id } = parse_cmd(float).unwrap() else { panic!() };
-        assert!(p.command(Cmd::Act { op, args, id }).is_err(), "float refused by the integer profile");
+        let Cmd::Act { op, args, id } = parse_cmd(float).unwrap() else {
+            panic!()
+        };
+        assert!(
+            p.command(Cmd::Act { op, args, id }).is_err(),
+            "float refused by the integer profile"
+        );
         assert!(p.retained.is_empty(), "refused commands retain nothing");
         // Expired grant (surface clock reaches `expires`) refuses even granted operations.
         let mut q = ready_peer();
         let hc = HELLO_CLOCK + 600_000_000;
         q.on_frame(&s02(json!({"type": "health", "body": {"state": "ready", "clock": hc, "pending": 0, "correlation_id": "f".repeat(32)}}))).unwrap();
-        assert!(q.command(act(&full("close_window"), json!({"window": "about"}), ID1)).is_err());
+        assert!(
+            q.command(act(&full("close_window"), json!({"window": "about"}), ID1))
+                .is_err()
+        );
     }
 
     #[test]
     fn sensitive_negative_control_is_sent_ungranted_and_never_counted_authorized() {
         let mut p = ready_peer();
         let args = json!({"verb": "press", "window": "settings", "control": "x"});
-        let raw = p.command(act(&full("invoke_sensitive"), args.clone(), ID1)).unwrap();
+        let raw = p
+            .command(act(&full("invoke_sensitive"), args.clone(), ID1))
+            .unwrap();
         assert_eq!(decode_s02(&raw)["body"]["action"]["capability"], SENSITIVE);
         assert!(!p.granted.contains(SENSITIVE));
         p.on_frame(&accept_frame(ID1, false)).unwrap();
-        assert!(p.on_frame(&outcome_event(1, ID1, "failed")).is_err(), "a rejected act gets no outcome");
+        assert!(
+            p.on_frame(&outcome_event(1, ID1, "failed")).is_err(),
+            "a rejected act gets no outcome"
+        );
         let mut q = ready_peer();
-        q.command(act(&full("invoke_sensitive"), args.clone(), ID1)).unwrap();
+        q.command(act(&full("invoke_sensitive"), args.clone(), ID1))
+            .unwrap();
         assert!(q.on_frame(&accept_frame(ID1, true)).is_err());
         let mut r = ready_peer();
-        r.command(act(&full("invoke_sensitive"), args, ID1)).unwrap();
+        r.command(act(&full("invoke_sensitive"), args, ID1))
+            .unwrap();
         assert!(r.on_frame(&outcome_event(1, ID1, "succeeded")).is_err());
     }
 
@@ -1144,36 +1531,87 @@ mod tests {
     fn incoming_events_outcomes_and_replies_are_validated_against_retained_commands() {
         let mut p = ready_peer();
         p.command(act(&full("navigate"), nav(), ID1)).unwrap();
-        p.on_frame(&view_event(1, json!({"revision": 2, "window": "settings", "route": "general"}))).unwrap();
-        assert!(p.on_frame(&view_event(1, json!({"revision": 2, "window": "settings", "route": "general"}))).is_err(), "seq must increase");
-        assert!(p.on_frame(&view_event(2, json!({"revision": 2, "window": "settings", "route": "main"}))).is_err());
-        assert!(p.on_frame(&view_event(3, json!({"revision": 2, "window": "settings", "route": "general", "x": 1}))).is_err());
+        p.on_frame(&view_event(
+            1,
+            json!({"revision": 2, "window": "settings", "route": "general"}),
+        ))
+        .unwrap();
+        assert!(
+            p.on_frame(&view_event(
+                1,
+                json!({"revision": 2, "window": "settings", "route": "general"})
+            ))
+            .is_err(),
+            "seq must increase"
+        );
+        assert!(
+            p.on_frame(&view_event(
+                2,
+                json!({"revision": 2, "window": "settings", "route": "main"})
+            ))
+            .is_err()
+        );
+        assert!(
+            p.on_frame(&view_event(
+                3,
+                json!({"revision": 2, "window": "settings", "route": "general", "x": 1})
+            ))
+            .is_err()
+        );
         // Outcome and accept: unknown id, wrong correlation, and over-repeat are refused.
         assert!(p.on_frame(&accept_frame(ID2, true)).is_err());
         p.on_frame(&accept_frame(ID1, true)).unwrap();
-        assert!(p.on_frame(&accept_frame(ID1, true)).is_err(), "no retry sent: a second accept is unexpected");
+        assert!(
+            p.on_frame(&accept_frame(ID1, true)).is_err(),
+            "no retry sent: a second accept is unexpected"
+        );
         p.on_frame(&outcome_event(4, ID1, "succeeded")).unwrap();
         assert!(p.on_frame(&outcome_event(5, ID1, "succeeded")).is_err());
         p.command(Cmd::Retry { id: ID1.into() }).unwrap();
         p.on_frame(&accept_frame(ID1, true)).unwrap();
         p.on_frame(&outcome_event(6, ID1, "succeeded")).unwrap();
-        assert!(p.on_frame(&outcome_event(7, ID1, "failed")).is_err(), "outcome status may not change");
-        let wrong = s02(json!({"type": "event", "body": {"source": surface_id(), "kind": "action.outcome", "seq": 8, "logical_time": 1,
-            "payload": {"id": ID1, "correlation_id": ID1, "status": "succeeded", "result": {"x": 1}}, "correlation_id": ID1}}));
+        assert!(
+            p.on_frame(&outcome_event(7, ID1, "failed")).is_err(),
+            "outcome status may not change"
+        );
+        let wrong = s02(
+            json!({"type": "event", "body": {"source": surface_id(), "kind": "action.outcome", "seq": 8, "logical_time": 1,
+            "payload": {"id": ID1, "correlation_id": ID1, "status": "succeeded", "result": {"x": 1}}, "correlation_id": ID1}}),
+        );
         let mut q = ready_peer();
         q.command(act(&full("navigate"), nav(), ID1)).unwrap();
         q.on_frame(&accept_frame(ID1, true)).unwrap();
-        assert!(q.on_frame(&wrong).is_err(), "result validated against app-empty");
+        assert!(
+            q.on_frame(&wrong).is_err(),
+            "result validated against app-empty"
+        );
         // read_reply: retained operation selects the output schema.
         let rd = |ok: Json| s02(json!({"type": "read_reply", "body": ok}));
         let mut r = ready_peer();
-        r.command(Cmd::Read { op: full("controls"), args: json!({"window": "main", "after": null, "limit": 1, "revision": null}), id: ID2.into() }).unwrap();
-        assert!(r.on_frame(&rd(json!({"correlation_id": ID1, "ok": true, "value": {}, "snapshot": 1}))).is_err());
-        assert!(r.on_frame(&rd(json!({"correlation_id": ID2, "ok": true, "value": {"windows": []}, "snapshot": 1}))).is_err());
+        r.command(Cmd::Read {
+            op: full("controls"),
+            args: json!({"window": "main", "after": null, "limit": 1, "revision": null}),
+            id: ID2.into(),
+        })
+        .unwrap();
+        assert!(
+            r.on_frame(&rd(
+                json!({"correlation_id": ID1, "ok": true, "value": {}, "snapshot": 1})
+            ))
+            .is_err()
+        );
+        assert!(
+            r.on_frame(&rd(
+                json!({"correlation_id": ID2, "ok": true, "value": {"windows": []}, "snapshot": 1})
+            ))
+            .is_err()
+        );
         r.on_frame(&rd(json!({"correlation_id": ID2, "ok": true, "value": {"revision": 1, "window": "main", "controls": [], "next": null}, "snapshot": 1}))).unwrap();
         assert!(r.on_frame(&rd(json!({"correlation_id": ID2, "ok": true, "value": {"revision": 1, "window": "main", "controls": [], "next": null}, "snapshot": 1}))).is_err());
         // Surface `error` is surfaced as fatal after being printed.
-        let err = s02(json!({"type": "error", "body": {"error": {"code": "conflict", "message": "m", "retryable": false}, "correlation_id": "9".repeat(32)}}));
+        let err = s02(
+            json!({"type": "error", "body": {"error": {"code": "conflict", "message": "m", "retryable": false}, "correlation_id": "9".repeat(32)}}),
+        );
         assert!(ready_peer().on_frame(&err).unwrap().fatal.is_some());
     }
 
@@ -1181,22 +1619,46 @@ mod tests {
     fn retained_limit_duplicate_ids_and_clock_overflow_are_checked() {
         let mut p = ready_peer();
         for i in 0..MAX_RETAINED {
-            p.command(act(&full("navigate"), nav(), &format!("{i:032x}"))).unwrap();
+            p.command(act(&full("navigate"), nav(), &format!("{i:032x}")))
+                .unwrap();
         }
-        assert!(p.command(act(&full("navigate"), nav(), &format!("{:032x}", 9999))).is_err(), "257th command refused");
-        assert!(p.command(act(&full("navigate"), nav(), &format!("{:032x}", 3))).is_err(), "duplicate id");
+        assert!(
+            p.command(act(&full("navigate"), nav(), &format!("{:032x}", 9999)))
+                .is_err(),
+            "257th command refused"
+        );
+        assert!(
+            p.command(act(&full("navigate"), nav(), &format!("{:032x}", 3)))
+                .is_err(),
+            "duplicate id"
+        );
         let mut o = peer_at(u64::MAX - 1);
         let mut g = grant_json();
         g["expires"] = json!(u64::MAX);
         o.on_frame(&grants_frame(json!([g]))).unwrap();
-        assert!(o.command(act(&full("navigate"), nav(), ID1)).is_err(), "deadline addition overflows");
+        assert!(
+            o.command(act(&full("navigate"), nav(), ID1)).is_err(),
+            "deadline addition overflows"
+        );
         assert!(o.health(5).is_err(), "health clock overflows");
         assert!(o.health(1).is_ok());
         let mut h = ready_peer();
-        let a = decode_s02(&h.health(10).unwrap())["body"]["clock"].as_u64().unwrap();
-        let b = decode_s02(&h.health(5).unwrap())["body"]["clock"].as_u64().unwrap();
-        assert_eq!((a, b), (HELLO_CLOCK + 10, HELLO_CLOCK + 10), "health never decreases");
-        assert!(Peer::new(Catalog::load().unwrap(), WINDOW).health(1).is_err());
+        let a = decode_s02(&h.health(10).unwrap())["body"]["clock"]
+            .as_u64()
+            .unwrap();
+        let b = decode_s02(&h.health(5).unwrap())["body"]["clock"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(
+            (a, b),
+            (HELLO_CLOCK + 10, HELLO_CLOCK + 10),
+            "health never decreases"
+        );
+        assert!(
+            Peer::new(Catalog::load().unwrap(), WINDOW)
+                .health(1)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1204,8 +1666,12 @@ mod tests {
         assert_eq!(MAX_RETAINED, 256);
         let rid = |i: usize| format!("{:032x}", 0x1000 + i);
         let args = || json!({"window": "main", "after": null, "limit": 1, "revision": null});
-        let rd = |id: &str| s02(json!({"type": "read_reply", "body": {"correlation_id": id, "ok": true,
-            "value": {"revision": 1, "window": "main", "controls": [], "next": null}, "snapshot": 1}}));
+        let rd = |id: &str| {
+            s02(
+                json!({"type": "read_reply", "body": {"correlation_id": id, "ok": true,
+            "value": {"revision": 1, "window": "main", "controls": [], "next": null}, "snapshot": 1}}),
+            )
+        };
         let mut p = ready_peer();
         // One act, completed (accept + outcome), then 255 unique completed reads: exactly 256.
         let first = p.command(act(&full("navigate"), nav(), ID1)).unwrap();
@@ -1213,61 +1679,112 @@ mod tests {
         p.on_frame(&outcome_event(1, ID1, "succeeded")).unwrap();
         for i in 0..MAX_RETAINED - 1 {
             let id = rid(i);
-            p.command(Cmd::Read { op: full("controls"), args: args(), id: id.clone() }).unwrap();
+            p.command(Cmd::Read {
+                op: full("controls"),
+                args: args(),
+                id: id.clone(),
+            })
+            .unwrap();
             p.on_frame(&rd(&id)).unwrap();
         }
-        assert_eq!(p.retained.len(), MAX_RETAINED, "all 256 unique commands retained");
+        assert_eq!(
+            p.retained.len(),
+            MAX_RETAINED,
+            "all 256 unique commands retained"
+        );
         assert!(p.unanswered().is_empty());
         let before: Vec<String> = p.retained.keys().cloned().collect();
         // The 257th unique read is refused; nothing is inserted or evicted.
-        let over = p.command(Cmd::Read { op: full("controls"), args: args(), id: rid(MAX_RETAINED) });
+        let over = p.command(Cmd::Read {
+            op: full("controls"),
+            args: args(),
+            id: rid(MAX_RETAINED),
+        });
         assert!(over.is_err_and(|e| e.contains("retained command limit reached")));
-        assert_eq!(p.retained.keys().cloned().collect::<Vec<_>>(), before, "no eviction, no insertion");
+        assert_eq!(
+            p.retained.keys().cloned().collect::<Vec<_>>(),
+            before,
+            "no eviction, no insertion"
+        );
         // A completed action retry at capacity is byte-identical, evicts nothing, and requires a replayed outcome.
         let again = p.command(Cmd::Retry { id: ID1.into() }).unwrap();
         assert_eq!(again, first, "retry bytes identical at capacity");
         assert_eq!(p.retained.keys().cloned().collect::<Vec<_>>(), before);
-        assert!(p.unanswered().contains(&ID1), "completed retry must replay terminal bytes");
+        assert!(
+            p.unanswered().contains(&ID1),
+            "completed retry must replay terminal bytes"
+        );
         p.on_frame(&accept_frame(ID1, true)).unwrap();
         p.on_frame(&outcome_event(2, ID1, "succeeded")).unwrap();
         assert!(p.unanswered().is_empty());
-        assert!(p.command(Cmd::Read { op: full("controls"), args: args(), id: rid(MAX_RETAINED + 1) }).is_err());
+        assert!(
+            p.command(Cmd::Read {
+                op: full("controls"),
+                args: args(),
+                id: rid(MAX_RETAINED + 1)
+            })
+            .is_err()
+        );
         assert_eq!(p.retained.len(), MAX_RETAINED);
     }
 
     #[test]
     fn command_parsing_is_strict_and_bounded() {
         assert_eq!(parse_cmd(br#"{"kind":"close"}"#).unwrap(), Cmd::Close);
-        assert_eq!(parse_cmd(format!(r#"{{"kind":"retry","id":"{ID1}"}}"#).as_bytes()).unwrap(), Cmd::Retry { id: ID1.into() });
+        assert_eq!(
+            parse_cmd(format!(r#"{{"kind":"retry","id":"{ID1}"}}"#).as_bytes()).unwrap(),
+            Cmd::Retry { id: ID1.into() }
+        );
         for bad in [
             r#"{"kind":"close","x":1}"#.to_string(),
             r#"{"kind":"retry"}"#.to_string(),
-            format!(r#"{{"kind":"act","operation":"navigate","args":{{}},"id":"{ID1}","deadline":1}}"#),
+            format!(
+                r#"{{"kind":"act","operation":"navigate","args":{{}},"id":"{ID1}","deadline":1}}"#
+            ),
             r#"{"kind":"act","operation":"navigate","args":{},"id":"short"}"#.to_string(),
             format!(r#"{{"kind":"act","operation":"navigate","args":[],"id":"{ID1}"}}"#),
             r#"{"kind":"wat"}"#.into(),
             "[1]".into(),
             "{".into(),
             format!(r#"{{"kind":"retry","id":"{}"}}"#, ID1.replace('1', "A")),
-            format!(r#"{{"kind":"act","operation":"navigate","args":{{"a":"{}"}},"id":"{ID1}"}}"#, "x".repeat(MAX_LINE)),
+            format!(
+                r#"{{"kind":"act","operation":"navigate","args":{{"a":"{}"}},"id":"{ID1}"}}"#,
+                "x".repeat(MAX_LINE)
+            ),
         ] {
-            assert!(parse_cmd(bad.as_bytes()).is_err(), "{}", &bad[..bad.len().min(80)]);
+            assert!(
+                parse_cmd(bad.as_bytes()).is_err(),
+                "{}",
+                &bad[..bad.len().min(80)]
+            );
         }
         let run_reader = |input: Vec<u8>| {
             let (tx, rx) = sync_channel(8);
             read_commands(io::Cursor::new(input), tx);
             rx.into_iter().collect::<Vec<_>>()
         };
-        assert_eq!(run_reader(b"{\"kind\":\"close\"}\n".to_vec()), vec![Ok(Cmd::Close)]);
+        assert_eq!(
+            run_reader(b"{\"kind\":\"close\"}\n".to_vec()),
+            vec![Ok(Cmd::Close)]
+        );
         assert!(run_reader(b"".to_vec())[0].is_err(), "EOF without close");
-        assert!(run_reader(b"{\"kind\":\"close\"}".to_vec())[0].is_err(), "EOF inside a command");
-        assert!(run_reader(vec![b'x'; MAX_LINE + 10])[0].as_ref().is_err_and(|e| e.contains("64 KiB")));
+        assert!(
+            run_reader(b"{\"kind\":\"close\"}".to_vec())[0].is_err(),
+            "EOF inside a command"
+        );
+        assert!(
+            run_reader(vec![b'x'; MAX_LINE + 10])[0]
+                .as_ref()
+                .is_err_and(|e| e.contains("64 KiB"))
+        );
     }
 
     struct Sink(SyncSender<Vec<u8>>);
     impl Write for Sink {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-            self.0.send(b.to_vec()).map_err(|_| io::ErrorKind::BrokenPipe)?;
+            self.0
+                .send(b.to_vec())
+                .map_err(|_| io::ErrorKind::BrokenPipe)?;
             Ok(b.len())
         }
         fn flush(&mut self) -> io::Result<()> {
@@ -1289,17 +1806,40 @@ mod tests {
     type Joined = std::thread::JoinHandle<Result<(), String>>;
     /// True external socket fixture: the surface side is driven only through the public
     /// SDK frame functions over a real Unix socket; `run` owns the peer side.
-    fn socket_pair_with(out: impl Write + Send + 'static, pending: Duration) -> (Joined, UnixStream, SyncSender<Result<Cmd, String>>, tempfile::TempDir) {
+    fn socket_pair_with(
+        out: impl Write + Send + 'static,
+        pending: Duration,
+    ) -> (
+        Joined,
+        UnixStream,
+        SyncSender<Result<Cmd, String>>,
+        tempfile::TempDir,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let listener = UnixListener::bind(dir.path().join("s")).unwrap();
         let client = UnixStream::connect(dir.path().join("s")).unwrap();
         let (server, _) = listener.accept().unwrap();
-        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        server.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        server
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let (ctx, crx) = sync_channel(8);
-        (std::thread::spawn(move || run(client, crx, out, pending)), server, ctx, dir)
+        (
+            std::thread::spawn(move || run(client, crx, out, pending)),
+            server,
+            ctx,
+            dir,
+        )
     }
-    fn socket_pair() -> (Joined, UnixStream, Receiver<Vec<u8>>, SyncSender<Result<Cmd, String>>, tempfile::TempDir) {
+    fn socket_pair() -> (
+        Joined,
+        UnixStream,
+        Receiver<Vec<u8>>,
+        SyncSender<Result<Cmd, String>>,
+        tempfile::TempDir,
+    ) {
         let (otx, orx) = sync_channel::<Vec<u8>>(64);
         let (h, srv, ctx, dir) = socket_pair_with(Sink(otx), WINDOW);
         (h, srv, orx, ctx, dir)
@@ -1330,8 +1870,14 @@ mod tests {
         assert!(peer.unanswered().is_empty());
         peer.command(Cmd::Retry { id: ID1.into() }).unwrap();
         peer.on_frame(&accept_frame(ID1, true)).unwrap();
-        assert!(!peer.unanswered().is_empty(), "post-completion retry must replay terminal bytes");
-        assert!(peer.check_pending(Instant::now() + WINDOW + Duration::from_secs(1)).is_err());
+        assert!(
+            !peer.unanswered().is_empty(),
+            "post-completion retry must replay terminal bytes"
+        );
+        assert!(
+            peer.check_pending(Instant::now() + WINDOW + Duration::from_secs(1))
+                .is_err()
+        );
         peer.on_frame(&outcome_event(2, ID1, "succeeded")).unwrap();
         assert!(peer.unanswered().is_empty());
     }
@@ -1343,7 +1889,9 @@ mod tests {
         ctx.send(Ok(act(&full("navigate"), nav(), ID1))).unwrap();
         let read_act = |srv: &mut UnixStream| loop {
             let raw = read_frame(srv).unwrap().unwrap();
-            if decode_s02(&raw)["type"] == "act" { break raw; }
+            if decode_s02(&raw)["type"] == "act" {
+                break raw;
+            }
         };
         let original = read_act(&mut srv);
         write_frame(&mut srv, &accept_frame(ID1, true)).unwrap();
@@ -1361,7 +1909,10 @@ mod tests {
         let (h, mut srv, orx, ctx, _d) = socket_pair();
         write_frame(&mut srv, &hello_frame(HELLO_CLOCK, json!(["0.2", "0.1"]))).unwrap();
         let reply = read_frame(&mut srv).unwrap().unwrap();
-        assert_eq!(to_json(&coglet_types::decode(S01, &reply).unwrap()).unwrap()["body"]["selection"], json!({"version": "0.2"}));
+        assert_eq!(
+            to_json(&coglet_types::decode(S01, &reply).unwrap()).unwrap()["body"]["selection"],
+            json!({"version": "0.2"})
+        );
         write_frame(&mut srv, &caps_frame(caps_json())).unwrap();
         write_frame(&mut srv, &grants_frame(json!([grant_json()]))).unwrap();
         ctx.send(Ok(act(&full("navigate"), nav(), ID1))).unwrap();
@@ -1370,28 +1921,67 @@ mod tests {
         while acts.is_empty() {
             let raw = next(&mut srv);
             let m = decode_s02(&raw);
-            if m["type"] == "act" { acts.push(raw) } else { assert_eq!(m["type"], "health"); healths.push(m) }
+            if m["type"] == "act" {
+                acts.push(raw)
+            } else {
+                assert_eq!(m["type"], "health");
+                healths.push(m)
+            }
         }
         write_frame(&mut srv, &accept_frame(ID1, true)).unwrap();
-        write_frame(&mut srv, &view_event(1, json!({"revision": 2, "window": "settings", "route": "general"}))).unwrap();
+        write_frame(
+            &mut srv,
+            &view_event(
+                1,
+                json!({"revision": 2, "window": "settings", "route": "general"}),
+            ),
+        )
+        .unwrap();
         write_frame(&mut srv, &outcome_event(2, ID1, "succeeded")).unwrap();
         ctx.send(Ok(Cmd::Retry { id: ID1.into() })).unwrap();
         while acts.len() < 2 || healths.len() < 2 {
             let raw = next(&mut srv);
             let m = decode_s02(&raw);
-            if m["type"] == "act" { acts.push(raw) } else { assert_eq!(m["type"], "health"); healths.push(m) }
+            if m["type"] == "act" {
+                acts.push(raw)
+            } else {
+                assert_eq!(m["type"], "health");
+                healths.push(m)
+            }
         }
         assert_eq!(acts[0], acts[1], "retry body is byte-identical on the wire");
         // A clean close needs the retry answered too: identical accept, identical outcome.
         write_frame(&mut srv, &accept_frame(ID1, true)).unwrap();
         write_frame(&mut srv, &outcome_event(3, ID1, "succeeded")).unwrap();
-        let clocks: Vec<u64> = healths.iter().map(|m| m["body"]["clock"].as_u64().unwrap()).collect();
-        assert!(clocks.windows(2).all(|w| w[0] <= w[1]) && clocks[0] >= HELLO_CLOCK, "{clocks:?}");
+        let clocks: Vec<u64> = healths
+            .iter()
+            .map(|m| m["body"]["clock"].as_u64().unwrap())
+            .collect();
+        assert!(
+            clocks.windows(2).all(|w| w[0] <= w[1]) && clocks[0] >= HELLO_CLOCK,
+            "{clocks:?}"
+        );
         ctx.send(Ok(Cmd::Close)).unwrap();
         assert_eq!(h.join().unwrap(), Ok(()));
-        let lines: Vec<Json> = orx.try_iter().filter(|l| l != b"\n").map(|l| serde_json::from_slice(&l).unwrap()).collect();
+        let lines: Vec<Json> = orx
+            .try_iter()
+            .filter(|l| l != b"\n")
+            .map(|l| serde_json::from_slice(&l).unwrap())
+            .collect();
         let kinds: Vec<&str> = lines.iter().map(|l| l["type"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["hello", "capabilities", "grants", "accept", "event", "event", "accept", "event"]);
+        assert_eq!(
+            kinds,
+            [
+                "hello",
+                "capabilities",
+                "grants",
+                "accept",
+                "event",
+                "event",
+                "accept",
+                "event"
+            ]
+        );
     }
 
     #[test]
@@ -1401,7 +1991,12 @@ mod tests {
         read_frame(&mut srv).unwrap().unwrap();
         srv.write_all(&[0, 0, 1, 0, 1, 2, 3]).unwrap();
         drop(srv);
-        assert!(h.join().unwrap().unwrap_err().contains("EOF inside control frame"));
+        assert!(
+            h.join()
+                .unwrap()
+                .unwrap_err()
+                .contains("EOF inside control frame")
+        );
         let (h, mut srv, _o, _c, _d) = socket_pair();
         write_frame(&mut srv, &hello_frame(HELLO_CLOCK, json!(["0.2"]))).unwrap();
         read_frame(&mut srv).unwrap().unwrap();
@@ -1418,22 +2013,33 @@ mod tests {
         // outcome before any accept
         let mut p = ready_peer();
         p.command(act(&navigate(), nav(), ID1)).unwrap();
-        assert!(p.on_frame(&outcome_event(1, ID1, "succeeded")).is_err(), "no accept yet");
+        assert!(
+            p.on_frame(&outcome_event(1, ID1, "succeeded")).is_err(),
+            "no accept yet"
+        );
         // reject then success / any outcome
         let mut p = ready_peer();
         p.command(act(&navigate(), nav(), ID1)).unwrap();
         p.on_frame(&accept_frame(ID1, false)).unwrap();
-        assert!(p.on_frame(&outcome_event(1, ID1, "succeeded")).is_err(), "reject then succeeded");
+        assert!(
+            p.on_frame(&outcome_event(1, ID1, "succeeded")).is_err(),
+            "reject then succeeded"
+        );
         // accept flip after a retry
         let mut p = ready_peer();
         p.command(act(&navigate(), nav(), ID1)).unwrap();
         p.on_frame(&accept_frame(ID1, true)).unwrap();
         p.command(Cmd::Retry { id: ID1.into() }).unwrap();
-        assert!(p.on_frame(&accept_frame(ID1, false)).is_err(), "accept flip");
+        assert!(
+            p.on_frame(&accept_frame(ID1, false)).is_err(),
+            "accept flip"
+        );
         // differing repeat outcome payload (same status, different error)
         let failed = |seq: u64, msg: &str| {
-            s02(json!({"type": "event", "body": {"source": surface_id(), "kind": "action.outcome", "seq": seq, "logical_time": 1, "correlation_id": ID1,
-                "payload": {"id": ID1, "correlation_id": ID1, "status": "failed", "error": {"code": "permission_denied", "message": msg, "retryable": false}}}}))
+            s02(
+                json!({"type": "event", "body": {"source": surface_id(), "kind": "action.outcome", "seq": seq, "logical_time": 1, "correlation_id": ID1,
+                "payload": {"id": ID1, "correlation_id": ID1, "status": "failed", "error": {"code": "permission_denied", "message": msg, "retryable": false}}}}),
+            )
         };
         let mut p = ready_peer();
         p.command(act(&navigate(), nav(), ID1)).unwrap();
@@ -1441,7 +2047,10 @@ mod tests {
         p.on_frame(&failed(1, "no")).unwrap();
         p.command(Cmd::Retry { id: ID1.into() }).unwrap();
         p.on_frame(&accept_frame(ID1, true)).unwrap();
-        assert!(p.on_frame(&failed(2, "other")).is_err(), "retry outcome must equal the first");
+        assert!(
+            p.on_frame(&failed(2, "other")).is_err(),
+            "retry outcome must equal the first"
+        );
         // identical repeat after retry is accepted and the command is then answered
         let mut p = ready_peer();
         p.command(act(&navigate(), nav(), ID1)).unwrap();
@@ -1458,17 +2067,33 @@ mod tests {
     fn pending_commands_fail_after_the_local_deadline() {
         let mut p = ready_peer();
         p.command(act(&full("navigate"), nav(), ID1)).unwrap();
-        p.command(Cmd::Read { op: full("controls"), args: json!({"window": "main", "after": null, "limit": 1, "revision": null}), id: ID2.into() }).unwrap();
+        p.command(Cmd::Read {
+            op: full("controls"),
+            args: json!({"window": "main", "after": null, "limit": 1, "revision": null}),
+            id: ID2.into(),
+        })
+        .unwrap();
         let now = Instant::now();
         assert!(p.check_pending(now).is_ok());
         assert!(p.check_pending(now + Duration::from_secs(5)).is_ok());
-        assert!(p.check_pending(now + Duration::from_secs(7)).unwrap_err().contains(ID1));
+        assert!(
+            p.check_pending(now + Duration::from_secs(7))
+                .unwrap_err()
+                .contains(ID1)
+        );
         // accepted but no outcome: still pending; a fresh window starts at the accept
         p.on_frame(&accept_frame(ID1, true)).unwrap();
-        assert!(p.check_pending(Instant::now() + Duration::from_secs(7)).is_err());
+        assert!(
+            p.check_pending(Instant::now() + Duration::from_secs(7))
+                .is_err()
+        );
         p.on_frame(&outcome_event(1, ID1, "succeeded")).unwrap();
         assert_eq!(p.unanswered(), [ID2], "the read still waits for read_reply");
-        assert!(p.check_pending(Instant::now() + Duration::from_secs(7)).unwrap_err().contains(ID2));
+        assert!(
+            p.check_pending(Instant::now() + Duration::from_secs(7))
+                .unwrap_err()
+                .contains(ID2)
+        );
         p.on_frame(&s02(json!({"type": "read_reply", "body": {"correlation_id": ID2, "ok": true, "value": {"revision": 1, "window": "main", "controls": [], "next": null}, "snapshot": 1}}))).unwrap();
         assert!(p.unanswered().is_empty());
         // a retry re-opens the wait for one more accept + outcome
@@ -1483,52 +2108,106 @@ mod tests {
     #[test]
     fn operation_names_are_full_catalog_names_only() {
         let mut p = ready_peer();
-        for op in ["navigate", "state", "softmax.app.nope", "softmax.app_control", ""] {
+        for op in [
+            "navigate",
+            "state",
+            "softmax.app.nope",
+            "softmax.app_control",
+            "",
+        ] {
             assert!(p.command(act(op, nav(), ID1)).is_err(), "{op}");
         }
-        assert!(p.command(act(SENSITIVE, json!({"verb": "press", "window": "settings", "control": "x"}), ID1)).is_ok());
+        assert!(
+            p.command(act(
+                SENSITIVE,
+                json!({"verb": "press", "window": "settings", "control": "x"}),
+                ID1
+            ))
+            .is_ok()
+        );
         assert!(p.command(act(&full("navigate"), nav(), ID2)).is_ok());
     }
 
     #[test]
     fn duplicate_json_keys_are_refused_at_every_depth() {
         let id = |k: &str| format!(r#""{k}":"{ID1}""#);
-        let ok = format!(r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"window":"settings"}},{}}}"#, id("id"));
+        let ok = format!(
+            r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"window":"settings"}},{}}}"#,
+            id("id")
+        );
         assert!(parse_cmd(ok.as_bytes()).is_ok());
         for bad in [
             format!(r#"{{"kind":"close","kind":"retry",{}}}"#, id("id")),
             format!(r#"{{"kind":"retry",{},{}}}"#, id("id"), id("id")),
             r#"{"kind":"close","kind":"close"}"#.to_string(),
-            format!(r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"window":"settings","window":"main"}},{}}}"#, id("id")),
-            format!(r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"a":[{{"b":1,"b":2}}]}},{}}}"#, id("id")),
-            format!(r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"a":{{"b":{{"c":1,"c":1}}}}}},{}}}"#, id("id")),
+            format!(
+                r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"window":"settings","window":"main"}},{}}}"#,
+                id("id")
+            ),
+            format!(
+                r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"a":[{{"b":1,"b":2}}]}},{}}}"#,
+                id("id")
+            ),
+            format!(
+                r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"a":{{"b":{{"c":1,"c":1}}}}}},{}}}"#,
+                id("id")
+            ),
         ] {
             let e = parse_cmd(bad.as_bytes()).unwrap_err();
             assert!(e.contains("duplicate key"), "{bad}: {e}");
         }
         // Arbitrary-precision numbers (private serde map) neither trip nor mask the check.
-        let big = format!(r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"n":123456789012345678901234567890,"m":1.5e3}},{}}}"#, id("id"));
+        let big = format!(
+            r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"n":123456789012345678901234567890,"m":1.5e3}},{}}}"#,
+            id("id")
+        );
         assert!(parse_cmd(big.as_bytes()).is_ok());
-        let big_dup = format!(r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"n":123456789012345678901234567890,"n":1}},{}}}"#, id("id"));
-        assert!(parse_cmd(big_dup.as_bytes()).unwrap_err().contains("duplicate key"));
-        assert!(parse_cmd(format!(r#"{{"kind":"close"}} {}"#, "{}").as_bytes()).is_err(), "trailing data");
+        let big_dup = format!(
+            r#"{{"kind":"act","operation":"softmax.app.navigate","args":{{"n":123456789012345678901234567890,"n":1}},{}}}"#,
+            id("id")
+        );
+        assert!(
+            parse_cmd(big_dup.as_bytes())
+                .unwrap_err()
+                .contains("duplicate key")
+        );
+        assert!(
+            parse_cmd(format!(r#"{{"kind":"close"}} {}"#, "{}").as_bytes()).is_err(),
+            "trailing data"
+        );
     }
 
     #[test]
     fn logical_time_and_revision_never_go_backwards_and_bad_sources_do_not_advance_state() {
         let pl = |rev: u64| json!({"revision": rev, "window": "settings", "route": "general"});
         let mut p = ready_peer();
-        p.on_frame(&view_event_at(1, 5, &surface_id(), pl(3))).unwrap();
-        p.on_frame(&view_event_at(2, 5, &surface_id(), pl(3))).unwrap();
-        assert!(p.on_frame(&view_event_at(3, 4, &surface_id(), pl(3))).is_err(), "logical_time 5 -> 4");
+        p.on_frame(&view_event_at(1, 5, &surface_id(), pl(3)))
+            .unwrap();
+        p.on_frame(&view_event_at(2, 5, &surface_id(), pl(3)))
+            .unwrap();
+        assert!(
+            p.on_frame(&view_event_at(3, 4, &surface_id(), pl(3)))
+                .is_err(),
+            "logical_time 5 -> 4"
+        );
         let mut p = ready_peer();
-        p.on_frame(&view_event_at(1, 5, &surface_id(), pl(3))).unwrap();
-        assert!(p.on_frame(&view_event_at(2, 6, &surface_id(), pl(2))).is_err(), "revision 3 -> 2");
+        p.on_frame(&view_event_at(1, 5, &surface_id(), pl(3)))
+            .unwrap();
+        assert!(
+            p.on_frame(&view_event_at(2, 6, &surface_id(), pl(2)))
+                .is_err(),
+            "revision 3 -> 2"
+        );
         let mut p = ready_peer();
-        p.on_frame(&view_event_at(1, 5, &surface_id(), pl(3))).unwrap();
+        p.on_frame(&view_event_at(1, 5, &surface_id(), pl(3)))
+            .unwrap();
         let other = format!("surface:{}", "c".repeat(64));
         assert!(p.on_frame(&view_event_at(9, 99, &other, pl(50))).is_err());
-        assert_eq!((p.last_seq, p.last_logical, p.last_revision), (Some(1), 5, 3), "wrong source advances nothing");
+        assert_eq!(
+            (p.last_seq, p.last_logical, p.last_revision),
+            (Some(1), 5, 3),
+            "wrong source advances nothing"
+        );
     }
 
     #[test]
@@ -1536,13 +2215,26 @@ mod tests {
         let (h, mut srv, _ctx, _d) = socket_pair_with(Blocked, WINDOW);
         handshake(&mut srv);
         for seq in 1..=(STDOUT_QUEUE as u64 + 100) {
-            let f = view_event_at(seq, seq, &surface_id(), json!({"revision": seq, "window": "settings", "route": "general"}));
+            let f = view_event_at(
+                seq,
+                seq,
+                &surface_id(),
+                json!({"revision": seq, "window": "settings", "route": "general"}),
+            );
             if write_frame(&mut srv, &f).is_err() {
                 break;
             }
         }
-        assert!(finished_within(&h, 3), "run must not hang on a blocked stdout");
-        assert!(h.join().unwrap().unwrap_err().contains("stdout consumer stalled"));
+        assert!(
+            finished_within(&h, 3),
+            "run must not hang on a blocked stdout"
+        );
+        assert!(
+            h.join()
+                .unwrap()
+                .unwrap_err()
+                .contains("stdout consumer stalled")
+        );
     }
 
     #[test]

@@ -367,9 +367,7 @@ public final class ControlRegistry {
         guard revision < UInt64.max else { throw ControlRegistryFailure.exhausted }
         guard authorized() else { throw ControlRegistryFailure.permissionDenied }
         guard try focus(), focused() else { throw ControlRegistryFailure.unavailable }
-        try changed()
-        onChange?("softmax.app.focus_changed", object(["revision": .unsigned(revision),
-            "window": .text(entry.window), "control": .text(mount.id)]))
+        try publishObservedFocus((window: entry.window, control: mount.id))
     }
 
     public func focusedControl() throws -> CBORValue {
@@ -471,6 +469,12 @@ public final class ControlRegistry {
             guard entries[mount.id]?.mount == mount else { continue }
             try controlChanged(mount)
         }
+        try synchronizeNativeFocus()
+    }
+
+    /// Observe the global real focus witness without a partial window inventory.
+    /// Native responder callbacks and polling share one transition memory.
+    public func synchronizeNativeFocus() throws {
         let focus = try focusedControl()
         let next: (window: String, control: String)?
         if case .map(let fields) = focus {
