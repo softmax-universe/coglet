@@ -42,12 +42,9 @@ Historical rows are not fresh execution. Logs: repo parent; no fullCI clearance.
 
 ## Retained failures and order
 
-947ed9e fixed reproduced strict producer schema refusal; earlier native anomalies
-remain UNKNOWN. Fresh02b package reached watchdog124; full qualification still OPEN.
-
-Sweep9d4b222b02b failures retained. Actual apple-check log confirms merged mock
-Cargo.toml duplicate sha2:34. Transform-publication log unavailable while overall
-run is active; prior compiler-detail gap remains. No blanket waiver/CI clearance.
+947ed9e fixed schema refusal; older native anomalies remain UNKNOWN.
+02b package watchdog124 is incomplete. Sweep68e156 d78 hosted failures retained;
+prior apple-check log confirms merged duplicate sha2. No CI clearance.
 
 A finite stopped-mock/common wire profile complete. B still next as above.
 C original queued wire→cogletdSIGKILL→sameIDterminalonce,changedWasm/tamper/mixed
