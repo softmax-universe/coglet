@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D2 historical custody NEXT**; evidence/adr0031-d1-transport.md.
-1243eac deletes old transport/fetchconfig;proto149/0/1ignored,libs166/199,
-consumers233/0/3ignored,common50EACH,Clippy bothPASS;scopedsa-0-7665db5c.
-4f89 C2 supportedrenewals/store2+wire1EACH PASS;unsupportedrotation OPEN.
-C1cancel3a5518+mixed3f38+528bchangedWasm+ff403terminal+B4c141553 retained.
-Dgrep166lines/36files NONEMPTY;E/oldUNKNOWN/AppleCI OPEN;no merge/deploy.
+Phase **D3 schema/pin/deps NEXT**; evidence/adr0031-d2-custody.md.
+8094c1d D2readonlyhistory5gate+1handler;proto154/0/1ignored;libs167/200
+SERIAL;consumers233/0/3ignored;common50EACH;ClippybothPASS;scopedsa-0-1dde9c2d.
+Paralleldefault166/1enrollreset UNKNOWN;isolatedPASS != stability.
+Dgrep157lines/33files NONEMPTY;unsupportedC2/oldUNKNOWN/AppleCI/E OPEN.
+No wholecardapproval/merge/deploy;C1/mixed/changedWasm/B4 proofs retained.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -28,7 +28,7 @@ Dgrep166lines/36files NONEMPTY;E/oldUNKNOWN/AppleCI OPEN;no merge/deploy.
 | Real native rollback/restart | 528b689 manage_tail_daemon2PASS/69.74s;changedWasm/signedgen6/SIGKILL/nosecondstart/newcodehash+compute+marker/originaljournal+receipts+cursor;scopedAPPROVE;adr0031-c-528b689.md | Mixedroot3f38auth4EACH+WALreopen PASS;not daemon/native execution;adr0031-c-mixed.md |
 | Artifact tamper/loss | 56c8ca7 native restart_revalidation_refuses_tampered_artifact1PASS/SIGKILL/originalWAL/freshchecksum/specificstartuprefusal/nosocket/unchangedrecords+WAL;normalresume1PASS;priorf920start2EACH | Mixedroots3f38auth/refusal/WAL PASS;changedWasm528b689 above |
 | Mock custody | e2cd6142PASS post-state/SQL-mirror fault+revocation/reopen,scoped/bidirectional method-ID collisions | Not autonomous mock/daemon |
-| Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | Absent retired ledger optional,malformed present refused;safe deletion pending |
+| Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | D2readonly+startupfence8094;historybytes retained;D3schema/pinOPEN |
 | Daemon original queued death | c3303e44 installed_push_crash_reconciles_exactly_once + root hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install:2PASS EACH default/native,0fail/skip,exit0,74.39/69.42s;docs/evidence/adr0031-b1-c330.md+rawlogs. Real wireQUEUED/pre-effectSQLfault/SIGKILL/originalWALnocut/authreconnect/autonomoussameID/onecut/exacttreegen/immutableintent | No changed-Wasm/tamper;handler mirror separate |
 | Native tail/death | 33d051f production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm:realWASI/hash/compute/cursor/later guest without start | Rotation not qualified;changedWasm/tamper above |
 | H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins/fullhub134PASS3ignored,saga/promotion | Initial deploy only;installedupdate refused;crossarch E.180s interrupted→600sPASS != stability |
@@ -50,5 +50,5 @@ Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
 No hosted clearance;3c576CI logs retained b4-56c8ca7/:Python+featurebuild
 reproduced/repaired locally;Mac nativeenroll cancel unresolved.40653/bda41 retained.
 B3tail STOP typedrefusal repaired;B4native/common PASS;ff403terminal PASS;
-C1cancel PASS;C2 lifetime OPEN;3f38mixedroot auth PASS. D Git/grep/locks;E gates.
+C1PASS;C2OPEN;D2readonly8094PASS;paralleldefaultenrollreset UNKNOWN.D3/E open.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
