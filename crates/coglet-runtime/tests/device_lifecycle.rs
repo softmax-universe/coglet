@@ -13,6 +13,8 @@
 //! guest through the handler's shared RuntimeService (not an adapter socket).
 #![cfg(target_os = "linux")]
 
+#[path = "support/patch_receipt_custody.rs"]
+mod patch_receipt_custody;
 #[path = "support/device_receiver.rs"]
 mod receiver_tests;
 #[path = "support/wal_snapshot.rs"]
@@ -2119,6 +2121,8 @@ async fn hub_receipt_original_push_retry_retains_single_boundary() {
         let id = operation_id(&first);
         let terminal = result_of(&receipt_of(&mut env, &id).await);
         assert_eq!(terminal["state"], "applied");
+        let before_original = patch_receipt_custody::original(&env, &request, &bundle);
+        let before_audit = patch_receipt_custody::audit(&env, &request, &bundle, &terminal);
         for restart in [false, true] {
             if restart {
                 env.restart_handler().await;
@@ -2129,18 +2133,40 @@ async fn hub_receipt_original_push_retry_retains_single_boundary() {
                 .await
                 .unwrap();
             assert_eq!(result_of(&retry), terminal);
-            let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
-            for table in [
-                "proto_patch_audit",
-                "proto_patch_operations",
-                "proto_patch_watermarks",
-                "proto_patch_staging",
+            assert_eq!(
+                patch_receipt_custody::original(&env, &request, &bundle),
+                before_original
+            );
+            assert_eq!(
+                patch_receipt_custody::audit(&env, &request, &bundle, &terminal),
+                before_audit
+            );
+            let db = patch_receipt_custody::db(&env);
+            for (table, expected) in [
+                ("proto_patch_audit", 1),
+                ("proto_patch_operations", 1),
+                // Preinstall generation is retained by staging; the separate
+                // watermark row is created only by installed-code completion.
+                ("proto_patch_watermarks", 0),
+                ("proto_patch_staging", 1),
             ] {
                 let count: i64 = db
                     .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
                     .unwrap();
-                assert_eq!(count, 1, "{table}");
+                assert_eq!(count, expected, "{table}");
             }
+            let (generation, revision, operation_id): (String, String, String) = db
+                .query_row(
+                    "SELECT generation,revision,operation_id FROM proto_patch_staging",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                (generation, revision, operation_id),
+                ("1".into(), bundle.tip.clone(), id.clone())
+            );
+            patch_receipt_custody::assert_no_private_state(&env);
             assert_eq!(
                 env.simple("hub.status").await["result"]["live_tree"],
                 Value::Null
@@ -2169,26 +2195,111 @@ async fn hub_receipt_constructor_refuses_missing_recovery_runtime() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_pending_recovery_selects_current_original_intent() {
     timed!(async {
+        use patch_receipt_custody as custody;
         let mut env = Env::new(0x54, Options::receipts()).await.unwrap();
         let (installed, _) = pushed_and_installed(&mut env).await;
+        // Actual WAL effects complete, but SQL terminal publication fails. Two
+        // original intents must reconcile their OWN WAL outcomes on reopen.
+        custody::hold_completion(&env);
         let second = env.bundle(2, Some(&installed.tip), &[("v", b"2")]);
-        let queued_second = env.push(&second).await;
         let third = env.bundle(3, Some(&second.tip), &[("v", b"3")]);
-        let queued_third = env.push(&third).await;
-        env.restart_handler().await;
-        let store = coglet_proto::authority::accepted_refs::AcceptedRefStore::new(
+        let mut originals = Vec::new();
+        for patch in [&second, &third] {
+            let request = custody::request(&mut env, patch);
+            let reply = custody::send(&env, &request, patch).await;
+            assert_eq!(error_code(&reply), "unavailable", "{reply}");
+            let id = request["correlation_id"].as_str().unwrap();
+            assert_eq!(custody::sql_receipt(&env, id)["state"], "queued");
+            // Receipt reads correctly prefer the already durable WAL outcome
+            // even while its SQL mirror is still queued.
+            assert_eq!(
+                result_of(&receipt_of(&mut env, id).await)["state"],
+                "applied"
+            );
+            originals.push((request.clone(), custody::original(&env, &request, patch)));
+        }
+        let wal = env.retire_handler().await;
+        let (before, before_cuts) = custody::cuts(&wal);
+        assert_eq!(before_cuts.len(), 2);
+        let receipts: Vec<_> = originals
+            .iter()
+            .zip([&second, &third])
+            .map(|((r, original), patch)| {
+                let id = r["correlation_id"].as_str().unwrap();
+                let matching: Vec<_> = before_cuts
+                    .iter()
+                    .filter(|cut| cut["operation_id"] == id)
+                    .collect();
+                assert_eq!(
+                    matching.len(),
+                    1,
+                    "one actual original code cut per operation"
+                );
+                let cut = matching[0];
+                assert_eq!(
+                    cut["patch"],
+                    *coglet_proto::manage_patch::Patch::decode(&patch.bytes)
+                        .unwrap()
+                        .value()
+                );
+                assert_eq!(cut["intent"], original["digest"]);
+                assert_eq!(cut["router"], env.hub.id().to_string());
+                assert_eq!(cut["target"], env.coglet);
+                assert_eq!(
+                    cut["scope"],
+                    json!({"actor":env.actor,"ticket":env.ticket,"method":"manage.patch"})
+                );
+                let receipt = before["managed"]["operations"][id]["receipt"].clone();
+                assert_eq!(receipt["state"], "applied");
+                assert_eq!(receipt["operation_id"], id);
+                receipt
+            })
+            .collect();
+        custody::release_completion(&env);
+        env.reopen_handler(true).await;
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while originals.iter().any(|(r, _)| {
+                custody::sql_receipt(&env, r["correlation_id"].as_str().unwrap())["state"]
+                    == "queued"
+            }) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("original SQL mirrors must recover");
+        for (((request, original), patch), terminal) in
+            originals.iter().zip([&second, &third]).zip(&receipts)
+        {
+            let id = request["correlation_id"].as_str().unwrap();
+            assert_eq!(wait_applied(&mut env, id).await, *terminal);
+            assert_eq!(custody::original(&env, request, patch), *original);
+            custody::audit(&env, request, patch, terminal);
+        }
+        let store = coglet_proto::authority::patches::PatchStore::new(
             Authority::open(env.root.join("authority.sqlite")).unwrap(),
         )
         .unwrap();
-        let pending = store.pending_pushes(env.hub.id(), &env.coglet).unwrap();
-        assert!(pending.is_empty());
-        // Each installed intent lacks the delegated push method. The installed
-        // boundary now resolves it to an original-ID failure instead of leaving
-        // the initial-deploy selector to keep it queued indefinitely.
-        for original in [&queued_second, &queued_third] {
-            let receipt = receipt_of(&mut env, &operation_id(original)).await;
-            assert_eq!(receipt["result"]["state"], "failed");
-            assert_eq!(receipt["result"]["error"]["code"], "permission_denied");
+        assert!(
+            store
+                .pending(env.hub.id(), &env.coglet, 0)
+                .unwrap()
+                .is_empty()
+        );
+        let status = env.simple("hub.status").await;
+        assert_eq!(status["result"]["live_tree"], third.tip);
+        assert_eq!(status["result"]["generation"], 3);
+        let wal = env.retire_handler().await;
+        let (after, after_cuts) = custody::cuts(&wal);
+        assert_eq!(
+            after_cuts, before_cuts,
+            "SQL recovery must not add another code cut"
+        );
+        for (request, _) in &originals {
+            let id = request["correlation_id"].as_str().unwrap();
+            assert_eq!(
+                after["managed"]["operations"][id],
+                before["managed"]["operations"][id]
+            );
         }
     });
 }
@@ -3002,12 +3113,16 @@ async fn hub_receipt_survives_restart() {
         // Initial pre-install completion survives even without any install.
         let mut early = Env::new(0x44, Options::receipts()).await.unwrap();
         let bundle = early.bundle(1, None, &[]);
-        let queued = early.push(&bundle).await;
-        assert_eq!(queued["result"]["state"], "queued");
+        let completed = early.push(&bundle).await;
+        applied(&completed);
+        let terminal = result_of(&receipt_of(&mut early, &operation_id(&completed)).await);
+        assert_eq!(terminal, completed["result"]);
+        patch_receipt_custody::assert_no_private_state(&early);
         early.restart_handler().await;
-        let polled = receipt_of(&mut early, &operation_id(&queued)).await;
-        assert_eq!(result_of(&polled), terminal_initial(&queued));
+        let polled = receipt_of(&mut early, &operation_id(&completed)).await;
+        assert_eq!(result_of(&polled), terminal);
         assert_eq!(polled["result"]["step"], 0);
+        patch_receipt_custody::assert_no_private_state(&early);
     });
 }
 
@@ -3114,30 +3229,56 @@ async fn hub_receipt_install_retry_cannot_borrow_scope_or_reuse_stop_id() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_queued_never_applied_without_boundary() {
     timed!(async {
+        use patch_receipt_custody as custody;
         let mut env = Env::new(0x47, Options::receipts()).await.unwrap();
-        // Installed-target activation is owned by a separate producer. Staging
-        // and recovery cannot promote this push without its actual boundary.
-        let (initial, _) = pushed_and_installed(&mut env).await;
-        let bundle = env.bundle(2, Some(&initial.tip), &[]);
-        let pushed = env.push(&bundle).await;
-        let id = operation_id(&pushed);
-        for round in 0..2 {
-            let polled = receipt_of(&mut env, &id).await;
-            let result = result_of(&polled);
-            assert_eq!(result["state"], "failed", "round {round}: {polled}");
-            assert_eq!(result["step"], Value::Null);
-            assert_eq!(result["error"]["code"], "permission_denied");
-            coglet_runtime::validate("hub-receipt-failed", &result).unwrap();
-            // Status still names the original installed commit, not staging.
+        // Fail the actual preinstall completion transaction AFTER verification.
+        // Durable admission remains, but staging/audit/terminal receipt roll back.
+        custody::hold_completion(&env);
+        let bundle = env.bundle(1, None, &[]);
+        let request = custody::request(&mut env, &bundle);
+        let response = custody::send(&env, &request, &bundle).await;
+        assert_eq!(error_code(&response), "unavailable", "{response}");
+        let id = request["correlation_id"].as_str().unwrap();
+        let original = custody::original(&env, &request, &bundle);
+        let queued = result_of(&receipt_of(&mut env, id).await);
+        assert_eq!(queued["state"], "queued");
+        assert_eq!(queued["operation_id"], id);
+        assert!(queued["step"].is_null() && queued["error"].is_null());
+        for _ in 0..2 {
+            assert_eq!(result_of(&receipt_of(&mut env, id).await), queued);
+            assert_eq!(custody::original(&env, &request, &bundle), original);
+            let db = custody::db(&env);
+            for table in [
+                "proto_patch_staging",
+                "proto_patch_audit",
+                "proto_patch_watermarks",
+            ] {
+                let count: i64 = db
+                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                    .unwrap();
+                assert_eq!(count, 0, "rolled-back {table} must not publish completion");
+            }
             assert_eq!(
-                state(&env.simple("hub.status").await),
-                ("stopped".into(), json!(initial.tip))
+                env.simple("hub.status").await["result"]["live_tree"],
+                Value::Null
             );
+            custody::assert_no_private_state(&env);
             env.restart_handler().await;
         }
         // An unknown ID never becomes a fabricated queued/applied receipt.
         let unknown = receipt_of(&mut env, &correlation(424_242)).await;
         assert_eq!(error_code(&unknown), "not_found");
+        custody::release_completion(&env);
+        let terminal = wait_applied(&mut env, id).await;
+        assert_eq!(terminal["operation_id"], id);
+        assert_eq!(terminal["step"], 0);
+        assert_eq!(custody::original(&env, &request, &bundle), original);
+        let audit = custody::audit(&env, &request, &bundle, &terminal);
+        custody::assert_no_private_state(&env);
+        env.restart_handler().await;
+        assert_eq!(result_of(&receipt_of(&mut env, id).await), terminal);
+        assert_eq!(custody::audit(&env, &request, &bundle, &terminal), audit);
+        applied(&env.install(&bundle.initial, &env.delegation()).await);
     });
 }
 

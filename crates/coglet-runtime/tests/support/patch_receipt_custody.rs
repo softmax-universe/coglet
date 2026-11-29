@@ -1,0 +1,122 @@
+//! Current patch custody oracles and a real SQL completion-failure seam.
+use super::*;
+
+pub(super) fn db(env: &Env) -> rusqlite::Connection {
+    rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap()
+}
+
+pub(super) fn hold_completion(env: &Env) {
+    db(env).execute_batch("CREATE TRIGGER test_hold_patch_audit BEFORE INSERT ON proto_patch_audit BEGIN SELECT RAISE(ABORT,'test completion interruption'); END;").unwrap();
+}
+
+pub(super) fn sql_receipt(env: &Env, id: &str) -> Value {
+    let text: String = db(env)
+        .query_row(
+            "SELECT receipt FROM proto_patch_operations WHERE operation_id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+pub(super) fn release_completion(env: &Env) {
+    db(env)
+        .execute_batch("DROP TRIGGER test_hold_patch_audit")
+        .unwrap();
+}
+
+/// Excludes only the mutable terminal receipt; every original authority byte is
+/// compared again after recovery. No expected receipt is synthesized here.
+pub(super) fn original(env: &Env, request: &Value, patch: &PatchFixture) -> Value {
+    let id = request["correlation_id"].as_str().unwrap();
+    let found = db(env).query_row(
+        "SELECT peer,target,digest,request,patch,grant_generation,delegation_generation,device FROM proto_patch_operations WHERE operation_id=?1",
+        [id],
+        |r| Ok(json!({"peer":r.get::<_,String>(0)?,"target":r.get::<_,String>(1)?,
+            "digest":r.get::<_,String>(2)?,"request":r.get::<_,String>(3)?,
+            "patch":hex::encode(r.get::<_,Vec<u8>>(4)?),"grant":r.get::<_,String>(5)?,
+            "delegation":r.get::<_,String>(6)?,"device":r.get::<_,String>(7)?})),
+    ).unwrap();
+    assert_eq!(found["peer"], env.hub.id().to_string());
+    assert_eq!(found["target"], env.coglet);
+    assert_eq!(
+        serde_json::from_str::<Value>(found["request"].as_str().unwrap()).unwrap(),
+        *request
+    );
+    assert_eq!(found["patch"], hex::encode(&patch.bytes));
+    let op = coglet_proto::authority::patches::PatchOperation::new(env.hub.id(), request).unwrap();
+    assert_eq!(found["digest"], op.intent());
+    assert_eq!(found["grant"], GRANT_GEN.to_string());
+    assert_eq!(found["delegation"], DELEGATION_GEN.to_string());
+    assert_eq!(found["device"], env.endpoint.id().to_string());
+    found
+}
+
+pub(super) fn audit(env: &Env, request: &Value, patch: &PatchFixture, terminal: &Value) -> Value {
+    let found = db(env).query_row(
+        "SELECT digest,actor,ticket,generation,revision,outcome,completed_at FROM proto_patch_audit WHERE operation_id=?1",
+        [request["correlation_id"].as_str().unwrap()],
+        |r| Ok(json!({"digest":r.get::<_,String>(0)?,"actor":r.get::<_,String>(1)?,
+            "ticket":r.get::<_,Option<String>>(2)?,"generation":r.get::<_,String>(3)?,
+            "revision":r.get::<_,String>(4)?,"outcome":r.get::<_,String>(5)?,"completed_at":r.get::<_,String>(6)?})),
+    ).unwrap();
+    let signed = coglet_proto::manage_patch::Patch::decode(&patch.bytes).unwrap();
+    assert_eq!(found["digest"], original(env, request, patch)["digest"]);
+    assert_eq!(found["actor"], request["context"]["actor"]);
+    assert_eq!(found["ticket"], request["context"]["ticket"]);
+    assert_eq!(
+        found["generation"],
+        signed.value()["generation"].as_u64().unwrap().to_string()
+    );
+    assert_eq!(found["revision"], patch.tip);
+    assert_eq!(
+        serde_json::from_str::<Value>(found["outcome"].as_str().unwrap()).unwrap(),
+        *terminal
+    );
+    found
+}
+
+pub(super) fn assert_no_private_state(env: &Env) {
+    assert!(
+        env.handler
+            .as_ref()
+            .unwrap()
+            .share_service(&env.coglet)
+            .is_none()
+    );
+    assert!(
+        !env.config
+            .wal_root
+            .join(coglet_runtime::digest(env.coglet.as_bytes()))
+            .exists()
+    );
+}
+
+pub(super) fn request(env: &mut Env, patch: &PatchFixture) -> Value {
+    env.request(
+        "manage.patch",
+        json!({"size":patch.bytes.len(), "sha256":hex::encode(Sha256::digest(&patch.bytes))}),
+    )
+}
+
+pub(super) async fn send(env: &Env, request: &Value, patch: &PatchFixture) -> Value {
+    env.session
+        .patch(request.clone(), &mut patch.bytes.as_slice())
+        .await
+        .unwrap()
+}
+
+/// Read only after retiring the actual coordinator, never from a WAL copy.
+pub(super) fn cuts(wal: &Path) -> (Value, Vec<Value>) {
+    let store = coglet_runtime::DurableStore::open(wal).unwrap();
+    let state = store.state().unwrap().clone();
+    let cuts = state["completed_segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| !s["code_revision"].is_null())
+        .map(|s| s["code_revision"].clone())
+        .collect();
+    (state, cuts)
+}
