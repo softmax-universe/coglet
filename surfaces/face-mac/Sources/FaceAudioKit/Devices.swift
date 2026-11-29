@@ -9,6 +9,13 @@ public struct AudioDevice: Equatable, Sendable {
     public let hasOutput: Bool
 }
 
+struct DeviceSelectionError: Error, CustomStringConvertible {
+    let operation: String
+    let uid: String
+    let status: OSStatus
+    var description: String { "CoreAudio \(operation) [\(uid)]: OSStatus \(status)" }
+}
+
 public enum AudioDevices {
     private static func address(_ selector: AudioObjectPropertySelector,
                                 scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal)
@@ -48,19 +55,51 @@ public enum AudioDevices {
                         hasOutput: supports(id, kAudioDevicePropertyScopeOutput))
         }
     }
+    // Resolve only the requested UID. Enumerating and querying every device can
+    // fail on an unrelated aggregate disappearing during graph teardown.
+    // These closures keep the actual qualifier ABI exercised by unit tests.
+    typealias PropertyRead = (AudioObjectID, inout AudioObjectPropertyAddress, UInt32,
+                             UnsafeRawPointer?, inout UInt32, UnsafeMutableRawPointer) -> OSStatus
+    typealias PropertySize = (AudioObjectID, inout AudioObjectPropertyAddress, UInt32,
+                             UnsafeRawPointer?, inout UInt32) -> OSStatus
+    static func resolve(_ uid: String, input: Bool,
+                        read: PropertyRead = { AudioObjectGetPropertyData($0, &$1, $2, $3, &$4, $5) },
+                        size: PropertySize = { AudioObjectGetPropertyDataSize($0, &$1, $2, $3, &$4) }) throws -> AudioDeviceID {
+        var a = address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var qualifier = uid as CFString
+        var id = AudioDeviceID(kAudioObjectUnknown)
+        var bytes = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = withUnsafePointer(to: &qualifier) { q in
+            read(AudioObjectID(kAudioObjectSystemObject), &a,
+                 UInt32(MemoryLayout<CFString>.size), q, &bytes, &id)
+        }
+        try checkSelection(status, operation: "translate UID", uid: uid)
+        guard bytes == UInt32(MemoryLayout<AudioDeviceID>.size), id != kAudioObjectUnknown else {
+            throw FaceAudioError.deviceUnavailable(uid)
+        }
+        var streams = address(kAudioDevicePropertyStreams,
+                              scope: input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput)
+        var streamBytes: UInt32 = 0
+        try checkSelection(size(id, &streams, 0, nil, &streamBytes), operation: "query target streams", uid: uid)
+        guard streamBytes > 0 else { throw FaceAudioError.deviceUnavailable(uid) }
+        return id
+    }
+    private static func checkSelection(_ status: OSStatus, operation: String, uid: String) throws {
+        if status != noErr {
+            throw DeviceSelectionError(operation: operation, uid: uid, status: status)
+        }
+    }
     // A nil UID keeps the engine's system default. Called before VoiceProcessingIO
     // is enabled, because enabling it can replace the underlying AudioUnit.
     public static func select(_ uid: String?, input: Bool, engine: AVAudioEngine) throws {
         guard let uid else { return }
-        let scope = input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput
-        guard var id = try ids().first(where: {
-            try text($0, kAudioDevicePropertyDeviceUID) == uid && supports($0, scope)
-        }) else { throw FaceAudioError.deviceUnavailable(uid) }
+        var id = try resolve(uid, input: input)
         let unit = input ? engine.inputNode.audioUnit : engine.outputNode.audioUnit
         guard let unit else { throw FaceAudioError.deviceUnavailable(uid) }
-        try check(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
-                                      kAudioUnitScope_Global, 0, &id,
-                                      UInt32(MemoryLayout<AudioDeviceID>.size)))
+        try checkSelection(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                               kAudioUnitScope_Global, 0, &id,
+                                               UInt32(MemoryLayout<AudioDeviceID>.size)),
+                           operation: input ? "set input device" : "set output device", uid: uid)
     }
     private static func check(_ status: OSStatus) throws {
         if status != noErr { throw FaceAudioError.coreAudio(status) }
