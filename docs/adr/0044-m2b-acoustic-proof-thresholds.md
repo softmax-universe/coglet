@@ -210,17 +210,20 @@ off). Sessions: `measurement/` (seed 201) and `rerun/` (seed 202), each 15x4 bar
 to the half-way level crossing: p95 42 ms, max 43 ms. Steady level 0.18-0.23 of the
 pre-barge level (gain 0.25), at least 15.8 dB over lead-in noise. Gates: latency p95 85 / max
 90 ms, level ratio 0.10-0.45, SNR >= 12 dB, late-word level ratio 0.10-0.70. The late ratio is
-normalised to half the calibrated tone p10, so an unducked word reads >= ~1.0; the protocol's
+normalised to the calibrated tone p10 (twice the detection threshold), so an unducked word reads >= ~1.0; the protocol's
 blind 0.45 bound did not fit it (measured 0.29-0.49) and is amended to 0.70, which still
 rejects an unducked word.
 
 **Why the barge-stop gate was loose, and the tightened gate.** Direct per-frequency flush (no
 speech backend; same graph, microphone and 25%-for-3-ms detector) takes 48-51 ms at 1000 Hz,
 98-105 ms at 1400 Hz, 72-77 ms at 1800 Hz, 42-63 ms at 2200 Hz, 91-98 ms at 2600 Hz. Actual
-barge stops are 38-106 ms with press-to-render-stop ~0 ms. The stop latency is therefore the
-room and speaker ring-down of the frequency being played (1400 Hz worst), not adapter work,
-and the adapter-side stop is sub-millisecond. The 2x rule on the first session gave 230/235
-ms, about 2.2x the physical floor. New gate: **p95 <= 130 ms, max <= 145 ms** (was 230/235),
+barge stops are 38-106 ms with press-to-render-counter-stop ~0 ms. These comparable,
+frequency-dependent end-to-end tails (1400 Hz worst) are consistent with downstream
+buffering and acoustic ring-down, but do not isolate room/speaker effects from native
+graph/device buffering, capture delivery or detector behavior. The polled render counter
+measures queue consumption, not physical output cessation; it cannot establish a
+sub-millisecond physical stop. The 2x rule on the first session gave 230/235
+ms, about 2.2x the observed end-to-end tail. New gate: **p95 <= 130 ms, max <= 145 ms** (was 230/235),
 n >= 30.
 
 **Negative control (inter-word gap).** First-fall detection could read a natural word end or
@@ -231,7 +234,9 @@ The old 230/235 gate would have passed a non-stopping adapter at the ~1000 ms of
 fall 179-206 ms). The new gate sits >= 30 ms below the frozen pooled floor; a session must
 also show every barge stop >= 60 ms faster than its own natural fall (measured worst 89 and 78
 ms) and its own floor above the gate. Offsets inside word 0 are not controlled (word 0 is
-partly pre-duck) and rest on the physical argument above. The control is offline, on
+partly pre-duck) and therefore lack this independent non-stop discriminator; those
+samples retain only the audible-tone and latency checks, not a proven physical-cause
+argument. The control is offline, on
 recorded envelopes: a native `--gap-control-runs` no-barge mode was prototyped but not kept,
 because exercising it needs a re-signed binary.
 
@@ -242,6 +247,13 @@ incomplete. Over-credit stays 0/120, the safety property. Gate amended to >= 0.8
 0.917 minus 0.1, rounded down to 0.05); over-credited runs = 0 is unchanged.
 
 Other v3 limits follow the unchanged ADR rule on the pooled data (see `thresholds.json`).
+
+The version-2/3 CLI gate and threshold derivation also require the harness's exact
+`complete` terminal log and the requested trial inventory recorded by the runner in
+`env.txt`. Trial identities (kind, index and diagnostic frequency), not just metric
+sample minima, must match. A truncated, duplicated, concatenated or aborted attempt
+cannot pass even if its surviving rows satisfy every numeric threshold. The low-level
+`check()` helper evaluates supplied metrics only; acoustic acceptance uses the CLI.
 
 **Status of confirmation.** v3 was derived after two sessions, so both pass in-sample. Three
 attempts at a separately seeded confirmatory session (seed 203) aborted with the same

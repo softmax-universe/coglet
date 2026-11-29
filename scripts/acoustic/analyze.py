@@ -7,6 +7,8 @@
 """
 import json
 import math
+import shlex
+from collections import Counter
 import sys
 from pathlib import Path
 
@@ -26,6 +28,63 @@ def load(dirs):
         sessions.append(json.loads((d / 'session.json').read_text()))
         runs += [json.loads(line) for line in (d / 'runs.jsonl').read_text().splitlines() if line.strip()]
     return runs, sessions
+
+
+def session_inventory_failures(directory):
+    """Validate a whole attempt, not just metric minima on the rows that survived.
+
+    The harness writes `complete` only after all loops finish. The runner records
+    requested counts before launch. Check exact trial identities as well as counts
+    so duplicate or concatenated rows cannot replace missing trials. Historical v1
+    predates duck; its CLI gate retains its original behavior.
+    """
+    d = Path(directory)
+    try:
+        if (d / 'log.txt').read_text().splitlines() != ['complete']:
+            return ['session lacks an unambiguous successful completion marker']
+        lines = [s[6:] for s in (d / 'env.txt').read_text().splitlines() if s.startswith('argv: ')]
+        if len(lines) != 1:
+            raise ValueError('missing or duplicate argv inventory')
+        args = shlex.split(lines[0])
+        allowed = {'--barge-runs', '--duck-runs', '--capture-runs', '--stimulus-runs',
+                   '--ringdown-runs', '--offsets', '--seed', '--label', '--input-uid', '--output-uid', '--aec'}
+        options = {}
+        if len(args) % 2:
+            raise ValueError('options must be explicit flag/value pairs')
+        for flag, value in zip(args[::2], args[1::2]):
+            if flag not in allowed or flag in options:
+                raise ValueError(f'unknown or duplicate option {flag}')
+            options[flag] = value
+        counts = {kind: int(options[f'--{kind}-runs']) for kind in ('barge', 'duck', 'capture', 'stimulus')}
+        counts['ringdown'] = int(options.get('--ringdown-runs', '0'))
+        if any(not 0 <= n <= 10000 for n in counts.values()):
+            raise ValueError('invalid trial count')
+        session = json.loads((d / 'session.json').read_text())
+        offsets = session['offsets_ms']
+        requested_offsets = [int(s) for s in options.get('--offsets', '100,1000,1500,2100').split(',')]
+        if (offsets != requested_offsets or not offsets or len(set(offsets)) != len(offsets)
+                or any(type(x) is not int or x < 0 for x in offsets)):
+            raise ValueError('invalid or mismatched offset inventory')
+        if int(options['--seed']) != session['seed']:
+            raise ValueError('seed differs from requested session')
+        expected = Counter()
+        for kind in ('barge', 'duck', 'capture', 'stimulus'):
+            n = counts[kind] * (len(offsets) if kind == 'barge' else 1)
+            expected.update((kind, i, None) for i in range(n))
+        expected.update(('ringdown', i, f) for i in range(counts['ringdown'])
+                        for f in (1000, 1400, 1800, 2200, 2600))
+        rows = [json.loads(s) for s in (d / 'runs.jsonl').read_text().splitlines() if s.strip()]
+        actual = Counter()
+        for row in rows:
+            if type(row.get('index')) is not int:
+                raise ValueError('missing or invalid trial index')
+            actual[(row['kind'], row['index'], row.get('frequency_hz'))] += 1
+        if actual != expected:
+            return [f'session trial inventory differs: missing={sum((expected-actual).values())}, '
+                    f'unexpected/duplicate={sum((actual-expected).values())}']
+        return []
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [f'invalid session inventory: {e}']
 
 
 def pct(values, p):
@@ -150,7 +209,7 @@ def ceil5(x):
 
 
 def completeness_failures(runs):
-    """Version-2 attempts cannot hide failed measurements by dropping rows/fields."""
+    """Require fields on every supplied row; the CLI also validates whole-session inventory."""
     fails = []
     if any(r.get('noise_ok') is False for r in runs):
         fails.append('noisy runs invalidate the attempt; retain and repeat the whole attempt')
@@ -214,7 +273,8 @@ def derive(runs):
     stop = t['latency_ms']['barge_to_acoustic_stop_ms']
     stop['p95_max'], stop['max_max'] = min(stop['p95_max'], cap_p95), min(stop['max_max'], cap_max)
     t['version'] = 3
-    # Late word level is normalised to half the calibrated tone p10, so an UNDUCKED word reads >= ~1.0;
+    # Late word level is normalised to the calibrated tone p10 (2 * detection threshold),
+    # so an UNDUCKED word reads >= ~1.0;
     # 0.70 separates it from the 0.25-gain duck with room for the observed 0.29-0.47 spread.
     t['duck']['late_level_ratio_max'] = 0.70
     t['rule'] += ('; barge stop p95 limit <= floor5(natural_fall_min-45), max limit <= floor5(natural_fall_min-30), '
@@ -313,6 +373,11 @@ def main(argv):
     cmd = argv[1]
     if cmd == 'check':
         thresholds = json.loads(Path(argv[2]).read_text())
+        if thresholds.get('version', 1) >= 2:
+            failures = session_inventory_failures(argv[3])
+            if failures:
+                for failure in failures: print('FAIL', failure)
+                return 1
         runs, sessions = load([argv[3]])
         if not all(x.get('acoustic_coupling_ok') for x in sessions):
             print('FAIL: speaker->microphone coupling check failed in session'); return 1
@@ -327,6 +392,11 @@ def main(argv):
         x = a.pop(0)
         if x == '--out': out = a.pop(0)
         else: dirs.append(x)
+    if cmd == 'derive':
+        failures = [f'{d}: {f}' for d in dirs for f in session_inventory_failures(d)]
+        if failures:
+            for failure in failures: print('FAIL', failure)
+            return 1
     runs, sessions = load(dirs)
     result = derive(runs) if cmd == 'derive' else summarize(runs)
     text = json.dumps(result, indent=2, sort_keys=True)

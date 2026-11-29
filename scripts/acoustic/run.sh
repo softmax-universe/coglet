@@ -78,7 +78,7 @@ rm -f "$OUT/log.txt"
   echo "git_dirty: $(git -C "$ROOT" status --porcelain surfaces/face-mac scripts/acoustic spec/fixtures/speech | wc -l | tr -d ' ')"
   echo "host: $(hostname) $(sw_vers -productVersion) $(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
   echo "volume: ${VOLUME} (restored to ${OLD_VOLUME})"
-  echo "argv: $*"
+  printf 'argv:'; printf ' %q' "$@"; printf '\n'
 } > "$OUT/env.txt"
 
 open -W -n "$APP" --stdout "$OUT/stdout.txt" --stderr "$OUT/stderr.txt" \
