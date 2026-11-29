@@ -118,7 +118,7 @@ member below is required unless stated.
 | `target` | name |
 | `router` | hex64 |
 | `generation` | u64 |
-| `commit` | hex40 (the retained signed `new` commit) |
+| `commit` | hex64 patch revision; hex40 only for an unchanged historical ref admission |
 | `executable_sha256` | hex64 (digest of the active `bin/step.wasm`) |
 | `code` | admission (below): the code admission that produced this generation |
 | `initial` | `{router: hex64, code: admission, install: {operation_id: hex32, intent: hex64, scope}}` — the ORIGINAL signed code admission and install context |
@@ -126,7 +126,10 @@ member below is required unless stated.
 | `boundary` | `{kind:"install", operation_id: hex32, step: 0}` or `{kind:"code", trace_id: hex32, operation_id: hex32}` |
 | `record_offset` | u64 (journal offset of this activation's first attempt) |
 
-- admission = `{signed_ref, operation_id: hex32, intent: hex64, scope}`;
+- Current admission = `{signed_ref:null, patch, operation_id:hex32, intent:hex64, scope}`.
+  `patch` retains the original closed signed `manage-patch` record, never a
+  relabeled ref. Its scope method is exactly `manage.patch`.
+- Historical admission = `{signed_ref, operation_id: hex32, intent: hex64, scope}`;
   `signed_ref` = `{statement:{purpose:"hub-ref", hub: hex64, coglet: "coglet:"+hex64,
   ref:"refs/heads/hub", old: hex40|null, new: hex40, archive_sha256: hex64,
   generation: u64}, signer: hex64, signature: hex128}` (the whole signed statement).
@@ -137,7 +140,7 @@ member below is required unless stated.
 
 ### `observe_health` result — the generation-bound sample
 
-`version:1`, `target` name, `generation` u64, `commit` hex40,
+`version:1`, `target` name, `generation` u64, `commit` hex64 (historical ref: hex40),
 `applied_operation_id` hex32 (the attested code admission operation),
 `executable_sha256` hex64, `activation` (same shape as `boundary`),
 `counters` `{attempted, committed, failed, budget_exceeded}` (u64 each),
@@ -156,7 +159,7 @@ observation sequence, including after WAL reopen.
 
 ### `enable_output_lease` result
 
-`{"lease":"enabled","generation":u64,"commit":hex40,"executable_sha256":hex64,
+`{"lease":"enabled","generation":u64,"commit":hex64,"executable_sha256":hex64,
 "daemon_instance":hex64,"custody":"retained"}`
 
 ### `revoke_output_lease` result
@@ -184,8 +187,14 @@ A consumer MUST reject a schema-valid reply unless all of these hold
 2. `attest_applied`, `observe_health`, `enable_output_lease`: the result
    `generation`, `commit`, `executable_sha256` equal the request pins; `target`
    (attest/health) equals the request target. For attest additionally
+   a current patch has `revision == commit`, `generation == generation`,
+   `signed_ref:null`, and sorted unique canonical bounded paths. Historical
    `code.signed_ref.statement` has `new == commit`, `generation == generation`,
-   `coglet == target`, and `hub == signer == router == initial.router`;
+   `coglet == target`, and `hub == signer == router`. All branches require
+   `router == initial.router`. These shape/consistency checks do not authenticate
+   signatures: the producer re-verifies original patch signatures against pinned
+   router/target before replying. The same attest consistency helper is used by
+   unit vectors and every actual native daemon attestation;
    `initial.install.operation_id != initial.code.operation_id`.
    Install boundary: `code == initial.code`, `receipt.operation_id ==
    boundary.operation_id == initial.install.operation_id`, `receipt.step == 0`,
