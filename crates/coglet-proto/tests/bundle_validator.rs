@@ -249,6 +249,82 @@ async fn d5c2b_metadata_fallback_disk_ledger_and_ordinary_no_repository() {
 }
 
 #[tokio::test]
+async fn d5c2b_attribute_helper_signed_digest_history_and_no_repository() {
+    for ancestor in [false, true] {
+        for (name, payload, expected) in [
+            ("gitatt~1", vec![b'x'; 2047], true),
+            ("gitatt~1", vec![b'x'; 2048], false),
+            ("gi7d29~1", b"*.x filter=external\n".to_vec(), true),
+            (
+                "gitatt~1",
+                [b"\0".to_vec(), vec![b'x'; 2048]].concat(),
+                true,
+            ),
+            ("gitatt~1\u{200c}", vec![b'x'; 2048], true),
+            ("~1234567", vec![b'x'; 2048], false),
+        ] {
+            let (bytes, metadata, git_ok) = historical_name_fixture(name, &payload, ancestor);
+            assert_eq!(git_ok, expected, "oracle {name:?} ancestor={ancestor}");
+            let signed_before = metadata.signed().clone();
+            let result = validate_bytes(&bytes, &metadata, Limits::default()).await;
+            assert_eq!(
+                result.is_ok(),
+                expected,
+                "helper {name:?} ancestor={ancestor}: {result:?}"
+            );
+            assert_eq!(metadata.signed(), &signed_before);
+        }
+    }
+    // Tight disk bound admits the original bundle+lease only, and confirms
+    // protected attributes/ordinary tildes no longer create any loose repo.
+    for name in [
+        "gitatt~1",
+        "gi7d29~1",
+        ".g\u{200c}itattributes",
+        "ordinary~file",
+    ] {
+        let (bytes, metadata, git_ok) = metadata_alias_fixture(name, b"# harmless\n");
+        assert!(git_ok);
+        let root = Root::new();
+        let mut sink = BundleSink::create(&root.0, bytes.len() as u64)
+            .await
+            .unwrap();
+        sink.append(&bytes).await.unwrap();
+        let envelope = sink
+            .check_envelope(&metadata, &hex::encode(Sha256::digest(&bytes)), 100000)
+            .await
+            .unwrap();
+        let validator = Validator::new(env!("CARGO_BIN_EXE_coglet-git-validator"));
+        let verified = envelope
+            .validate(
+                &validator,
+                Limits {
+                    disk_bytes: 32768,
+                    ..Limits::default()
+                },
+            )
+            .await
+            .unwrap();
+        for dir in fs::read_dir(&root.0).unwrap() {
+            let mut names = fs::read_dir(dir.unwrap().path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect::<Vec<_>>();
+            names.sort();
+            assert_eq!(
+                names,
+                [
+                    std::ffi::OsString::from("bundle"),
+                    std::ffi::OsString::from("lease")
+                ],
+                "{name:?}"
+            );
+        }
+        drop(verified);
+    }
+}
+
+#[tokio::test]
 async fn validator_accepts_real_delta_bundle() {
     let source = Root::new();
     source.git(&["init", "--initial-branch=logs"]);

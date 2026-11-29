@@ -12,11 +12,15 @@ use std::{cmp::Ordering, collections::BTreeSet};
 #[path = "strict_tests.rs"]
 mod tests;
 
-/// Return whether the original Git metadata fsck path is required. This broad
-/// dispatch is not an alias recognizer: any tilde or HFS-ignored formatting
-/// character falls back, including ordinary names and aliases in hidden trees.
+#[path = "metadata.rs"]
+mod metadata;
+
+/// Only recognized module blobs still require original Git config/URL checks.
+/// Protected-name and attribute checks apply to EVERY stored tree, including
+/// deleted ancestors. Collect each attribute blob once, independently of OID order.
 pub(super) fn check(objects: &Objects) -> Result<bool> {
     let mut needs_legacy_metadata_fsck = false;
+    let mut attributes = BTreeSet::new();
     for (id, object) in objects {
         if id != &object.oid {
             return Err(invalid("object identity index"));
@@ -55,11 +59,14 @@ pub(super) fn check(objects: &Objects) -> Result<bool> {
                         return Err(invalid("tree not sorted"));
                     }
                     previous = Some((entry.name, entry.tree));
-                    needs_legacy_metadata_fsck |= entry.name.contains('~')
-                        || entry.name.chars().any(|c| {
-                            matches!(c as u32,
-                            0x200c..=0x200f | 0x202a..=0x202e | 0x206a..=0x206f | 0xfeff)
-                        });
+                    let kind = metadata::classify(entry.name);
+                    if kind.git || ((kind.modules || kind.attributes) && entry.tree) {
+                        return Err(invalid("strict fsck"));
+                    }
+                    needs_legacy_metadata_fsck |= kind.modules;
+                    if kind.attributes {
+                        attributes.insert(entry.oid);
+                    }
                     reference(
                         objects,
                         &entry.oid,
@@ -69,6 +76,10 @@ pub(super) fn check(objects: &Objects) -> Result<bool> {
             }
             _ => return Err(invalid("unsupported historical object type")),
         }
+    }
+    for id in attributes {
+        // Reference kind/existence was checked above before borrowing bytes.
+        metadata::attributes(&objects[&id].bytes)?;
     }
     Ok(needs_legacy_metadata_fsck)
 }

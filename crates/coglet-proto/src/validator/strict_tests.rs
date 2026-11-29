@@ -178,18 +178,18 @@ fn d5c2b_git_differential_tree_order_duplicates_and_references() {
 }
 
 #[test]
-fn d5c2b_fallback_dispatch_is_conservative_not_an_alias_parser() {
+fn d5c2b_module_only_fallback_dispatch() {
     for name in [
         "ordinary",
         "gitmod~1",
         "gi7d29~1",
         "~1234567",
         "ordinary~file",
-        ".g\u{200c}it",
+        "gitmod~1\u{200c}",
     ] {
         let tree = entry("100644", name, id("blob", b"# harmless\n"));
         let needs = check(&objects(&[("blob", b"# harmless\n"), ("tree", &tree)])).unwrap();
-        assert_eq!(needs, name != "ordinary", "{name:?}");
+        assert_eq!(needs, matches!(name, "gitmod~1" | "~1234567"), "{name:?}");
     }
     for c in (0x200c..=0x200f)
         .chain(0x202a..=0x202e)
@@ -198,7 +198,138 @@ fn d5c2b_fallback_dispatch_is_conservative_not_an_alias_parser() {
     {
         let name = format!("ordinary{}name", char::from_u32(c).unwrap());
         let tree = entry("100644", &name, id("blob", b"x"));
-        assert!(check(&objects(&[("blob", b"x"), ("tree", &tree)])).unwrap());
+        assert!(!check(&objects(&[("blob", b"x"), ("tree", &tree)])).unwrap());
+    }
+}
+
+fn metadata_oracle(name: &str, payload: &[u8], directory: bool) -> (bool, bool) {
+    let target = if directory {
+        id("tree", b"")
+    } else {
+        id("blob", payload)
+    };
+    let raw = entry(if directory { "40000" } else { "100644" }, name, target);
+    let commit = String::from_utf8(valid_commit()).unwrap().replace(
+        &hex::encode(id("tree", b"")),
+        &hex::encode(id("tree", &raw)),
+    );
+    let input = [
+        ("blob", payload),
+        ("tree", b"".as_slice()),
+        ("tree", raw.as_slice()),
+        ("commit", commit.as_bytes()),
+    ];
+    (
+        check(&objects(&input)).is_ok(),
+        git_fsck(&input, id("commit", commit.as_bytes())),
+    )
+}
+
+#[test]
+fn d5c2b_metadata_names_and_attribute_bounds_match_git() {
+    // Modules are still delegated to the exact original fsck path. This corpus
+    // tests names without modules and their independent attribute semantics.
+    for name in [
+        "ordinary~file",
+        "git~2",
+        "git~1x",
+        "gitatt~1",
+        "gitatt~4",
+        "gitatt~5",
+        "gi7d29~1",
+        "gi7d2~12",
+        "gi7d~123",
+        "~0123456",
+        "~12345678",
+        "gi7d29~0",
+        "gi7d29~01",
+        "x~123456",
+        "gitatt~1\u{200c}",
+        ".g\u{200b}it",
+        ".git\u{2060}",
+        ".g\u{200c}it",
+    ] {
+        for payload in [
+            b"*.x filter=external\n".to_vec(),
+            vec![b'x'; 2047],
+            vec![b'x'; 2048],
+        ] {
+            let (actual, expected) = metadata_oracle(name, &payload, false);
+            assert_eq!(actual, expected, "{name:?} length {}", payload.len());
+        }
+    }
+    for payload in [
+        vec![],
+        b"[invalid\n*.x diff=!exec\n".to_vec(),
+        [vec![b'x'; 2047], b"\n".to_vec(), vec![b'x'; 2047]].concat(),
+        [vec![b'x'; 2047], b"\r\n".to_vec()].concat(),
+        [b"x\0".to_vec(), vec![b'x'; 2048]].concat(),
+        [vec![b'x'; 2048], b"\0".to_vec()].concat(),
+    ] {
+        let (actual, expected) = metadata_oracle("gitatt~1", &payload, false);
+        assert_eq!(actual, expected, "attribute bytes {payload:?}");
+    }
+    for name in [
+        "ordinary~file",
+        "gitatt~1",
+        "gi7d29~1",
+        ".g\u{200c}itattributes",
+        ".g\u{200c}it",
+    ] {
+        let (actual, expected) = metadata_oracle(name, b"", true);
+        assert_eq!(actual, expected, "directory {name:?}");
+    }
+}
+
+#[test]
+fn d5c2b_hfs_ignored_codepoints_and_ntfs_kinds_are_independent() {
+    for cp in (0x200c..=0x200f)
+        .chain(0x202a..=0x202e)
+        .chain(0x206a..=0x206f)
+        .chain(std::iter::once(0xfeff))
+    {
+        let c = char::from_u32(cp).unwrap();
+        for needle in [".git", ".gitattributes", ".gitmodules"] {
+            for at in 0..=needle.len() {
+                let name = format!("{}{c}{}", &needle[..at], &needle[at..]);
+                let kind = metadata::classify(&name);
+                assert_eq!(kind.git, needle == ".git", "{name:?}");
+                assert_eq!(kind.modules, needle == ".gitmodules", "{name:?}");
+                assert_eq!(kind.attributes, needle == ".gitattributes", "{name:?}");
+            }
+        }
+        for name in [format!("gitmod~1{c}"), format!("gitatt~1{c}")] {
+            let kind = metadata::classify(&name);
+            assert!(!kind.modules && !kind.attributes, "{name:?}");
+        }
+        for name in [format!(".g{c}it"), format!(".g{c}itattributes")] {
+            let (actual, expected) = metadata_oracle(&name, &vec![b'x'; 2048], false);
+            assert_eq!(actual, expected, "{name:?}");
+        }
+    }
+    for name in ["~1234567", "g~123456", "gi~12345", "gi7~1234"] {
+        let kind = metadata::classify(name);
+        assert!(kind.modules && kind.attributes, "{name:?}");
+    }
+}
+
+#[test]
+fn d5c2b_shared_attribute_oid_is_checked_once_after_all_trees() {
+    let payload = vec![b'x'; 2048];
+    let blob = id("blob", &payload);
+    let one = entry("100644", "gitatt~1", blob);
+    let two = entry("100644", "~1234567", blob);
+    // Both insertion orders; current object set is OID sorted. A shared blob
+    // carrying modules AND attributes cannot escape either kind's check.
+    for trees in [[&one, &two], [&two, &one]] {
+        assert!(
+            check(&objects(&[
+                ("blob", &payload),
+                ("tree", trees[0]),
+                ("tree", trees[1])
+            ]))
+            .is_err()
+        );
     }
 }
 
