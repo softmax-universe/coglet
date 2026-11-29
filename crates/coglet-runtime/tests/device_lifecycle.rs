@@ -701,6 +701,8 @@ macro_rules! timed {
     };
 }
 
+#[path = "support/generation_lifetime.rs"]
+mod generation_lifetime;
 #[path = "support/installed_push_cases.rs"]
 mod installed_push_cases;
 #[path = "support/preinstall_cancel.rs"]
