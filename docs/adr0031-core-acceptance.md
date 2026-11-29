@@ -3,16 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B2 CLOSED; B3 service repairs reviewed, real CLI/runtime NEXT**.
-B1 c3303e44; B2 mapping `docs/evidence/adr0031-b2/mapping.md` (lifecycle43PASS).
-A common50 EACH reference/mock and mock48 retained; do not redo setup.
-B3a local-2 client/schema + B3b parser/store/service done, not end-to-end.
-Sourcea62582d: attach18/private6PASS, fullhub161/0/3ignored/0filtered,
-37summaries,strict hub+protoClippy/fmt/diffPASS; scopedreview sa-0-50f548b0.
-Evidence `docs/evidence/adr0031-attach-a62582d.md`+rawlog; previous47259 retained.
-NEXT protected policy startup wiring + actual CLI socket→runtime qualification.
-Then B4 fullproto/runtime default+native inventories. ADR247 MERGED64804bba.
-Older rows below are retained evidence, NOT fresh executions.
+Phase **B3 startup+actual CLI/runtime reviewed; daemon/CLI restart NEXT**.
+B1c330/B2closed; A common50EACH/mock48 retained. No store setup redo.
+042157da startup4/CLIoperator4PASS; fullCLI+hub184/0/3ignored/0filtered,
+47summaries,strict alltargetClippy/fmt/diffPASS; sa-0-0a582d5b scopedAPPROVE.
+Evidence docs/evidence/adr0031-attach-042157da.md+rawlogs.
+Prior servicea625 scopedreview/fullhub161 retained, not rerun attribution.
+NEXT B3 daemon/CLI restart cursor+forced cancellation; then B4/C/D/E.
+ADR247 merged64804bba. Older rows retained evidence, not fresh executions.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -38,7 +36,7 @@ Older rows below are retained evidence, NOT fresh executions.
 | H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins/fullhub134PASS3ignored,saga/promotion | Initial deploy only;installedupdate refused;crossarch E.180s interrupted→600sPASS != stability |
 | source_tree/audit/promotion | build21+admission20+installation4PASS:fd/nofollow/auditrollback/capacity | Finite trustedFS;existing promotion owner retains stage3/one store |
 | Alias/grants/cutoff | d475461 delegation4+grant4 original signedbytes before projection/exclusivecutoff/noclock; e2cd614 aliasinstall2;f920a68 direct forgeddelegation+validcontrol EACH | Full common aliases;no historical rewrite |
-| CLI packages/enroll/push | 051cd40 CLI16;realrun/replay2.0/encrypteddeploy2;unsignedbuild→prepare5→native5→independentreplayPASS | B3attach OPEN;ADR247 merged64804bba;local provenance != qualifiedH |
+| CLI packages/enroll/push/attach | 042157da fullCLI+hub184PASS3ignored47summaries;startup4/CLIoperator4,nativeWASI/realread+tail/originalretry/historicalpathdenial/noimplicitstep;docs/evidence/adr0031-attach-042157da.md | B3daemon/CLIrestart+forcedcancel OPEN;local provenance != qualifiedH |
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
 | FULL inventory | a625hub161PASS/0FAIL/3ignored/0filtered,37summaries,exit0; rawlog+evidence. Retained B2 lifecycle43/0,retiredfetch archived. Older f920 packages519/37/6;02bnativePACKAGE124/incomplete333/19/2,attachment220 | B4fresh FULLproto/runtime default+native OPEN |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
@@ -53,6 +51,6 @@ panic qualified handler only. B2 mapped+removed retired fetch/proto consumers.
 Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
 No hosted clearance; exact40653 CI logs: docs/evidence/adr0031-ci-40653/;
 consumerdebug_step mismatch,Apple timeout,Swift/iOS ENOSPC,featurebuild101.
-B3 startup/realruntime OPEN; B4 fullinventories; C changedWasm/tamper/mixedroots/
+B3daemon/CLIrestart+forcedcancel OPEN; B4 fullinventories; C changedWasm/tamper/mixedroots/
 terminalization/generation; D Git/grep/locks; E finalgates/wholecardreview/queue.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
