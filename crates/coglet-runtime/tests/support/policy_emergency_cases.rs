@@ -72,7 +72,7 @@ impl Daemon {
         self.reserved_raw(frame).await
     }
     /// A valid authenticated ordinary request that the saturated pool must drop.
-    async fn ordinary_dropped(&mut self, bundle: &Bundle) -> bool {
+    async fn ordinary_dropped(&mut self, bundle: &PatchFixture) -> bool {
         let frame = self.frame("observe_health", self.pins(bundle));
         exchange_on(&self.ordinary(), &frame).await.is_none()
     }
@@ -125,7 +125,7 @@ impl Daemon {
     /// unread). If instead all `fed` events resolve, the test half-closes its
     /// write side so the daemon ends the session at EOF; the read side stays
     /// open, so a late write would still be counted.
-    async fn adapter_session_ended(&mut self, link: &mut UnixStream, bundle: &Bundle, fed: u64) {
+    async fn adapter_session_ended(&mut self, link: &mut UnixStream, bundle: &PatchFixture, fed: u64) {
         let mut last = Value::Null;
         let mut half_closed = false;
         let done = tokio::time::timeout(Duration::from_secs(30), async {
@@ -164,7 +164,7 @@ impl Daemon {
     }
     /// After a restart the retained original stop still fences a new lease, and
     /// only the original context resolves it.
-    async fn assert_retained_stop_after_restart(&mut self, bundle: &Bundle) {
+    async fn assert_retained_stop_after_restart(&mut self, bundle: &PatchFixture) {
         assert_eq!(
             self.health(bundle).await["result"]["output_lease_state"],
             "closed",

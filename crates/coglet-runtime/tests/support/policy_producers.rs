@@ -56,7 +56,7 @@ impl Daemon {
     }
     async fn with(seed: u8, opts: Opts) -> Self {
         let mut options = Options::receipts();
-        options.delegation_methods.push("hub.git.push");
+
         if opts.receiver {
             options.manage = true;
             options
@@ -258,12 +258,18 @@ impl Daemon {
             seen: Default::default(),
         }
     }
-    fn pins(&self, bundle: &Bundle) -> Value {
-        let generation = bundle.signed["statement"]["generation"].as_u64().unwrap();
-        let wasm = std::fs::read(
-            self.env
-                .root
-                .join(format!("git-{generation}/bin/step.wasm")),
+    fn pins(&self, bundle: &PatchFixture) -> Value {
+        let patch = coglet_proto::wire::decode(&bundle.bytes).unwrap();
+        let generation = patch["generation"].as_u64().unwrap();
+        let wasm = hex::decode(
+            patch["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|file| file["path"] == "bin/step.wasm")
+                .unwrap()["bytes"]
+                .as_str()
+                .unwrap(),
         )
         .unwrap();
         json!({"generation":generation,"commit":bundle.tip,"executable_sha256":coglet_runtime::digest(&wasm)})
@@ -349,14 +355,14 @@ impl Daemon {
             "exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":10000,
             "compute_mode":native_compute_mode(),"memory_pages":2,"wall_time_us":2_000_000,"max_events":16,"host_bytes":65536}})).unwrap()
     }
-    async fn install(&mut self, wat: &str) -> Bundle {
+    async fn install(&mut self, wat: &str) -> PatchFixture {
         let manifest = self.manifest();
         let bundle = self
             .env
             .bundle_wasm(1, None, &[("manifest.json", &manifest)], wat);
         let pushed = self.env.push(&bundle).await;
-        assert_eq!(pushed["result"]["state"], "queued", "{pushed}");
-        let installed = self.env.install(&bundle.signed, &self.delegation).await;
+        assert_eq!(pushed["result"]["state"], "applied", "{pushed}");
+        let installed = self.env.install(&bundle.initial, &self.delegation).await;
         applied(&installed);
         let attested = self.local("attest_applied", self.pins(&bundle)).await;
         assert_eq!(attested["ok"], true, "{attested}");
@@ -374,7 +380,7 @@ impl Daemon {
         );
         bundle
     }
-    async fn enable(&mut self, bundle: &Bundle) -> Value {
+    async fn enable(&mut self, bundle: &PatchFixture) -> Value {
         let attested = self.local("attest_applied", self.pins(bundle)).await;
         assert_eq!(attested["ok"], true, "{attested}");
         let mut params = self.pins(bundle);
@@ -383,7 +389,7 @@ impl Daemon {
         assert_eq!(enabled["ok"], true, "{enabled}");
         enabled
     }
-    async fn execute(&mut self, bundle: &Bundle) -> UnixStream {
+    async fn execute(&mut self, bundle: &PatchFixture) -> UnixStream {
         applied(&self.env.simple("hub.start").await);
         self.enable(bundle).await;
         let link =
@@ -391,7 +397,7 @@ impl Daemon {
         restart_adapter::step_at_least(&mut self.env, 1).await;
         link
     }
-    async fn failed_health(&mut self, bundle: &Bundle) -> Value {
+    async fn failed_health(&mut self, bundle: &PatchFixture) -> Value {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let sample = self.local("observe_health", self.pins(bundle)).await;
@@ -485,15 +491,28 @@ async fn attestation_matches_applied_generation_after_restart() {
         attested_b["result"]["initial"],
         initial["result"]["initial"]
     );
-    // Return to the EXACT A commit, with a new signed generation and original
-    // admission ID. Commit equality alone cannot describe this activation.
-    let mut statement = a.signed["statement"].clone();
-    statement["old"] = json!(b.tip);
-    statement["generation"] = json!(3);
-    let returned = Bundle {
-        bytes: a.bytes.clone(),
+    // Restore the EXACT A tree via a newly signed, higher-generation patch.
+    // Revision equality alone cannot describe this activation.
+    let mut patch = coglet_proto::wire::decode(&a.bytes).unwrap();
+    patch["base"] = json!(b.tip);
+    patch["generation"] = json!(3);
+    patch["files"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"path":"revision"}));
+    patch["files"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+        .unwrap()
+        .preimage(&d.env.hub.id().to_string(), &d.env.coglet)
+        .unwrap();
+    patch["signature"] = json!(hex::encode(d.env.hub_key.sign(&preimage).to_bytes()));
+    let returned = PatchFixture {
+        bytes: coglet_proto::wire::encode(&patch).unwrap(),
         tip: a.tip.clone(),
-        signed: sign(&d.env.hub_key, "hub-ref", statement),
+        initial: a.initial.clone(),
     };
     let pushed_a = d.env.push(&returned).await;
     applied(&pushed_a);

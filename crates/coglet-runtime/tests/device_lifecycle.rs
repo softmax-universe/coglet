@@ -2,8 +2,8 @@
 //!
 //! The router side is `coglet-mock`'s `MockHub` (real iroh endpoint + shared hub
 //! kernel); the device side is the production `DeviceHandler` served through a
-//! real `Session`. Git bundles are real, signed with the router key, validated by
-//! the actual `coglet-git-validator` helper. Authority (enrollment grants, exact
+//! real `Session`. Filesystem patches are signed with the router key and checked
+//! by the actual receiver's executable/provenance admission. Authority (enrollment grants, exact
 //! scopes, the coglet-signed delegation) is pre-provisioned locally by the
 //! operator; no remote delegation acceptance and no test-only flags are used.
 //!
@@ -48,7 +48,7 @@ const OTHER_TICKET: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
 const NARROW_TICKET: &str = "efefefefefefefefefefefefefefefef";
 const DELEGATION_GEN: u64 = 9;
 const METHODS: [&str; 6] = [
-    "hub.git.push",
+    "manage.patch",
     "hub.install",
     "hub.start",
     "hub.stop",
@@ -152,6 +152,7 @@ impl Default for Options {
         Self {
             manage: false,
             delegation_methods: vec![
+                "manage.patch",
                 "hub.install",
                 "hub.start",
                 "hub.stop",
@@ -240,7 +241,7 @@ impl Env {
                         "manage.pause",
                         "manage.step",
                         "hub.actions",
-                        "hub.git.fetch",
+                        "manage.tail_log",
                     ]
                     .into_iter()
                     .filter(|_| options.manage),
@@ -426,9 +427,9 @@ impl Env {
             "params":params,"context":context})
     }
 
-    /// Real signed Git bundle containing manifest.json, bin/step.wasm and
-    /// build/provenance.cbor. `old` is the previous signed tip for generation > 1.
-    fn bundle(&self, generation: u64, old: Option<&str>, extra: &[(&str, &[u8])]) -> Bundle {
+    /// Real current signed filesystem patch. Install names its exact code-tree
+    /// hash; executable/provenance admission runs in the production receiver.
+    fn bundle(&self, generation: u64, old: Option<&str>, extra: &[(&str, &[u8])]) -> PatchFixture {
         self.bundle_wasm(generation, old, extra, WASM_WAT)
     }
 
@@ -438,7 +439,7 @@ impl Env {
         old: Option<&str>,
         extra: &[(&str, &[u8])],
         wasm_wat: &str,
-    ) -> Bundle {
+    ) -> PatchFixture {
         self.bundle_guest(generation, old, extra, wasm_wat, 10000)
     }
 
@@ -449,71 +450,67 @@ impl Env {
         extra: &[(&str, &[u8])],
         wat: &str,
         compute: u64,
-    ) -> Bundle {
-        let work = self.root.join(format!("git-{generation}"));
-        std::fs::create_dir_all(&work).unwrap();
-        git(&work, &["init", "--initial-branch=hub"]);
+    ) -> PatchFixture {
+        use coglet_proto::manage_patch::{Patch, code_tree_hash};
         let wasm = wat::parse_str(wat).unwrap();
         let mode = native_compute_mode();
         let manifest = json!({"version":"1.0","id":self.coglet,"subscriptions":[],
             "required_capabilities":[],"exclusive_outputs":[],
             "budgets":{"compute":compute,"compute_mode":mode,"memory_pages":2,
                 "wall_time_us":2_000_000,"max_events":16,"host_bytes":65536}});
-        std::fs::write(
-            work.join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
+        let record = coglet_runtime::cbor(&json!({
+            "version":"2.0","source_tree":"ab".repeat(32),
+            "recipe_sha256":"11".repeat(32),"policy_sha256":"22".repeat(32),
+            "transform_sha256":"33".repeat(32),
+            "original_sha256":hex::encode(Sha256::digest(&wasm)),
+            "rewritten_sha256":hex::encode(Sha256::digest(&wasm))
+        }))
         .unwrap();
-        std::fs::create_dir_all(work.join("bin")).unwrap();
-        std::fs::write(work.join("bin/step.wasm"), &wasm).unwrap();
-        let record = coglet_types::HubBuildRecord {
-            version: "0.1".into(),
-            source_commit: "ab".repeat(20),
-            recipe_sha256: "11".repeat(32),
-            policy_sha256: "22".repeat(32),
-            transform_sha256: "33".repeat(32),
-            original_sha256: hex::encode(Sha256::digest(&wasm)),
-            rewritten_sha256: hex::encode(Sha256::digest(&wasm)),
-        }
-        .to_cbor()
-        .unwrap();
-        std::fs::create_dir_all(work.join("build")).unwrap();
-        std::fs::write(work.join("build/provenance.cbor"), record).unwrap();
+        let mut files = BTreeMap::from([
+            (
+                "manifest.json".into(),
+                hex::encode(serde_json::to_vec(&manifest).unwrap()),
+            ),
+            ("bin/step.wasm".into(), hex::encode(wasm)),
+            ("build/provenance.cbor".into(), hex::encode(record)),
+        ]);
         for (path, bytes) in extra {
-            std::fs::write(work.join(path), bytes).unwrap();
+            files.insert((*path).into(), hex::encode(bytes));
         }
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "-m", "code"]);
-        let tip = String::from_utf8(git(&work, &["rev-parse", "HEAD"]))
+        let tip = code_tree_hash(&files).unwrap();
+        let changes: Vec<_> = files
+            .iter()
+            .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
+            .collect();
+        let mut value = json!({"revision":tip,"generation":generation,"files":changes,"signature":"00".repeat(64)});
+        if let Some(base) = old {
+            value["base"] = json!(base);
+        }
+        let preimage = Patch::from_value(value.clone())
             .unwrap()
-            .trim()
-            .to_owned();
-        let archive = git(&work, &["archive", "--format=tar", "HEAD"]);
-        git(
-            &work,
-            &["bundle", "create", "transfer.bundle", "refs/heads/hub"],
-        );
-        let bytes = std::fs::read(work.join("transfer.bundle")).unwrap();
-        let signed = sign(
-            &self.hub_key,
-            "hub-ref",
-            json!({"purpose":"hub-ref","hub":self.hub.id().to_string(),"coglet":self.coglet,
-                "ref":"refs/heads/hub","old":old,"new":tip,
-                "archive_sha256":hex::encode(Sha256::digest(&archive)),"generation":generation}),
-        );
-        Bundle { bytes, signed, tip }
+            .preimage(&self.hub.id().to_string(), &self.coglet)
+            .unwrap();
+        value["signature"] = json!(hex::encode(self.hub_key.sign(&preimage).to_bytes()));
+        let bytes = coglet_proto::wire::encode(&value).unwrap();
+        // `initial` is the install selector, not a signed ref statement. The
+        // actual signature is inside the retained deterministic patch bytes.
+        PatchFixture {
+            bytes,
+            initial: json!(tip),
+            tip,
+        }
     }
 
-    async fn push(&mut self, bundle: &Bundle) -> Value {
+    async fn push(&mut self, bundle: &PatchFixture) -> Value {
         let request = self.request(
-            "hub.git.push",
-            json!({"update":bundle.signed,"size":bundle.bytes.len(),
+            "manage.patch",
+            json!({"size":bundle.bytes.len(),
                 "sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
         );
         self.session
-            .push_git(request, &mut bundle.bytes.as_slice())
+            .patch(request, &mut bundle.bytes.as_slice())
             .await
-            .expect("push reply")
+            .expect("patch reply")
     }
 
     async fn install(&mut self, initial: &Value, delegation: &Value) -> Value {
@@ -547,6 +544,12 @@ impl Env {
     /// Replace the handler/authority as a process restart would: same WAL root,
     /// same Authority file, same device identity and connection.
     async fn restart_handler(&mut self) {
+        self.retire_handler().await;
+        self.reopen_handler(true).await;
+    }
+
+    /// Test-local owner retirement, never a copy of a still-owned WAL.
+    async fn retire_handler(&mut self) -> PathBuf {
         let retired = self.handler.as_ref().and_then(|handler| {
             handler
                 .share_service(&self.coglet)
@@ -591,6 +594,10 @@ impl Env {
             .await
             .expect("old stream tasks release the WAL lock");
         }
+        wal
+    }
+
+    async fn reopen_handler(&mut self, recover_running: bool) {
         let handler = DeviceHandler::new(
             self.config.clone(),
             Authority::open(self.root.join("authority.sqlite")).unwrap(),
@@ -598,7 +605,9 @@ impl Env {
             clock_fn(&self.clock, &self.reads, &self.trap),
         )
         .unwrap();
-        handler.recover_running().await.unwrap();
+        if recover_running {
+            handler.recover_running().await.unwrap();
+        }
         self.serve = tokio::spawn(serve(self.device_session.clone(), handler.clone()));
         self.handler = Some(handler);
     }
@@ -610,9 +619,9 @@ impl Drop for Env {
     }
 }
 
-struct Bundle {
+struct PatchFixture {
     bytes: Vec<u8>,
-    signed: Value,
+    initial: Value,
     tip: String,
 }
 
@@ -654,7 +663,7 @@ async fn attach(
         .request(
             json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
             "correlation_id":"ab".repeat(16),
-            "params":{"offer":{"versions":["0.1"]},"invite":invite}}),
+            "params":{"offer":{"versions":["2.0"]},"invite":invite}}),
         )
         .await?;
     let job = tokio::spawn(serve(device.clone(), handler.clone()));
@@ -686,17 +695,17 @@ fn state(reply: &Value) -> (String, Value) {
     assert_eq!(reply["type"], "reply", "status failed: {reply}");
     (
         reply["result"]["state"].as_str().unwrap().to_owned(),
-        reply["result"]["live_commit"].clone(),
+        reply["result"]["live_tree"].clone(),
     )
 }
 
 /// push -> install, returning (bundle, install receipt).
-async fn pushed_and_installed(env: &mut Env) -> (Bundle, Value) {
+async fn pushed_and_installed(env: &mut Env) -> (PatchFixture, Value) {
     let bundle = env.bundle(1, None, &[]);
     let pushed = env.push(&bundle).await;
-    assert_eq!(pushed["result"]["state"], "queued", "{pushed}");
+    assert_eq!(pushed["result"]["state"], "applied", "{pushed}");
     let delegation = env.delegation();
-    let receipt = env.install(&bundle.signed, &delegation).await;
+    let receipt = env.install(&bundle.initial, &delegation).await;
     applied(&receipt);
     (bundle, receipt)
 }
@@ -731,9 +740,11 @@ async fn push_install_stopped_then_stop_and_repeat_receipt() {
         // Identical install (same correlation id) returns the original receipt;
         // a new correlation id for the same installed identity does too.
         let same_id = receipt["correlation_id"].as_str().unwrap().to_owned();
-        assert_eq!(env.install_request(same_id, &bundle.signed).await, receipt);
+        assert_eq!(env.install_request(same_id, &bundle.initial).await, receipt);
         let original_id = receipt["result"]["operation_id"].clone();
-        let again = env.install_request(correlation(1001), &bundle.signed).await;
+        let again = env
+            .install_request(correlation(1001), &bundle.initial)
+            .await;
         assert_eq!(again["result"]["operation_id"], original_id, "{again}");
         assert_eq!(again["result"], receipt["result"]);
         // Install did not start it, and stopping a stopped coglet is idempotent.
@@ -824,12 +835,13 @@ async fn wal_restart_preserves_installed_and_stopped_state() {
         // The durable install receipt is replayed exactly after restart, and
         // the accepted ref still permits only the installed identity.
         assert_eq!(
-            env.install_request(correlation(2000), &bundle.signed).await["result"],
+            env.install_request(correlation(2000), &bundle.initial)
+                .await["result"],
             receipt["result"]
         );
         // An install of a different (unaccepted) commit is refused post-restart.
         let other = env.bundle(2, Some(&bundle.tip), &[("note.txt", b"x")]);
-        denied(&env.install(&other.signed, &env.delegation()).await);
+        denied(&env.install(&other.initial, &env.delegation()).await);
         assert_eq!(
             state(&env.simple("hub.status").await),
             ("stopped".into(), json!(bundle.tip))
@@ -842,7 +854,7 @@ async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations()
     timed!(async {
         let mut env = Env::new(0x26, Options::default()).await.unwrap();
         let bundle = env.bundle(1, None, &[]);
-        assert_eq!(env.push(&bundle).await["result"]["state"], "queued");
+        assert_eq!(env.push(&bundle).await["result"]["state"], "applied");
         let methods = Options::default().delegation_methods;
         let hub = env.hub.id().to_string();
         let device = env.endpoint.id().to_string();
@@ -926,8 +938,28 @@ async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations()
             ),
         ];
         for (name, delegation) in cases {
-            let reply = env.install(&bundle.signed, &delegation).await;
-            assert_eq!(error_code(&reply), "permission_denied", "{name}: {reply}");
+            // Session prevalidates signed install envelopes. Invoke the actual
+            // receiver directly so malformed/expired signatures reach its gate.
+            let request = env.request(
+                "hub.install",
+                json!({"initial":bundle.initial,"delegation":delegation}),
+            );
+            let reply = coglet_proto::transport::OperationHandler::handle(
+                env.handler.as_ref().unwrap(),
+                coglet_proto::transport::RequestContext {
+                    peer: env.hub.id(),
+                    local: env.endpoint.id(),
+                    deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+                },
+                request,
+            )
+            .await;
+            let expected = if name == "wrong signer" {
+                "invalid_argument"
+            } else {
+                "permission_denied"
+            };
+            assert_eq!(error_code(&reply), expected, "{name}: {reply}");
             // Nothing was installed by a rejected delegation.
             assert_eq!(
                 state(&env.simple("hub.status").await),
@@ -938,11 +970,25 @@ async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations()
         // Tampering with an otherwise valid signed delegation is also rejected.
         let mut tampered = env.delegation();
         tampered["statement"]["expires"] = json!(DELEGATION_EXPIRES + 1);
-        denied(&env.install(&bundle.signed, &tampered).await);
+        let request = env.request(
+            "hub.install",
+            json!({"initial":bundle.initial,"delegation":tampered}),
+        );
+        let rejected = coglet_proto::transport::OperationHandler::handle(
+            env.handler.as_ref().unwrap(),
+            coglet_proto::transport::RequestContext {
+                peer: env.hub.id(),
+                local: env.endpoint.id(),
+                deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+            },
+            request,
+        )
+        .await;
+        assert_eq!(error_code(&rejected), "invalid_argument");
         assert_eq!(state(&env.simple("hub.status").await).1, Value::Null);
         // The exact provisioned delegation still installs.
         let good = env.delegation();
-        applied(&env.install(&bundle.signed, &good).await);
+        applied(&env.install(&bundle.initial, &good).await);
         assert_eq!(state(&env.simple("hub.status").await).1, json!(bundle.tip));
     });
 }
@@ -960,7 +1006,10 @@ async fn stored_delegation_expiry_and_clock_loss_deny_at_the_exact_second() {
         for method in ["hub.status", "hub.start", "hub.stop"] {
             denied(&env.simple(method).await);
         }
-        denied(&env.install_request(correlation(3000), &bundle.signed).await);
+        denied(
+            &env.install_request(correlation(3000), &bundle.initial)
+                .await,
+        );
         env.clock
             .store(DELEGATION_EXPIRES + 10_000, Ordering::SeqCst);
         denied(&env.simple("hub.status").await);
@@ -972,7 +1021,8 @@ async fn stored_delegation_expiry_and_clock_loss_deny_at_the_exact_second() {
             ("stopped".into(), json!(bundle.tip))
         );
         assert_eq!(
-            env.install_request(correlation(3001), &bundle.signed).await["result"],
+            env.install_request(correlation(3001), &bundle.initial)
+                .await["result"],
             receipt["result"]
         );
     });
@@ -990,13 +1040,13 @@ async fn enrollment_grant_expiry_is_independent_of_delegation_expiry() {
         // Pushes use the same enrollment authority and are denied at that time too.
         let bundle = env.bundle(2, None, &[("late.txt", b"x")]);
         let request = env.request(
-            "hub.git.push",
-            json!({"update":bundle.signed,"size":bundle.bytes.len(),
+            "manage.patch",
+            json!({"size":bundle.bytes.len(),
                 "sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
         );
         if let Ok(frame) = env
             .session
-            .push_git(request, &mut bundle.bytes.as_slice())
+            .patch(request, &mut bundle.bytes.as_slice())
             .await
         {
             denied(&frame);
@@ -1010,12 +1060,12 @@ async fn wrong_exact_method_and_wrong_generation_pins_are_denied() {
         // Delegation only grants install and status: start/stop are outside it even
         // though enrollment grants and scopes exist for them.
         let options = Options {
-            delegation_methods: vec!["hub.install", "hub.status"],
+            delegation_methods: vec!["manage.patch", "hub.install", "hub.status"],
             ..Options::default()
         };
         let mut env = Env::new(0x29, options).await.unwrap();
         let bundle = env.bundle(1, None, &[]);
-        assert_eq!(env.push(&bundle).await["result"]["state"], "queued");
+        assert_eq!(env.push(&bundle).await["result"]["state"], "applied");
         let provisioned = Env::delegation_for(
             &env.coglet_key,
             &env.coglet,
@@ -1023,9 +1073,9 @@ async fn wrong_exact_method_and_wrong_generation_pins_are_denied() {
             env.endpoint.id().to_string(),
             DELEGATION_GEN,
             DELEGATION_EXPIRES,
-            &["hub.install", "hub.status"],
+            &["manage.patch", "hub.install", "hub.status"],
         );
-        applied(&env.install(&bundle.signed, &provisioned).await);
+        applied(&env.install(&bundle.initial, &provisioned).await);
         denied(&env.simple("hub.start").await);
         denied(&env.simple("hub.stop").await);
         assert_eq!(state(&env.simple("hub.status").await).0, "stopped");
@@ -1054,24 +1104,20 @@ async fn wrong_exact_method_and_wrong_generation_pins_are_denied() {
             let bundle = env.bundle(1, None, &[]);
             // Push uses the grant pin: a wrong grant generation cannot even push.
             let request = env.request(
-                "hub.git.push",
-                json!({"update":bundle.signed,"size":bundle.bytes.len(),
+                "manage.patch",
+                json!({"size":bundle.bytes.len(),
                     "sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
             );
             let pushed = env
                 .session
-                .push_git(request, &mut bundle.bytes.as_slice())
+                .patch(request, &mut bundle.bytes.as_slice())
                 .await;
-            if name == "grant pin" {
-                assert!(
-                    pushed.map(|f| f["type"] == "error").unwrap_or(true),
-                    "{name}"
-                );
-                return;
-            }
-            assert_eq!(pushed.unwrap()["result"]["state"], "queued");
+            // Current patches require BOTH generation pins before credit. A
+            // transport error is not a successful authority-negative assertion.
+            let rejected = pushed.expect("typed pre-credit authority denial");
+            assert_eq!(error_code(&rejected), "permission_denied", "{name}");
             let delegation = env.delegation();
-            denied(&env.install(&bundle.signed, &delegation).await);
+            denied(&env.install(&bundle.initial, &delegation).await);
             denied(&env.simple("hub.status").await);
             denied(&env.simple("hub.start").await);
         });
@@ -1100,7 +1146,7 @@ async fn unauthorized_peer_context_ticket_and_target_are_denied() {
             let request = env.request_with(
                 "hub.install",
                 correlation(4001),
-                json!({"initial":bundle.signed,"delegation":env.delegation()}),
+                json!({"initial":bundle.initial,"delegation":env.delegation()}),
                 &actor,
                 ticket.clone(),
             );
@@ -1147,12 +1193,12 @@ async fn unauthorized_peer_context_ticket_and_target_are_denied() {
         denied(&reply);
         let rogue_bundle = env.bundle(2, Some(&bundle.tip), &[("rogue.txt", b"x")]);
         let push = env.request(
-            "hub.git.push",
-            json!({"update":rogue_bundle.signed,"size":rogue_bundle.bytes.len(),
+            "manage.patch",
+            json!({"size":rogue_bundle.bytes.len(),
                 "sha256":hex::encode(Sha256::digest(&rogue_bundle.bytes))}),
         );
         if let Ok(frame) = rogue_session
-            .push_git(push, &mut rogue_bundle.bytes.as_slice())
+            .patch(push, &mut rogue_bundle.bytes.as_slice())
             .await
         {
             denied(&frame);
@@ -1174,7 +1220,7 @@ async fn install_without_accepted_push_is_refused() {
         // Perfectly signed ref and delegation, but no push was ever accepted.
         let never_pushed = env.bundle(1, None, &[]);
         let delegation = env.delegation();
-        denied(&env.install(&never_pushed.signed, &delegation).await);
+        denied(&env.install(&never_pushed.initial, &delegation).await);
         assert_eq!(
             state(&env.simple("hub.status").await),
             ("stopped".into(), Value::Null)
@@ -1195,7 +1241,7 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
             assert_eq!(state(&env.simple("hub.status").await).0, "running");
         }
         // An invalid replacement fails without changing the live installed code.
-        let next = env.bundle(2, Some(&bundle.tip), &[("next.txt", b"n")]);
+        let next = env.bundle_wasm(2, Some(&bundle.tip), &[("next.txt", b"n")], "(module)");
         assert_eq!(env.push(&next).await["result"]["state"], "failed");
         let started = env.simple("hub.start").await;
         if NATIVE {
@@ -1211,7 +1257,7 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
                 json!(bundle.tip)
             )
         );
-        let conflict = env.install_request(correlation(5000), &next.signed).await;
+        let conflict = env.install_request(correlation(5000), &next.initial).await;
         assert_eq!(error_code(&conflict), "conflict", "{conflict}");
         // Stop is a safety operation: an accepted replacement must not prevent it.
         applied(&env.simple("hub.stop").await);
@@ -1233,38 +1279,45 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
 async fn start_refuses_tampered_retained_bundle_bytes() {
     timed!(async {
         let mut env = Env::new(0x2f, Options::default()).await.unwrap();
-        let (bundle, _) = pushed_and_installed(&mut env).await;
-        assert_eq!(state(&env.simple("hub.status").await).1, json!(bundle.tip));
-        // Corrupt the durable retained bytes in the device's own Authority DB (a
-        // local-disk attacker, not a remote capability).
-        let sql = "UPDATE proto_ref_audit SET bundle = CAST(substr(bundle,1,32) || X'FF' || substr(bundle,34) AS BLOB);";
-        let out = Command::new("sqlite3")
-            .arg(env.root.join("authority.sqlite"))
-            .arg(".timeout 5000")
-            .arg(sql)
-            .output()
-            .expect("sqlite3 CLI is required to tamper retained bytes");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let started = env.simple("hub.start").await;
-        assert_eq!(started["type"], "error", "{started}");
-        assert_ne!(started["error"]["code"], "applied");
-        // Status reads only the original private WAL setup, so tampered retained
-        // bytes do not hide the installed identity.
+        pushed_and_installed(&mut env).await;
+        // Authenticate the unmodified original root first. The default build
+        // separately refuses native execution; native mode must actually start.
+        let control = env.simple("hub.start").await;
+        if NATIVE {
+            applied(&control);
+        } else {
+            assert_eq!(error_code(&control), "unavailable");
+        }
+        applied(&env.simple("hub.stop").await);
+        let wal = env.retire_handler().await;
+        let mut store = coglet_runtime::DurableStore::open(&wal).unwrap();
+        let mut state = store.state().unwrap().clone();
+        let signature = state
+            .pointer_mut("/managed/identity/patch/signature")
+            .expect("actual retained signed root in original WAL");
+        assert_ne!(*signature, json!("00".repeat(64)));
+        *signature = json!("00".repeat(64));
+        // Model a local disk attacker with a fresh checksum, not an accidental
+        // torn-write failure or a no-op on the retired Git audit table.
+        store.commit(&state, None).unwrap();
+        drop(store);
+        let before = std::fs::read(&wal).unwrap();
+        env.reopen_handler(false).await;
+        for _ in 0..2 {
+            assert_eq!(env.simple("hub.start").await["type"], "error");
+            assert!(
+                env.handler
+                    .as_ref()
+                    .unwrap()
+                    .share_service(&env.coglet)
+                    .is_none()
+            );
+        }
+        env.retire_handler().await;
         assert_eq!(
-            state(&env.simple("hub.status").await),
-            ("stopped".into(), json!(bundle.tip))
-        );
-        assert_eq!(env.simple("hub.start").await["type"], "error");
-        // After a restart the corrupt bytes still cannot be revalidated.
-        env.restart_handler().await;
-        assert_eq!(env.simple("hub.start").await["type"], "error");
-        assert_eq!(
-            state(&env.simple("hub.status").await),
-            ("stopped".into(), json!(bundle.tip))
+            std::fs::read(&wal).unwrap(),
+            before,
+            "no repair/reinitialization or guest entry"
         );
     });
 }
@@ -1273,27 +1326,36 @@ async fn start_refuses_tampered_retained_bundle_bytes() {
 async fn start_refuses_after_authority_loses_the_installed_artifact() {
     timed!(async {
         let mut env = Env::new(0x30, Options::default()).await.unwrap();
-        let (bundle, _) = pushed_and_installed(&mut env).await;
+        pushed_and_installed(&mut env).await;
         applied(&env.simple("hub.stop").await);
-        // Neither the current ref nor the retained signed artifact remains.
-        // ADR-0027 still forbids trusting WAL bytes without artifact validation.
-        let out = Command::new("sqlite3")
-            .arg(env.root.join("authority.sqlite"))
-            .arg(".timeout 5000")
-            .arg("DELETE FROM proto_accepted_refs; DELETE FROM proto_ref_audit;")
-            .output()
-            .expect("sqlite3 CLI is required");
+        let wal = env.retire_handler().await;
+        let mut store = coglet_runtime::DurableStore::open(&wal).unwrap();
+        let mut state = store.state().unwrap().clone();
+        // Root authority now lives in the original WAL, not a duplicate SQL
+        // accepted-ref ledger. Loss of that actual signed artifact fails closed.
         assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
+            state
+                .pointer_mut("/managed/identity")
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove("patch")
+                .is_some()
         );
-        denied(&env.simple("hub.start").await);
-        // Status needs exact current local authority, not the accepted ref.
-        assert_eq!(
-            state(&env.simple("hub.status").await),
-            ("stopped".into(), json!(bundle.tip))
+        store.commit(&state, None).unwrap();
+        drop(store);
+        let before = std::fs::read(&wal).unwrap();
+        env.reopen_handler(false).await;
+        assert_eq!(env.simple("hub.start").await["type"], "error");
+        assert!(
+            env.handler
+                .as_ref()
+                .unwrap()
+                .share_service(&env.coglet)
+                .is_none()
         );
+        env.retire_handler().await;
+        assert_eq!(std::fs::read(&wal).unwrap(), before);
     });
 }
 
@@ -1371,7 +1433,7 @@ async fn delegation_expiring_while_waiting_for_service_mutex_denies_every_method
                 let delegation = env.delegation();
                 env.request(
                     method,
-                    json!({"initial":bundle.signed,"delegation":delegation}),
+                    json!({"initial":bundle.initial,"delegation":delegation}),
                 )
             } else {
                 env.request(method, json!({}))
@@ -1558,7 +1620,7 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
         for (seed, restart) in [(0x34, false), (0x35, true)] {
             let mut env = Env::new(seed, Options::default()).await.unwrap();
             let first = env.bundle(1, None, &[("marker.txt", b"old")]);
-            assert_eq!(env.push(&first).await["result"]["state"], "queued");
+            assert_eq!(env.push(&first).await["result"]["state"], "applied");
             // Fourth sample: immediately before the first managed WAL frame,
             // after construction. The first three authorize and enter callback.
             let clock = env.clock.clone();
@@ -1566,7 +1628,7 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
                 env.reads.load(Ordering::SeqCst) + 4,
                 Box::new(move || clock.store(DELEGATION_EXPIRES, Ordering::SeqCst)),
             ));
-            let rejected = env.install_request(correlation(6000), &first.signed).await;
+            let rejected = env.install_request(correlation(6000), &first.initial).await;
             denied(&rejected);
             assert!(
                 env.trap.lock().unwrap().is_none(),
@@ -1597,9 +1659,10 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
                 state(&env.simple("hub.status").await),
                 ("stopped".into(), Value::Null)
             );
-            let next = env.bundle(2, Some(&first.tip), &[("marker.txt", b"new")]);
-            assert_eq!(env.push(&next).await["result"]["state"], "queued");
-            let receipt = env.install_request(correlation(6001), &next.signed).await;
+            // An uninstalled target accepts another root, not a successor base.
+            let next = env.bundle(2, None, &[("marker.txt", b"new")]);
+            assert_eq!(env.push(&next).await["result"]["state"], "applied");
+            let receipt = env.install_request(correlation(6001), &next.initial).await;
             applied(&receipt);
             let shared = env
                 .handler
@@ -1617,7 +1680,7 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
                 ("stopped".into(), json!(next.tip))
             );
             assert_eq!(
-                env.install_request(correlation(6002), &next.signed).await["result"],
+                env.install_request(correlation(6002), &next.initial).await["result"],
                 receipt["result"]
             );
         }
@@ -1860,8 +1923,8 @@ async fn subprocess_lifecycle(resume: bool, tamper: bool) {
             vec![]
         };
         let bundle = env.bundle(1, None, &extra);
-        assert_eq!(env.push(&bundle).await["result"]["state"], "queued");
-        let receipt = env.install(&bundle.signed, &delegation).await;
+        assert_eq!(env.push(&bundle).await["result"]["state"], "applied");
+        let receipt = env.install(&bundle.initial, &delegation).await;
         applied(&receipt);
         let start = env.simple("hub.start").await;
         if NATIVE {
@@ -1956,12 +2019,12 @@ async fn subprocess_lifecycle(resume: bool, tamper: bool) {
             let replay = env.request_with(
                 "hub.install",
                 receipt["correlation_id"].as_str().unwrap().into(),
-                json!({"initial":bundle.signed,"delegation":delegation}),
+                json!({"initial":bundle.initial,"delegation":delegation}),
                 &env.actor,
                 Some(env.ticket.clone()),
             );
             assert_eq!(env.call(replay).await, receipt);
-            let replay = env.install(&bundle.signed, &delegation).await;
+            let replay = env.install(&bundle.initial, &delegation).await;
             assert_eq!(replay["result"], receipt["result"]);
         }
         applied(&env.simple("hub.stop").await);
@@ -2023,13 +2086,13 @@ async fn hub_receipt_preinstall_original_push_completes_before_install() {
             "original preinstall push never completed"
         );
         let status = env.simple("hub.status").await;
-        assert_eq!(status["result"]["live_commit"], Value::Null);
+        assert_eq!(status["result"]["live_tree"], Value::Null);
         assert_eq!(status["result"]["step"], 0);
         assert_eq!(terminal["step"], 0);
         assert!(terminal.get("generation").is_none());
         assert_eq!(result_of(&receipt_of(&mut env, &id).await), terminal);
         let delegation = env.delegation();
-        applied(&env.install(&bundle.signed, &delegation).await);
+        applied(&env.install(&bundle.initial, &delegation).await);
     });
 }
 
@@ -2039,15 +2102,15 @@ async fn hub_receipt_original_push_retry_retains_single_boundary() {
         let mut env = Env::new(0x52, Options::receipts()).await.unwrap();
         let bundle = env.bundle(1, None, &[]);
         let request = env.request(
-            "hub.git.push",
+            "manage.patch",
             json!({
-                "update":bundle.signed,"size":bundle.bytes.len(),
+                "size":bundle.bytes.len(),
                 "sha256":hex::encode(Sha256::digest(&bundle.bytes))
             }),
         );
         let first = env
             .session
-            .push_git(request.clone(), &mut bundle.bytes.as_slice())
+            .patch(request.clone(), &mut bundle.bytes.as_slice())
             .await
             .unwrap();
         let id = operation_id(&first);
@@ -2059,16 +2122,16 @@ async fn hub_receipt_original_push_retry_retains_single_boundary() {
             }
             let retry = env
                 .session
-                .push_git(request.clone(), &mut bundle.bytes.as_slice())
+                .patch(request.clone(), &mut bundle.bytes.as_slice())
                 .await
                 .unwrap();
             assert_eq!(result_of(&retry), terminal);
             let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
             for table in [
-                "proto_ref_audit",
-                "proto_git_operations",
-                "proto_git_intents",
-                "proto_preinstall_boundaries",
+                "proto_patch_audit",
+                "proto_patch_operations",
+                "proto_patch_watermarks",
+                "proto_patch_staging",
             ] {
                 let count: i64 = db
                     .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
@@ -2076,7 +2139,7 @@ async fn hub_receipt_original_push_retry_retains_single_boundary() {
                 assert_eq!(count, 1, "{table}");
             }
             assert_eq!(
-                env.simple("hub.status").await["result"]["live_commit"],
+                env.simple("hub.status").await["result"]["live_tree"],
                 Value::Null
             );
         }
@@ -2147,10 +2210,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
         use std::os::unix::fs::OpenOptionsExt;
         use std::time::{SystemTime, UNIX_EPOCH};
         let seed = if installed_target { 0x5a } else { 0x4a };
-        let mut options = Options::receipts();
-        if installed_target {
-            options.delegation_methods.push("hub.git.push");
-        }
+        let options = Options::receipts();
         let mut env = Env::new(seed, options.clone()).await.unwrap();
         let device_key = key(seed, 4);
         let device = device_key.public();
@@ -2257,7 +2317,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
             std::fs::write(&release, b"initial verification may complete").unwrap();
             let initial = env.bundle(1, None, &[]);
             env.push(&initial).await;
-            applied(&env.install(&initial.signed, &delegation).await);
+            applied(&env.install(&initial.initial, &delegation).await);
             std::fs::remove_file(&release).unwrap();
             std::fs::remove_file(&first).unwrap();
             std::fs::remove_file(&entered).unwrap();
@@ -2265,14 +2325,15 @@ async fn original_push_daemon_crash(installed_target: bool) {
         } else {
             env.bundle(1, None, &[])
         };
-        let push_request = env.request("hub.git.push", json!({"update":bundle.signed,"size":bundle.bytes.len(),"sha256":hex::encode(Sha256::digest(&bundle.bytes))}));
+        let push_request = env.request(
+            "manage.patch",
+            json!({"size":bundle.bytes.len(),"sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
+        );
         let push_id = push_request["correlation_id"].as_str().unwrap().to_owned();
         let session = env.session.clone();
         let bytes = bundle.bytes.clone();
         let push =
-            tokio::spawn(
-                async move { session.push_git(push_request, &mut bytes.as_slice()).await },
-            );
+            tokio::spawn(async move { session.patch(push_request, &mut bytes.as_slice()).await });
         tokio::time::timeout(Duration::from_secs(15), async {
             while !entered.exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2299,7 +2360,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
         env.session = child_session(&env.hub, device, &mut restarted, &restart_log).await;
         assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), queued);
         if !installed_target {
-            denied(&env.install(&bundle.signed, &delegation).await);
+            denied(&env.install(&bundle.initial, &delegation).await);
         }
         if installed_target {
             // Force the exact WAL -> SQL-mirror crash window without a daemon
@@ -2307,7 +2368,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
             rusqlite::Connection::open(&authority_path)
                 .unwrap()
                 .execute_batch(
-                    "CREATE TRIGGER test_hold_terminal BEFORE UPDATE ON proto_git_operations
+                    "CREATE TRIGGER test_hold_terminal BEFORE UPDATE ON proto_patch_operations
                  WHEN json_extract(NEW.receipt,'$.state')='applied'
                  BEGIN SELECT RAISE(ABORT,'test mirror interruption'); END;",
                 )
@@ -2317,7 +2378,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
         if installed_target {
             tokio::time::timeout(Duration::from_secs(15), async {
                 loop {
-                    if env.simple("hub.status").await["result"]["live_commit"] == bundle.tip {
+                    if env.simple("hub.status").await["result"]["live_tree"] == bundle.tip {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2357,7 +2418,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
         assert_eq!(terminal["operation_id"], push_id);
         assert_eq!(terminal["step"], 0);
         assert_eq!(
-            env.simple("hub.status").await["result"]["live_commit"],
+            env.simple("hub.status").await["result"]["live_tree"],
             if installed_target {
                 json!(bundle.tip)
             } else {
@@ -2391,16 +2452,16 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 .await
                 .expect("installed recovery fence clear before retry baseline");
             let retry = env.request_with(
-                "hub.git.push",
+                "manage.patch",
                 push_id.clone(),
-                json!({"update":bundle.signed,
+                json!({
                 "size":bundle.bytes.len(),"sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
                 &env.actor,
                 Some(env.ticket.clone()),
             );
             let retried = env
                 .session
-                .push_git(retry, &mut bundle.bytes.as_slice())
+                .patch(retry, &mut bundle.bytes.as_slice())
                 .await
                 .unwrap();
             assert_eq!(result_of(&retried), terminal);
@@ -2427,7 +2488,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
             );
             return;
         }
-        let installed = env.install(&bundle.signed, &delegation).await;
+        let installed = env.install(&bundle.initial, &delegation).await;
         applied(&installed);
         let id = operation_id(&installed);
         assert_eq!(
@@ -2442,7 +2503,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
         let retry = env.request_with(
             "hub.install",
             id,
-            json!({"initial":bundle.signed,"delegation":delegation}),
+            json!({"initial":bundle.initial,"delegation":delegation}),
             &env.actor,
             Some(env.ticket.clone()),
         );
@@ -2509,18 +2570,18 @@ impl InitialBoundaryBarrier {
     }
 }
 
-fn begin_push(env: &mut Env, bundle: &Bundle) -> (String, JoinHandle<Value>) {
+fn begin_push(env: &mut Env, bundle: &PatchFixture) -> (String, JoinHandle<Value>) {
     begin_push_with_timeout(env, bundle, 30_000)
 }
 
 fn begin_push_with_timeout(
     env: &mut Env,
-    bundle: &Bundle,
+    bundle: &PatchFixture,
     timeout_ms: u64,
 ) -> (String, JoinHandle<Value>) {
     let mut request = env.request(
-        "hub.git.push",
-        json!({"update":bundle.signed,
+        "manage.patch",
+        json!({
         "size":bundle.bytes.len(),"sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
     );
     request["timeout_ms"] = json!(timeout_ms);
@@ -2529,12 +2590,7 @@ fn begin_push_with_timeout(
     let bytes = bundle.bytes.clone();
     (
         id,
-        tokio::spawn(async move {
-            session
-                .push_git(request, &mut bytes.as_slice())
-                .await
-                .unwrap()
-        }),
+        tokio::spawn(async move { session.patch(request, &mut bytes.as_slice()).await.unwrap() }),
     )
 }
 
@@ -2608,7 +2664,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
             );
             let retained: String = db
                 .query_row(
-                    "SELECT receipt FROM proto_git_operations WHERE operation_id=?1",
+                    "SELECT receipt FROM proto_patch_operations WHERE operation_id=?1",
                     [&id],
                     |r| r.get(0),
                 )
@@ -2618,7 +2674,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                 "queued"
             );
             let proof = env.delegation();
-            denied(&env.install(&bundle.signed, &proof).await);
+            denied(&env.install(&bundle.initial, &proof).await);
             {
                 if mode != 2 {
                     authority
@@ -2649,7 +2705,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                 1
             );
             assert_eq!(
-                env.simple("hub.status").await["result"]["live_commit"],
+                env.simple("hub.status").await["result"]["live_tree"],
                 Value::Null
             );
             // Exported quarantine leases may be inherited by unrelated forked
@@ -2678,7 +2734,7 @@ async fn hub_receipt_preinstall_superseded_original_never_borrows_new_boundary()
             "queued"
         );
         let proof = env.delegation();
-        denied(&env.install(&old.signed, &proof).await);
+        denied(&env.install(&old.initial, &proof).await);
         env.restart_handler().await;
         assert_eq!(result_of(&receipt_of(&mut env, &new_id).await), terminal);
         assert_eq!(
@@ -2694,7 +2750,7 @@ async fn hub_receipt_preinstall_superseded_original_never_borrows_new_boundary()
             .map(|row| row.unwrap())
             .collect();
         assert_eq!(ids, vec![new_id]);
-        applied(&env.install(&latest.signed, &proof).await);
+        applied(&env.install(&latest.initial, &proof).await);
     });
 }
 
@@ -2706,11 +2762,11 @@ async fn hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart()
         let push = env.push(&initial).await;
         let push_id = operation_id(&push);
         let original = wait_applied(&mut env, &push_id).await;
-        let collision = env.install_request(push_id.clone(), &initial.signed).await;
+        let collision = env.install_request(push_id.clone(), &initial.initial).await;
         assert_eq!(error_code(&collision), "conflict", "{collision}");
         assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), original);
         let proof = env.delegation();
-        let install = env.install(&initial.signed, &proof).await;
+        let install = env.install(&initial.initial, &proof).await;
         applied(&install);
         let stopped = env.simple("hub.stop").await;
         applied(&stopped);
@@ -2727,12 +2783,12 @@ async fn hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart()
                     .join(coglet_runtime::digest(env.coglet.as_bytes()))
                     .join("state.wal");
                 let before = std::fs::read(&wal).unwrap();
-                let request = env.request_with("hub.git.push", id.clone(),
-                    json!({"update":next.signed,"size":next.bytes.len(),"sha256":hex::encode(Sha256::digest(&next.bytes))}),
+                let request = env.request_with("manage.patch", id.clone(),
+                    json!({"size":next.bytes.len(),"sha256":hex::encode(Sha256::digest(&next.bytes))}),
                     &env.actor, Some(env.ticket.clone()));
                 let result = env
                     .session
-                    .push_git(request, &mut next.bytes.as_slice())
+                    .patch(request, &mut next.bytes.as_slice())
                     .await
                     .unwrap();
                 assert_eq!(error_code(&result), "conflict", "{result}");
@@ -2742,19 +2798,19 @@ async fn hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart()
                 );
                 assert_eq!(std::fs::read(&wal).unwrap(), before);
             }
-            let conflict = env.install_request(push_id.clone(), &initial.signed).await;
+            let conflict = env.install_request(push_id.clone(), &initial.initial).await;
             assert_eq!(error_code(&conflict), "conflict", "{conflict}");
             assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), original);
         }
         let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
         assert_eq!(
-            db.query_row("SELECT count(*) FROM proto_ref_audit", [], |r| r
+            db.query_row("SELECT count(*) FROM proto_patch_audit", [], |r| r
                 .get::<_, i64>(0))
                 .unwrap(),
             1
         );
         assert_eq!(
-            db.query_row("SELECT count(*) FROM proto_git_operations", [], |r| r
+            db.query_row("SELECT count(*) FROM proto_patch_operations", [], |r| r
                 .get::<_, i64>(0))
                 .unwrap(),
             1
@@ -2814,9 +2870,9 @@ fn status_step(reply: &Value) -> u64 {
 async fn push_install_stop(env: &mut Env) -> (Value, Value, Value) {
     let bundle = env.bundle(1, None, &[]);
     let pushed = env.push(&bundle).await;
-    assert_eq!(pushed["result"]["state"], "queued", "{pushed}");
+    assert_eq!(pushed["result"]["state"], "applied", "{pushed}");
     let delegation = env.delegation();
-    let installed = env.install(&bundle.signed, &delegation).await;
+    let installed = env.install(&bundle.initial, &delegation).await;
     applied(&installed);
     let stopped = env.simple("hub.stop").await;
     applied(&stopped);
@@ -3085,8 +3141,7 @@ async fn hub_receipt_queued_never_applied_without_boundary() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_push_original_id_queued_then_applied() {
     timed!(async {
-        let mut options = Options::receipts();
-        options.delegation_methods.push("hub.git.push");
+        let options = Options::receipts();
         let mut env = Env::new(0x48, options).await.unwrap();
         let (initial, installed) = pushed_and_installed(&mut env).await;
         let bundle = env.bundle(2, Some(&initial.tip), &[]);
@@ -3141,7 +3196,7 @@ async fn installed_push_original_id_queued_then_applied() {
         }
         // A historical install retry cannot overwrite the new live code.
         let delegation = env.delegation();
-        let reply = env.install(&initial.signed, &delegation).await;
+        let reply = env.install(&initial.initial, &delegation).await;
         assert_eq!(error_code(&reply), "permission_denied");
         assert_eq!(state(&env.simple("hub.status").await).1, bundle.tip);
     });

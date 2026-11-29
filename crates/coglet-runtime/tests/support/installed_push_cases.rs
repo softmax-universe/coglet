@@ -5,9 +5,7 @@ use coglet_runtime::MockEngine;
 use coglet_runtime::{Engine, EngineReport, StepHost};
 
 fn options() -> Options {
-    let mut options = Options::receipts();
-    options.delegation_methods.push("hub.git.push");
-    options
+    Options::receipts()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

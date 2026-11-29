@@ -21,7 +21,7 @@ async fn receiver_env_guest(seed: u8, wat: &str, compute: u64) -> Env {
         "manage.pause",
         "manage.step",
         "hub.actions",
-        "hub.git.fetch",
+        "manage.tail_log",
     ]);
     let methods = options.delegation_methods.clone();
     let mut env = Env::new(seed, options).await.unwrap();
@@ -37,7 +37,7 @@ async fn receiver_env_guest(seed: u8, wat: &str, compute: u64) -> Env {
         &methods,
     );
     assert_eq!(
-        env.install(&bundle.signed, &delegation).await["type"],
+        env.install(&bundle.initial, &delegation).await["type"],
         "reply"
     );
     env
