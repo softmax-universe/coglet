@@ -377,3 +377,312 @@ fn duplicate_preserves_rate_cache_binding_and_current_dispatch_authority() {
     assert_eq!(count, 1);
     drop(sql);
 }
+
+// Repair regressions cover each typed success stage, not just confirmed custody.
+#[test]
+fn repair_rejects_inconsistent_components_at_every_terminal_stage() {
+    for stage in ["terminal", "intent", "confirmed"] {
+        for mutation in [
+            "cost-negative",
+            "cost-excess",
+            "ceiling",
+            "provider",
+            "request-id",
+            "reply-id",
+        ] {
+            let (db, mut g, c, _) = review_confirmed_fixture("repair-components");
+            let sql = rusqlite::Connection::open(db.path()).unwrap();
+            if stage != "confirmed" {
+                sql.execute("UPDATE requests SET inbox=NULL", []).unwrap();
+            }
+            if stage == "terminal" {
+                sql.execute("DELETE FROM delivery_intents", []).unwrap();
+            }
+            let healthy = state(&g, &c);
+            assert!(matches!(
+                g.enqueue_exact_at(auth(&c), &c, 100).unwrap(),
+                AdmissionOutcome::Existing(_)
+            ));
+            match mutation {
+                "cost-negative" => {
+                    sql.execute("UPDATE requests SET cost=-1", []).unwrap();
+                }
+                "cost-excess" => {
+                    sql.execute("UPDATE requests SET cost=11", []).unwrap();
+                }
+                "ceiling" => {
+                    sql.execute("UPDATE requests SET ceiling=0", []).unwrap();
+                }
+                "provider" => {
+                    sql.execute("UPDATE requests SET provider=''", []).unwrap();
+                }
+                "request-id" | "reply-id" => {
+                    let other = call(2);
+                    let mut producer = open(Path::new(":memory:"));
+                    producer.set_budget(&other.coglet, 10).unwrap();
+                    producer
+                        .enqueue_exact_at(auth(&other), &other, 100)
+                        .unwrap();
+                    producer.dispatch_next_checked(|_| Ok(()), answer).unwrap();
+                    let (column, bytes) = if mutation == "request-id" {
+                        (
+                            "request",
+                            coglet_types::encode_typed("llm-request", &other.request).unwrap(),
+                        )
+                    } else {
+                        ("reply", producer.replay(&other.coglet, id(&other)).unwrap())
+                    };
+                    sql.execute(&format!("UPDATE requests SET {column}=?"), [bytes])
+                        .unwrap();
+                }
+                _ => unreachable!(),
+            }
+            assert!(
+                g.request_state(&c.coglet, id(&c)).is_err(),
+                "{stage}/{mutation}: {healthy:?}"
+            );
+            assert!(
+                g.enqueue_exact_at(auth(&c), &c, 100).is_err(),
+                "retry {stage}/{mutation}"
+            );
+        }
+    }
+}
+
+#[test]
+fn repair_rejects_invalid_unconfirmed_and_confirmed_intents_without_writes() {
+    for confirmed in [false, true] {
+        for mutation in [
+            "null",
+            "index",
+            "sender",
+            "source",
+            "kind",
+            "payload",
+            "correlation",
+            "schema",
+        ] {
+            let (db, mut g, c, _) = review_confirmed_fixture("repair-intents");
+            let sql = rusqlite::Connection::open(db.path()).unwrap();
+            if !confirmed {
+                sql.execute("UPDATE requests SET inbox=NULL", []).unwrap();
+            }
+            let bytes: Vec<u8> = sql
+                .query_row("SELECT message FROM delivery_intents", [], |r| r.get(0))
+                .unwrap();
+            let mut message: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            match mutation {
+                "null" => message = json!(null),
+                "index" => message["index"] = json!(0),
+                "sender" => message["sender"] = json!(format!("hub:{}", "2".repeat(64))),
+                "source" => message["event"]["source"] = json!(format!("hub:{}", "2".repeat(64))),
+                "kind" => message["event"]["kind"] = json!("hub.note"),
+                "payload" => {
+                    message["event"]["payload"]["output"] =
+                        json!({"text":"foreign synthetic reply"})
+                }
+                "correlation" => message["event"]["correlation_id"] = json!("d".repeat(32)),
+                "schema" => {
+                    message.as_object_mut().unwrap().remove("id");
+                }
+                _ => unreachable!(),
+            }
+            // For confirmed rows make line/intent agree: their equality alone is insufficient.
+            if confirmed && message.is_object() {
+                let mut indexed = message.clone();
+                indexed["index"] = json!(41);
+                let mut line = serde_json::to_vec(&indexed).unwrap();
+                line.push(b'\n');
+                sql.execute("UPDATE requests SET inbox=?", [line]).unwrap();
+            }
+            let changed = serde_json::to_vec(&message).unwrap();
+            sql.execute("UPDATE delivery_intents SET message=?", [&changed])
+                .unwrap();
+            let ledger = g.ledger(&c.coglet).unwrap();
+            let before: i64 = sql
+                .query_row("PRAGMA data_version", [], |r| r.get(0))
+                .unwrap();
+            assert!(
+                g.request_state(&c.coglet, id(&c)).is_err(),
+                "confirmed={confirmed}/{mutation}"
+            );
+            assert!(
+                g.enqueue_exact_at(auth(&c), &c, 100).is_err(),
+                "retry confirmed={confirmed}/{mutation}"
+            );
+            let after: i64 = sql
+                .query_row("PRAGMA data_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(after, before, "recovery must not commit writes");
+            assert_eq!(g.ledger(&c.coglet).unwrap(), ledger);
+            let retained: Vec<u8> = sql
+                .query_row("SELECT message FROM delivery_intents", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(retained, changed);
+        }
+    }
+}
+
+#[test]
+fn repair_requires_exact_canonical_jsonl() {
+    for mutation in ["whitespace", "no-newline", "extra-newline", "invalid-index"] {
+        let (db, mut g, c, mut line) = review_confirmed_fixture("repair-canonical");
+        match mutation {
+            "whitespace" => line.insert(0, b' '),
+            "no-newline" => {
+                line.pop();
+            }
+            "extra-newline" => line.push(b'\n'),
+            "invalid-index" => {
+                let mut message: serde_json::Value = serde_json::from_slice(&line).unwrap();
+                message["index"] = json!(-1);
+                line = serde_json::to_vec(&message).unwrap();
+                line.push(b'\n');
+            }
+            _ => unreachable!(),
+        }
+        let sql = rusqlite::Connection::open(db.path()).unwrap();
+        sql.execute("UPDATE requests SET inbox=?", [&line]).unwrap();
+        assert!(g.request_state(&c.coglet, id(&c)).is_err(), "{mutation}");
+        assert!(
+            g.enqueue_exact_at(auth(&c), &c, 100).is_err(),
+            "retry {mutation}"
+        );
+    }
+}
+
+// Independent review probes; only synthetic rows are modified over another connection.
+fn review_confirmed_fixture(label: &str) -> (Db, Gateway, Call, Vec<u8>) {
+    let db = Db::new(label);
+    let c = call(1);
+    let mut g = open(&db.path());
+    g.set_budget(&c.coglet, 10).unwrap();
+    g.enqueue_exact_at(auth(&c), &c, 100).unwrap();
+    g.dispatch_next_checked(|_| Ok(()), answer).unwrap();
+    let delivery = g
+        .reply_delivery(
+            &c.coglet,
+            id(&c),
+            &format!("hub:{}", "1".repeat(64)),
+            &"7".repeat(32),
+            5,
+            8,
+        )
+        .unwrap();
+    let mut message = delivery.message;
+    message["index"] = json!(41);
+    let mut line = serde_json::to_vec(&message).unwrap();
+    line.push(b'\n');
+    g.record_inbox(&c.coglet, id(&c), &line).unwrap();
+    assert!(matches!(state(&g, &c), RequestState::ConfirmedInbox { .. }));
+    (db, g, c, line)
+}
+
+#[test]
+fn review_malformed_inbox_must_not_be_confirmed() {
+    let (db, mut g, c, _) = review_confirmed_fixture("review-malformed-line");
+    let sql = rusqlite::Connection::open(db.path()).unwrap();
+    sql.execute("UPDATE requests SET inbox=?", [b"not JSONL".as_slice()])
+        .unwrap();
+    let lookup = g.request_state(&c.coglet, id(&c));
+    let retry = g.enqueue_exact_at(auth(&c), &c, 100);
+    println!("malformed line lookup={lookup:?} retry={retry:?}");
+    assert!(
+        lookup.is_err() && retry.is_err(),
+        "malformed line was promoted to confirmed custody"
+    );
+}
+
+#[test]
+fn review_valid_but_foreign_inbox_must_not_be_confirmed() {
+    let (db, mut g, c, line) = review_confirmed_fixture("review-foreign-line");
+    let mut msg: serde_json::Value = serde_json::from_slice(&line).unwrap();
+    msg["id"] = json!("8".repeat(32));
+    let mut foreign = serde_json::to_vec(&msg).unwrap();
+    foreign.push(b'\n');
+    assert!(g.record_inbox(&c.coglet, id(&c), &foreign).is_err());
+    let sql = rusqlite::Connection::open(db.path()).unwrap();
+    sql.execute("UPDATE requests SET inbox=?", [&foreign])
+        .unwrap();
+    let lookup = g.request_state(&c.coglet, id(&c));
+    let retry = g.enqueue_exact_at(auth(&c), &c, 100);
+    println!("foreign line lookup={lookup:?} retry={retry:?}");
+    assert!(
+        lookup.is_err() && retry.is_err(),
+        "foreign line was promoted to confirmed custody"
+    );
+}
+
+#[test]
+fn review_invalid_intent_must_not_be_confirmed() {
+    let (db, g, c, _) = review_confirmed_fixture("review-invalid-intent");
+    let sql = rusqlite::Connection::open(db.path()).unwrap();
+    sql.execute(
+        "UPDATE delivery_intents SET message=?",
+        [b"null".as_slice()],
+    )
+    .unwrap();
+    let lookup = g.request_state(&c.coglet, id(&c));
+    println!("invalid intent lookup={lookup:?}");
+    assert!(
+        lookup.is_err(),
+        "null intent was promoted to confirmed custody"
+    );
+}
+
+#[test]
+fn review_wrong_reply_identity_must_not_be_confirmed() {
+    let (db, mut g, c, _) = review_confirmed_fixture("review-reply-identity");
+    let other = call(2);
+    // Get canonical schema-valid reply bytes through the ordinary gateway API.
+    let mut producer = open(Path::new(":memory:"));
+    producer.set_budget(&other.coglet, 10).unwrap();
+    producer
+        .enqueue_exact_at(auth(&other), &other, 100)
+        .unwrap();
+    producer.dispatch_next_checked(|_| Ok(()), answer).unwrap();
+    let foreign = producer.replay(&other.coglet, id(&other)).unwrap();
+    assert!(
+        g.reconcile(&c.coglet, id(&c), answer(&other).unwrap())
+            .is_err()
+    );
+    let sql = rusqlite::Connection::open(db.path()).unwrap();
+    sql.execute("UPDATE requests SET reply=?", [&foreign])
+        .unwrap();
+    let lookup = g.request_state(&c.coglet, id(&c));
+    let retry = g.enqueue_exact_at(auth(&c), &c, 100);
+    println!("foreign reply lookup={lookup:?} retry={retry:?}");
+    assert!(
+        lookup.is_err() && retry.is_err(),
+        "foreign terminal reply was accepted"
+    );
+}
+
+#[test]
+fn review_negative_cost_must_not_be_confirmed() {
+    let (db, g, c, _) = review_confirmed_fixture("review-negative-cost");
+    let sql = rusqlite::Connection::open(db.path()).unwrap();
+    sql.execute("UPDATE requests SET cost=-1", []).unwrap();
+    let lookup = g.request_state(&c.coglet, id(&c));
+    println!("negative cost lookup={lookup:?}");
+    assert!(lookup.is_err(), "negative terminal cost was accepted");
+}
+
+#[test]
+fn review_healthy_and_existing_fail_closed_controls() {
+    let (db, mut g, c, _) = review_confirmed_fixture("review-controls");
+    assert!(matches!(
+        g.enqueue_exact_at(auth(&c), &c, 100).unwrap(),
+        AdmissionOutcome::Existing(_)
+    ));
+    let sql = rusqlite::Connection::open(db.path()).unwrap();
+    sql.execute("DELETE FROM delivery_intents", []).unwrap();
+    assert!(g.request_state(&c.coglet, id(&c)).is_err());
+    assert!(g.enqueue_exact_at(auth(&c), &c, 100).is_err());
+    sql.execute("UPDATE requests SET state='queued'", [])
+        .unwrap();
+    assert!(g.request_state(&c.coglet, id(&c)).is_err());
+    sql.execute("UPDATE requests SET request=?", [b"not CBOR".as_slice()])
+        .unwrap();
+    assert!(g.request_state(&c.coglet, id(&c)).is_err());
+}

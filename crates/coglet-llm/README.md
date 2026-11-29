@@ -140,7 +140,14 @@ operator maintenance, not automatic deletion of recordings or uncertain claims.
 SQLite snapshot: missing (`None`), queued, uncertain, terminal, immutable unindexed
 delivery intent, or confirmed exact inbox line. The returned `Call` retains the
 whole request, target, provider and ceiling. Legacy inbox rows without intent fail
-closed. Lookup is administrative custody access, not an authority proof.
+closed. Before returning any typed state (including an exact retry), recovery
+validates stored request identity/capability and route bounds, terminal reply
+identity and reservation-bounded cost, and every delivery component. Intent must
+be unindexed, satisfy the inbox schema using a validation-only temporary index,
+and bind sender/source, reply payload and original correlation. Confirmed lines
+must be exact canonical JSONL and equal that intent after removing only the
+runtime index. Lookup never repairs or writes inconsistent evidence. Lookup is
+administrative custody access, not an authority proof.
 
 `enqueue_exact_at(auth, &expected_call, host_unix_ms)` atomically returns typed
 `AdmissionOutcome::Inserted` or `Existing`. The caller pins the target and route;

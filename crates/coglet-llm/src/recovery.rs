@@ -100,14 +100,20 @@ fn lookup(conn: &Connection, coglet: &str, id: &str) -> Result<Option<RequestRec
     row.map(
         |(raw, provider, ceiling, state, reply, cost, inbox, intent)| {
             let request = decode_json("llm-request", &raw)?;
-            if request["id"] != id {
-                return Err("stored request identity mismatch".into());
+            if request["id"] != id || request["capability"] != "llm.complete" {
+                return Err("stored request binding mismatch".into());
+            }
+            if provider.is_empty() || ceiling <= 0 {
+                return Err("invalid stored route/ceiling".into());
             }
             let state = match (state.as_str(), reply, cost, inbox, intent) {
                 ("queued", None, None, None, None) => RequestState::Queued,
                 ("uncertain", None, None, None, None) => RequestState::Uncertain,
                 ("terminal", Some(reply), Some(cost), inbox, intent) => {
-                    decode_json("llm-reply", &reply)?;
+                    let decoded_reply = decode_json("llm-reply", &reply)?;
+                    if decoded_reply["request_id"] != id || cost < 0 || cost > ceiling {
+                        return Err("stored terminal binding/cost mismatch".into());
+                    }
                     match (intent, inbox) {
                         (None, None) => RequestState::Terminal { reply, cost },
                         (Some(message), line) => {
@@ -115,18 +121,22 @@ fn lookup(conn: &Connection, coglet: &str, id: &str) -> Result<Option<RequestRec
                                 message: serde_json::from_slice(&message)
                                     .map_err(|e| e.to_string())?,
                             };
+                            validate_intent(&delivery.message, &request, &decoded_reply)?;
                             match line {
                                 None => RequestState::DeliveryIntent {
                                     reply,
                                     cost,
                                     delivery,
                                 },
-                                Some(line) => RequestState::ConfirmedInbox {
-                                    reply,
-                                    cost,
-                                    delivery,
-                                    line,
-                                },
+                                Some(line) => {
+                                    validate_line(&line, &delivery.message)?;
+                                    RequestState::ConfirmedInbox {
+                                        reply,
+                                        cost,
+                                        delivery,
+                                        line,
+                                    }
+                                }
                             }
                         }
                         (None, Some(_)) => return Err("legacy inbox lacks delivery intent".into()),
@@ -146,6 +156,44 @@ fn lookup(conn: &Connection, coglet: &str, id: &str) -> Result<Option<RequestRec
         },
     )
     .transpose()
+}
+
+// Pure validation: the temporary index never leaves this clone and is neither
+// persisted nor returned as a prediction of the receiving runtime's allocation.
+fn validate_intent(message: &Value, request: &Value, reply: &Value) -> Result<()> {
+    let object = message.as_object().ok_or("invalid delivery intent")?;
+    if object.contains_key("index") {
+        return Err("delivery intent contains index".into());
+    }
+    let mut indexed = message.clone();
+    indexed["index"] = json!(0);
+    encode_json("inbox-message", &indexed)?;
+    if message["event"]["kind"] != "llm.reply"
+        || message["event"]["payload"] != *reply
+        || message["event"]["correlation_id"] != request["correlation_id"]
+        || message["sender"] != message["event"]["source"]
+    {
+        return Err("stored delivery binding mismatch".into());
+    }
+    Ok(())
+}
+
+fn validate_line(line: &[u8], intent: &Value) -> Result<()> {
+    let mut message: Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
+    encode_json("inbox-message", &message)?;
+    let mut canonical = serde_json::to_vec(&message).map_err(|e| e.to_string())?;
+    canonical.push(b'\n');
+    if canonical != line {
+        return Err("noncanonical stored inbox JSONL".into());
+    }
+    message
+        .as_object_mut()
+        .ok_or("invalid inbox")?
+        .remove("index");
+    if message != *intent {
+        return Err("stored inbox differs from delivery intent".into());
+    }
+    Ok(())
 }
 
 impl Gateway {
