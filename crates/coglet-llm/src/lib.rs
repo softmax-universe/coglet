@@ -13,6 +13,7 @@ pub mod aws_secrets;
 pub mod delivery;
 pub mod http;
 mod policies;
+pub mod recovery;
 
 pub type Result<T> = std::result::Result<T, String>;
 fn db(e: rusqlite::Error) -> String {
@@ -229,27 +230,7 @@ impl Gateway {
         if duplicate {
             return Err("conflict".into());
         }
-        let (budget, spent, reserved): (i64, i64, i64) = tx
-            .query_row(
-                "SELECT budget,spent,reserved FROM accounts WHERE coglet=?",
-                [auth.coglet],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .map_err(db)?;
-        let exposure = spent
-            .checked_add(reserved)
-            .and_then(|x| x.checked_add(route.ceiling))
-            .ok_or("ledger overflow")?;
-        if exposure > budget {
-            return Err("resource_exhausted".into());
-        }
-        policies::admit(&tx, auth.coglet, id, &route.provider, request, now)?;
-        tx.execute(
-            "UPDATE accounts SET reserved=reserved+? WHERE coglet=?",
-            params![route.ceiling, auth.coglet],
-        )
-        .map_err(db)?;
-        tx.execute("INSERT INTO requests(coglet,id,request,provider,ceiling,state) VALUES(?,?,?,?,?,'queued')", params![auth.coglet,id,raw,route.provider,route.ceiling]).map_err(db)?;
+        admit_new(&tx, auth.coglet, id, request, &raw, route, now)?;
         tx.commit().map_err(db)
     }
 
@@ -448,6 +429,43 @@ impl Gateway {
             .map_err(db)?;
         line.ok_or_else(|| "missing inbox recording".into())
     }
+}
+
+fn admit_new(
+    tx: &rusqlite::Transaction<'_>,
+    coglet: &str,
+    id: &str,
+    request: &Value,
+    raw: &[u8],
+    route: &Route,
+    now: i64,
+) -> Result<()> {
+    let (budget, spent, reserved): (i64, i64, i64) = tx
+        .query_row(
+            "SELECT budget,spent,reserved FROM accounts WHERE coglet=?",
+            [coglet],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(db)?;
+    let exposure = spent
+        .checked_add(reserved)
+        .and_then(|x| x.checked_add(route.ceiling))
+        .ok_or("ledger overflow")?;
+    if exposure > budget {
+        return Err("resource_exhausted".into());
+    }
+    policies::admit(tx, coglet, id, &route.provider, request, now)?;
+    tx.execute(
+        "UPDATE accounts SET reserved=reserved+? WHERE coglet=?",
+        params![route.ceiling, coglet],
+    )
+    .map_err(db)?;
+    tx.execute(
+        "INSERT INTO requests(coglet,id,request,provider,ceiling,state) VALUES(?,?,?,?,?,'queued')",
+        params![coglet, id, raw, route.provider, route.ceiling],
+    )
+    .map_err(db)?;
+    Ok(())
 }
 
 /// Helper for definitive provider failures (including timeout/cancellation).

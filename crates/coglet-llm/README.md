@@ -134,6 +134,43 @@ WAL/FULL transactions are durable; backups must include WAL. Existing skeleton
 DBs migrate additively with separate policy/cache tables. Retention/eviction is
 operator maintenance, not automatic deletion of recordings or uncertain claims.
 
+## Exact admission and recovery (bounded driver prerequisite)
+
+`recovery::RequestState` and `request_state(coglet, id)` expose a single read-only
+SQLite snapshot: missing (`None`), queued, uncertain, terminal, immutable unindexed
+delivery intent, or confirmed exact inbox line. The returned `Call` retains the
+whole request, target, provider and ceiling. Legacy inbox rows without intent fail
+closed. Lookup is administrative custody access, not an authority proof.
+
+`enqueue_exact_at(auth, &expected_call, host_unix_ms)` atomically returns typed
+`AdmissionOutcome::Inserted` or `Existing`. The caller pins the target and route;
+current `Admission` authority, target equality, full canonical request equality
+(including correlation/input), and provider/ceiling equality are mandatory even
+for retries. A changed current route cannot adopt an older admission. Hosts must
+use immutable/versioned provider identities for configuration changes that these
+two route fields cannot describe. IDs remain **per coglet**, not globally unique:
+authenticating another coglet is not lookup authority for the original target.
+`AdmissionError` distinguishes permission, target, request and route refusals;
+other validation/storage/policy errors are `Rejected`, never duplicate success.
+Existing `enqueue`/`enqueue_at` still conflict on all duplicates.
+
+Exact retries do not reserve again, count a rate slot, advance the clock watermark,
+rebind cache policy, change queue order, replace a reply/intent/line, or requeue an
+uncertain call. The retry timestamp is unused for existing rows; only new rows
+validate/use it. First admission shares the original atomic budget/rate/cache
+path. A retry can therefore succeed with exhausted budget/rate, but not without
+current admission authority. Dispatch/cache hits still require
+`dispatch_next_checked` and host-owned serialization with current revocation.
+Uncertain state requires actual-receipt reconciliation, never blind resending.
+Only the receiving runtime allocates delivery indexes; these APIs allocate none.
+
+This is **not** a production authority adapter or committed-outbox driver. It adds
+no authenticated record feed, receiver integration, deployment, or native replay
+qualification. `tests/recovery.rs` exercises real SQLite close/reopen at all five
+progress stages, full-request/target/route/current-admission refusals, shared
+connection reservation/rate/cache safety and cache-hit dispatch revocation. Its
+confirmed-line fixture is synthetic, not a real authorized `hub.inbox` proof.
+
 ## Verification
 
 ```sh
