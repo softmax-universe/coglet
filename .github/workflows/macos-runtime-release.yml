@@ -1,0 +1,94 @@
+name: macOS runtime release
+on:
+  push:
+    tags: ['macos-runtime-v*']
+  pull_request:
+    paths: ['release/macos_framework.py', 'release/test_macos_framework.py', '.github/workflows/macos-runtime-release.yml', 'docs/integrations/babybear-mac.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-runtime-release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  MACOS_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'macos-runtime-v0.0.0-rc1' }}
+jobs:
+  framework:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Distribution and builder regression tests
+        run: |
+          python3 -m unittest discover -s release -p test_macos_framework.py -v
+      - name: Install pinned header generator
+        run: cargo install cbindgen --version 0.29.2 --locked
+      - name: Build universal interpreter-only archive and SDK links (existing builder)
+        env:
+          COGLET_XCFRAMEWORK_OUTPUT: ${{ runner.temp }}/macos-runtime
+          COGLET_RUNTIME_TEST_HOOKS: '0'
+          MACOSX_DEPLOYMENT_TARGET: '14.0'
+        run: bash scripts/build-runtime-xcframework.sh
+      - name: Seal framework with source and toolchain provenance
+        run: |
+          python3 release/macos_framework.py seal \
+            --framework "$RUNNER_TEMP/macos-runtime/CogletRuntime.xcframework" \
+            --out dist-macos --tag "$MACOS_RELEASE_TAG" --sha "$(git rev-parse HEAD)" \
+            --rust "$(rustc -Vv)" --xcode "$(xcodebuild -version)"
+          python3 release/macos_framework.py verify --out dist-macos
+      - name: SDK-link the sealed ZIP (arm64 executed, x86_64 link-only)
+        run: |
+          S="$RUNNER_TEMP/sealed"
+          mkdir "$S"
+          unzip -q "dist-macos/CogletRuntime-$MACOS_RELEASE_TAG.macos.xcframework.zip" -d "$S"
+          L=$(echo "$S"/CogletRuntime.xcframework/macos-*)
+          for arch in arm64 x86_64; do
+            printf '#include "coglet_runtime.h"\nint main(void){return coglet_runtime_status()==1?0:1;}\n' | xcrun clang -arch "$arch" -x c - -I "$L/Headers" -L "$L" -lCogletRuntime -framework Security -framework CoreFoundation -liconv -o "$S/link-$arch"
+          done
+          "$S/link-$(uname -m)"
+          for arch in arm64 x86_64; do xcrun vtool -arch "$arch" -show-build "$L/libCogletRuntime.a" | sort | uniq -c | tee "$S/build-$arch.txt"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-macos-runtime
+          path: dist-macos/*
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: framework
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed-macos-runtime
+          path: dist-macos
+      - name: Verify source, immutable tag and main ancestry
+        run: |
+          python3 release/macos_framework.py verify --out dist-macos
+          SOURCE_SHA=$(git rev-parse HEAD)
+          test "$(jq -r .source_sha dist-macos/macos-runtime.json)" = "$SOURCE_SHA"
+          test "$(jq -r .tag dist-macos/macos-runtime.json)" = "$MACOS_RELEASE_TAG"
+          git fetch origin +refs/heads/main:refs/remotes/origin/main "refs/tags/$MACOS_RELEASE_TAG:refs/tags/macos-publish-candidate"
+          test "$(git rev-parse 'refs/tags/macos-publish-candidate^{commit}')" = "$SOURCE_SHA"
+          git merge-base --is-ancestor "$SOURCE_SHA" origin/main
+      - name: Publish only after original downloaded bytes verify
+        run: |
+          gh release create "$MACOS_RELEASE_TAG" dist-macos/* --verify-tag --target "$(git rev-parse HEAD)" --draft --latest=false \
+            --title "Coglet macOS runtime $MACOS_RELEASE_TAG" \
+            --notes "Source: $(git rev-parse HEAD). Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. WAMR interpreter-only universal (arm64 + x86_64) macOS 14.0 static archive and SDK-link qualification (arm64 executed, x86_64 link-only); not product execution. Pin macos-runtime.json source_sha and ZIP SHA256. Existing product releases are unchanged."
+          gh release download "$MACOS_RELEASE_TAG" --dir downloaded-macos
+          cmp dist-macos/macos-runtime.json downloaded-macos/macos-runtime.json
+          cmp dist-macos/SHA256SUMS downloaded-macos/SHA256SUMS
+          python3 release/macos_framework.py verify --out downloaded-macos
+          # Dedicated releases remain prereleases until product execution is qualified.
+          gh release edit "$MACOS_RELEASE_TAG" --draft=false --prerelease=true --latest=false
