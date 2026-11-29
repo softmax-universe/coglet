@@ -21,6 +21,10 @@ pub fn request(hub: &SecretKey, coglet: &str, n: u64, method: &str, params: Valu
         "context":{"actor":format!("hub:{}",hub.public())},"timeout_ms":10000})
 }
 pub fn files(coglet: &str) -> BTreeMap<String, String> {
+    files_with_marker(coglet, "native-tail-guest")
+}
+pub fn files_with_marker(coglet: &str, marker: &str) -> BTreeMap<String, String> {
+    assert!(matches!(marker, "native-tail-guest" | "native-next-guest"));
     // A real WASI fd_write from the installed guest. A 20 KiB marker makes the
     // canonical JSONL stream exceed 32768 bytes, requiring multiple wire chunks.
     let wasm = wat::parse_str(r#"(module
@@ -32,7 +36,7 @@ pub fn files(coglet: &str) -> BTreeMap<String, String> {
         i32.const 64 i32.const 1024 i32.store
         i32.const 68 i32.const 20000 i32.store
         i32.const 1 i32.const 64 i32.const 1 i32.const 88 call $write drop
-        i32.const 0))"#).unwrap();
+        i32.const 0))"#.replace("native-tail-guest", marker)).unwrap();
     let record = json!({"version":"2.0","source_tree":"aa".repeat(32),"recipe_sha256":"bb".repeat(32),"policy_sha256":"cc".repeat(32),"transform_sha256":"dd".repeat(32),"original_sha256":hash(&wasm),"rewritten_sha256":hash(&wasm)});
     let manifest = json!({"version":"1.0","id":coglet,"subscriptions":["speech.start"],"required_capabilities":["speech.start"],"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":10000,"compute_mode":coglet_engine_wamr::COMPUTE_MODE,"memory_pages":2,"wall_time_us":2000000,"max_events":16,"host_bytes":262144}});
     BTreeMap::from([
@@ -53,12 +57,24 @@ pub fn patch(
     files: &BTreeMap<String, String>,
     tree: &str,
 ) -> Vec<u8> {
+    patch_at(key, coglet, files, tree, None, 5)
+}
+pub fn patch_at(
+    key: &SecretKey,
+    coglet: &str,
+    files: &BTreeMap<String, String>,
+    tree: &str,
+    base: Option<&str>,
+    generation: u64,
+) -> Vec<u8> {
     let changes: Vec<_> = files
         .iter()
         .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
         .collect();
-    let mut value =
-        json!({"revision":tree,"generation":5,"files":changes,"signature":"00".repeat(64)});
+    let mut value = json!({"revision":tree,"generation":generation,"files":changes,"signature":"00".repeat(64)});
+    if let Some(base) = base {
+        value["base"] = json!(base);
+    }
     let parsed = coglet_proto::manage_patch::Patch::from_value(value.clone()).unwrap();
     value["signature"] = json!(hex::encode(
         key.sign(&parsed.preimage(&key.public().to_string(), coglet).unwrap())
@@ -258,6 +274,9 @@ pub async fn tail(
     (bytes, next)
 }
 pub fn journal(wal: &Path, wasm: &[u8], seq: u64) -> Value {
+    journal_marker(wal, wasm, seq, b"native-tail-guest\n")
+}
+pub fn journal_marker(wal: &Path, wasm: &[u8], seq: u64, marker: &[u8]) -> Value {
     let store = coglet_runtime::DurableStore::open(wal).unwrap();
     let record = store
         .records()
@@ -277,6 +296,6 @@ pub fn journal(wal: &Path, wasm: &[u8], seq: u64) -> Value {
     assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
     assert_eq!(record["code_hash"], hash(wasm));
     let stdout = hex::decode(record["output_files"]["/logs/stdout"].as_str().unwrap()).unwrap();
-    assert!(stdout.starts_with(b"native-tail-guest\n"));
+    assert!(stdout.ends_with(&[marker, &vec![0; 20000 - marker.len()]].concat()));
     record
 }

@@ -26,11 +26,17 @@ use support::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm() {
-    tokio::time::timeout(Duration::from_secs(100), qualify())
+    tokio::time::timeout(Duration::from_secs(100), qualify(false))
         .await
         .expect("bounded daemon qualification");
 }
-async fn qualify() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn production_daemon_changed_wasm_patch_sigkill_reconstructs_replacement_engine() {
+    tokio::time::timeout(Duration::from_secs(100), qualify(true))
+        .await
+        .expect("bounded changed-Wasm daemon qualification");
+}
+async fn qualify(replace_wasm: bool) {
     let root = tempfile::Builder::new()
         .prefix("manage-tail-")
         .tempdir()
@@ -198,6 +204,51 @@ async fn qualify() {
         tail(&first, &hub_key, &coglet, 0x26, cursor).await,
         (vec![], cursor)
     );
+    let (live_tree, live_wasm, live_generation, marker, replacement) = if replace_wasm {
+        let files = files_with_marker(&coglet, "native-next-guest");
+        let next_tree = code_tree_hash(&files).unwrap();
+        let next_wasm = hex::decode(&files["bin/step.wasm"]).unwrap();
+        assert_ne!(next_wasm, wasm);
+        assert_ne!(next_tree, tree);
+        let bytes = patch_at(&hub_key, &coglet, &files, &next_tree, Some(&tree), 6);
+        let req = request(
+            &hub_key,
+            &coglet,
+            0x27,
+            "manage.patch",
+            json!({"size":bytes.len(),"sha256":hash(&bytes)}),
+        );
+        let reply = first
+            .patch(req.clone(), &mut bytes.as_slice())
+            .await
+            .unwrap();
+        assert_eq!(reply["result"]["state"], "applied", "{reply}");
+        let current = first
+            .request(request(&hub_key, &coglet, 0x28, "hub.status", json!({})))
+            .await
+            .unwrap();
+        assert_eq!(current["result"]["live_tree"], next_tree);
+        assert_eq!(current["result"]["generation"], 6);
+        assert_eq!(
+            current["result"]["step"], before["result"]["step"],
+            "patch alone executes no guest"
+        );
+        (
+            next_tree,
+            next_wasm,
+            6,
+            b"native-next-guest\n".as_slice(),
+            Some((req, reply)),
+        )
+    } else {
+        (
+            tree.clone(),
+            wasm.clone(),
+            5,
+            b"native-tail-guest\n".as_slice(),
+            None,
+        )
+    };
     child.kill();
     drop(adapter);
     let original_journal = journal(&wal, &wasm, 1);
@@ -225,8 +276,8 @@ async fn qualify() {
         0x30,
     )
     .await;
-    assert_eq!(status["result"]["live_tree"], tree);
-    assert_eq!(status["result"]["generation"], 5);
+    assert_eq!(status["result"]["live_tree"], live_tree);
+    assert_eq!(status["result"]["generation"], live_generation);
     assert_eq!(status["result"]["step"], before["result"]["step"]);
     for (n, original, reply) in [(0x31, &patch_req, &staged), (0x32, &install, &installed)] {
         let receipt = second
@@ -243,6 +294,19 @@ async fn qualify() {
             receipt["result"], reply["result"],
             "original operation receipt survives actual daemon restart"
         );
+    }
+    if let Some((original, reply)) = replacement {
+        let retained = second
+            .request(request(
+                &hub_key,
+                &coglet,
+                0x39,
+                "hub.receipt",
+                json!({"operation_id":original["correlation_id"]}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(retained["result"], reply["result"]);
     }
     assert_eq!(
         tail(&second, &hub_key, &coglet, 0x33, 0).await,
@@ -269,7 +333,7 @@ async fn qualify() {
     assert!(
         hex::decode(entry["hex"].as_str().unwrap())
             .unwrap()
-            .starts_with(b"native-tail-guest\n")
+            .starts_with(marker)
     );
     let (all, all_end) = tail(&second, &hub_key, &coglet, 0x37, 0).await;
     // A tail is capped at 65536; continue at its terminal cursor, never truncate
@@ -279,9 +343,29 @@ async fn qualify() {
     assert_eq!(rest_end, end);
     restarted.kill();
     drop(adapter);
-    let new_journal = journal(&wal, &wasm, 2);
-    assert_eq!(new_journal["step"], after["result"]["step"]);
-    assert!(new_journal["step"].as_u64().unwrap() > original_journal["step"].as_u64().unwrap());
+    let new_journal = journal_marker(&wal, &live_wasm, 2, marker);
+    if replace_wasm {
+        // ABI steps restart per code-pinned trace; router status spans revisions.
+        assert_eq!(new_journal["step"], 0);
+        assert_eq!(
+            after["result"]["step"],
+            before["result"]["step"].as_u64().unwrap() + 1
+        );
+        assert_ne!(new_journal["code_hash"], original_journal["code_hash"]);
+    } else {
+        assert_eq!(new_journal["step"], after["result"]["step"]);
+        assert!(new_journal["step"].as_u64().unwrap() > original_journal["step"].as_u64().unwrap());
+    }
+    let store = coglet_runtime::DurableStore::open(&wal).unwrap();
+    assert_eq!(
+        store
+            .records()
+            .iter()
+            .filter(|r| r.get("step").is_some())
+            .count(),
+        2
+    );
+    drop(store);
     assert_eq!(journal(&wal, &wasm, 1), original_journal);
     assert!(!root.join("no-git-validator").exists());
 }
