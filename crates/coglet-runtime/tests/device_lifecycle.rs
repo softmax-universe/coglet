@@ -143,30 +143,26 @@ async fn open_wal_when_unowned(
 async fn wal_observer_waits_for_a_transient_owner_but_not_a_persistent_one() {
     let dir = tempfile::tempdir().unwrap();
     let wal = dir.path().join("state.wal");
-    // Transient owner on another thread (as the handler's driver is): the
-    // observer must wait out the real hold, then see the empty WAL.
-    let (held_tx, held_rx) = std::sync::mpsc::channel();
-    let owner_wal = wal.clone();
-    let owner = std::thread::spawn(move || {
-        let store = coglet_runtime::DurableStore::open(&owner_wal).unwrap();
-        held_tx.send(()).unwrap();
-        std::thread::sleep(Duration::from_millis(200));
-        drop(store);
-    });
-    held_rx.recv().unwrap();
+    // Hold the real lock until the observer has actually polled and stayed
+    // pending. Scheduling cannot release the owner before the observation.
+    let owner = coglet_runtime::DurableStore::open(&wal).unwrap();
     assert!(
         coglet_runtime::DurableStore::open(&wal)
             .err()
             .expect("owner really holds the WAL")
             .starts_with("WAL already owned:")
     );
-    let started = std::time::Instant::now();
-    let store = open_wal_when_unowned(&wal, Duration::from_secs(5))
-        .await
-        .expect("transient owner releases");
-    assert!(started.elapsed() >= Duration::from_millis(50));
+    let waiting = open_wal_when_unowned(&wal, Duration::from_secs(5));
+    tokio::pin!(waiting);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut waiting)
+            .await
+            .is_err(),
+        "observer must remain pending while the owner holds the lock"
+    );
+    drop(owner);
+    let store = waiting.await.expect("transient owner releases");
     assert!(store.state().is_none() && store.records().is_empty());
-    owner.join().unwrap();
     // A persistent owner (`store`, still held) is never waived: the same
     // helper reports it once its bound passes.
     let refused = open_wal_when_unowned(&wal, Duration::from_millis(100))
