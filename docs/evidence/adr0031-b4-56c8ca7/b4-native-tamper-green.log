@@ -1,0 +1,20 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `test` profile [unoptimized] target(s) in 6.73s
+     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/54e064ccb9162e87/out/device_lifecycle-54e064ccb9162e87)
+
+running 1 test
+test restart_revalidation_refuses_tampered_artifact ... 
+thread 'restart_revalidation_refuses_tampered_artifact' (713822) panicked at crates/coglet-runtime/tests/device_lifecycle.rs:2021:13:
+cogletd router service: policy install admission differs from retained identity
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    restart_revalidation_refuses_tampered_artifact
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 75 filtered out; finished in 1.96s
+
+error: test failed, to rerun pass `-p coglet-runtime --test device_lifecycle`

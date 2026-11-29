@@ -3,14 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B3 daemon/CLI restart+cancel reviewed; B4 native inventory NEXT**.
-03a25d6 fullCLI+hub185/0/3ignored/0filtered47summaries;strictClippy/fmt/diffPASS.
-Independent sa-0-7cd13d02 scopedAPPROVE; NOT whole-card.
-Fullproto138/0/1ignored35summaries;default runtime399/0/3ignored45summaries
-+selected child1PASS/21filtered. Native PACKAGE in progress,not green.
-Evidence docs/evidence/adr0031-attach-03a25d6.md+rawlogs.
-B1/B2/A retained;no setup redo. NEXT recover native terminal,then B4/C/D/E.
-ADR247 merged64804bba. Older rows retained evidence,not fresh executions.
+Phase **B4 native inventory NEXT**,B3review retained03a25d6.
+56c8ca7 liveH22PASS/0skip,actualx86native1PASS;visualizer49PASS;
+actualWALtamper+daemonresume1EACH,strictClippy/fmt/diffPASS.
+sa-0-b731d5f1 scopedAPPROVE,NOT wholecard/nativepair.
+Evidence docs/evidence/adr0031-b4-56c8ca7.md+rawlogs.
+Priornative03a25 recovered124/900s;partial NOT green.
+NEXT fullnative;B4/C/D/E unchanged;B1/B2/A no redo.
+Older rows retained evidence,not fresh executions.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -28,7 +28,7 @@ ADR247 merged64804bba. Older rows retained evidence,not fresh executions.
 | Installed pre-effect recovery | b5e8eca `installed_push_original_id_queued_then_applied`, installed_push_cases::installed_push_stale_authority_fails_closed: part of focused3 EACH default/native,0fail/skip,exit0; current portable evidence. Actual encrypted admission,committed SQL queued,callback panic,NO WAL receipt/cut; retire poisoned owner,fresh recovery applied/failed OWN original,fenceclear,immutable pins/bytes/audit | Handler panic/reopen,NOT wireQUEUED/daemon death;fence field not running-step blocking proof |
 | Installed vs refused artifact | b5e8eca start_and_restart_revalidate_installed_artifact_not_newer_staged_ref: focused3 EACH; invalid Wasm OWN failed/invalid_argument,original signed root/start+native recovery intact,failed delta not root staging,no cut; MANAGE_MIGRATION.md | Not changed-Wasm daemon proof |
 | Real native rollback/restart | 947ed9e attestation_matches_applied_generation_after_restart native1PASS; A→B→A gen3,guest/receipts/SIGKILL; policy-schema-native-final.log | No changed-Wasm;producer inventory interrupted |
-| Artifact tamper/loss | f920a68 start_refuses2 EACH default/native; original-WAL signature/loss,valid checksum+unmodified native control,refusal leaves WAL unchanged | Explicit start != recover_running/daemon tamper |
+| Artifact tamper/loss | 56c8ca7 native restart_revalidation_refuses_tampered_artifact1PASS/SIGKILL/originalWAL/freshchecksum/specificstartuprefusal/nosocket/unchangedrecords+WAL;normalresume1PASS;priorf920start2EACH | ChangedWasm/mixedroots OPEN |
 | Mock custody | e2cd6142PASS post-state/SQL-mirror fault+revocation/reopen,scoped/bidirectional method-ID collisions | Not autonomous mock/daemon |
 | Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | Absent retired ledger optional,malformed present refused;safe deletion pending |
 | Daemon original queued death | c3303e44 installed_push_crash_reconciles_exactly_once + root hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install:2PASS EACH default/native,0fail/skip,exit0,74.39/69.42s;docs/evidence/adr0031-b1-c330.md+rawlogs. Real wireQUEUED/pre-effectSQLfault/SIGKILL/originalWALnocut/authreconnect/autonomoussameID/onecut/exacttreegen/immutableintent | No changed-Wasm/tamper;handler mirror separate |
@@ -49,8 +49,8 @@ ADR247 merged64804bba. Older rows retained evidence,not fresh executions.
 Retained failures: b5e8 clockNone terminalized (not queued); explicit callback
 panic qualified handler only. B2 mapped+removed retired fetch/proto consumers.
 Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
-No hosted clearance;exactbda41 CI logs retained attach-03a25d6/:visualizerdebug_step
-mismatch,Mac nativeenroll cancel,featurebuild101/rust aggregate.40653 logs retained.
+No hosted clearance;3c576CI logs retained b4-56c8ca7/:Python+featurebuild
+reproduced/repaired locally;Mac nativeenroll cancel unresolved.40653/bda41 retained.
 B3tail STOP typedrefusal repaired RED→GREEN;B4native/common;C changedWasm/tamper/mixedroots/
 terminalization/generation; D Git/grep/locks; E finalgates/wholecardreview/queue.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.

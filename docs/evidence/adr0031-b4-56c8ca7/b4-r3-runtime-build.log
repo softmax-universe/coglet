@@ -1,0 +1,3 @@
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+    Finished `test` profile [unoptimized] target(s) in 0.84s
+  Executable tests/build/r3_runtime.rs (target/debug/build/coglet-hub/a4cabdc5031d0598/out/r3_runtime-a4cabdc5031d0598)
