@@ -8,6 +8,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
+#[cfg(unix)]
+pub mod aws_secrets;
 pub mod delivery;
 pub mod http;
 mod policies;
