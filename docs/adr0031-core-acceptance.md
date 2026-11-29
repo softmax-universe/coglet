@@ -3,14 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B2 CLOSED; B3b2b service built, qualification NEXT**. B1 c3303e44; B2 mapping
-`docs/evidence/adr0031-b2/mapping.md` (lifecycle43PASS; obsolete proto archived).
-B3a CLI local-2 client/schema and B3b1 router parser are done, not end-to-end.
-47259d60 corrects B3 store: atomic ID/quota/pins/deadline/child; private6+race2PASS;
-fullhub143PASS/0FAIL/3ignored,strictClippyPASS,scopedreview. Service denied until policy.
-Evidence: `docs/evidence/adr0031-attach-47259d60.md` + full raw log alongside.
-B3b2b service wired (unreviewed): operator_attach_service 7PASS real iroh+socket,
-fixture device; real runtime/CLI socket gate + scoped review + full hub rerun OPEN.
+Phase **B2 CLOSED; B3 service repairs reviewed, real CLI/runtime NEXT**.
+B1 c3303e44; B2 mapping `docs/evidence/adr0031-b2/mapping.md` (lifecycle43PASS).
+A common50 EACH reference/mock and mock48 retained; do not redo setup.
+B3a local-2 client/schema + B3b parser/store/service done, not end-to-end.
+Sourcea62582d: attach18/private6PASS, fullhub161/0/3ignored/0filtered,
+37summaries,strict hub+protoClippy/fmt/diffPASS; scopedreview sa-0-50f548b0.
+Evidence `docs/evidence/adr0031-attach-a62582d.md`+rawlog; previous47259 retained.
+NEXT protected policy startup wiring + actual CLI socket→runtime qualification.
 Then B4 fullproto/runtime default+native inventories. ADR247 MERGED64804bba.
 Older rows below are retained evidence, NOT fresh executions.
 
@@ -40,7 +40,7 @@ Older rows below are retained evidence, NOT fresh executions.
 | Alias/grants/cutoff | d475461 delegation4+grant4 original signedbytes before projection/exclusivecutoff/noclock; e2cd614 aliasinstall2;f920a68 direct forgeddelegation+validcontrol EACH | Full common aliases;no historical rewrite |
 | CLI packages/enroll/push | 051cd40 CLI16;realrun/replay2.0/encrypteddeploy2;unsignedbuild→prepare5→native5→independentreplayPASS | B3attach OPEN;ADR247 merged64804bba;local provenance != qualifiedH |
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
-| FULL inventory | 47259hub143PASS/0FAIL/3ignored,36summaries,exit0; rawlog+evidence. Retained b5e8 lifecycle42/3;B2 lifecycle43/0,removedfetch archived. Older f920 packages519/37/6;02bnativePACKAGE124/incomplete333/19/2,attachment220 | B4fresh FULLproto/runtime default+native OPEN |
+| FULL inventory | a625hub161PASS/0FAIL/3ignored/0filtered,37summaries,exit0; rawlog+evidence. Retained B2 lifecycle43/0,retiredfetch archived. Older f920 packages519/37/6;02bnativePACKAGE124/incomplete333/19/2,attachment220 | B4fresh FULLproto/runtime default+native OPEN |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
 | Git/hub0 deletion | Earlier router/CLI/gate/trace/mock subset empty | D original ALL-crates grep NONEMPTY;preserve historical bytes/custody+FS Git-tree hash |
 | Locks | 2b67606 eight full locked/offline closuresPASS incl factory/HubTransport | Real Unforged sibling absent;never fabricate;repeat after D |
@@ -51,7 +51,8 @@ Older rows below are retained evidence, NOT fresh executions.
 Retained failures: b5e8 clockNone terminalized (not queued); explicit callback
 panic qualified handler only. B2 mapped+removed retired fetch/proto consumers.
 Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
-No stability/hosted-CI claim. Sweepb756dd71 exactd5c7 checks remain red.
-B3 service wiring OPEN; B4 fullinventories; C changedWasm/tamper/mixedroots/
+No hosted clearance; exact40653 CI logs: docs/evidence/adr0031-ci-40653/;
+consumerdebug_step mismatch,Apple timeout,Swift/iOS ENOSPC,featurebuild101.
+B3 startup/realruntime OPEN; B4 fullinventories; C changedWasm/tamper/mixedroots/
 terminalization/generation; D Git/grep/locks; E finalgates/wholecardreview/queue.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
