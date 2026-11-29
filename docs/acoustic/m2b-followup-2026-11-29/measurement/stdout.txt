@@ -1,0 +1,146 @@
+direct-flush diagnostic 1000.0 Hz: 49.155 ms
+direct-flush diagnostic 1400.0 Hz: 104.709 ms
+direct-flush diagnostic 1800.0 Hz: 73.721 ms
+direct-flush diagnostic 2200.0 Hz: 62.163 ms
+direct-flush diagnostic 2600.0 Hz: 92.654 ms
+direct-flush diagnostic 1000.0 Hz: 49.042 ms
+direct-flush diagnostic 1400.0 Hz: 102.963 ms
+direct-flush diagnostic 1800.0 Hz: 74.924 ms
+direct-flush diagnostic 2200.0 Hz: 62.866 ms
+direct-flush diagnostic 2600.0 Hz: 94.205 ms
+direct-flush diagnostic 1000.0 Hz: 49.208 ms
+direct-flush diagnostic 1400.0 Hz: 104.175 ms
+direct-flush diagnostic 1800.0 Hz: 75.325 ms
+direct-flush diagnostic 2200.0 Hz: 62.19 ms
+direct-flush diagnostic 2600.0 Hz: 98.205 ms
+direct-flush diagnostic 1000.0 Hz: 49.22 ms
+direct-flush diagnostic 1400.0 Hz: 102.104 ms
+direct-flush diagnostic 1800.0 Hz: 73.964 ms
+direct-flush diagnostic 2200.0 Hz: 60.183 ms
+direct-flush diagnostic 2600.0 Hz: 98.49 ms
+direct-flush diagnostic 1000.0 Hz: 48.431 ms
+direct-flush diagnostic 1400.0 Hz: 97.919 ms
+direct-flush diagnostic 1800.0 Hz: 76.544 ms
+direct-flush diagnostic 2200.0 Hz: 60.987 ms
+direct-flush diagnostic 2600.0 Hz: 93.832 ms
+barge rep=0 off=100 conformant=true ack=47.209
+barge rep=0 off=980 conformant=true ack=99.737
+barge rep=0 off=1497 conformant=true ack=74.95
+barge rep=0 off=2113 conformant=true ack=62.011
+barge rep=1 off=100 conformant=true ack=45.418
+barge rep=1 off=1009 conformant=true ack=100.379
+barge rep=1 off=1484 conformant=true ack=69.409
+barge rep=1 off=2095 conformant=true ack=58.464
+barge rep=2 off=100 conformant=true ack=48.442
+barge rep=2 off=992 conformant=true ack=96.588
+barge rep=2 off=1488 conformant=true ack=72.993
+barge rep=2 off=2109 conformant=true ack=57.428
+barge rep=3 off=100 conformant=true ack=42.026
+barge rep=3 off=1005 conformant=true ack=103.744
+barge rep=3 off=1505 conformant=true ack=79.746
+barge rep=3 off=2084 conformant=true ack=53.208
+barge rep=4 off=100 conformant=true ack=48.42
+barge rep=4 off=1001 conformant=true ack=97.131
+barge rep=4 off=1492 conformant=true ack=71.555
+barge rep=4 off=2107 conformant=true ack=57.924
+barge rep=5 off=100 conformant=true ack=45.749
+barge rep=5 off=1001 conformant=true ack=101.389
+barge rep=5 off=1500 conformant=true ack=74.51
+barge rep=5 off=2106 conformant=true ack=60.091
+barge rep=6 off=100 conformant=true ack=47.355
+barge rep=6 off=983 conformant=true ack=96.534
+barge rep=6 off=1501 conformant=true ack=71.107
+barge rep=6 off=2119 conformant=true ack=59.374
+barge rep=7 off=100 conformant=true ack=50.357
+barge rep=7 off=989 conformant=true ack=99.915
+barge rep=7 off=1495 conformant=true ack=68.228
+barge rep=7 off=2085 conformant=true ack=58.668
+barge rep=8 off=100 conformant=true ack=47.705
+barge rep=8 off=999 conformant=true ack=100.013
+barge rep=8 off=1504 conformant=true ack=77.697
+barge rep=8 off=2108 conformant=true ack=58.828
+barge rep=9 off=100 conformant=true ack=46.49
+barge rep=9 off=995 conformant=true ack=95.71
+barge rep=9 off=1483 conformant=true ack=70.187
+barge rep=9 off=2090 conformant=true ack=56.428
+barge rep=10 off=100 conformant=true ack=49.674
+barge rep=10 off=997 conformant=true ack=101.353
+barge rep=10 off=1485 conformant=true ack=67.112
+barge rep=10 off=2085 conformant=true ack=55.04
+barge rep=11 off=100 conformant=true ack=49.546
+barge rep=11 off=1009 conformant=true ack=94.412
+barge rep=11 off=1495 conformant=true ack=67.059
+barge rep=11 off=2100 conformant=true ack=57.287
+barge rep=12 off=100 conformant=true ack=46.707
+barge rep=12 off=985 conformant=true ack=105.633
+barge rep=12 off=1492 conformant=true ack=74.18
+barge rep=12 off=2092 conformant=true ack=61.853
+barge rep=13 off=100 conformant=true ack=47.115
+barge rep=13 off=1006 conformant=true ack=101.982
+barge rep=13 off=1488 conformant=true ack=75.504
+barge rep=13 off=2109 conformant=true ack=56.842
+barge rep=14 off=100 conformant=true ack=41.604
+barge rep=14 off=999 conformant=true ack=99.381
+barge rep=14 off=1517 conformant=true ack=68.378
+barge rep=14 off=2111 conformant=true ack=54.13
+duck 0 conformant=true
+duck 1 conformant=true
+duck 2 conformant=true
+duck 3 conformant=true
+duck 4 conformant=true
+duck 5 conformant=true
+duck 6 conformant=true
+duck 7 conformant=true
+duck 8 conformant=true
+duck 9 conformant=true
+duck 10 conformant=true
+duck 11 conformant=true
+duck 12 conformant=true
+duck 13 conformant=true
+duck 14 conformant=true
+duck 15 conformant=true
+duck 16 conformant=true
+duck 17 conformant=true
+duck 18 conformant=true
+duck 19 conformant=true
+capture 0 conformant=true
+capture 1 conformant=true
+capture 2 conformant=true
+capture 3 conformant=true
+capture 4 conformant=true
+capture 5 conformant=true
+capture 6 conformant=true
+capture 7 conformant=true
+capture 8 conformant=true
+capture 9 conformant=true
+capture 10 conformant=true
+capture 11 conformant=true
+capture 12 conformant=true
+capture 13 conformant=true
+capture 14 conformant=true
+capture 15 conformant=true
+capture 16 conformant=true
+capture 17 conformant=true
+capture 18 conformant=true
+capture 19 conformant=true
+stimulus 0 19.555
+stimulus 1 19.319
+stimulus 2 18.28
+stimulus 3 17.897
+stimulus 4 19.266
+stimulus 5 18.484
+stimulus 6 19.518
+stimulus 7 19.194
+stimulus 8 19.536
+stimulus 9 20.07
+stimulus 10 20.18
+stimulus 11 18.07
+stimulus 12 19.566
+stimulus 13 19.054
+stimulus 14 18.953
+stimulus 15 20.601
+stimulus 16 18.236
+stimulus 17 20.312
+stimulus 18 20.67
+stimulus 19 19.021
+complete

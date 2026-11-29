@@ -81,7 +81,64 @@ def summarize(runs):
         str(f): dist(values([r for r in direct if r.get('frequency_hz') == f], 'flush_to_acoustic_stop_ms'))
         for f in sorted({r['frequency_hz'] for r in direct})
     }
+    rows = gap_control(runs)
+    out['gap_control'] = {'n': len(rows), 'natural_fall_ms': dist([x['natural_fall_ms'] for x in rows]),
+                          'separation_ms': dist([x['separation_ms'] for x in rows])}
     return out
+
+
+WORD_PERIOD_MS = 600  # 5 words of 500 ms tone + 100 ms gap (spec/fixtures/speech timelines)
+GAP_CONTROL_FRAC = 0.25  # the stop detector's own definition: 25% of the word's level
+
+
+def natural_fall_by_word(runs):
+    """Negative control for the stop detector, from recorded over-talk-duck envelopes.
+
+    A duck never stops playback, so its envelope shows what 'first fall below 25% of the word level'
+    reads when nothing is stopped: the word's own end plus room ring-down. Returns, for words 1-4
+    (word 0 is partly pre-duck), the median fall time after that word's start. Scale-free, so the
+    duck gain does not matter."""
+    falls = {k: [] for k in range(1, 5)}
+    for r in runs:
+        env, on = r.get('envelope_norm'), r.get('play_to_acoustic_onset_ms')
+        if r.get('kind') != 'duck' or not env or not isinstance(on, (int, float)):
+            continue
+        for k in falls:
+            ws = on + WORD_PERIOD_MS * k
+            level = [v for t, v in env if ws + 100 <= t <= ws + 450]
+            if not level:
+                continue
+            ref, low, hit, first = sorted(level)[len(level) // 2], 0, None, 0
+            for t, v in env:
+                if t >= ws + 250:
+                    low = low + 1 if v < GAP_CONTROL_FRAC * ref else 0
+                    if low == 1:
+                        first = t
+                    if low >= 2:
+                        hit = first - ws
+                        break
+            if hit is not None:
+                falls[k].append(hit)
+    return {k: pct(v, .5) for k, v in falls.items() if v}
+
+
+def gap_control(runs):
+    """For each barge run inside words 1-4: the stop a non-stopping adapter would show (natural fall,
+    from the same detector) and its separation from the measured stop."""
+    natural = natural_fall_by_word(runs)
+    rows = []
+    for r in runs:
+        if r.get('kind') != 'barge' or r.get('noise_ok') is False:
+            continue
+        on, off, stop = r.get('play_to_acoustic_onset_ms'), r.get('offset_ms'), r.get('barge_to_acoustic_stop_ms')
+        if not all(isinstance(x, (int, float)) for x in (on, off, stop)):
+            continue
+        k = int((off - on) // WORD_PERIOD_MS)
+        if k not in natural:
+            continue
+        nat = natural[k] - (off - on - WORD_PERIOD_MS * k)
+        rows.append({'natural_fall_ms': nat, 'separation_ms': nat - stop})
+    return rows
 
 
 def rate(runs, key):
@@ -148,12 +205,43 @@ def derive(runs):
         t['heard_truncation']['word_exact_rate_min'] = round(max(0.0, (h['word_exact_rate'] or 0) - 0.1), 2)
     t['conformance_rate_min'] = 1.0
     t['stimulus_missed_max'] = 0
+    # Version 3: the stop gate must also discriminate a non-stopping adapter (negative control).
+    g = s['gap_control']
+    if g['n'] < 20:
+        raise ValueError('derive requires at least 20 barge runs with a gap negative control (duck envelopes)')
+    floor = g['natural_fall_ms']['min']
+    cap_p95, cap_max = int((floor - 45) // 5 * 5), int((floor - 30) // 5 * 5)
+    stop = t['latency_ms']['barge_to_acoustic_stop_ms']
+    stop['p95_max'], stop['max_max'] = min(stop['p95_max'], cap_p95), min(stop['max_max'], cap_max)
+    t['version'] = 3
+    # Late word level is normalised to half the calibrated tone p10, so an UNDUCKED word reads >= ~1.0;
+    # 0.70 separates it from the 0.25-gain duck with room for the observed 0.29-0.47 spread.
+    t['duck']['late_level_ratio_max'] = 0.70
+    t['rule'] += ('; barge stop p95 limit <= floor5(natural_fall_min-45), max limit <= floor5(natural_fall_min-30), '
+                  'where natural_fall is the same detector on an unstopped (duck) envelope')
+    t['gap_control'] = {'min_n': max(20, g['n'] // 2), 'min_separation_ms': 60, 'margin_ms': 30}
     return t
 
 
 def check(thresholds, runs):
     s = summarize(runs)
     fails, notes = [], []
+    if thresholds.get('version', 1) >= 3:
+        lim, g = thresholds.get('gap_control'), s['gap_control']
+        if not lim:
+            fails.append('version-3 thresholds must gate the gap negative control')
+        elif g['n'] < lim['min_n']:
+            fails.append(f'gap control: only {g["n"]} runs (< {lim["min_n"]})')
+        else:
+            ok = g['separation_ms']['min'] >= lim['min_separation_ms']
+            (notes if ok else fails).append(
+                f'gap control: stop is {g["separation_ms"]["min"]} ms faster than a non-stopping adapter at worst '
+                f'({"ok" if ok else "need"} >= {lim["min_separation_ms"]})')
+            cap = g['natural_fall_ms']['min'] - lim['margin_ms']
+            stop_max = thresholds['latency_ms'].get('barge_to_acoustic_stop_ms', {}).get('max_max', math.inf)
+            if stop_max > cap:
+                fails.append(f'barge stop max limit {stop_max} ms would pass a non-stopping adapter (natural fall floor '
+                             f'{g["natural_fall_ms"]["min"]} ms, margin {lim["margin_ms"]})')
     if thresholds.get('version', 1) >= 2:
         fails.extend(completeness_failures(runs))
         if 'duck' not in thresholds or set(thresholds['latency_ms']) != set(LATENCY):
@@ -205,7 +293,8 @@ def check(thresholds, runs):
             if metric['n'] != n or n == 0:
                 fails.append(f'every duck run must have {name}')
             elif name == 'late_level_ratio':
-                if not (lim['level_ratio_min'] <= metric['min'] <= metric['max'] <= lim['level_ratio_max']):
+                top = lim.get('late_level_ratio_max', lim['level_ratio_max'])
+                if not (lim['level_ratio_min'] <= metric['min'] <= metric['max'] <= top):
                     fails.append('duck late level ratio out of range')
             elif metric['min'] < lim['snr_db_min']:
                 fails.append(f'duck {name} below required SNR')
