@@ -1,4 +1,5 @@
 //! Trusted-local administration only; never registered as a hub wire method.
+pub mod private;
 #[cfg(unix)]
 pub mod server;
 #[cfg(unix)]
@@ -246,6 +247,7 @@ pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
         digest TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(uid,id));
         CREATE TABLE IF NOT EXISTS operator_sequence(singleton INTEGER PRIMARY KEY CHECK(singleton=1), value TEXT NOT NULL);
         INSERT OR IGNORE INTO operator_sequence VALUES(1,'0');")?;
+    private::initialize(db)?;
     Ok(())
 }
 impl Store {
