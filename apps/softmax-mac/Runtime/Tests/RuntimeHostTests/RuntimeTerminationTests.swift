@@ -112,6 +112,20 @@ final class RuntimeTerminationTests: XCTestCase {
         await host.stop()
     }
 
+    @MainActor func testStoppedRequestLatchesBeforeReentrantQuiesce() {
+        let host = RuntimeHost(directory: FileManager.default.temporaryDirectory.appendingPathComponent("runtime-term-reentrant-" + UUID().uuidString))
+        var coordinator: RuntimeTerminationCoordinator!
+        var quiesced = 0
+        coordinator = RuntimeTerminationCoordinator(host: host, quiesce: {
+            quiesced += 1
+            if quiesced == 1 { XCTAssertEqual(coordinator.request(), .terminateLater) }
+        }, finish: { XCTFail("stopped runtime needs no deferred reply") })
+        XCTAssertEqual(coordinator.request(), .terminateNow)
+        XCTAssertEqual(quiesced, 1, "latch must precede synchronous callbacks")
+        XCTAssertEqual(coordinator.request(), .terminateNow)
+        XCTAssertEqual(quiesced, 1, "completed request never quiesces twice")
+    }
+
     @MainActor func testTerminationIsLatchedAgainstLaterStartAndRestart() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-term-latch-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
