@@ -9,10 +9,7 @@ fn pin_wasm(setup: &mut Value, wasm: &[u8]) {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
-        .unwrap()
-        .deserialized()
-        .unwrap();
+    let mut provenance = crate::profile_codec::decode_build_record(&raw).unwrap();
     provenance["rewritten_sha256"] = json!(digest(wasm));
     setup["initial_files"]["/code/build/provenance.cbor"] =
         json!(hex::encode(cbor(&provenance).unwrap()));

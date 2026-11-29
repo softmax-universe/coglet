@@ -361,7 +361,7 @@ fn observation(op: &str, args: Value, value: Value) -> Value {
 }
 fn decode(raw: &[u8]) -> Value {
     // The current generated family owns 0.2; the hub/0 snapshot does not.
-    coglet_types_current::decode(
+    coglet_types::decode(
         coglet_runtime::ContractProfile::Surface02.rule("surface-message"),
         raw,
     )

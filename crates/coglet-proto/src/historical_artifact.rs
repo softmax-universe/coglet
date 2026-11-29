@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn retained_signed_ref_shape_rejects_unknown_missing_and_out_of_profile_fields() {
         let vectors: Vec<serde_json::Value> = serde_json::from_str(include_str!(
-            "../../coglet-types-hub0/fixtures/signatures.json"
+            "../../../tests/fixtures/history/pre-manage-signatures.json"
         ))
         .unwrap();
         let mut count = 0;

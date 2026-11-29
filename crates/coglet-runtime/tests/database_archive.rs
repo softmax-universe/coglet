@@ -1,7 +1,7 @@
 //! ABI 0.2 archive export/import of exact lossless DB records, and the daemon
 //! admission boundary. Offline archive validation is not guest replay.
 use coglet_runtime::{MockEngine, Runtime, admit_manifest, cbor, digest};
-use coglet_types_current as coglet_types;
+
 use serde_json::{Value, json};
 
 const CATALOG: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

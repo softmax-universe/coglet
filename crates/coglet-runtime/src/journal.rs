@@ -556,7 +556,7 @@ pub(crate) fn database_projection_with_profile(
         let parsed = coglet_types::decode_profile(raw)?;
         let version = project(&parsed, 0)?["version"].clone();
         if crate::hash_upgrade::historical() && crate::hash_upgrade::legacy_version(&version) {
-            coglet_types::decode("database::db-step-record", raw)?
+            crate::profile_codec::decode("database::db-step-record", raw)?
         } else {
             crate::hash_upgrade::decode_current("database::db-step-record", raw)?
         }

@@ -215,7 +215,7 @@ fn validate_current_json(rule: &str, value: &Value) -> Result<()> {
     // Both schema crates re-export the same ciborium::Value. JSON's map keys
     // are unique text; profile_value preserves integer/depth rejection and the
     // selected schema validator still checks the full profile and shape.
-    coglet_types_current::validate(rule, &profile_value(value, 0)?)
+    coglet_types::validate(rule, &profile_value(value, 0)?)
 }
 
 pub fn validate(rule: &str, value: &Value) -> Result<()> {
@@ -245,8 +245,8 @@ pub fn validate(rule: &str, value: &Value) -> Result<()> {
     {
         validate_current_json(rule, value)
     } else {
-        // Selected surface02 roots route to the current types; every other
-        // legacy/historical or frozen hub rule stays on the pinned hub0 types.
+        // Current admission and selected surface02 roots use the current codec;
+        // only explicitly scoped retained artifacts use private historical rules.
         profile_codec::validate(rule, &profile_value(value, 0)?)
     }
 }
@@ -297,8 +297,7 @@ mod direct_profile_tests {
             "database::db-step-record",
         ] {
             for value in &values {
-                let old = cbor(value)
-                    .and_then(|raw| coglet_types_current::decode(rule, &raw).map(|_| ()));
+                let old = cbor(value).and_then(|raw| coglet_types::decode(rule, &raw).map(|_| ()));
                 let direct = validate_current_json(rule, value);
                 assert_eq!(direct.is_ok(), old.is_ok(), "{rule}");
                 accepted += usize::from(direct.is_ok());

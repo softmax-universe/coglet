@@ -15,7 +15,7 @@ use coglet_mock::engine::{ClosureGuest, Context, MockEngine, NativeModule};
 use coglet_runtime::database::{DatabaseStep, Deployment};
 use coglet_runtime::{RuntimeService, cbor, digest};
 use coglet_types::Value as V;
-use coglet_types_current as coglet_types;
+
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,

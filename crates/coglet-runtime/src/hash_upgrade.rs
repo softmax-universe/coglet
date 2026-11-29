@@ -137,10 +137,9 @@ impl Runtime {
         Ok(next)
     }
 }
-/// Decode current ABI records without changing the frozen hub/0 profile type.
+/// Decode a current ABI record without a historical projection.
 pub(crate) fn decode_current(rule: &str, raw: &[u8]) -> Result<coglet_types::Value> {
-    coglet_types_current::decode(rule, raw)?;
-    coglet_types::decode_profile(raw)
+    coglet_types::decode(rule, raw)
 }
 pub(crate) fn encode_database(value: &coglet_types::Value) -> Result<Vec<u8>> {
     let raw = coglet_types::encode_profile(value)?;

@@ -412,7 +412,7 @@ fn old_database_preparation(
         next.runtime.records = vec![record.clone()].into();
         next.runtime.db_revision = Some(1);
         let raw = cbor(record).unwrap();
-        coglet_types::decode("database::db-step-record", &raw).unwrap();
+        crate::profile_codec::decode("database::db-step-record", &raw).unwrap();
         assert!(hash_upgrade::decode_current("database::db-step-record", &raw).is_err());
         RuntimeService::consume_attempt(&mut next, &events, &result, &service.state.runtime.files)
             .unwrap();
@@ -424,10 +424,12 @@ fn old_database_preparation(
     let sql = rusqlite::Connection::open(db.path()).unwrap();
     sql.execute_batch("CREATE TABLE proof(value TEXT NOT NULL); PRAGMA user_version=1;")
         .unwrap();
-    let projection: Value = coglet_types::decode("database::db-step-record", &record)
-        .unwrap()
-        .deserialized()
-        .unwrap();
+    let projection: Value = historical_scope(true, || {
+        crate::profile_codec::decode("database::db-step-record", &record)
+    })
+    .unwrap()
+    .deserialized()
+    .unwrap();
     let owner = projection["coglet"].as_str().unwrap();
     let trace = projection["trace_id"].as_str().unwrap();
     let step = projection["step"].as_u64().unwrap();
@@ -551,10 +553,12 @@ fn recover_old_database_preparation(committed: bool) {
     } else {
         assert_eq!(record["status"], "aborted");
         assert_eq!(record["failure"]["kind"], "db_recovery_abort");
-        let prepared_record: Value = coglet_types::decode("database::db-step-record", &raw)
-            .unwrap()
-            .deserialized()
-            .unwrap();
+        let prepared_record: Value = historical_scope(true, || {
+            crate::profile_codec::decode("database::db-step-record", &raw)
+        })
+        .unwrap()
+        .deserialized()
+        .unwrap();
         assert_eq!(
             record["failure"]["prepared_record_hash"],
             prepared_record["record_hash"]

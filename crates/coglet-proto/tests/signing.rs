@@ -12,7 +12,7 @@ fn frozen_signatures_are_verified_with_pinned_authority_and_domain() {
 #[test]
 fn historical_ref_signatures_remain_verifiable_but_removed_delegations_are_not_current_authority() {
     let vectors: Vec<Value> = serde_json::from_str(include_str!(
-        "../../coglet-types-hub0/fixtures/signatures.json"
+        "../../../tests/fixtures/history/pre-manage-signatures.json"
     ))
     .unwrap();
     let mut refs = Vec::new();

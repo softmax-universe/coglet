@@ -139,7 +139,6 @@ dependencies = [
  "coglet-engine-wamr",
  "coglet-fs",
  "coglet-types",
- "coglet-types-hub0",
  "hex",
  "libc",
  "serde",
@@ -160,22 +159,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "coglet-types-hub0"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "coglet-types",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "coglet-unforged-proof"
 version = "0.1.0"
 dependencies = [
  "coglet-runtime",
- "coglet-types-hub0",
+ "coglet-types",
  "coglet-visualizer-native",
  "hex",
  "serde_json",

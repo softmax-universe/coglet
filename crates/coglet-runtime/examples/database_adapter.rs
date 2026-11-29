@@ -134,7 +134,9 @@ impl Fixture {
                 .unwrap(),
         )
         .unwrap();
-        let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+        // Edit a retained local fixture; Runtime admission below independently
+        // validates its complete versioned record. This is not H provenance.
+        let mut provenance: Value = coglet_types::decode_profile(&raw)
             .unwrap()
             .deserialized()
             .unwrap();
@@ -243,7 +245,7 @@ impl Fixture {
             let lines: Vec<_> = preparation.lines().collect();
             assert_eq!(lines[0], "COGLET-PREPARED-1");
             let raw = hex::decode(lines[6]).unwrap();
-            let committed: Value = coglet_types_current::decode("database::db-step-record", &raw)
+            let committed: Value = coglet_types::decode("database::db-step-record", &raw)
                 .unwrap()
                 .deserialized()
                 .unwrap();
@@ -356,7 +358,7 @@ fn request(v: &Value, mode: &str) -> Value {
                 .unwrap(),
         )
         .unwrap();
-        let mut p: Value = coglet_types::decode("hub-build-record", &raw)
+        let mut p: Value = coglet_types::decode_profile(&raw)
             .unwrap()
             .deserialized()
             .unwrap();

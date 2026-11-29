@@ -66,7 +66,8 @@ fn setup(code: &[u8]) -> Value {
             .unwrap(),
     )
     .unwrap();
-    let mut p: Value = coglet_types::decode("hub-build-record", &raw)
+    // Local fixture editing, not admission; the runtime checks its full schema.
+    let mut p: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();
