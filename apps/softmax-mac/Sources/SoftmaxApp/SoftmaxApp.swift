@@ -218,7 +218,15 @@ final class ShellModel: ObservableObject {
         appControlRegistrationFailed = true
     }
     let updates = UpdateController()
-    let runtime = RuntimeHost()
+    let runtime: RuntimeHost = {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
+            return RuntimeHost(directory: URL(fileURLWithPath: args[i + 1]))
+        }
+        #endif
+        return RuntimeHost()
+    }()
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
     @Published private(set) var hubConnection: HubConnection?
@@ -503,6 +511,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probe.makeKeyAndOrderFront(nil)
             return
         }
+        #if DEBUG
+        if model.testing && arguments.contains("--runtime-lifecycle-proof-directory") {
+            startRuntimeLifecycleProof()
+            return
+        }
+        #endif
         NSApp.setActivationPolicy(.accessory)
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -543,6 +557,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         startWireProof()
         #endif
     }
+
+    #if DEBUG
+    /// Disposable process regression only. Uses the real RuntimeHost and actual
+    /// AppDelegate termination callbacks, without microphone, Hub or TCC work.
+    private func startRuntimeLifecycleProof() {
+        catalogProbeTask = Task { @MainActor [self] in
+            await model.runtime.start()
+            let state: [String: Any] = ["state": model.runtime.state.rawValue,
+                "unclean": model.runtime.errorMessage?.contains("Unclean surface restart") == true]
+            do {
+                try JSONSerialization.data(withJSONObject: state).write(
+                    to: model.runtime.directory.appendingPathComponent("lifecycle-state.json"), options: .atomic)
+            } catch { exit(2) }
+            while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: model.runtime.directory.appendingPathComponent("terminate").path) {
+                    NSApp.terminate(nil) // ordinary AppKit, deliberately NOT quit()
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+            }
+        }
+    }
+    #endif
 
     func applicationDidBecomeActive(_ notification: Notification) {
         model.refreshPermissions()
