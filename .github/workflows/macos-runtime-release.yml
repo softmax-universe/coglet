@@ -48,7 +48,6 @@ jobs:
             printf '#include "coglet_runtime.h"\nint main(void){return coglet_runtime_status()==1?0:1;}\n' | xcrun clang -arch "$arch" -x c - -I "$L/Headers" -L "$L" -lCogletRuntime -framework Security -framework CoreFoundation -liconv -o "$S/link-$arch"
           done
           "$S/link-$(uname -m)"
-          for arch in arm64 x86_64; do xcrun vtool -arch "$arch" -show-build "$L/libCogletRuntime.a" | sort | uniq -c | tee "$S/build-$arch.txt"; done
       - uses: actions/upload-artifact@v4
         with:
           name: sealed-macos-runtime
