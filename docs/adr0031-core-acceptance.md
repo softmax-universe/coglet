@@ -3,7 +3,7 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped reviews are NOT whole-card approval.
 
-Phase **B OPEN**. Prior `d78f9ef`; current source delta in commit history.
+Phase **B OPEN**. Queued-recovery source `1d46e1b` (base `d78f9ef`).
 NEXT: remaining installed validator barriers, proto accepted_refs/git_session,
 full default+native PACKAGE inventories. Attach gated on ADR247 merge (OPEN).
 Historical evidence: ledger history and crate qualification docs.
@@ -34,7 +34,7 @@ Historical rows are not fresh execution. Logs: repo parent; no fullCI clearance.
 | Alias/grants/cutoff | d475461 delegation4+grant4 original signed bytes before projection,exclusive cutoff/no-clock canonical-only;e2cd614 alias install2;f920a68 direct malformed delegation+valid control default/native | Full common alias corpus open; no historical rewrite/authority extension |
 | CLI packages/enroll/push | 051cd40 CLI16PASS; real run/replay2.0 enrollment,encrypted push/deploy2; unsigned build→prepare5→native5→independent replayPASS | Attach waits ADR247; unsigned local provenance != router H qualification |
 | Store death/races | 2c2e9ed manage_store_recovery5PASS/1ignored helper explicitly executed4SIGKILLcuts; retained request/scope/pins/audit/receipt/winner | Synthetic verifier/data-only Wasm,not cogletd/native/wire; aligned starts != forced lock ordering |
-| Full proto/runtime inventory | f920a68 default proto+runtime519PASS/37FAIL/6ignored(exit101,attachment5221). Fresh02b fullnative PACKAGE1800s watchdog exit124: completed14summaries333PASS/19FAIL/2ignored; lifecycle60PASS/16FAIL. phase-b-native-02b1bc3.log+summary.json | INCOMPLETE package,not green. Legacy barriers/fetch/artifact+frozen replay remain; rerun after conversion |
+| Full proto/runtime inventory | f920a68 default519PASS/37FAIL/6ignored. d900312 FULL default device_lifecycle:45tests39PASS/6FAIL/0ignored/0filtered,exit101,191.08s (process7cd287392739). Prior02b native PACKAGE timeout124,completed333PASS/19FAIL/2ignored;attachment220 | Default6:3installed barriers,2retired fetch,installed-vs-staged artifact setup. Fullpackages/native/frozen replay OPEN |
 | Receiver alias subset | c09b5077 frozen runner21PASS/0skip+147rejected evidence mutants; real native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived unchanged; earlier pause/restart anomalies UNKNOWN |
 | Git/hub0 deletion | Earlier router/CLI/gate/trace/mock pattern inventory empty | D original ALL-crates forbidden grep NONEMPTY. Preserve historical bytes/custody and accepted filesystem Git-tree hashing |
 | Locks | 2b67606 eight full locked/offline metadata closuresPASS incl root/factory/HubTransport | Real Unforged sibling absent; never fabricate. Repeat all affected full closures after D |
