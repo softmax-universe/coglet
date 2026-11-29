@@ -1,107 +1,111 @@
 # M1b.2 acceptance ledger
 
-Owner t_01a2227414d94696: sole writer, original acceptance unchanged. Updated
-2026-11-29T21:30Z. Synthetic only, no private/paid/deploy/ABI0.2 or external acts.
-Live deployment: t_01a221895475b308. Product pins: M0c t_01a22188d05c86fd.
-ADR0048 merged b597ee3296142d6e691cf07fb50b64289aad343d, not privacy qualification.
-Sole Store/Runtime/trace, frozen hub0 unchanged.
+Owner t_01a2227414d94696, sole writer; original acceptance unchanged. 2026-11-29T22:20Z.
+Synthetic only; no private/paid/deploy/ABI0.2/acts. Deploy t_01a221895475b308;
+M0c pins t_01a22188d05c86fd. ADR0048 b597ee3296142d6e691cf07fb50b64289aad343d
+permits implementation, not privacy. Sole Store/Runtime/trace; hub0 unchanged.
+W is original worker-a3 workspace with retained source/RED/evidence.
 
-## Source and evidence custody
+## Source / review / landing
 
-worker-a3 workspace retains clones, original failures and reviews. Prior tests are
-reported checkpoints, not current reruns. This run checked source status/log and
-`m1b2-stack-refresh.json` (complete check/thread pages). Independent review reports
-remain controlling; null GitHub reviewDecision does not invalidate them.
+Fresh W/m1b2-stack-current.json: complete check/thread pages, 253-258 head SUCCESS,
+no threads/merges. Reviews are independent reports, not reviewDecision inference.
 
-| PR | exact reviewed source | current state / independent report |
+| PR | exact source | status and independent report |
 |---|---|---|
-| Coglet253 | 522397285d2240b0c0a01442f3f553a566dd6711 | OPEN, head green, queue1 candidate194702869d50e39d7ea8a12246c0c52aaf045c13; Rust46299382882 running; runtime-review-first.txt, comment7259352363 |
-| Coglet254 | f9d198b52f518f50cefdbeacb096e9ed31861f7f | OPEN stacked253, head green; AWS exact-head approval sa-0-f55bdd29/comment7259634727 |
-| Coglet255 | 3226ddbe1e7ca27234b9cf3c0cad4f31b54c71bd | OPEN stacked254, head green; sa-0-0a2d0b87/comment7260140492 |
-| Coglet256 | 79b7925e9107cd344fb8726680a310aa46b79353 | OPEN stacked255, head pending Rust46299426800; gateway-recovery-final-review.md/comment7261076400 |
-| Coglet257 | 5016bd80cb9cae7ff4e3a7e2a4a70f1482e87e2f | OPEN main, head pending Rust46303892281; memory-index-independent-review.md/comment7261715805 |
-| Coglet258 | 137b3f227d2fd0e91e7ef6b50592dccd8c37268b | OPEN stacked257, head pending Rust46307187334/conformance46307187361; memory-guest-final-review.md/comment7262178645 |
-| BB1100 | 8707ebe7fbc696461d5f470cc43ef4698ac41c1e | OPEN, head validate/gitleaks green; product independent APPROVE sa-0-b816ff29; train waits253 landing |
+| Coglet253 | 522397285d2240b0c0a01442f3f553a566dd6711 | queue1; review comment7259352363 |
+| Coglet254 | f9d198b52f518f50cefdbeacb096e9ed31861f7f | stacked253; comment7259634727 |
+| Coglet255 | 3226ddbe1e7ca27234b9cf3c0cad4f31b54c71bd | stacked254; comment7260140492 |
+| Coglet256 | 79b7925e9107cd344fb8726680a310aa46b79353 | stacked255; comment7261076400 |
+| Coglet257 | 5016bd80cb9cae7ff4e3a7e2a4a70f1482e87e2f | queue2; comment7261715805 |
+| Coglet258 | 137b3f227d2fd0e91e7ef6b50592dccd8c37268b | stacked257; comment7262178645 |
+| Coglet259 | a07cf1ff7f879ff99bf9b5ff6977ae61e319d953 | DRAFT stacked258; m1b2-production-independent-review.md APPROVE SLICE ONLY |
+| BB1100 | 8707ebe7fbc696461d5f470cc43ef4698ac41c1e | OPEN green; sa-0-b816ff29; train waits253 |
 
-No review threads in bounded inventory. Retarget only after prerequisite lands;
-no catch-up merge or duplicate train/queue intake. No merge claimed for these PRs.
+253 candidate0a61560746939b2dd0680619d5119950c17e7b94 pending Rust/factory
+46312873842 and mac46312873763. 257 enqueued unchanged after exact review/fresh
+protection+8green required contexts; readback queue2/null candidate. Retarget only
+after prerequisite merge. No catch-up/duplicate intake; candidate CI is not head CI.
 
-## Original clauses -> entrypoint -> selector -> evidence -> gap
+## Original clauses -> production entrypoint -> selector -> evidence -> gap
 
-1. Generic memory guest/index in Coglet, product policy/catalog in Baby Bear:
-   `sdk/memory/index.rs`, `coglets/memory/src/lib.rs` (257/258 above), BB guest
-   8707ebe. Existing host guest tests and
-   `compiled_memory_guest_journals_local_write_abort_and_independent_replay` plus
+1. Generic guest/index Coglet; product catalogs/prompts/config/guests Baby Bear:
+   `sdk/memory/index.rs`, `coglets/memory/src/lib.rs` (257/258), BB8707ebe.
+   `compiled_memory_guest_journals_local_write_abort_and_independent_replay`,
    `compiled_memory_guest_refuses_incomplete_pairs_and_impossible_cursor_with_independent_replay`.
-   Prior 7 host+2 native pass; repair logs and memory-guest-final-review.md.
-   COMPONENT ONLY: sole Store configured production runner not implemented.
-2. Current actor/owner/scope/purpose/generation authority, immutable source/record
-   binding, pre-readable monotonic target dependency union in existing Store:
-   planned `coglet-hub::kernel::memory` and existing Store, no second database.
-   Required exact selectors: `memory_query_refuses_foreign_owner`,
-   `memory_query_refuses_missing_scope`,
+   Prior 7host+2native pass; memory-guest-final-review.md and repair logs.
+   COMPONENT ONLY; actual configured compiled runner not yet wired.
+2. Exact actor/owner/scope/purpose/generation, immutable binding, pre-read union:
+   NEW normal-build `coglet_hub::memory_boundary` source a07cf1f; sole Store tables,
+   canonical uint64, source fences, grants/history/tombstones, immutable record/intent
+   custody, current transaction-bound Authority, append-before-read API and final
+   full-union materialization. Existing AF_UNIX `memory.source.bind` and
+   `memory.grant.provision/revoke` use real UID + explicit per-source/op/audience
+   ceiling, exact receipt/audit transaction; no runtime dependency or second DB.
+   Exact selectors in tests/memory_boundary.rs (6), tests/memory_operator.rs
+   (`memory_operator_socket_exact_ceiling_receipt_retry_and_actor_spoof`), and
+   src/memory_boundary/tests.rs (4). Explicit ignored
+   `memory_operator_socket_wrong_uid_process` actually passes; not default proof.
+   W/m1b2-production-{implementation,independent-review}.md + evidence dirs retain
+   all commands, selectors and RED. Implementer150pass/5ignore, Clippy/fmt,10events;
+   independent18pass incl6adversarial and rootUID; parent6Store+1socket+4unit pass.
+   Schema18valid/57invalid; full historical BASE checker hub-oid/status failure retained.
+   Earlier cfg(test)078f003 prototype/review/clock RED stays separate.
+   GAP: actual compiled ingress, RuntimeService WAL/snapshot/trace/crash custody,
+   malicious guest and actual provider/cache/manage/debug/read/receipt/status/error/
+   trace/archive/shadow export/per-Poll reset fences. API observations are NOT leases.
+   Original required selectors still need production compiled equivalents:
+   `memory_query_refuses_foreign_owner`, `memory_query_refuses_missing_scope`,
    `memory_query_rechecks_after_wait_and_restart`,
    `memory_query_rejects_stale_generation_and_derived_export`,
    `memory_query_refuses_authorized_id_and_summary_laundering`,
    `memory_write_requires_local_admin_and_preserves_provenance`.
-   Source078f003: cfg(test) composed Store/Authority/compiled runner; parent24 hub
-   libtests pass; review sa-0-45eb22b0 APPROVE PROTOTYPE ONLY after clock RED repair.
-   Evidence m1b2-scoped-{implementation,independent-review,final-review}.md.
-   GAP: production entrypoint/admin auth/schema, RuntimeService WAL/crash recovery,
-   malicious guest and actual provider/cache/manage/debug/receipt/status/trace/
-   export fences; test-only denial is NOT qualification of those routes.
 3. Local writes only /data, immutable imports, exact revisions, abort rollback:
-   guest258 native selector above and `memory_write_journals_only_own_data`
-   (composed selector pending). Prior component native proof/replay retained;
-   both-file loss/consistent rollback still needs sole Store custody, not guest pair.
-4. Read-only classified brain/household sync, dispatch credentials, never push:
-   planned trusted host sync; `brain_sync_never_pushes` with real synthetic Git
-   transport and independently reopened upstream refs/objects. Not implemented.
-   No private health/mail/location/per-person import or real brain read authorized.
-5. Committed llm.complete -> real coglet-llm -> exact allocated recorded inbox ->
-   compiled guest reply, pool-only and AWS SecretStore at dispatch:
-   `RuntimeDeviceHandler` committed_requests, `coglet-llm` delivery/recovery,
-   `AwsSecretStore`254. Source256 typed exact recovery and255 reflected-secret fence.
-   Prior real TCP AWS5 tests; recovery13 tests; component canary7modes/59paths.
-   GAP: production current ABI-LLM authority/generation/revocation serialization,
-   target/trace/local-step pre-I/O intent and actual allocated line readback;
-   compiled actual cogletd TCP/vault success/error/timeout/restart/revoke tests.
-   Dependency placement: outer runner composes hub/runtime; current runtime has hub
-   only as dev-dependency (verified by independent source check). Do not introduce
-   a production cycle; authority/custody stays hub, actual runner stays outer layer.
-   No cache bypass, uncertain resend, automatic fallback/retry or unbounded exposure.
-6. Ten compiled turns, provider-disabled independent Runtime::replay per state hash:
-   `crates/coglet-runtime/tests/support/shadow_turn.rs` included by device_lifecycle;
+   guest258 compiled selectors above; `memory_write_journals_only_own_data` composed
+   execution pending. Store record-binding metadata exists, NOT write/update-CAS.
+   Guest pair consistency cannot detect both-file loss/consistent rollback; independent
+   runtime custody required. Whole-Store rollback not made tamper-resistant.
+4. Classified read-only brain/household sync with dispatch credentials, never push:
+   trusted host adapter and `brain_sync_never_pushes` real synthetic Git transport,
+   independent reopened upstream refs/objects proof NOT implemented. No actual
+   brain/health/mail/location/per-person import authorized. No credential URLs/files.
+5. Committed llm.complete -> actual gateway -> allocated exact inbox -> compiled reply:
+   `RuntimeDeviceHandler` committed_requests, `coglet-llm` typed delivery/recovery256,
+   dispatch `AwsSecretStore`254, reflected-secret fence255. Prior realTCP AWS5tests,
+   recovery13, component7mode/59path scan; NOT actual configured driver proof.
+   GAP: current ABI-LLM grant/generation/revoke serialization, target/trace/step-bound
+   pre-I/O intent, stable ID and actual allocated line readback; compiled cogletd +
+   TCP fake/rotating AWS success/error/timeout/restart/revoke. Query purpose cannot
+   authorize exact-provider disclosure; no cache bypass, paid fallback/retry,
+   ambiguous resend or unbounded exposure. Outer runner composes hub/runtime;
+   runtime->hub only dev-dependency; avoid production dependency cycle.
+6. Ten compiled turns and every original coglet-fs hash independently replayed:
+   runtime tests/support/shadow_turn.rs via device_lifecycle, selectors
    `ten_shadow_turns_replay_identical_fs_hashes`,
-   `shadow_duplicate_turn_after_restart_does_not_redispatch` (253 with BB pin).
-   Prior focused2pass/0fail/0ignored; 10turns/20steps/20hashes. Original duplicate RED
-   and fixes retained; native-replay-first.log + second proof. Product Wasm pin
+   `shadow_duplicate_turn_after_restart_does_not_redispatch` (253+BBpin).
+   Prior2pass/0fail/0ignore:10turns/20steps/20hashes; native-replay-first.log and
+   second proof. Original duplicate RED retained. Product Wasm
    5beb78bf43ce713df52050488af89f3ce2fb30d9d225454d4498bf8ca67308e5 unchanged.
-   GAP: rerun final composition only when applicable; MockEngine/byte equality no substitute.
-7. Secrets absent all retained /data,/logs,SQLite/WAL,traces,Git; zero device/chat acts:
-   `secret_store_values_absent_from_retained_artifacts` full composed selector
-   pending. Prior255 component TCP/fakeAWS test is NOT full native scan. Preserve
-   original reflected-success WAL leak RED. GAP: actual full retained artifact
-   inventory, success/error/timeout/restart/revoke, scan positive controls, 0 canaries
-   and 0 acts; errors/logs must remain sanitized. No real secret values in fixtures.
-8. Executable deploy/systemd/config artifacts only, exact native CLI/profile/budgets,
-   encrypted preflight, host-only vault/pool order, graceful stop/kill, nightly online
-   SQLite backup; isolated fresh-root restore verifies journal/catalog/blob closure,
-   independent replay and close/reopen: planned product config + existing DB
-   maintenance contract. Source/selector/evidence NOT implemented. Never copy live
-   DB without WAL; backup not activation or external-effect rollback.
-9. Final tests/review/landing: locked -j2 touched crates + llm/mock, DB serial suite
-   if touched, strict Clippy/fmt, unchanged relevant wire subset/count/skips,
-   independent consumers' locked gates if graph changes, actual hosted standalone
-   memory native coverage. Prior generic76pass/1paidignore and primaryABI21/0/0 are
-   component checkpoints, not final suite. Shared featureless/native target collision
-   failure retained; isolated private targets mandatory. Full native third log had
-   successful doctests but missing process exit receipt, not invented exit0.
-   GAP: all final gates, exact-head independent approval/CI, normal Coglet queue/BB
-   train, fetched-main ancestry; SAME-CARD acceptance review with immutable pins,
-   real start/config/backup commands and trace-receipt seam. No source merge means
-   installed-byte or rollout proof.
+   GAP: final applicable composed rerun, no MockEngine/byte-equality substitute.
+7. `secret_store_values_absent_from_retained_artifacts`: original reflected-success
+   WAL leak RED retained; prior255 component scan NOT full native proof. GAP actual
+   success/error/timeout/restart/revoke /data,/logs,SQLite/WAL,traces,Git inventory,
+   positive coverage controls, zero canary occurrences AND zero device/chat acts.
+8. Executable deploy/systemd/config ONLY: real native CLI/profile/budgets, encrypted
+   preflight, host-only vault/pool ordering, graceful stop/kill; nightly online SQLite
+   backup and fresh isolated restore checks actual journal/catalog/blob closure,
+   independent replay, close/reopen. NOT implemented. Never live DB copy without WAL,
+   automatic activation or rollback of external effects; existing maintenance contract.
+9. Final qualification: locked-j2 touched crates+llm/mock, serialDB if touched, strict
+   Clippy/fmt, unchanged relevant conformance exact subset/count/skips, isolated
+   consumer locked gates if graph changes, actual hosted standalone memory native
+   coverage. Prior suites/component approvals are not final tests. Preserve original
+   native/featureless target collision failure; isolated bounded targets mandatory.
+   GAP exact-head final independent approval + hosted requiredCI + all normal queue/
+   train landings + fetched-main ancestry; SAME-CARD acceptance review with immutable
+   guest/catalog pins, exact build/start/config/backup commands and trace-receipt seam.
+   Source merge is not installed/runtime proof; final live deploy stays original owner.
 
-Next measurable gate: composed current-authority memory admission and full-union
-custody through the existing Store, compiled guest positive/denial/restart controls.
-No new acceptance owners and no standalone helper substituted for this gate.
+Next: actual compiled execution with production Store pre-readable dependency/runtime
+custody and authenticated ingress; positive/foreign/missing/stale/Pending-revoke/reopen/
+rollback tests. No new acceptance owner or fixture substitutes for this gate.
