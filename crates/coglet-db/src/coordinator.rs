@@ -145,13 +145,13 @@ pub(super) fn validate_stored_committed_with_profile(
     validate_record_hash(raw, record)
 }
 
-/// Private historical decode. Surface-0.1 keeps the frozen hub0 pins. For the
+/// Private historical decode. Surface-0.1 uses only the retained record closure. For the
 /// selected surface-0.2 profile the closed current schema is applied to a
 /// validation-only projection whose root ABI literal 0.2 is mapped to 1.1; the
 /// returned value and every hash input remain the exact stored original.
 fn historical_decode(raw: &[u8], profile: ContractProfile) -> Result<V> {
     if profile == ContractProfile::Surface01 {
-        return coglet_types_hub0::decode("database::db-step-record", raw);
+        return crate::historical_record::decode(raw);
     }
     let original = coglet_types::decode_profile(raw)?;
     let V::Map(entries) = &original else {
@@ -268,7 +268,7 @@ fn abort_overlay(
     let encode = |a: &coglet_types::DatabaseDbStepRecord2| {
         let value = V::serialized(a).map_err(|e| e.to_string())?;
         if historical && profile == ContractProfile::Surface01 {
-            coglet_types_hub0::encode("database::db-step-record", &value)
+            crate::historical_record::encode(&value)
         } else if historical {
             // Same exact-version overlay: validate the closed current shape on a
             // version-mapped projection only; encode the original value.
