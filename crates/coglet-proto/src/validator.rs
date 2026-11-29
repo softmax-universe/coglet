@@ -9,7 +9,10 @@
 //! alone is insufficient: the helper also requires Linux resource enforcement.
 //! Git never imports the attacker pack: the helper first
 //! expands it with allocation/depth fences, writes precharged loose objects, and
-//! runs only read-only Git commands. No working tree or accepted ref is created.
+//! runs read-only Git fsck. The original signed tar identity is reproduced by a
+//! bounded in-helper serializer, not a Git archive subprocess. No working tree
+//! or accepted ref is created. Strict fsck is retained until its independent
+//! object-integrity replacement is qualified; this is not complete Git removal.
 use crate::{git_metadata::VerifiedRef, quarantine::BundleEnvelope};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -23,6 +26,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod archive;
 mod pack;
 mod tree;
 
@@ -47,8 +51,9 @@ fn resource(message: &str) -> ValidationError {
 
 /// All bounds are local receiver policy, never remote suggestions. Expanded
 /// bytes charge delta programs AND reconstructed objects, and archive output.
-/// CPU seconds are an aggregate ceiling split equally between the helper,
-/// fsck and archive. Sub-second remainder is deliberately unused.
+/// CPU seconds retain the original conservative thirds: the helper (including
+/// archive hashing) and fsck each receive one third; the retired separate
+/// archive process's third and sub-second remainder remain unused.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -582,49 +587,10 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
             invalid("strict fsck")
         });
     }
-    let mut archive = git(&repo, job.limits.cpu_seconds / 3);
-    let mut child = archive
-        .args(["archive", "--format=tar", &job.tip])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    use sha2::{Digest, Sha256};
-    let result = (|| {
-        let mut hash = Sha256::new();
-        let mut count = 0u64;
-        let mut buffer = [0; 8192];
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| invalid("archive output"))?;
-        loop {
-            let n = stdout.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            count = count
-                .checked_add(n as u64)
-                .filter(|n| *n <= job.limits.expanded_bytes)
-                .ok_or_else(|| resource("archive bytes"))?;
-            hash.update(&buffer[..n]);
-        }
-        if hex::encode(hash.finalize()) != job.archive {
-            return Err(invalid("archive digest"));
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    result?;
-    if !status.success() {
-        return Err(if status.code().is_none() {
-            resource("archive CPU")
-        } else {
-            invalid("archive")
-        });
-    }
+    // Preserve the original signed archive identity; do not replace it with a
+    // filesystem/tree digest. Serialization runs under the helper's existing
+    // CPU/address-space/wall fences and streams into its bounded hash sink.
+    archive::verify(&objects, job)?;
     // Persist all newly created directory entries before handing private custody
     // back to the parent. These are known paths, not an untrusted recursive walk.
     for prefix in dirs {
