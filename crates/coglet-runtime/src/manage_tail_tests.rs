@@ -68,16 +68,31 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
     let coglet = format!("coglet:{}", coglet_key.public());
     let actor = format!("hub:{}", hub_key.public());
     let hub = Endpoint::builder(presets::Minimal)
+        // Local encrypted peer tests must not depend on LAN firewall admission.
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(hub_key)
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        // Local encrypted peer tests must not depend on LAN firewall admission.
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(device_key)
         .bind()
         .await
         .unwrap();
+    let advertised: Vec<_> = hub.addr().ip_addrs().copied().collect();
+    assert!(
+        !advertised.is_empty() && advertised.iter().all(|addr| addr.ip().is_loopback()),
+        "local manage receiver test must advertise only loopback: {advertised:?}"
+    );
     let listener = hub.clone();
     let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
     let connection = device.connect(hub.addr(), ALPN).await.unwrap();

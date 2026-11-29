@@ -69,16 +69,31 @@ async fn exercise_manage_control(aliases: bool) {
     let actor = format!("hub:{}", hub_key.public());
     let foreign = format!("hub:{}", SecretKey::from_bytes(&[64; 32]).public());
     let hub = Endpoint::builder(presets::Minimal)
+        // Local encrypted peer tests must not depend on LAN firewall admission.
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        // Local encrypted peer tests must not depend on LAN firewall admission.
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(device_key)
         .bind()
         .await
         .unwrap();
+    let advertised: Vec<_> = hub.addr().ip_addrs().copied().collect();
+    assert!(
+        !advertised.is_empty() && advertised.iter().all(|addr| addr.ip().is_loopback()),
+        "local manage receiver test must advertise only loopback: {advertised:?}"
+    );
     let listener = hub.clone();
     let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
     let connection = device.connect(hub.addr(), ALPN).await.unwrap();
@@ -347,16 +362,31 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
     let actor = format!("hub:{}", hub_key.public());
     let foreign = format!("hub:{}", SecretKey::from_bytes(&[64; 32]).public());
     let hub = Endpoint::builder(presets::Minimal)
+        // Local encrypted peer tests must not depend on LAN firewall admission.
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        // Local encrypted peer tests must not depend on LAN firewall admission.
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(device_key)
         .bind()
         .await
         .unwrap();
+    let advertised: Vec<_> = hub.addr().ip_addrs().copied().collect();
+    assert!(
+        !advertised.is_empty() && advertised.iter().all(|addr| addr.ip().is_loopback()),
+        "local manage receiver test must advertise only loopback: {advertised:?}"
+    );
     let listener = hub.clone();
     let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
     let connection = device.connect(hub.addr(), ALPN).await.unwrap();
