@@ -86,26 +86,34 @@ final class AppSurfaceWireProof {
     private var firstFailure: WireProofDiagnostic?
     private let mailbox = AppSurfaceMailbox()
     private let directory: URL
+    private let profile: String
+    private let sensitiveResource: Bool
     private var task: Task<Void, Never>?
     private var attached = false
     private var retired = false
+    private var pumpGeneration: UInt64 = 0
     // Strongly retained for the whole proof; nil unless the distinct flag is set.
     // Nothing is read or installed at init: the first native capture seeds it
     // only AFTER the executor validated the private directory.
     private let credentials: WireProofCredentialFixture?
 
     init(model: ShellModel, directory: URL, credentialFixture: Bool = false,
+         profile: String = "views_focus", sensitiveResource: Bool = false,
          refresh: @escaping @MainActor () throws -> Void,
          diagnosticContext: (@MainActor () -> WireProofNativeContext)? = nil) throws {
         guard model.testing, model.runtime.state == .stopped, model.appControls.onChange == nil,
-              let adapter = model.appSurface else { throw WireProofFailure() }
+              let adapter = model.appSurface,
+              ["views_focus", "controls", "settings_safety"].contains(profile),
+              !sensitiveResource || profile == "settings_safety" else { throw WireProofFailure() }
+        self.profile = profile; self.sensitiveResource = sensitiveResource
         self.model = model; self.adapter = adapter; self.directory = directory; self.refresh = refresh
         self.diagnosticContext = diagnosticContext
         self.credentials = credentialFixture ? WireProofCredentialFixture(directory: directory) : nil
     }
     func start() {
         guard task == nil else { return }
-        let executor = WireProofExecutor(directory: directory, mailbox: mailbox)
+        let executor = WireProofExecutor(directory: directory, mailbox: mailbox,
+            profile: profile, sensitiveResource: sensitiveResource)
         task = Task { [weak self] in
             guard let self else { return }
             // Fixed lifecycle markers are emitted only AFTER path validation.
@@ -174,6 +182,11 @@ final class AppSurfaceWireProof {
         try diagnosed(.nativeWitness) {
             try Data(String(model.wireProofShortcutPresses).utf8)
                 .write(to: directory.appendingPathComponent("native-press-count"), options: .atomic)
+            guard pumpGeneration < UInt64.max else { throw WireProofFailure() }
+            pumpGeneration += 1
+            let witness = ["generation": pumpGeneration, "presses": UInt64(model.wireProofShortcutPresses)]
+            try JSONEncoder().encode(witness)
+                .write(to: directory.appendingPathComponent("native-pump-witness.json"), options: .atomic)
         }
     }
     func detach() {
@@ -189,6 +202,8 @@ final class AppSurfaceWireProof {
 private actor WireProofExecutor {
     let directory: URL
     let mailbox: AppSurfaceMailbox
+    let profile: String
+    let sensitiveResource: Bool
     private var listener: SurfaceSocketListener?
     private var transport: SurfaceSocketTransport?
     private var session: SurfaceSession?
@@ -200,7 +215,10 @@ private actor WireProofExecutor {
     private var running = false
     private var pathValidated = false
     private var phase: WireProofPhase = .prepare
-    init(directory: URL, mailbox: AppSurfaceMailbox) { self.directory = directory; self.mailbox = mailbox }
+    init(directory: URL, mailbox: AppSurfaceMailbox, profile: String, sensitiveResource: Bool) {
+        self.directory = directory; self.mailbox = mailbox
+        self.profile = profile; self.sensitiveResource = sensitiveResource
+    }
     private func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000 }
 
     private func prepare() throws {
@@ -221,9 +239,11 @@ private actor WireProofExecutor {
             sha256: AppSurfaceProvisioning.catalogPin, contractProfile: .surface02)
         // Match the installed views/focus slice exactly. The catalog remains
         // pinned in full; dormant credential fixtures do not qualify more actions.
-        let names: Set<String> = ["softmax.app.state", "softmax.app.controls", "softmax.app.navigate",
+        var names: Set<String> = ["softmax.app.state", "softmax.app.controls", "softmax.app.navigate",
             "softmax.app.open_window", "softmax.app.close_window", "softmax.app.set_focus",
             "softmax.app.view_changed", "softmax.app.focus_changed", "softmax.app.window_changed"]
+        if profile != "views_focus" { names.formUnion(["softmax.app.invoke", "softmax.app.control_changed"]) }
+        if profile == "settings_safety" { names.formUnion(["softmax.app.set_setting", "softmax.app.invoke_sensitive"]) }
         operations = catalog!.operations.filter { names.contains($0.name) }
         guard operations.count == names.count else { throw WireProofFailure() }
         listener = try SurfaceSocketListener(directory: directory.appendingPathComponent("s").path,
@@ -239,8 +259,10 @@ private actor WireProofExecutor {
         phase = .ledger
         let store = try FileSurfaceLedger(directory: ledger, newIdentity: true)
         let owner = "coglet:" + String(repeating: "b", count: 64)
+        var resources: Set<String> = ["softmax.app_control"]
+        if sensitiveResource { resources.insert("softmax.app_sensitive_control") }
         let authority = EffectiveSurfaceGrant(coglet: owner, operations: Set(operations.map(\.name)),
-            resources: ["softmax.app_control"], expires: now() + 600_000_000)
+            resources: resources, expires: now() + 600_000_000)
         grant = authority
         let native = AppSurfaceBackend(mailbox: mailbox); backend = native
         phase = .sessionStart

@@ -67,10 +67,17 @@ class CommonAssertions(unittest.TestCase):
 class CommonWireAgainstBehavioralMock(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('SOFTMAX_APP_PEER'), 'requires real compiled app_surface_peer')
     def test_same_scenario_over_real_mock_socket(self):
+        self.run_scenario('views_focus', 'views-focus.scenario', 'behavioral_mock.py')
+
+    @unittest.skipUnless(os.environ.get('SOFTMAX_APP_PEER'), 'requires real compiled app_surface_peer')
+    def test_controls_same_scenario_over_real_mock_socket(self):
+        self.run_scenario('controls', 'controls.scenario', 'controls_mock.py')
+
+    def run_scenario(self, profile, scenario, mock_script):
         with tempfile.TemporaryDirectory(prefix='sm-') as tmp:
             directory = Path(tmp).resolve()
             with (directory / 'mock-stderr').open('wb') as errors:
-                mock = subprocess.Popen([sys.executable, str(HERE / 'behavioral_mock.py'), '--directory', str(directory)],
+                mock = subprocess.Popen([sys.executable, str(HERE / mock_script), '--directory', str(directory)],
                                         stdout=subprocess.PIPE, stderr=errors)
                 try:
                     self.assertTrue(select.select([mock.stdout], [], [], 8)[0], 'mock did not publish listening path')
@@ -79,17 +86,20 @@ class CommonWireAgainstBehavioralMock(unittest.TestCase):
                                      'invalid mock socket readiness: ' + (directory / 'mock-stderr').read_text())
                     result = subprocess.run([sys.executable, str(HERE / 'common_wire.py'),
                         '--peer', os.environ['SOFTMAX_APP_PEER'], '--socket', socket,
-                        '--evidence', str(directory / 'evidence')], capture_output=True, text=True, timeout=60)
+                        '--evidence', str(directory / 'evidence'), '--profile', profile,
+                        '--scenario', str(HERE / scenario)], capture_output=True, text=True, timeout=60)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr + (directory / 'evidence/peer-stderr.txt').read_text())
                     report = json.loads((directory / 'evidence/result.json').read_text())
                     self.assertEqual(report['status'], 'passed')
-                    self.assertEqual(len(report['steps']), len(json.loads((HERE / 'views-focus.scenario').read_text())['steps']))
+                    self.assertEqual(len(report['steps']), len(json.loads((HERE / scenario).read_text())['steps']))
                     self.assertEqual(mock.wait(timeout=8), 0, (directory / 'mock-stderr').read_text())
                 finally:
                     if mock.poll() is None:
                         mock.terminate(); mock.wait(timeout=3)
                     mock.stdout.close()
                     export = os.environ.get('SOFTMAX_COMMON_EVIDENCE')
+                    if export and profile != 'views_focus':
+                        export += '-' + profile
                     if export:
                         # Preserve actual bytes, including first-failure evidence;
                         # refuse overwriting another run's receipt directory.

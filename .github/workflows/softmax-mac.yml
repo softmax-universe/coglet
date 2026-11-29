@@ -102,7 +102,7 @@ jobs:
         if: always()
         with:
           name: Softmax-common-mock-wire-evidence
-          path: ${{ runner.temp }}/softmax-common-mock-evidence
+          path: ${{ runner.temp }}/softmax-common-mock-evidence*
           if-no-files-found: error
       - name: HubConnectionTests against real coglet-mock
         env:

@@ -186,9 +186,16 @@ final class ShellModel: ObservableObject {
         didSet { if signOutConfirmationOpen != oldValue { synchronizeAppSurface?() } }
     }
     @Published var keyboardShortcutsOpen = false {
-        didSet { if keyboardShortcutsOpen != oldValue { synchronizeAppSurface?() } }
+        didSet {
+            guard keyboardShortcutsOpen != oldValue else { return }
+            // Remember the sheet being dismissed: it stays attached during
+            // AppKit's dismiss animation even if SwiftUI already cleared the owner.
+            keyboardShortcutsDismissingWindow = keyboardShortcutsOpen ? nil : keyboardShortcutsNativeWindow
+            synchronizeAppSurface?()
+        }
     }
     weak var keyboardShortcutsNativeWindow: NSWindow?
+    weak var keyboardShortcutsDismissingWindow: NSWindow?
     weak var hubPairingNativeWindow: NSWindow?
     weak var signOutNativeWindow: NSWindow?
     @Published var onboardingStep = 0 {
@@ -765,9 +772,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard model.testing, let i = args.firstIndex(of: "--sdk-wire-proof-directory"),
               args.indices.contains(i + 1) else { return }
         do {
+            let profileIndex = args.firstIndex(of: "--sdk-wire-proof-profile")
+            if let profileIndex, !args.indices.contains(profileIndex + 1) { throw AppSurfaceFailure.invalidArguments }
+            let profile = profileIndex.map { args[$0 + 1] } ?? "views_focus"
             let proof = try AppSurfaceWireProof(model: model,
                 directory: URL(fileURLWithPath: args[i + 1]).standardizedFileURL,
                 credentialFixture: args.contains(WireProofCredentialFixture.flag),
+                profile: profile, sensitiveResource: args.contains("--sdk-wire-proof-sensitive-resource"),
                 refresh: { [weak self] in
                     guard let self else { throw AppSurfaceFailure.unavailable }
                     try self.refreshAppSurface()
@@ -921,7 +932,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSApp.modalWindow != nil { return true }
         return NSApp.windows.contains {
             guard let sheet = $0.attachedSheet, sheet.isVisible else { return false }
-            if model.keyboardShortcutsOpen, sheet === model.keyboardShortcutsNativeWindow { return false }
+            // The app-owned shortcuts sheet stays attached while AppKit animates
+            // its dismissal after Done clears `keyboardShortcutsOpen`. It is still
+            // our tracked window (appRoute reports it closed via the open flag),
+            // so it must not fail-close the adapter mid-dismissal.
+            if sheet === model.keyboardShortcutsNativeWindow
+                || (!model.keyboardShortcutsOpen && sheet === model.keyboardShortcutsDismissingWindow) { return false }
             if model.hubPairingRoute != nil, sheet === model.hubPairingNativeWindow { return false }
             if model.signOutConfirmationOpen, sheet === model.signOutNativeWindow { return false }
             return true

@@ -466,14 +466,19 @@ def test_deadline_expiry_stops_audio_and_fences_playback(wire, kind):
     else:
         capability, args = 'speech.speak_chunk', {
             'stream': STREAM, 'chunk': 0, 'text': 'hello there', 'final': True}
-    # Admit without ticking the device. Render is queued; expiry must fence it.
+    # Admit without ticking the device. Freeze the injectable SDK clock so CPU
+    # scheduling/schema validation cannot consume the 80 ms action window before
+    # admission (required run46192367636 failed before accepted=true).
+    # Advance explicitly only after the pending receipt is independently checked.
+    clock = [w.surface.now()]
+    w.surface.clock = lambda: clock[0]
     w.surface.receive(encode(WIRE, {'type': 'act', 'body': {'grant_epoch': 1, 'action': {
         'id': aid, 'coglet': COGLET, 'capability': capability, 'args': args,
         'deadline': w.surface.now() + 80_000, 'correlation_id': aid}}}))
     w.messages.extend(decode(WIRE, raw) for raw in w.surface.drain())
     assert w.accepts()[aid]['accepted'] is True
     assert w.pending() == [aid]
-    time.sleep(0.1)
+    clock[0] += 100_000
     w.surface.tick()
     w.pump()
     assert w.outcomes()[aid]['status'] == 'expired'

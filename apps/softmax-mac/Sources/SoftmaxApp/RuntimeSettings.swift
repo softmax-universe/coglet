@@ -24,7 +24,7 @@ struct RuntimeSettings: View {
             HStack {
                 // Keeps the pre-existing stable UI-test identifier as the semantic id.
                 CogletButton("Restart runtime", id: "restartRuntime", registry: registry, window: window,
-                    route: route, adapterSynchronous: false, failure: failure, action: restart)
+                    route: route, sensitive: true, adapterSynchronous: false, failure: failure, action: restart)
                 CogletButton("Open logs", id: "settings.coglets.open_logs", registry: registry, window: window,
                     route: route, failure: failure, action: openLogs)
             }
