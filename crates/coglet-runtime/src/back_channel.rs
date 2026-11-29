@@ -140,7 +140,54 @@ impl DeviceHandler {
             .lock()
             .map_err(|_| "unavailable")?
             .receiver_restore_native(id, config, engine)?;
+        if let Some(dir) = &pin.trace_archive
+            && outcome.is_ok()
+            && let Err(error) = Self::write_trace_receipt(dir, service)
+        {
+            // The step is already durable; a failed receipt must be visible but
+            // cannot turn a committed step into a different terminal result.
+            eprintln!("cogletd trace receipt for {coglet}: {error}");
+        }
         outcome
+    }
+
+    /// Content-addressed, atomic, private archive of a settled turn. Identical
+    /// retries are no-ops; an existing file is never rewritten.
+    #[cfg(feature = "native-engine")]
+    fn write_trace_receipt(
+        dir: &Path,
+        service: &std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
+    ) -> Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let trace = service
+            .lock()
+            .map_err(|_| "unavailable")?
+            .receipt_trace()?;
+        let Some(trace) = trace else {
+            return Ok(());
+        };
+        let bytes = serde_json::to_vec(&trace).map_err(|e| e.to_string())?;
+        let id = hex::encode(Sha256::digest(&bytes));
+        create_private_dir(dir)?;
+        let path = dir.join(format!("{id}.trace.json"));
+        if path.exists() {
+            return Ok(());
+        }
+        let tmp = dir.join(format!(".{id}.tmp"));
+        let _ = std::fs::remove_file(&tmp);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|e| e.to_string())?;
+        file.write_all(&bytes).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        std::fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| e.to_string())
     }
 
     pub(super) async fn back_channel(

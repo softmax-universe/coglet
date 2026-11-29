@@ -84,6 +84,12 @@ pub struct TargetPin {
     pub delegation_generation: u64,
     #[serde(default)]
     pub native_schedule: Option<Value>,
+    /// Trusted-local receipt seam (no hub RPC): after a debug step leaves the
+    /// target at a quiescent boundary, its complete trace archive is written
+    /// here as `<sha256>.trace.json` (private dir, atomic, content-addressed).
+    /// Absent by default: nothing is exported without operator configuration.
+    #[serde(default)]
+    pub trace_archive: Option<PathBuf>,
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service

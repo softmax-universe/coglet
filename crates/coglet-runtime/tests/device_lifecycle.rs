@@ -453,18 +453,31 @@ impl Env {
         wat: &str,
         compute: u64,
     ) -> Bundle {
-        let work = self.root.join(format!("git-{generation}"));
-        std::fs::create_dir_all(&work).unwrap();
-        git(&work, &["init", "--initial-branch=hub"]);
         let wasm = wat::parse_str(wat).unwrap();
         let mode = native_compute_mode();
         let manifest = json!({"version":"1.0","id":self.coglet,"subscriptions":[],
             "required_capabilities":[],"exclusive_outputs":[],
             "budgets":{"compute":compute,"compute_mode":mode,"memory_pages":2,
                 "wall_time_us":2_000_000,"max_events":16,"host_bytes":65536}});
+        self.bundle_code(generation, old, extra, &wasm, &manifest)
+    }
+
+    /// Signed bundle for an already compiled guest and an explicit manifest.
+    fn bundle_code(
+        &self,
+        generation: u64,
+        old: Option<&str>,
+        extra: &[(&str, &[u8])],
+        wasm: &[u8],
+        manifest: &Value,
+    ) -> Bundle {
+        let work = self.root.join(format!("git-{generation}"));
+        std::fs::create_dir_all(&work).unwrap();
+        git(&work, &["init", "--initial-branch=hub"]);
+        let wasm = wasm.to_vec();
         std::fs::write(
             work.join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
+            serde_json::to_vec(manifest).unwrap(),
         )
         .unwrap();
         std::fs::create_dir_all(work.join("bin")).unwrap();
@@ -483,7 +496,9 @@ impl Env {
         std::fs::create_dir_all(work.join("build")).unwrap();
         std::fs::write(work.join("build/provenance.cbor"), record).unwrap();
         for (path, bytes) in extra {
-            std::fs::write(work.join(path), bytes).unwrap();
+            let target = work.join(path);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::write(target, bytes).unwrap();
         }
         git(&work, &["add", "."]);
         git(&work, &["commit", "-m", "code"]);
@@ -714,6 +729,12 @@ macro_rules! timed {
 
 #[path = "support/installed_push_cases.rs"]
 mod installed_push_cases;
+// M1b.1 shadow-turn skeleton. Its two named tests share this file's real iroh/cogletd
+// fixture (Env, MockHub, ChildGuard), so the module lives here instead of a standalone
+// tests/shadow_turn.rs that would need a verbatim copy of that fixture.
+#[cfg(feature = "native-engine")]
+#[path = "support/shadow_turn.rs"]
+mod shadow_turn;
 
 // ---- tests ---------------------------------------------------------------
 

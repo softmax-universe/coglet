@@ -3,6 +3,27 @@
 use super::*;
 
 impl RuntimeService {
+    /// Read-only archive of a quiescent boundary for the trusted local receipt
+    /// seam. Never exports (or seals) while a staged boundary, unresolved guest
+    /// attempt, unhealthy WAL or committed-but-unanswered LLM request exists, so
+    /// a receipt always describes a settled turn and cannot fence later steps.
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receipt_trace(&self) -> Result<Option<Value>> {
+        let runtime = &self.state.runtime;
+        if self.state.staged_boundary.is_some()
+            || runtime.unresolved_attempt.is_some()
+            || !runtime.pending_llm.is_empty()
+            || !self.store.is_healthy()
+            || runtime.records.is_empty()
+        {
+            return Ok(None);
+        }
+        let Some(trace_id) = runtime.trace_id.clone() else {
+            return Ok(None);
+        };
+        runtime.export_trace(&trace_id).map(Some)
+    }
+
     pub(in crate::execution) fn receiver_retired_wakes(state: &ServiceState) -> &[Value] {
         &state.receiver.retired_wakes
     }

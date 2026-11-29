@@ -717,6 +717,7 @@ dependencies = [
  "coglet-mock",
  "coglet-proto",
  "coglet-surface-rust",
+ "coglet-trace",
  "coglet-types",
  "coglet-types-hub0",
  "hex",
