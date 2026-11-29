@@ -3,11 +3,10 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B OPEN**. Current source `b5e8eca` (parent `c64eadb`).
-NEXT: installed daemon pre-effect queued death test (retired validator marker),
-then two retired fetch tests with explicit coverage mapping, then full proto/runtime
-package inventories. Attach waits ADR247 MERGED (currently queued, not landed).
-Portable evidence: `docs/evidence/adr0031-installed-custody-b5e8.md`.
+Phase **B1 CLOSED; B2 NEXT**. Source `c3303e44` (base `2b045a44`).
+Map 2runtime fetch+proto accepted_refs19/git_session2 before removal, then B3
+attach (ADR247 MERGED64804bba,main ancestry verified), B4 full inventories.
+Evidence: `docs/evidence/adr0031-b1-c330.md` + raw logs alongside.
 Historical rows below are retained results, NOT fresh executions.
 
 ## Original requirement → named evidence → remaining gap
@@ -29,18 +28,18 @@ Historical rows below are retained results, NOT fresh executions.
 | Artifact tamper/loss | f920a68 start_refuses2 EACH default/native; original-WAL signature/loss,valid checksum+unmodified native control,refusal leaves WAL unchanged | Explicit start != recover_running/daemon tamper |
 | Mock custody | e2cd6142PASS post-state/SQL-mirror fault+revocation/reopen,scoped/bidirectional method-ID collisions | Not autonomous mock/daemon |
 | Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | Absent retired ledger optional,malformed present refused;safe deletion pending |
-| Root daemon queued death | 1d46e1b hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install1 EACH; real signedupload/wireQUEUED/ownedSIGKILL/originalSQL+authenticated reconnect/autonomoussameIDapplied/foreignnondisclosure/exactinstalltreegen | Preinstall only;installed preeffect death still failing |
+| Daemon original queued death | c3303e44 installed_push_crash_reconciles_exactly_once + root hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install:2PASS EACH default/native,0fail/skip,exit0,74.39/69.42s;docs/evidence/adr0031-b1-c330.md+rawlogs. Real wireQUEUED/pre-effectSQLfault/SIGKILL/originalWALnocut/authreconnect/autonomoussameID/onecut/exacttreegen/immutableintent | No changed-Wasm/tamper;handler mirror separate |
 | Native tail/death | 33d051f production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm:realWASI/hash/compute/cursor/later guest without start | ChangedWasm/tamper/rotation |
 | H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins/fullhub134PASS3ignored,saga/promotion | Initial deploy only;installedupdate refused;crossarch E.180s interrupted→600sPASS != stability |
 | source_tree/audit/promotion | build21+admission20+installation4PASS:fd/nofollow/auditrollback/capacity | Finite trustedFS;existing promotion owner retains stage3/one store |
 | Alias/grants/cutoff | d475461 delegation4+grant4 original signedbytes before projection/exclusivecutoff/noclock; e2cd614 aliasinstall2;f920a68 direct forgeddelegation+validcontrol EACH | Full common aliases;no historical rewrite |
-| CLI packages/enroll/push | 051cd40 CLI16;realrun/replay2.0/encrypteddeploy2;unsignedbuild→prepare5→native5→independentreplayPASS | Attach waits reviewed ADR247 merge;local provenance != qualifiedH |
+| CLI packages/enroll/push | 051cd40 CLI16;realrun/replay2.0/encrypteddeploy2;unsignedbuild→prepare5→native5→independentreplayPASS | B3attach OPEN;ADR247 merged64804bba;local provenance != qualifiedH |
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
-| FULL inventory | FRESH b5e8eca FULL default device_lifecycle45:42PASS3FAIL0ignored0filtered,167.59s,exit101,proc08ea3300cea6. Current evidence file. Older f920 defaultpackages519PASS37FAIL6ignored;02b nativePACKAGE watchdog124/incomplete333PASS19FAIL2ignored,attachment220 | Current3:installed daemon obsolete marker ENOENT;2retired fetch. Fullpackages/native/proto still OPEN |
+| FULL inventory | Retained b5e8 default device_lifecycle45:42PASS3FAIL0ignored/filtered,167.59s,exit101;installed-custody-b5e8.md. Older f920 defaultpackages519/37/6;02b nativePACKAGEwatchdog124/incomplete333/19/2,attachment220 | c330 B1 focused fixed daemon;2fetch stillOPEN;no new fullinventory |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
 | Git/hub0 deletion | Earlier router/CLI/gate/trace/mock subset empty | D original ALL-crates grep NONEMPTY;preserve historical bytes/custody+FS Git-tree hash |
 | Locks | 2b67606 eight full locked/offline closuresPASS incl factory/HubTransport | Real Unforged sibling absent;never fabricate;repeat after D |
-| Integration/review/landing | FRESH b5e8eca runtime strict alltargetClippy default/native+fmt/diffPASS;independent sa-0-a95b522a exactsource scoped APPROVE (noCargo),prior sa-0-8681f8e7 scoped APPROVE2ec3b07 | E fullworkspace/nativePACKAGE/Clippy/crossarch/exactFINALCI/wholecardreview/queue/mainancestry OPEN |
+| Integration/review/landing | c330 runtime strict alltargetClippy default/native+fmt/diffPASS;sa-0-3887ed11 exactsource scoped APPROVE;B1rawlogs | E workspace/nativePACKAGE/Clippy/crossarch/exactFINALCI/wholecardreview/queue/mainancestry OPEN |
 
 ## Retained failures and ordering
 
@@ -50,8 +49,8 @@ with explicit postadmission callback panic. Initial repeated --exact refused by
 libtest before tests; final commands use three OR filters, one --.
 Sweep eb0e28 exactc64 apple-check/startup-budget red acknowledged,NOT cleared.
 Prior apple-check merged duplicate sha2 remains actual integration issue.
-ADR247 exactb1cfc33 reviewed+CI green,queue position1/AWAITING_CHECKS;NOT merged.
-A finite stopped-mock/common profile complete. B consumer/package conversion
-still next. C installedqueueddeath/changedWasm/tamper/mixedroots/terminalization/
-generationpersistence. D safeGitdeletion/grepEMPTY/reallocks. E all finalgates.
+ADR247 merged64804bba verified on main;no dependent attach implementation yet.
+A finite common profile complete;B1 daemon installed/preinstall closed c330.
+B2 obsolete-consumer mapping NEXT;B3attach;B4fullinventories. C changedWasm/
+tamper/mixedroots/terminalization/generation. D Git/grep/locks. E finalgates.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
