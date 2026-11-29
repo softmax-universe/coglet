@@ -3,14 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B4 fullnative NEXT**,B3review03a25d6 retained.
-56c8ca7 H22/x86native1/visualizer49/WALtamper1/resume1 PASS.
-0a6b737 queuedattest gate1PASS/75filtered;nativeClippy/fmt/diffPASS.
-Both scopedAPPROVE,NOT wholecard/nativepair;B4 evidenceMD+rawlogs.
-Oldfactory1382s:74/2FAIL;tamper+oldvalidatorbarrier now repaired.
-Oldnative124/900s;08d7628 inventory killed for repair,NOT green.
-NEXT fullnative3600s external;originalB4/C/D/E unchanged, no redoA/B1/B2.
-Older rows retained evidence,not fresh executions.
+Phase **B4 fullnative NEXT**; docs/evidence/adr0031-b4-6563202.md.
+6563202 archive5/ABI170/actualWAMR32records PASS;sa-0-882155db scopedAPPROVE.
+7c8eb0f loopback RED→GREEN4EACH/default+native;sa-0-775f19d8 scopedAPPROVE.
+Priorad4bad6 package124/3600s:409/3FAIL/3ignored completed,NOT green;
+device76PASS1447s+factory19PASS2083s;tailisolated1PASS33s.
+Remaining21native targets140/0/1ignored;common50EACH/0skip PASS.
+NEXT freeze new head/fullnative10800s external;NO production deadline changes.
+OriginalB4/C/D/E unchanged;older rows retained evidence,not fresh executions.
 
 ## Original requirement → named evidence → remaining gap
 

@@ -1,0 +1,195 @@
+    Finished `dev` profile [unoptimized] target(s) in 0.28s
+   Compiling rusqlite v0.38.0
+   Compiling coglet-guest-rust v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/sdk/guest-rust)
+   Compiling coglet-echo v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/coglets/echo)
+   Compiling coglet-counter v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/coglets/counter)
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+   Compiling coglet-llm v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-llm)
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+    Finished `dev` profile [unoptimized] target(s) in 5.29s
+PASS runtime-and-shared-mock.abi/manage-step
+PASS runtime-and-shared-mock.abi/no-effects
+PASS runtime-and-shared-mock.abi/action
+PASS runtime-and-shared-mock.abi/timer
+PASS runtime-and-shared-mock.abi/llm
+PASS runtime-and-shared-mock.abi/log
+PASS runtime-and-shared-mock.abi/abort-wall
+PASS runtime-and-shared-mock.abi/abort-compute
+PASS runtime-and-shared-mock.abi/abort-memory
+PASS runtime-and-shared-mock.abi/abort-host_bytes
+PASS runtime-and-shared-mock.abi/inbox-boundary
+PASS runtime-and-shared-mock.abi/invalid-call
+PASS runtime-and-shared-mock.abi/duplicate-timer
+PASS runtime-and-shared-mock.abi/denied-action
+PASS runtime-and-shared-mock.abi/async-llm-two-wakes
+PASS runtime-and-shared-mock.abi/fresh-emit-id
+PASS runtime-and-shared-mock.abi/historical-emit-id
+PASS runtime-and-shared-mock.abi/fresh-timer-id
+PASS runtime-and-shared-mock.abi/historical-timer-id
+PASS runtime-and-shared-mock.abi/fresh-llm-id
+PASS runtime-and-shared-mock.abi/historical-llm-id
+PASS runtime-and-shared-mock.abi/initial-memory-at-cap
+PASS runtime-and-shared-mock.abi/initial-memory-over-cap
+PASS runtime-and-shared-mock.abi/maximum-memory-over-cap
+PASS runtime-and-shared-mock.abi/manifest-operation-and-independent-resource
+PASS runtime-and-shared-mock.abi/manifest-entry-is-not-operation
+PASS runtime-and-shared-mock.abi/manifest-resource-is-not-operation
+PASS runtime-and-shared-mock.abi/manifest-unknown-resource
+PASS runtime-and-shared-mock.abi/manifest-lease-does-not-grant-operation
+PASS runtime-and-shared-mock.abi/manifest-operation-does-not-grant-lease
+PASS runtime-and-shared-mock.abi/manifest-action-is-not-event
+PASS runtime-and-shared-mock.abi/manifest-another-owner
+PASS runtime-and-shared-mock.abi/standalone-durable-write
+PASS runtime-and-shared-mock.abi/standalone-ordered-write-delete
+PASS runtime-and-shared-mock.abi/trailing-durable-write
+PASS runtime-and-shared-mock.abi/trailing-write-after-abort
+PASS runtime-and-shared-mock.abi/zero-step-unchanged-snapshot
+PASS runtime-and-shared-mock.abi/boundary-before-mismatch
+PASS runtime-and-shared-mock.abi/boundary-code-write
+PASS runtime-and-shared-mock.abi/boundary-log-delete
+PASS runtime-and-shared-mock.abi/trailing-wrong-previous
+PASS runtime-and-shared-mock.abi/trailing-time-regression
+PASS runtime-and-shared-mock.abi/trailing-omitted-with-final-change
+PASS runtime-and-shared-mock.abi/trailing-unattributed-mutation
+PASS runtime-and-shared-mock.abi/initial-action-pending-without-delivery
+PASS runtime-and-shared-mock.abi/terminal-guest-rejection-standalone
+PASS runtime-and-shared-mock.abi/terminal-guest-rejection-after-commit
+PASS runtime-and-shared-mock.abi/terminal-rejection-wake-delivery
+PASS runtime-and-shared-mock.abi/terminal-rejection-wake-abort
+PASS runtime-and-shared-mock.abi/terminal-rejection-unknown-id
+PASS runtime-and-shared-mock.abi/terminal-rejection-correlation
+PASS runtime-and-shared-mock.abi/terminal-rejection-duplicate
+PASS runtime-and-shared-mock.abi/terminal-rejection-source
+PASS runtime-and-shared-mock.abi/terminal-rejection-origin
+PASS runtime-and-shared-mock.abi/terminal-guest-outcome-standalone
+PASS runtime-and-shared-mock.abi/terminal-guest-outcome-after-commit
+PASS runtime-and-shared-mock.abi/terminal-outcome-wake-delivery
+PASS runtime-and-shared-mock.abi/terminal-outcome-wake-abort
+PASS runtime-and-shared-mock.abi/terminal-outcome-unknown-id
+PASS runtime-and-shared-mock.abi/terminal-outcome-correlation
+PASS runtime-and-shared-mock.abi/terminal-outcome-duplicate
+PASS runtime-and-shared-mock.abi/terminal-outcome-source
+PASS runtime-and-shared-mock.abi/terminal-outcome-origin
+PASS runtime-and-shared-mock.abi/terminal-rejection-prestep-delivery
+PASS runtime-and-shared-mock.abi/terminal-rejection-prestep-abort
+PASS runtime-and-shared-mock.abi/terminal-outcome-prestep-delivery
+PASS runtime-and-shared-mock.abi/terminal-outcome-prestep-abort
+PASS runtime-and-shared-mock.abi/terminal-outcome-failed
+PASS runtime-and-shared-mock.abi/terminal-outcome-cancelled
+PASS runtime-and-shared-mock.abi/terminal-outcome-expired
+PASS runtime-and-shared-mock.abi/terminal-runtime-synthesized-outcome
+PASS runtime-and-shared-mock.abi/terminal-rejection-accepted-true
+PASS runtime-and-shared-mock.abi/terminal-rejection-missing-error
+PASS runtime-and-shared-mock.abi/pending-action-missing-ledger
+PASS runtime-and-shared-mock.abi/pending-action-duplicate
+PASS runtime-and-shared-mock.abi/terminal-after-aborted-emit
+PASS runtime-and-shared-mock.abi/initial-rejection-already-terminal
+PASS runtime-and-shared-mock.abi/initial-outcome-already-terminal
+PASS runtime-and-shared-mock.abi/heard-export-replay-journal-alone
+PASS runtime-and-shared-mock.abi/heard-before-reasoning-step
+PASS runtime-and-shared-mock.abi/heard-continuation-initial-state
+PASS runtime-and-shared-mock.abi/heard-late-measured-alignment
+PASS runtime-and-shared-mock.abi/heard-utf8-prefix-cap
+PASS runtime-and-shared-mock.abi/heard-unheard-prefix
+PASS runtime-and-shared-mock.abi/heard-queued-text
+PASS runtime-and-shared-mock.abi/heard-no-alignment-text
+PASS runtime-and-shared-mock.abi/heard-played-past-duration
+PASS runtime-and-shared-mock.abi/heard-duplicate-item
+PASS runtime-and-shared-mock.abi/heard-alignment-order
+PASS runtime-and-shared-mock.abi/heard-alignment-past-duration
+PASS runtime-and-shared-mock.abi/heard-unknown-state-field
+PASS runtime-and-shared-mock.abi/heard-unknown-item-field
+PASS runtime-and-shared-mock.abi/heard-position-regression
+PASS runtime-and-shared-mock.abi/heard-stopped-advance
+PASS runtime-and-shared-mock.abi/heard-stopped-revive
+PASS runtime-and-shared-mock.abi/heard-alignment-rewrite
+PASS runtime-and-shared-mock.abi/heard-item-removal
+PASS runtime-and-shared-mock.abi/heard-hub-forgery
+PASS runtime-and-shared-mock.abi/heard-actor-forgery
+PASS runtime-and-shared-mock.abi/heard-ticket-forgery
+PASS runtime-and-shared-mock.abi/heard-wrong-path
+PASS runtime-and-shared-mock.abi/heard-deletion
+PASS runtime-and-shared-mock.abi/heard-guest-write
+PASS runtime-and-shared-mock.abi/heard-guest-create
+PASS runtime-and-shared-mock.abi/provenance-control
+PASS runtime-and-shared-mock.abi/provenance-missing
+PASS runtime-and-shared-mock.abi/provenance-wrong-output
+PASS runtime-and-shared-mock.abi/provenance-missing-policy
+PASS runtime-and-shared-mock.abi/provenance-unknown-field
+PASS runtime-and-shared-mock.abi/provenance-malformed-cbor
+PASS runtime-and-shared-mock.abi/provenance-trailing-cbor
+PASS runtime-and-shared-mock.abi/provenance-noncanonical-cbor
+PASS runtime-and-shared-mock.abi/executable-standalone-durable-write
+PASS runtime-and-shared-mock.abi/executable-standalone-ordered-write-delete
+PASS runtime-and-shared-mock.abi/executable-trailing-durable-write
+PASS runtime-and-shared-mock.abi/executable-trailing-write-after-abort
+PASS runtime-and-shared-mock.abi/executable-zero-step-unchanged-snapshot
+PASS runtime-and-shared-mock.abi/executable-trailing-wrong-previous
+PASS runtime-and-shared-mock.abi/executable-trailing-time-regression
+PASS runtime-and-shared-mock.abi/executable-trailing-omitted-with-final-change
+PASS runtime-and-shared-mock.abi/executable-trailing-unattributed-mutation
+PASS runtime-and-shared-mock.abi/executable-initial-action-pending-without-delivery
+PASS runtime-and-shared-mock.abi/executable-terminal-guest-rejection-standalone
+PASS runtime-and-shared-mock.abi/executable-terminal-guest-rejection-after-commit
+PASS runtime-and-shared-mock.abi/executable-terminal-rejection-wake-delivery
+PASS runtime-and-shared-mock.abi/executable-terminal-rejection-wake-abort
+PASS runtime-and-shared-mock.abi/executable-terminal-guest-outcome-standalone
+PASS runtime-and-shared-mock.abi/executable-terminal-guest-outcome-after-commit
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-wake-delivery
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-wake-abort
+PASS runtime-and-shared-mock.abi/executable-terminal-rejection-prestep-delivery
+PASS runtime-and-shared-mock.abi/executable-terminal-rejection-prestep-abort
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-prestep-delivery
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-prestep-abort
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-failed
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-cancelled
+PASS runtime-and-shared-mock.abi/executable-terminal-outcome-expired
+PASS runtime-and-shared-mock.abi/executable-terminal-runtime-synthesized-outcome
+PASS runtime-and-shared-mock.abi/executable-terminal-after-aborted-emit
+PASS runtime-and-shared-mock.abi/executable-provenance-control
+PASS runtime-and-shared-mock.abi/executable-provenance-missing
+PASS runtime-and-shared-mock.abi/executable-provenance-wrong-output
+PASS runtime-and-shared-mock.abi/executable-provenance-missing-policy
+PASS runtime-and-shared-mock.abi/executable-provenance-unknown-field
+PASS runtime-and-shared-mock.abi/executable-provenance-malformed-cbor
+PASS runtime-and-shared-mock.abi/executable-provenance-trailing-cbor
+PASS runtime-and-shared-mock.abi/executable-provenance-noncanonical-cbor
+PASS runtime-and-shared-mock.abi/executable-heard-export-replay-journal-alone
+PASS runtime-and-shared-mock.abi/executable-heard-before-reasoning-step
+PASS runtime-and-shared-mock.abi/executable-heard-continuation-initial-state
+PASS runtime-and-shared-mock.abi/executable-heard-late-measured-alignment
+PASS runtime-and-shared-mock.abi/executable-heard-utf8-prefix-cap
+PASS runtime-and-shared-mock.abi/executable-heard-guest-write
+PASS runtime-and-shared-mock.abi/executable-heard-guest-create
+PASS runtime-and-shared-mock.abi/reference-echo
+PASS runtime-and-shared-mock.abi/reference-echo-two
+PASS runtime-and-shared-mock.abi/reference-echo-filter
+PASS runtime-and-shared-mock.abi/reference-echo-u64
+PASS runtime-and-shared-mock.abi/reference-echo-deadline-overflow
+PASS runtime-and-shared-mock.abi/reference-echo-empty
+PASS runtime-and-shared-mock.abi/reference-echo-malformed
+PASS runtime-and-shared-mock.abi/reference-echo-reject
+PASS runtime-and-shared-mock.abi/reference-counter-empty
+PASS runtime-and-shared-mock.abi/reference-counter-malformed
+PASS runtime-and-shared-mock.abi/reference-counter-reject
+PASS runtime-and-shared-mock.abi/reference-counter-new
+PASS runtime-and-shared-mock.abi/reference-counter-next
+PASS runtime-and-shared-mock.abi/reference-counter-corrupt
+PASS runtime-and-shared-mock.abi/reference-counter-overflow
+PASS runtime-and-shared-mock.abi/reference-counter-write-rollback
+Full ABI inventory: 170 passed, 0 failures, 0 skips; /home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/target/runtime-all-abi/all.xml
+Archive harness checks are nonexecuting; independent WAMR replay is qualified separately below.
+
+running 5 tests
+test native::executable_archive_corruptions_reject_before_guest_entry ... ok
+test native::executable_archive_inventory_covers_every_source_record ... ok
+test native::executable_archive_records_reexecute_on_wamr_with_identical_step_hashes ... ok
+test native::executable_archive_replay_rejects_guest_program_mismatch ... ok
+test native::frozen_archive_corpus_and_spec_v0_remain_unchanged ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.62s
+
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running tests/executable_archive.rs (target/debug/build/coglet-runtime/3c493c777d5eca41/out/executable_archive-3c493c777d5eca41)
+Executable archive replay: all 32 guest records, 5 named tests, 0 failures, 0 skips; spec-v0 unchanged
