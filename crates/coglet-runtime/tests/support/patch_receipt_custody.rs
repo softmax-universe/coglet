@@ -9,6 +9,13 @@ pub(super) fn hold_completion(env: &Env) {
     db(env).execute_batch("CREATE TRIGGER test_hold_patch_audit BEFORE INSERT ON proto_patch_audit BEGIN SELECT RAISE(ABORT,'test completion interruption'); END;").unwrap();
 }
 
+/// Keep exactly one original queued while an independently signed newer root
+/// completes through the unmodified production receiver.
+pub(super) fn hold_original_completion(env: &Env, id: &str) {
+    let quoted = id.replace('\'', "''");
+    db(env).execute_batch(&format!("CREATE TRIGGER test_hold_patch_audit BEFORE INSERT ON proto_patch_audit WHEN NEW.operation_id='{quoted}' BEGIN SELECT RAISE(ABORT,'test original completion interruption'); END;")).unwrap();
+}
+
 pub(super) fn sql_receipt(env: &Env, id: &str) -> Value {
     let text: String = db(env)
         .query_row(
@@ -29,8 +36,24 @@ pub(super) fn release_completion(env: &Env) {
 /// Excludes only the mutable terminal receipt; every original authority byte is
 /// compared again after recovery. No expected receipt is synthesized here.
 pub(super) fn original(env: &Env, request: &Value, patch: &PatchFixture) -> Value {
+    original_at(
+        env,
+        request,
+        patch,
+        &env.root.join("authority.sqlite"),
+        &env.endpoint.id().to_string(),
+    )
+}
+
+pub(super) fn original_at(
+    env: &Env,
+    request: &Value,
+    patch: &PatchFixture,
+    path: &Path,
+    device: &str,
+) -> Value {
     let id = request["correlation_id"].as_str().unwrap();
-    let found = db(env).query_row(
+    let found = rusqlite::Connection::open(path).unwrap().query_row(
         "SELECT peer,target,digest,request,patch,grant_generation,delegation_generation,device FROM proto_patch_operations WHERE operation_id=?1",
         [id],
         |r| Ok(json!({"peer":r.get::<_,String>(0)?,"target":r.get::<_,String>(1)?,
@@ -49,7 +72,7 @@ pub(super) fn original(env: &Env, request: &Value, patch: &PatchFixture) -> Valu
     assert_eq!(found["digest"], op.intent());
     assert_eq!(found["grant"], GRANT_GEN.to_string());
     assert_eq!(found["delegation"], DELEGATION_GEN.to_string());
-    assert_eq!(found["device"], env.endpoint.id().to_string());
+    assert_eq!(found["device"], device);
     found
 }
 

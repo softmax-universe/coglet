@@ -2416,13 +2416,18 @@ async fn original_push_daemon_crash(installed_target: bool) {
         let first = root.join("first-validation");
         let entered = root.join("boundary-validation");
         let release = root.join("release-boundary");
-        std::fs::write(&wrapper, format!(
-            "#!/bin/sh\nif [ -f '{}' ]; then\n : > '{}'\n while [ ! -f '{}' ]; do /bin/sleep 0.01; done\nelse\n : > '{}'\nfi\nexec '{}' \"$@\"\n",
-            first.display(), entered.display(), release.display(), first.display(), validator_path().display()
-        )).unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-        config["validator_path"] = json!(wrapper);
-        std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
+        // The installed pre-effect case below still uses its legacy barrier
+        // until separately migrated. Preinstall uses a real SQL completion
+        // interruption; no validator subprocess participates in its admission.
+        if installed_target {
+            std::fs::write(&wrapper, format!(
+                "#!/bin/sh\nif [ -f '{}' ]; then\n : > '{}'\n while [ ! -f '{}' ]; do /bin/sleep 0.01; done\nelse\n : > '{}'\nfi\nexec '{}' \"$@\"\n",
+                first.display(), entered.display(), release.display(), first.display(), validator_path().display()
+            )).unwrap();
+            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+            config["validator_path"] = json!(wrapper);
+            std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
+        }
         let log = root.join("child.log");
         let mut child = ChildGuard::spawn(&config_path, &log);
         env.session = child_session(&env.hub, device, &mut child, &log).await;
@@ -2443,23 +2448,72 @@ async fn original_push_daemon_crash(installed_target: bool) {
             "manage.patch",
             json!({"size":bundle.bytes.len(),"sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
         );
+        let db = rusqlite::Connection::open(&authority_path).unwrap();
+        if !installed_target {
+            db.execute_batch("CREATE TRIGGER test_hold_patch_audit BEFORE INSERT ON proto_patch_audit BEGIN SELECT RAISE(ABORT,'test daemon completion interruption'); END;").unwrap();
+        }
         let push_id = push_request["correlation_id"].as_str().unwrap().to_owned();
         let session = env.session.clone();
         let bytes = bundle.bytes.clone();
-        let push =
-            tokio::spawn(async move { session.patch(push_request, &mut bytes.as_slice()).await });
-        tokio::time::timeout(Duration::from_secs(15), async {
-            while !entered.exists() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("second validation did not start after admission");
+        let streamed_request = push_request.clone();
+        let mut push =
+            tokio::spawn(
+                async move { session.patch(streamed_request, &mut bytes.as_slice()).await },
+            );
+        if installed_target {
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while !entered.exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("second validation did not start after admission");
+        } else {
+            let reply = (&mut push).await.unwrap().unwrap();
+            assert_eq!(error_code(&reply), "unavailable", "{reply}");
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM proto_patch_staging", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM proto_patch_audit", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            assert!(
+                !root
+                    .join("wal")
+                    .join(coglet_runtime::digest(env.coglet.as_bytes()))
+                    .exists()
+            );
+        }
+        let original = patch_receipt_custody::original_at(
+            &env,
+            &push_request,
+            &bundle,
+            &authority_path,
+            &device.to_string(),
+        );
         let queued = result_of(&receipt_of(&mut env, &push_id).await);
         assert_eq!(queued["state"], "queued");
         assert_eq!(queued["step"], Value::Null);
         child.kill_and_wait();
-        let _ = push.await;
+        if installed_target {
+            let _ = push.await;
+        }
+        assert_eq!(
+            patch_receipt_custody::original_at(
+                &env,
+                &push_request,
+                &bundle,
+                &authority_path,
+                &device.to_string()
+            ),
+            original
+        );
         for _ in 0..2000 {
             if env.hub.session(device).await.is_none() {
                 break;
@@ -2488,7 +2542,28 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 )
                 .unwrap();
         }
-        std::fs::write(&release, b"release").unwrap();
+        if installed_target {
+            std::fs::write(&release, b"release").unwrap();
+        } else {
+            assert_eq!(
+                patch_receipt_custody::original_at(
+                    &env,
+                    &push_request,
+                    &bundle,
+                    &authority_path,
+                    &device.to_string()
+                ),
+                original
+            );
+            assert!(
+                !root
+                    .join("wal")
+                    .join(coglet_runtime::digest(env.coglet.as_bytes()))
+                    .exists()
+            );
+            db.execute_batch("DROP TRIGGER test_hold_patch_audit")
+                .unwrap();
+        }
         if installed_target {
             tokio::time::timeout(Duration::from_secs(15), async {
                 loop {
@@ -2541,14 +2616,52 @@ async fn original_push_daemon_crash(installed_target: bool) {
         );
         let db = rusqlite::Connection::open(&authority_path).unwrap();
         assert_eq!(
+            patch_receipt_custody::original_at(
+                &env,
+                &push_request,
+                &bundle,
+                &authority_path,
+                &device.to_string()
+            ),
+            original
+        );
+        assert_eq!(
             db.query_row(
-                "SELECT count(*) FROM proto_preinstall_boundaries",
-                [],
+                "SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
+                [&push_id],
                 |r| r.get::<_, i64>(0)
             )
             .unwrap(),
             1
         );
+        let (audit_intent, audit_outcome): (String, String) = db
+            .query_row(
+                "SELECT digest,outcome FROM proto_patch_audit WHERE operation_id=?1",
+                [&push_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(audit_intent, original["digest"]);
+        assert_eq!(
+            serde_json::from_str::<Value>(&audit_outcome).unwrap(),
+            terminal
+        );
+        if !installed_target {
+            let staged: (String, String, String) = db
+                .query_row(
+                    "SELECT operation_id,revision,generation FROM proto_patch_staging",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(staged, (push_id.clone(), bundle.tip.clone(), "1".into()));
+            assert!(
+                !root
+                    .join("wal")
+                    .join(coglet_runtime::digest(env.coglet.as_bytes()))
+                    .exists()
+            );
+        }
         let actor = env.actor.clone();
         let denied = receipt_as(&mut env, &push_id, &actor, Some(OTHER_TICKET)).await;
         let unknown = receipt_as(&mut env, &correlation(424_250), &actor, Some(OTHER_TICKET)).await;
@@ -2730,14 +2843,23 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
         // delegation that disagrees with the device's pinned generation.
         for mode in 0..3u8 {
             let mut env = Env::new(0x70 + mode, Options::receipts()).await.unwrap();
-            let barrier = InitialBoundaryBarrier::install(&mut env).await;
+            use patch_receipt_custody as custody;
+            custody::hold_completion(&env);
             let bundle = env.bundle(1, None, &[]);
-            let (id, push) = begin_push(&mut env, &bundle);
-            barrier.wait().await;
+            let request = custody::request(&mut env, &bundle);
+            let id = request["correlation_id"].as_str().unwrap().to_owned();
+            let reply = custody::send(&env, &request, &bundle).await;
+            assert_eq!(error_code(&reply), "unavailable", "{reply}");
             assert_eq!(
                 result_of(&receipt_of(&mut env, &id).await)["state"],
                 "queued"
             );
+            let original = custody::original(&env, &request, &bundle);
+            // A real failed completion transaction rolls back ALL publication.
+            // Retire that owner before changing authority, then exercise the
+            // production startup drain against the original admitted request.
+            env.retire_handler().await;
+            custody::release_completion(&env);
             let authority = Authority::open(env.root.join("authority.sqlite")).unwrap();
             let renewed = Env::delegation_for(
                 &env.coglet_key,
@@ -2763,30 +2885,41 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     )
                     .unwrap(),
             }
-            barrier.release();
-            assert_eq!(push.await.unwrap()["result"]["state"], "queued");
-            let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
-            assert_eq!(
-                db.query_row(
-                    "SELECT count(*) FROM proto_preinstall_boundaries",
-                    [],
-                    |r| r.get::<_, i64>(0)
-                )
-                .unwrap(),
-                0,
-                "mode {mode}"
-            );
-            let retained: String = db
-                .query_row(
-                    "SELECT receipt FROM proto_patch_operations WHERE operation_id=?1",
-                    [&id],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            assert_eq!(
-                serde_json::from_str::<Value>(&retained).unwrap()["state"],
-                "queued"
-            );
+            let samples = env.reads.load(Ordering::SeqCst);
+            env.reopen_handler(true).await;
+            // An uninstalled startup has no other clock consumer. Observe the
+            // queued recovery authorization sample BEFORE sending any RPC,
+            // then take the SQL writer to wait for that transaction to exit.
+            // Mere constructor return/unchanged rows would race the task.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while env.reads.load(Ordering::SeqCst) == samples {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("queued recovery actually rechecks authority");
+            let db = custody::db(&env);
+            db.busy_timeout(Duration::from_secs(5)).unwrap();
+            db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
+            for table in [
+                "proto_patch_staging",
+                "proto_patch_audit",
+                "proto_patch_watermarks",
+            ] {
+                assert_eq!(
+                    db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                        .get::<_, i64>(0))
+                        .unwrap(),
+                    0,
+                    "mode {mode}: {table}"
+                );
+            }
+            assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+            assert_eq!(custody::original(&env, &request, &bundle), original);
+            custody::assert_no_private_state(&env);
+            // Receipt and install authorization are independently denied: a
+            // queued original is not permission to disclose or activate it.
+            denied(&receipt_of(&mut env, &id).await);
             let proof = env.delegation();
             denied(&env.install(&bundle.initial, &proof).await);
             {
@@ -2808,23 +2941,38 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     .delegation_generation = DELEGATION_GEN + 1;
             }
             env.restart_handler().await;
-            assert_eq!(wait_applied(&mut env, &id).await["operation_id"], id);
+            // New pins may authorize NEW work, never rewrite the admitted
+            // original's frozen generation to make it apply retroactively.
+            assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+            assert_eq!(custody::original(&env, &request, &bundle), original);
+            let fresh = env.bundle(2, None, &[("renewed", b"new authority")]);
+            let fresh_request = custody::request(&mut env, &fresh);
+            let fresh_reply = custody::send(&env, &fresh_request, &fresh).await;
+            applied(&fresh_reply);
+            assert_ne!(operation_id(&fresh_reply), id);
+            assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+            assert_eq!(custody::original(&env, &request, &bundle), original);
             assert_eq!(
                 db.query_row(
-                    "SELECT count(*) FROM proto_preinstall_boundaries",
-                    [],
+                    "SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
+                    [&id],
                     |r| r.get::<_, i64>(0)
                 )
                 .unwrap(),
-                1
+                0
             );
+            assert_eq!(
+                db.query_row("SELECT operation_id FROM proto_patch_staging", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap(),
+                operation_id(&fresh_reply)
+            );
+            custody::assert_no_private_state(&env);
             assert_eq!(
                 env.simple("hub.status").await["result"]["live_tree"],
                 Value::Null
             );
-            // Exported quarantine leases may be inherited by unrelated forked
-            // validators. Their documented deferred orphan sweep is not a
-            // completion oracle; boundary/receipt SQL custody above is.
         }
     });
 }
@@ -2832,39 +2980,85 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_preinstall_superseded_original_never_borrows_new_boundary() {
     timed!(async {
+        use patch_receipt_custody as custody;
         let mut env = Env::new(0x73, Options::receipts()).await.unwrap();
-        let barrier = InitialBoundaryBarrier::install(&mut env).await;
         let old = env.bundle(1, None, &[]);
-        let (old_id, old_push) = begin_push(&mut env, &old);
-        barrier.wait().await;
-        let latest = env.bundle(2, Some(&old.tip), &[("revision", b"two")]);
-        let (new_id, new_push) = begin_push(&mut env, &latest);
-        assert_eq!(new_push.await.unwrap()["result"]["state"], "queued");
-        let terminal = wait_applied(&mut env, &new_id).await;
-        barrier.release();
-        assert_eq!(old_push.await.unwrap()["result"]["state"], "queued");
-        assert_eq!(
-            result_of(&receipt_of(&mut env, &old_id).await)["state"],
-            "queued"
-        );
+        let old_request = custody::request(&mut env, &old);
+        let old_id = old_request["correlation_id"].as_str().unwrap().to_owned();
+        custody::hold_original_completion(&env, &old_id);
+        let failed_reply = custody::send(&env, &old_request, &old).await;
+        assert_eq!(error_code(&failed_reply), "unavailable");
+        assert_eq!(custody::sql_receipt(&env, &old_id)["state"], "queued");
+        let original_old = custody::original(&env, &old_request, &old);
+        custody::assert_no_private_state(&env);
+        // A preinstall successor is a higher-generation ROOT, not a delta
+        // against an uninstalled staging tree. Only install consumes staging.
+        let latest = env.bundle(2, None, &[("revision", b"two")]);
+        let new_request = custody::request(&mut env, &latest);
+        let reply = custody::send(&env, &new_request, &latest).await;
+        applied(&reply);
+        let new_id = operation_id(&reply);
+        let terminal = result_of(&receipt_of(&mut env, &new_id).await);
+        let original_new = custody::original(&env, &new_request, &latest);
+        let audit_new = custody::audit(&env, &new_request, &latest, &terminal);
+        assert_eq!(custody::sql_receipt(&env, &old_id)["state"], "queued");
+        env.retire_handler().await;
+        custody::release_completion(&env);
+        env.reopen_handler(true).await;
+        let refused = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let receipt = custody::sql_receipt(&env, &old_id);
+                if receipt["state"] != "queued" {
+                    break receipt;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(refused["state"], "failed");
+        assert_eq!(refused["operation_id"], old_id);
+        assert_eq!(refused["error"]["code"], "conflict");
+        assert_eq!(result_of(&receipt_of(&mut env, &old_id).await), refused);
+        let audit_old = custody::audit(&env, &old_request, &old, &refused);
+        for _ in 0..2 {
+            assert_eq!(result_of(&receipt_of(&mut env, &new_id).await), terminal);
+            assert_eq!(result_of(&receipt_of(&mut env, &old_id).await), refused);
+            assert_eq!(custody::original(&env, &old_request, &old), original_old);
+            assert_eq!(custody::original(&env, &new_request, &latest), original_new);
+            assert_eq!(
+                custody::audit(&env, &old_request, &old, &refused),
+                audit_old
+            );
+            assert_eq!(
+                custody::audit(&env, &new_request, &latest, &terminal),
+                audit_new
+            );
+            let db = custody::db(&env);
+            let staged: (String, String, String) = db
+                .query_row(
+                    "SELECT operation_id,generation,revision FROM proto_patch_staging",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(staged, (new_id.clone(), "2".into(), latest.tip.clone()));
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM proto_patch_audit", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                2
+            );
+            custody::assert_no_private_state(&env);
+            env.restart_handler().await;
+        }
         let proof = env.delegation();
-        denied(&env.install(&old.initial, &proof).await);
-        env.restart_handler().await;
-        assert_eq!(result_of(&receipt_of(&mut env, &new_id).await), terminal);
-        assert_eq!(
-            result_of(&receipt_of(&mut env, &old_id).await)["state"],
-            "queued"
-        );
-        let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
-        let ids: Vec<String> = db
-            .prepare("SELECT operation_id FROM proto_preinstall_boundaries")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .map(|row| row.unwrap())
-            .collect();
-        assert_eq!(ids, vec![new_id]);
+        let rejected = env.install(&old.initial, &proof).await;
+        denied(&rejected);
         applied(&env.install(&latest.initial, &proof).await);
+        let status = env.simple("hub.status").await;
+        assert_eq!(status["result"]["live_tree"], latest.tip);
+        assert_eq!(status["result"]["generation"], 2);
     });
 }
 
