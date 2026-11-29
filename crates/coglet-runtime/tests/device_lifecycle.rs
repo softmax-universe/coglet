@@ -1988,12 +1988,53 @@ async fn subprocess_lifecycle(resume: bool, tamper: bool) {
             std::fs::remove_file(&socket).unwrap();
         }
         if tamper {
-            let out = Command::new("sqlite3")
-                .arg(&authority_path)
-                .arg("UPDATE proto_ref_audit SET bundle=X'00';")
-                .output()
-                .unwrap();
-            assert!(out.status.success());
+            // Corrupt the ACTUAL retained signed artifact in the original WAL,
+            // after reaping its owner. A fresh checksum models disk tampering;
+            // the retired SQL ref ledger is no longer install authority.
+            let mut store = coglet_runtime::DurableStore::open(&wal).unwrap();
+            let mut persisted = store.state().unwrap().clone();
+            let signature = persisted
+                .pointer_mut("/managed/identity/patch/signature")
+                .expect("retained root patch signature");
+            assert_ne!(*signature, json!("00".repeat(64)));
+            *signature = json!("00".repeat(64));
+            store.commit(&persisted, None).unwrap();
+            let records = store.records().to_vec();
+            drop(store);
+            let tampered = std::fs::read(&wal).unwrap();
+            config["invite"] = Value::Null;
+            std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
+            let log = root.join("tampered-restart.log");
+            let mut refused = ChildGuard::spawn(&config_path, &log);
+            let status = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    if let Some(status) = refused.0.try_wait().unwrap() {
+                        break status;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("tampered install must refuse before endpoint exposure");
+            let stderr = std::fs::read_to_string(&log).unwrap();
+            assert!(!status.success(), "{stderr}");
+            assert!(
+                stderr.contains("policy install admission differs from retained identity"),
+                "{stderr}"
+            );
+            assert!(
+                !socket.exists(),
+                "no adapter listener after failed recovery"
+            );
+            let store = coglet_runtime::DurableStore::open(&wal).unwrap();
+            assert_eq!(store.records(), records.as_slice(), "no new guest attempt");
+            drop(store);
+            assert_eq!(
+                std::fs::read(&wal).unwrap(),
+                tampered,
+                "no repair or reinitialization"
+            );
+            return;
         }
         // Wait for the old authenticated transport to disappear before observing
         // a replacement session, rather than accidentally reusing the stale one.

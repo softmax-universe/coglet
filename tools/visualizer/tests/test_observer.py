@@ -51,7 +51,7 @@ def test_observer_tees_real_cogletd_without_changing_wire_reply(tmp_path):
     reply = cbor2.loads(result.stdout[4:4 + size])
     record = json.loads(export.read_text())
     assert record == reply['journal']
-    assert record['events'][0]['kind'] == 'runtime.debug_step'
+    assert record['events'][0]['kind'] == 'runtime.manage_step'
     assert export.stat().st_mode & 0o777 == 0o600
     again = subprocess.run([sys.executable, str(Path(__file__).parents[1] / 'observe.py'),
                             '--records', str(export), '--cogletd', os.environ['COGLETD']],

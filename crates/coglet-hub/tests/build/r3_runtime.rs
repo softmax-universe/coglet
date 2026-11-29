@@ -11,82 +11,38 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
-fn git(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new("/usr/bin/git")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    String::from_utf8(o.stdout).unwrap().trim().into()
-}
+
 fn admitted_fixture(dir: &Path) -> (Value, Vec<u8>) {
     let setup: Value =
         serde_json::from_slice(&fs::read(dir.join("runtime-setup.json")).unwrap()).unwrap();
     let mut a: Artifact =
         serde_json::from_slice(&fs::read(dir.join("publication.json")).unwrap()).unwrap();
-    // Artifact metadata intentionally omits bundle bytes; envelope admission
+    // Artifact metadata intentionally omits patch bytes; receiver admission
     // below authenticates the separately retained transfer against signed pins.
-    a.bundle = fs::read(dir.join("publication.bundle")).unwrap();
+    a.patch = fs::read(dir.join("publication.patch")).unwrap();
     let wasm = fs::read(dir.join("step.wasm")).unwrap();
     assert_eq!(a.provenance["rewritten_sha256"], hash(&wasm));
-    let metadata = coglet_proto::git_metadata::VerifiedRef::verify(
-        &a.signed,
-        coglet_proto::git_metadata::RefKind::Hub,
-        a.signed["signer"].as_str().unwrap(),
-        setup["manifest"]["id"].as_str().unwrap(),
-    )
-    .unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
+    // Fixture identity is fixed by the producer's Signing::new, not supplied by
+    // the transfer. Verify the real signature/CAS/tree and executable policy.
+    let router = iroh::SecretKey::from_bytes(&[8; 32]).public().to_string();
+    let target = format!("coglet:{}", iroh::SecretKey::from_bytes(&[7; 32]).public());
+    assert_eq!(setup["manifest"]["id"], target);
+    let patch = coglet_proto::manage_patch::Patch::decode(&a.patch).unwrap();
+    assert_eq!(patch.value(), &a.signed);
+    let candidate = patch
+        .prepare(&router, &target, &Default::default(), None, 0, |files| {
+            coglet_proto::manage_code::validate_code(files, 64 * 1024 * 1024)
+        })
         .unwrap();
-    rt.block_on(async {
-        use coglet_proto::transfer::DurableSink;
-        let mut sink =
-            coglet_proto::quarantine::BundleSink::create(root.path(), a.bundle.len() as u64)
-                .await
-                .unwrap();
-        for chunk in a.bundle.chunks(16384) {
-            sink.append(chunk).await.unwrap();
-        }
-        let env = sink
-            .check_envelope(&metadata, &hash(&a.bundle), 100000)
-            .await
-            .unwrap();
-        env.validate(
-            &coglet_proto::validator::Validator::new(env!(
-                "CARGO_BIN_EXE_coglet-hub-build-validator"
-            )),
-            coglet_proto::validator::Limits::default(),
-        )
-        .await
-        .unwrap();
-    });
-    // Verify the entire runtime /code projection against the signed archive, not
-    // only step.wasm. Native replay cannot invent or launder provenance.
-    let tree = tempfile::tempdir().unwrap();
-    fs::write(tree.path().join("transfer.bundle"), &a.bundle).unwrap();
-    git(tree.path(), &["init", "--initial-branch=proof"]);
-    git(tree.path(), &["fetch", "transfer.bundle", "refs/heads/hub"]);
-    git(tree.path(), &["checkout", "--detach", "FETCH_HEAD"]);
-    let mut files = serde_json::Map::new();
-    for name in git(tree.path(), &["ls-tree", "-r", "--name-only", "HEAD"]).lines() {
-        files.insert(
-            format!("/code/{name}"),
-            json!(hex::encode(fs::read(tree.path().join(name)).unwrap())),
-        );
-    }
+    let files: serde_json::Map<_, _> = candidate
+        .files()
+        .iter()
+        .map(|(name, bytes)| (format!("/code/{name}"), json!(bytes)))
+        .collect();
     let configured: serde_json::Map<_, _> = setup["initial_files"]
         .as_object()
         .unwrap()
@@ -96,7 +52,7 @@ fn admitted_fixture(dir: &Path) -> (Value, Vec<u8>) {
         .collect();
     assert_eq!(files, configured);
     assert_eq!(
-        fs::read(tree.path().join("manifest.json")).unwrap(),
+        hex::decode(configured["/code/manifest.json"].as_str().unwrap()).unwrap(),
         serde_json::to_vec(&setup["manifest"]).unwrap()
     );
     assert_eq!(
