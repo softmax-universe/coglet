@@ -36,8 +36,8 @@ fn answer(call: &coglet_llm::Call) -> coglet_llm::Result<Completion> {
         cost: 7,
     })
 }
-fn deliver(g: &mut Gateway, c: &str, id: &str, index: u64) -> Delivery {
-    g.reply_delivery(c, id, &router(), &"7".repeat(32), 5, 1, index)
+fn deliver(g: &mut Gateway, c: &str, id: &str, _index: u64) -> Delivery {
+    g.reply_delivery(c, id, &router(), &"7".repeat(32), 5, 1)
         .unwrap()
 }
 
@@ -76,7 +76,7 @@ fn delivery_is_the_recorded_runtime_line_and_retry_is_byte_identical() {
     .unwrap();
     let id = request(1)["id"].as_str().unwrap().to_owned();
     assert!(
-        g.reply_delivery(&c, &id, &router(), &"7".repeat(32), 5, 1, 0)
+        g.reply_delivery(&c, &id, &router(), &"7".repeat(32), 5, 1)
             .is_err()
     );
     assert!(g.replay_inbox(&c, &id).is_err());
@@ -98,25 +98,56 @@ fn delivery_is_the_recorded_runtime_line_and_retry_is_byte_identical() {
     indexed["index"] = json!(3);
     let mut expected = serde_json::to_vec(&indexed).unwrap();
     expected.push(b'\n');
-    assert_eq!(first.line, expected);
-    assert_eq!(g.replay_inbox(&c, &id).unwrap(), first.line);
+    assert!(
+        g.replay_inbox(&c, &id).is_err(),
+        "intent is not confirmation"
+    );
+    let mut wrong = indexed.clone();
+    wrong["id"] = json!("8".repeat(32));
+    let mut wrong = serde_json::to_vec(&wrong).unwrap();
+    wrong.push(b'\n');
+    assert!(g.record_inbox(&c, &id, &wrong).is_err());
+    // Crash after intent persisted, before confirmation; recover identical intent.
+    drop(g);
+    let mut g = open(path);
+    assert_eq!(deliver(&mut g, &c, &id, 99), first);
+    assert!(g.replay_inbox(&c, &id).is_err());
+    // Runtime's actual index can differ from the caller's earlier observation.
+    g.record_inbox(&c, &id, &expected).unwrap();
+    assert_eq!(g.replay_inbox(&c, &id).unwrap(), expected);
+    let mut conflicting = indexed;
+    conflicting["index"] = json!(4);
+    let mut conflicting = serde_json::to_vec(&conflicting).unwrap();
+    conflicting.push(b'\n');
+    assert!(g.record_inbox(&c, &id, &conflicting).is_err());
 
     // A retry (even with different counters, or after reopening) is the same bytes and
     // never reaches the provider.
     let again = g
-        .reply_delivery(&c, &id, &router(), &"8".repeat(32), 99, 99, 99)
+        .reply_delivery(&c, &id, &router(), &"8".repeat(32), 99, 99)
         .unwrap();
     assert_eq!(again, first);
     drop(g);
     let mut g = open(path);
     assert_eq!(
-        g.reply_delivery(&c, &id, &router(), &"9".repeat(32), 1, 1, 0)
+        g.reply_delivery(&c, &id, &router(), &"9".repeat(32), 1, 1)
             .unwrap(),
         first
     );
     assert!(
         !g.dispatch_next(|_| panic!("recovery called a provider"))
             .unwrap()
+    );
+    drop(g);
+    // Unreleased old helpers predicted an index without retaining intent. Do not
+    // silently adopt such rows as confirmed current deliveries.
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute("DELETE FROM delivery_intents", []).unwrap();
+    drop(conn);
+    let mut g = open(path);
+    assert!(
+        g.reply_delivery(&c, &id, &router(), &"7".repeat(32), 5, 1)
+            .is_err()
     );
     drop(g);
     std::fs::remove_dir_all(dir).unwrap();

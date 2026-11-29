@@ -142,25 +142,51 @@ impl DeviceHandler {
             .receiver_restore_native(id, config, engine)?;
         if let Some(dir) = &pin.trace_archive
             && outcome.is_ok()
-            && let Err(error) = Self::write_trace_receipt(dir, service)
+            && let Err(error) = self.publish_trace_receipt(coglet, dir, service)
         {
             // The step is already durable; a failed receipt must be visible but
-            // cannot turn a committed step into a different terminal result.
+            // cannot turn a committed step into a different terminal result. The
+            // same committed boundary is republished from durable state at the
+            // next admission/original-ID retry or on restart; no guest step.
             eprintln!("cogletd trace receipt for {coglet}: {error}");
         }
         outcome
     }
 
-    /// Content-addressed, atomic, private archive of a settled turn. Identical
-    /// retries are no-ops; an existing file is never rewritten.
+    /// Content-addressed, atomic, private archive of a settled debug-step turn.
+    /// Idempotent: this publishes the committed boundary from durable state, so
+    /// it is also the repair path when a crash or write failure followed the
+    /// commit. It never runs a guest step or provider call, and it exports only
+    /// when `receipt_trace` finds the boundary quiescent (no staged boundary,
+    /// unresolved attempt, unanswered LLM request or unhealthy WAL). An existing
+    /// file is never rewritten.
     #[cfg(feature = "native-engine")]
-    fn write_trace_receipt(
+    pub(super) fn publish_trace_receipt(
+        &self,
+        coglet: &str,
         dir: &Path,
         service: &std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
     ) -> Result<()> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
-        let trace = service.lock().map_err(|_| "unavailable")?.receipt_trace()?;
+        // One publisher per process (also serializes the shared temp name).
+        // Lock order is always publisher -> service; nothing holds the service
+        // lock while calling this.
+        let mut published = self
+            .inner
+            .trace_published
+            .lock()
+            .map_err(|_| "unavailable")?;
+        let (step, trace) = {
+            let locked = service.lock().map_err(|_| "unavailable")?;
+            let Some(step) = locked.receipt_step() else {
+                return Ok(());
+            };
+            if published.get(coglet) == Some(&step) {
+                return Ok(());
+            }
+            (step, locked.receipt_trace()?)
+        };
         let Some(trace) = trace else {
             return Ok(());
         };
@@ -168,7 +194,14 @@ impl DeviceHandler {
         let id = hex::encode(Sha256::digest(&bytes));
         create_private_dir(dir)?;
         let path = dir.join(format!("{id}.trace.json"));
+        let sync_dir = || {
+            std::fs::File::open(dir)
+                .and_then(|d| d.sync_all())
+                .map_err(|e| e.to_string())
+        };
         if path.exists() {
+            sync_dir()?;
+            published.insert(coglet.to_owned(), step);
             return Ok(());
         }
         let tmp = dir.join(format!(".{id}.tmp"));
@@ -182,9 +215,34 @@ impl DeviceHandler {
         file.write_all(&bytes).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-        std::fs::File::open(dir)
-            .and_then(|d| d.sync_all())
-            .map_err(|e| e.to_string())
+        sync_dir()?;
+        published.insert(coglet.to_owned(), step);
+        Ok(())
+    }
+
+    /// Startup/periodic repair under the target's drain permit, so no step can
+    /// be executing. Reads only durable committed state.
+    #[cfg(feature = "native-engine")]
+    async fn repair_trace_receipt(
+        &self,
+        coglet: &str,
+        permit: tokio::sync::OwnedMutexGuard<()>,
+    ) -> Result<()> {
+        let handler = self.clone();
+        let coglet = coglet.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let Some(dir) = handler.pin(&coglet)?.trace_archive.clone() else {
+                return Ok(());
+            };
+            let Some(setup) = handler.original_setup(&coglet)? else {
+                return Ok(());
+            };
+            let service = handler.open_service(&coglet, &setup)?;
+            handler.publish_trace_receipt(&coglet, &dir, &service)
+        })
+        .await
+        .map_err(|_| "unavailable")?
     }
 
     pub(super) async fn back_channel(
@@ -227,6 +285,16 @@ impl DeviceHandler {
                         .original_setup(&coglet)?
                         .ok_or("permission_denied")?;
                     let service = handler.open_service(&coglet, &setup)?;
+                    // Original-ID retries and any later mutation first repair a
+                    // committed-but-unpublished receipt from durable state. This
+                    // runs before the service lock and never admits or executes.
+                    #[cfg(feature = "native-engine")]
+                    if method != "debug.read"
+                        && let Some(dir) = &pin.trace_archive
+                        && let Err(error) = handler.publish_trace_receipt(&coglet, dir, &service)
+                    {
+                        eprintln!("cogletd trace receipt repair for {coglet}: {error}");
+                    }
                     let mut locked = service.lock().map_err(|_| "unavailable")?;
                     gate()?;
                     if locked.managed_identity().is_none() {
@@ -307,6 +375,15 @@ impl DeviceHandler {
                 let handler = Self { inner };
                 let mut failed = false;
                 for coglet in handler.inner.config.targets.keys() {
+                    #[cfg(feature = "native-engine")]
+                    if handler.inner.config.targets[coglet].trace_archive.is_some()
+                        && let Ok(permit) = handler.inner.receiver_drains[coglet]
+                            .clone()
+                            .try_lock_owned()
+                        && handler.repair_trace_receipt(coglet, permit).await.is_err()
+                    {
+                        failed = true;
+                    }
                     // Unopened WALs are deliberately retried too: initial startup
                     // recovery may fail transiently before it caches a service.
                     // Do filesystem/SQL/WAL work on the blocking pool below.

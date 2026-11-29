@@ -39,12 +39,16 @@ No legacy/product code was ported.
    **cache hits too**. `dispatch_next` remains for hosts that already fence/check
    all queued identities externally (and the existing mock API). Failed checks
    conservatively leave an uncertain reservation without any dispatch.
-6. Read `replay` after settlement; allocate a normal `llm.reply` inbox message with
-   authenticated hub sender, global index/seq/ID and retained correlation. Call
-   `record_inbox` with its exact canonical JSONL, then deliver those same bytes
-   through ordinary authorized `hub.inbox`. Runtime owns dedup, boundary commit,
-   `runtime.inbox` wake and trace export. Never mint a runtime event at the gateway.
-   `replay_inbox` is the immutable delivery retry payload.
+6. Read `replay` after settlement. `reply_delivery` persists immutable, unindexed
+   `llm.reply` message intent before I/O with authenticated sender/seq/ID and retained
+   correlation. Send it through ordinary authorized `hub.inbox`; the runtime alone
+   allocates the index. After durable receipt, read back the actual line matching
+   the original message ID, then call `record_inbox` with that canonical JSONL.
+   Confirmation checks the whole message against the intent. `replay_inbox` is
+   unavailable until confirmation. Retry interrupted confirmation by sending the
+   same intent/ID (runtime dedup), never by repeating provider I/O. Legacy indexed
+   rows without intent fail closed in this helper, not reclassified as confirmed.
+   Runtime owns boundary commit, `runtime.inbox` wake and trace export.
 
 This card supplies reusable adapters and the gateway, not a deployment of the hub
 or a new daemon. The embedding product supplies real authority, secret-store and

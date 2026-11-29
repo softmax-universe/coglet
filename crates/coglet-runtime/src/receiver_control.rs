@@ -24,6 +24,24 @@ impl RuntimeService {
         runtime.export_trace(&trace_id).map(Some)
     }
 
+    /// Step number of the latest committed boundary iff a debug step produced
+    /// it: the original `debug.step` operation is durably `applied` at exactly
+    /// the newest journal record. Later free-running steps, failed/cancelled
+    /// steps and targets that never stepped have no receipt obligation. This is
+    /// the durable fact the receipt publisher recovers from after a crash or
+    /// write failure; it is read-only and independent of any process state.
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receipt_step(&self) -> Option<u64> {
+        let last = Self::last_step(&self.state);
+        (!self.state.runtime.records.is_empty()
+            && self.state.receiver.operations.values().any(|op| {
+                op.scope.method == "debug.step"
+                    && op.receipt["state"] == "applied"
+                    && op.receipt["step"].as_u64() == Some(last)
+            }))
+        .then_some(last)
+    }
+
     pub(in crate::execution) fn receiver_retired_wakes(state: &ServiceState) -> &[Value] {
         &state.receiver.retired_wakes
     }

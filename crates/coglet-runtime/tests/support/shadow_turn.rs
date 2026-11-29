@@ -518,10 +518,6 @@ impl Shadow {
                     .dispatch_next(|call| provider.complete(call))
                     .unwrap()
             );
-            let index = self
-                .read("/data/inbox.jsonl")
-                .await
-                .map_or(0, |text| text.lines().count() as u64);
             self.replies += 1;
             let delivery = gateway
                 .reply_delivery(
@@ -531,10 +527,40 @@ impl Shadow {
                     &format!("{:032x}", 0x7000 + self.replies),
                     1000 + self.replies,
                     1,
-                    index,
                 )
                 .unwrap();
+            // An unrelated authorized append races the durable intent. The receiver,
+            // never the gateway, chooses the reply index.
+            let intervening = json!({"id":format!("{:032x}",0x9000+self.replies),
+                "sender":self.router,"event":{"source":self.router,"seq":500+self.replies,
+                "logical_time":1,"kind":"probe.unrelated","payload":{},"correlation_id":"d".repeat(32)}});
+            self.deliver(intervening).await;
+            assert!(
+                gateway
+                    .replay_inbox(&self.coglet, request["id"].as_str().unwrap())
+                    .is_err()
+            );
             self.deliver(delivery.message.clone()).await;
+            // Lose the confirmer after receiver COMMIT, then recover with the same
+            // message ID. Runtime dedup preserves the line across daemon restart.
+            self.restart().await;
+            self.deliver(delivery.message.clone()).await;
+            let inbox = self.read("/data/inbox.jsonl").await.unwrap();
+            let matches: Vec<_> = inbox
+                .split_inclusive('\n')
+                .filter(|line| {
+                    let msg: Value = serde_json::from_str(line).unwrap();
+                    msg["id"] == delivery.message["id"]
+                })
+                .collect();
+            assert_eq!(matches.len(), 1, "runtime deduplicates original message");
+            gateway
+                .record_inbox(
+                    &self.coglet,
+                    request["id"].as_str().unwrap(),
+                    matches[0].as_bytes(),
+                )
+                .unwrap();
             made.push(delivery);
         }
         made
@@ -604,10 +630,11 @@ async fn cogletd_shadow_probe_returns_trace_receipt() {
         assert!(!prompt.contains("laundry"));
         assert!(prompt.contains("[probe] why does the garden gate stick"));
         let inbox = shadow.read("/data/inbox.jsonl").await.unwrap();
-        assert!(
-            inbox.as_bytes().ends_with(&deliveries[0].line),
-            "the runtime appended the exact recorded line"
-        );
+        let request_id = deliveries[0].message["event"]["payload"]["request_id"].as_str().unwrap();
+        let confirmed_line = gateway.replay_inbox(&coglet, request_id).unwrap();
+        assert!(inbox.as_bytes().ends_with(&confirmed_line));
+        let confirmed: Value = serde_json::from_slice(&confirmed_line).unwrap();
+        assert_eq!(confirmed["index"], 2, "intervening append advanced receiver index");
 
         // 3. Real guest turns the reply into shadow data and the daemon writes a receipt.
         let second = shadow.step().await;
@@ -672,10 +699,10 @@ async fn cogletd_shadow_probe_returns_trace_receipt() {
             .to_owned();
         assert_eq!(
             gateway.replay_inbox(&coglet, &request_id).unwrap(),
-            deliveries[0].line
+            confirmed_line
         );
         let again = gateway
-            .reply_delivery(&coglet, &request_id, &router, &"f".repeat(32), 9, 9, 9)
+            .reply_delivery(&coglet, &request_id, &router, &"f".repeat(32), 9, 9)
             .unwrap();
         assert_eq!(again, deliveries[0], "retry payload is the recorded line");
         assert!(
@@ -776,3 +803,7 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
     .await
     .expect("unauthorized probe exceeded its bounded deadline");
 }
+
+// Trace-receipt commit/publication recovery (separate file; shares this fixture).
+#[path = "shadow_trace_recovery.rs"]
+mod trace_recovery;

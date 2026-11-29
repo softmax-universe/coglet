@@ -1,14 +1,19 @@
-//! Hub-side outbox delivery helpers: committed runtime request -> recorded gateway
-//! reply -> exact ordinary `llm.reply` inbox message. No new wire method exists: the
-//! caller sends [`Delivery::message`] through the frozen `hub.inbox` operation under
-//! the router's own authenticated identity, and the same immutable line is the retry
-//! payload after any crash (never a second provider call).
+//! Immutable pre-I/O message intent, separately confirmed runtime inbox custody.
+//! `hub.inbox` allocates the index; a caller prediction is never a recording.
 use super::{Gateway, Result, decode_json};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 
-/// Requests a committed step record handed to the outbox. An aborted attempt hands
-/// over nothing, so a refused/failed step can never cause provider I/O.
+pub(crate) fn init(conn: &rusqlite::Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS delivery_intents (
+        coglet TEXT NOT NULL, id TEXT NOT NULL, message BLOB NOT NULL,
+        PRIMARY KEY(coglet,id));",
+    )
+    .map_err(super::db)
+}
+
+/// Only committed steps hand requests to the outbox.
 pub fn committed_requests(record: &Value) -> Vec<Value> {
     if record["status"] != "committed" {
         return Vec::new();
@@ -19,21 +24,15 @@ pub fn committed_requests(record: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// One immutable `llm.reply` delivery.
+/// Stable `hub.inbox` message, without an index. This is intent, not delivery proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
-    /// `hub.inbox` `params.message`: no index (the receiving runtime allocates it).
     pub message: Value,
-    /// Exact canonical JSONL line the runtime will append, recorded before delivery.
-    pub line: Vec<u8>,
 }
 
 impl Gateway {
-    /// Build (or, after a restart, replay) the inbox delivery for a request whose
-    /// terminal reply is already recorded. `index` is the receiving inbox's next
-    /// index. A previously recorded line wins over every argument, so a retry
-    /// after a crash is byte-identical and cannot reach a provider.
-    #[allow(clippy::too_many_arguments)]
+    /// Persist an immutable message before I/O. Original-ID retry returns the same
+    /// intent, even when the receiver has advanced or confirmation was interrupted.
     pub fn reply_delivery(
         &mut self,
         coglet: &str,
@@ -42,44 +41,50 @@ impl Gateway {
         message_id: &str,
         seq: u64,
         logical_time: u64,
-        index: u64,
     ) -> Result<Delivery> {
-        let recorded: Option<Vec<u8>> = self
+        let tx = self
             .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(super::db)?;
+        let old: Option<Vec<u8>> = tx
             .query_row(
-                "SELECT inbox FROM requests WHERE coglet=? AND id=?",
+                "SELECT message FROM delivery_intents WHERE coglet=? AND id=?",
                 params![coglet, id],
                 |r| r.get(0),
             )
             .optional()
-            .map_err(super::db)?
-            .flatten();
-        if let Some(line) = recorded {
-            let mut message: Value = serde_json::from_slice(&line).map_err(|e| e.to_string())?;
-            message
-                .as_object_mut()
-                .ok_or("recorded inbox line is not an object")?
-                .remove("index");
-            return Ok(Delivery { message, line });
+            .map_err(super::db)?;
+        if let Some(bytes) = old {
+            let message = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            return Ok(Delivery { message });
         }
-        let request: Vec<u8> = self
-            .conn
+        let (request, reply, inbox): (Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>) = tx
             .query_row(
-                "SELECT request FROM requests WHERE coglet=? AND id=?",
+                "SELECT request,reply,inbox FROM requests WHERE coglet=? AND id=?",
                 params![coglet, id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(super::db)?;
+        // Old helper versions retained a predicted index. It is not authoritative
+        // confirmation and must not silently become current delivery custody.
+        if inbox.is_some() {
+            return Err("legacy inbox lacks delivery intent".into());
+        }
         let request: Value = decode_json("llm-request", &request)?;
-        let reply: Value = decode_json("llm-reply", &self.replay(coglet, id)?)?;
+        let reply: Value = decode_json("llm-reply", &reply.ok_or("missing recording")?)?;
         let message = json!({"id":message_id,"sender":router,"event":{"source":router,
             "seq":seq,"logical_time":logical_time,"kind":"llm.reply","payload":reply,
             "correlation_id":request["correlation_id"]}});
         let mut indexed = message.clone();
-        indexed["index"] = json!(index);
-        let mut line = serde_json::to_vec(&indexed).map_err(|e| e.to_string())?;
-        line.push(b'\n');
-        self.record_inbox(coglet, id, &line)?;
-        Ok(Delivery { message, line })
+        indexed["index"] = json!(0);
+        super::encode_json("inbox-message", &indexed)?;
+        let bytes = serde_json::to_vec(&message).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO delivery_intents(coglet,id,message) VALUES(?,?,?)",
+            params![coglet, id, bytes],
+        )
+        .map_err(super::db)?;
+        tx.commit().map_err(super::db)?;
+        Ok(Delivery { message })
     }
 }

@@ -87,6 +87,9 @@ pub struct TargetPin {
     /// Trusted-local receipt seam (no hub RPC): after a debug step leaves the
     /// target at a quiescent boundary, its complete trace archive is written
     /// here as `<sha256>.trace.json` (private dir, atomic, content-addressed).
+    /// A committed step whose publication crashed or failed is republished from
+    /// durable state on restart or the next request (original-ID retry), with no
+    /// guest step or provider call.
     /// Absent by default: nothing is exported without operator configuration.
     #[serde(default)]
     pub trace_archive: Option<PathBuf>,
@@ -120,6 +123,11 @@ struct Inner {
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
+    /// Per target: the debug step whose trace receipt this process has
+    /// verified/published. Serializes receipt publication; never persisted (a
+    /// restart re-verifies from the durable committed boundary).
+    #[cfg(feature = "native-engine")]
+    trace_published: Mutex<BTreeMap<String, u64>>,
 }
 
 /// Session handler for `hub.git.push` / install / start / stop / status.
@@ -173,6 +181,8 @@ impl DeviceHandler {
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
+                #[cfg(feature = "native-engine")]
+                trace_published: Mutex::new(BTreeMap::new()),
             }),
         };
         handler.resume_initial_pushes()?;
