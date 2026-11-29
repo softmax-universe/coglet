@@ -1,93 +1,98 @@
-# Device `hub.receipt` (lifecycle operations)
+# Device `hub.receipt`
 
-`DeviceHandler` serves frozen hub 0.1 `hub.receipt {operation_id}` for operations
-it admitted under `hub.git.push`, `hub.install`, `hub.start` and `hub.stop`
-(`src/receipt.rs`). `hub.status` is an observation and has no receipt. It does
-**not** serve `hub.actions`, inbox, cancel or backpressure receipts.
+`DeviceHandler` serves hub 1.0 `hub.receipt {operation_id}` for admitted
+lifecycle/receiver mutations and filesystem patches (`src/receipt.rs`).
+`hub.status`, `manage.read` and `manage.tail_log` are observations, not mutation
+receipts. Positive action execution and complete protocol conformance remain
+separate acceptance gates.
 
 ## Contract a poller can rely on
 
 | Situation | Reply |
-| --- | --- |
-| Original actor/ticket/target and a current `hub.receipt` plus original-method grant | `reply` with the exact receipt committed at admission |
-| Unknown ID, other ticket/no ticket, other actor, caller lacking the original method's grant | `error` `not_found` (identical for all; existence is hidden) |
-| Caller with no current `hub.receipt` scope/grant, unpinned target, bad peer | `permission_denied` (independent of whether the ID exists) |
-| Missing/invalid `operation_id` or missing context actor | `invalid_argument` |
-| Same ID, changed intent (any method/params/actor/ticket) on the *operation's* own method | `conflict` (from the operation, not from `hub.receipt`) |
+|---|---|
+| Original actor/ticket/target, current receipt and original-method authority | Exact retained receipt |
+| Unknown ID, other actor/ticket/target, or missing original-method authority | `not_found`, without existence disclosure |
+| Missing current receipt scope/grant, unpinned target or wrong peer | `permission_denied`, independent of ID existence |
+| Missing/invalid operation ID or missing actor | `invalid_argument` |
+| Same ID with changed intent on the original mutation method | `conflict` from that mutation, not a new receipt |
 
-Receipt body is exactly `{operation_id, state, step, error}`. It never carries a
-generation or commit (ADR-0019); `hub.status.live_commit` is not applied-generation
-evidence.
+A mutation receipt is `{operation_id, state, step, error}`. It does not attest a
+live generation or executable. Observe current `hub.status.live_tree` and
+`generation` separately; neither a status match nor local queued custody proves
+an original mutation applied.
 
-## State semantics
+## State and persistence
 
-* `hub.install`, `hub.start`, `hub.stop`: the receipt is written in the same WAL
-  frame as the effect it records, so it is born `applied` (or `failed` for a stop
-  whose cancellation is pending). There is no durable "admitted but not yet
-  effective" window on this device, so these methods never produce `queued`.
-  Receipts are immutable and survive restart; an identical retry returns the
-  stored receipt without re-executing.
-* `hub.git.push`: admission commits a `queued` receipt, retained original request
-  and verified bundle with the accepted ref/audit. For an uninstalled target,
-  the runtime driver performs a fresh validator pass, rechecks current authority
-  and delegation, then atomically commits explicit pre-install quarantine boundary
-  evidence and the ORIGINAL operation's `applied` receipt (ADR-0026). This never
-  executes code or sets `live_commit`. Install requires that exact applied stage.
-  Pushes to installed targets remain queued: installed code activation is owned
-  by the separate step-boundary producer, not this module.
-  Boundary validation/authority failure leaves the admitted operation `queued`,
-  never fabricated `failed` or `applied`: the device has no confirmed effect.
-  Recovery retries the same retained ID only when its audit is still the current
-  staged tip and fresh authority permits completion. A superseded queued push
-  remains historical queued custody, cannot borrow its successor's boundary, and
-  cannot be installed; restart does not rewind the staged tip to complete it.
-  Permanently invalid setup likewise remains fail-closed queued (no automatic
-  cancellation or terminal error policy is introduced by this slice).
-* `step` of an applied receipt is the last committed step at admission, so
-  `receipt.step <= hub.status.step`; no snapshot atomicity is claimed.
+- Lifecycle and receiver effects retain original intent, actor/ticket/method and
+  receipt in the runtime WAL. An authorized identical retry does not reexecute
+  or rewind later state. An applied receipt's step is not greater than the
+  subsequently observed committed runtime step; the two reads are not atomic.
+- `hub.stop` can retain `queued` while a detached guest owns its original
+  attempt. It already fences new execution but cannot claim safe completion
+  before authoritative journal reconciliation. The same reconciliation boundary
+  finishes the stop receipt. Unknown outcomes remain fenced across reopen.
+- `manage.patch` commits original signed bytes, request, grant/delegation pins
+  and queued admission to SQL. Preinstall completion atomically retains root
+  staging, watermark, audit and its ORIGINAL terminal receipt, without a live
+  WAL/private namespace/guest. Install consumes that exact applied root.
+- Installed patch completion publishes the serialized runtime WAL code cut and
+  original receipt before SQL mirroring. A failed mirror does not authorize a
+  second cut or ID. The owned recovery driver reconciles original custody after
+  reopen. Pre-effect queued SQL custody and already-applied WAL custody are
+  distinct crash cases.
+- Authority expiry/revocation or stale original pins terminalize an unattempted
+  preinstall patch negatively; a superseded original cannot borrow a successor's
+  boundary. Preinstall cancellation owns its own receipt and cancels the exact
+  original queued patch under shared SQL custody. A reply timeout alone does
+  not revoke admitted durable work or fabricate failure.
+- Reads never execute or retry a mutation. Original scope is checked before
+  disclosure, with current method authority and fresh trusted time. Scope-free
+  historical receipts are not disclosed. Cross-ledger ID collision checks remain
+  mandatory, including retained historical custody.
 
-## Persistence and scope
+## Historical custody is not a wire alias
 
-`install_scope` and per-operation `scope` (`actor`, `ticket`, `method`) are stored
-in the managed WAL state with the receipt. Push receipts are scoped through the
-accepted-ref audit row (`AcceptedRefStore::push_receipt_for_scope`). Receipts
-written without scope cannot be read through `hub.receipt` (fail closed).
+Retired artifact and receipt rows remain immutable recovery evidence.
+The read-only `AcceptedRefStore::push_receipt_for_scope` still checks the
+original historical method's current scope/grant, exact original owner and
+trusted expiry under one SQL snapshot. The device does not reinterpret that
+scope as patch authority or rewrite retained signed/WAL/SQL bytes. Unresolved
+or corrupt retired mutations fence startup; no historical transfer admission or
+completion driver remains. Remaining representation retirement is tracked in
+the core ledger, not waived by these notes.
 
-## Qualification boundaries
+## Named qualification
 
-| Requirement | Executed test / boundary |
-| --- | --- |
-| Original scope, immutable terminal record, receipt step <= status | `hub_receipt_original_scope_roundtrip` |
-| Wrong actor, ticket, target, original-method grant | `hub_receipt_denies_cross_identity` |
-| Cross-ledger push/install/stop ID reuse conflicts without effects, including reopen | `hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart` |
-| Push receipt fresh time and cross-connection revoke serialization | `push_receipt_for_scope_samples_clock_after_lock_wait_and_denies_stale_expiry`, `push_receipt_for_scope_cross_connection_revoke_cannot_interleave_authorized_read` (storage component tests) |
-| Same operation ID, differing method/ticket | `hub_receipt_conflicting_intent_typed` |
-| Install retry cannot borrow a different ticket's receipt or reuse a stop ID | `hub_receipt_install_retry_cannot_borrow_scope_or_reuse_stop_id` |
-| Terminal retry does not append another effect | `hub_receipt_identical_retry_no_reexecute` and `hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install` |
-| Actual daemon SIGKILL with queued push; recovered original-scope lookup | `hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install` |
-| No activation from admission/restart alone | `hub_receipt_queued_never_applied_without_boundary`, `hub_receipt_git_push_queued_not_applied` |
-| Frozen response-schema corpus and non-vacuous malformed request handling | `hub_receipt_request_validation_and_fixtures` |
-| Initial original push completes before install, without live code | `hub_receipt_preinstall_original_push_completes_before_install` |
-| Original push retry/restart retains exactly one audit, intent and boundary | `hub_receipt_original_push_retry_retains_single_boundary` |
-| Authority expiry/revocation/replacement after queued admission, renewed original-ID recovery | `hub_receipt_preinstall_rechecks_authority_after_queued_admission` |
-| Superseded uninstalled original cannot borrow successor boundary or install | `hub_receipt_preinstall_superseded_original_never_borrows_new_boundary` |
-| WAL owner remains exclusive, retired fork-inherited lock released before exec | `retired_wal_owner_releases_lock_while_fork_child_has_not_execed` |
-| Missing async recovery executor fails startup closed | `hub_receipt_constructor_refuses_missing_recovery_runtime` |
-| Terminal SQL UPDATE/DELETE/REPLACE refusal and missing-state control | `operation_receipt_storage_is_completion_only_and_terminal_immutable` |
+These tests are in `tests/device_lifecycle.rs` unless stated otherwise:
 
-The response-schema fixture suffix `-unknown` means an extra unknown **field**,
-not an unknown operation lookup; the latter is a separate actual-receiver
-`not_found` assertion. Malformed requests call the production `DeviceHandler`
-directly because `Session::request` refuses to send malformed envelopes. Positive
-and original-scope negative receipt requests traverse real iroh sessions.
+| Requirement | Test |
+|---|---|
+| Original scope and immutable receipt | `hub_receipt_original_scope_roundtrip` |
+| Actor/ticket/target/original-grant privacy | `hub_receipt_denies_cross_identity` |
+| Cross-ledger IDs survive reopen | `hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart` |
+| Changed method/ticket intent | `hub_receipt_conflicting_intent_typed` |
+| Install retry cannot borrow scope or stop ID | `hub_receipt_install_retry_cannot_borrow_scope_or_reuse_stop_id` |
+| Terminal retry without another effect | `hub_receipt_identical_retry_no_reexecute` |
+| Actual queued original-ID daemon death | `hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install`, `installed_push_crash_reconciles_exactly_once` |
+| Queued custody without a cut | `hub_receipt_queued_never_applied_without_boundary` |
+| Receipt shapes and malformed requests | `hub_receipt_request_validation_and_fixtures` |
+| Preinstall completion without live code | `hub_receipt_preinstall_original_push_completes_before_install` |
+| Retry/reopen retains one intent/audit/cut | `hub_receipt_original_push_retry_retains_single_boundary` |
+| Post-admission authority changes | `hub_receipt_preinstall_rechecks_authority_after_queued_admission` |
+| Superseded root owns its failure | `hub_receipt_preinstall_superseded_original_never_borrows_new_boundary` |
+| Missing async recovery executor refuses startup | `hub_receipt_constructor_refuses_missing_recovery_runtime` |
 
-The daemon SIGKILL test uses a test-local second-validator barrier: it kills after
-durable queued admission, reopens still queued, proves install refusal, releases
-verification and requires the SAME push ID applied with exactly one durable
-boundary. A later install is a distinct operation, not evidence completing push.
+The actual queued-death tests use test-local SQL pre-effect faults, observe wire
+QUEUED before owned cogletd SIGKILL, reopen original storage, reconnect with
+fresh authentication and require the SAME original ID terminal exactly once.
+A handler panic/reopen or SQL mirror of an already applied WAL is separate proof.
+See [B1 evidence](../../docs/evidence/adr0031-b1-c330.md),
+[C1 cancellation evidence](../../docs/evidence/adr0031-c-cancel.md), and the
+[core acceptance ledger](../../docs/adr0031-core-acceptance.md) for exact source,
+commands and remaining whole-card gates.
 
-**Not qualified by this module:** installed-target code activation, generation
-attestation, inbox/actions/cancel receipts or the complete hub conformance suite.
-Never advance an ADR-0018 saga on a queued child. An accepted-ref record or matching
-live commit alone cannot substitute for explicit boundary evidence. Device startup
-requires an active Tokio runtime to retain recovery executor custody.
+Fixture names ending in `-unknown` test an unknown field, not an unknown ID.
+Malformed envelopes invoke the production handler directly because Session
+refuses to send them. Ordinary scope positives/negatives use real iroh.
+Never advance a deployment saga on a queued child or substitute install success
+for the original patch receipt.

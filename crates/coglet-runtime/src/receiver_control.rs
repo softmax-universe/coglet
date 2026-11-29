@@ -1,4 +1,4 @@
-//! One back-channel step uses the ordinary fenced engine attempt. Neither
+//! One manage step uses the ordinary fenced engine attempt. Neither
 //! persisted running state nor production budgets are relaxed for single-step.
 use super::*;
 

@@ -97,6 +97,46 @@ fn manage_hash_uses_current_abi_tree_and_refuses_frozen_cbor_identity() {
 }
 
 #[test]
+fn manage_pending_boundary_and_operation_collision_keep_durable_custody() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let setup = setup();
+    let mut service = service(&path, &setup, 8);
+    let request = write(&service, &setup, 1, "retained manage operation");
+    let id = request["correlation_id"].as_str().unwrap();
+    let queued = service.receiver_admit(&request).unwrap();
+    assert_eq!(queued["state"], "queued");
+    assert_eq!(
+        service
+            .managed_install(&json!({"live_commit":"a".repeat(40)}), id)
+            .unwrap_err(),
+        "conflict: operation belongs to the manage port"
+    );
+    service.managed_start().unwrap();
+    let mut engine = crate::MockEngine::new(json!([]));
+    assert_eq!(
+        service.run_next(&json!({}), &mut engine).unwrap_err(),
+        "manage boundary pending"
+    );
+    assert!(service.records().is_empty());
+    assert_eq!(service.receiver_admit(&request).unwrap(), queued);
+    drop(service);
+    let mut reopened = RuntimeService::open(&path, &setup, 8).unwrap();
+    assert_eq!(reopened.receiver_admit(&request).unwrap(), queued);
+    assert_eq!(reopened.receiver_pending_len(), 1);
+    reopened.receiver_apply(id, &|| Ok(())).unwrap();
+    assert_eq!(
+        reopened.receiver_admit(&request).unwrap()["state"],
+        "applied"
+    );
+    assert_eq!(
+        reopened.receiver_read("/data/note.txt", 0, 64).unwrap()["text"],
+        "retained manage operation"
+    );
+    assert!(reopened.records().is_empty());
+}
+
+#[test]
 fn receiver_inbox_preserves_selected_profile_across_stage_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.wal");
@@ -181,7 +221,7 @@ fn receiver_append_preserves_selected_app_inbox_history() {
 }
 
 #[test]
-fn debug_write_queued_then_committed_snapshot_survives_reopen() {
+fn manage_write_queued_then_committed_snapshot_survives_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.wal");
     let setup = setup();
@@ -208,7 +248,7 @@ fn debug_write_queued_then_committed_snapshot_survives_reopen() {
     );
     assert!(
         reopened.records().is_empty(),
-        "applying a back-channel write must not seal the trace"
+        "applying a manage write must not seal the trace"
     );
     drop(reopened);
     let reopened = RuntimeService::open(&path, &setup, 8).unwrap();
@@ -223,7 +263,7 @@ fn debug_write_queued_then_committed_snapshot_survives_reopen() {
 }
 
 #[test]
-fn debug_write_cas_is_rechecked_at_application_and_failure_is_atomic() {
+fn manage_write_cas_is_rechecked_at_application_and_failure_is_atomic() {
     let dir = tempfile::tempdir().unwrap();
     let setup = setup();
     let mut service = service(&dir.path().join("state.wal"), &setup, 8);

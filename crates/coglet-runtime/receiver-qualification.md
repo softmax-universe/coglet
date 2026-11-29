@@ -197,14 +197,14 @@ still-running fixture fails setup. No timer or production budget is relaxed.
   in-progress mutations remain durable queued work, not bridge-transformed replies.
 
 Named operational regressions (Rust suites, separate from frozen cases):
-`back_channel_real_receiver_write_read_receipt_and_restart`,
-`back_channel_real_receiver_scope_and_path_limits`,
-`back_channel_real_receiver_inbox_dedup_reopened_wal_oracle`,
-`back_channel_pause_is_durable_and_single_step_requires_pause`,
+`manage_real_receiver_write_read_receipt_and_restart`,
+`manage_real_receiver_scope_and_path_limits`,
+`manage_real_receiver_inbox_dedup_reopened_wal_oracle`,
+`manage_pause_is_durable_and_single_step_requires_pause`,
 `real_bounded_guest_allows_durable_inbox_cancel_while_running`,
 `ordinary_guest_completion_drives_deferred_inbox_without_another_request`,
 `stop_waits_for_detached_guest_safe_boundary_and_receipt`,
-`back_channel_single_step_runs_real_wasm_once_and_reuses_original_receipt`, and
+`manage_single_step_runs_real_wasm_once_and_reuses_original_receipt`, and
 `idle_durable_admission_outlives_rpc_timeout_without_terminal_failure`.
 The last is an explicit trusted-clock fault seam, not frozen-wire qualification.
 

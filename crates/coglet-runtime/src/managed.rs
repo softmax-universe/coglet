@@ -387,7 +387,7 @@ impl RuntimeService {
         validate("correlation-id", &json!(operation_id))?;
         #[cfg(feature = "device")]
         if self.receiver_contains(operation_id) {
-            return Err("conflict: operation belongs to the back channel".into());
+            return Err("conflict: operation belongs to the manage port".into());
         }
         if let Some(saved) = &self.state.managed {
             // An identical installed identity is not permission to borrow a

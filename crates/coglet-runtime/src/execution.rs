@@ -673,7 +673,7 @@ impl RuntimeService {
             }
             #[cfg(feature = "device")]
             if self.receiver_pending_len() != 0 {
-                return Err("back-channel boundary pending".into());
+                return Err("manage boundary pending".into());
             }
         }
         if self.state.runtime.unresolved_attempt.is_some() {

@@ -42,7 +42,7 @@ struct Opts {
 
     /// LD_PRELOAD WAL-write/BOOTTIME fault shim (inert until armed).
     shim: bool,
-    /// Valid receiver authority (hub.inbox/manage.pause grants, delegation and back-channel pin).
+    /// Valid receiver authority (hub.inbox/manage.pause grants, delegation and manage pin).
     receiver: bool,
 }
 impl Daemon {
@@ -1049,7 +1049,7 @@ async fn receiver_admit(d: &mut Daemon, id: &str, tag: &str) -> Value {
     .expect("receiver reaches a durable terminal receipt")
 }
 
-/// Receiver authority is valid (hub.inbox grant, delegation, back-channel pin): a
+/// Receiver authority is valid (hub.inbox grant, delegation, manage pin): a
 /// distinct-ID inbox control is admitted, so the only reason the same request
 /// shape at the armed stop ID is rejected is the retained emergency stop ID.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
