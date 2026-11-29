@@ -7,7 +7,7 @@ use coglet_proto::{
     wire,
 };
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin, digest};
-use iroh::{Endpoint, SecretKey, endpoint::Connection, endpoint::presets};
+use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -84,7 +84,6 @@ pub struct Fixture {
     operator: String,
     other_actor: String,
     session: Session,
-    connection: Connection,
     handler: Option<DeviceHandler>,
     config: DeviceConfig,
     device_session: Session,
@@ -92,7 +91,6 @@ pub struct Fixture {
     baseline_records: Vec<Value>,
     observations: Vec<(Value, Value)>,
     prepared: Vec<(Value, Value)>,
-    quarantine_baseline: Vec<String>,
     serve: JoinHandle<()>,
     _hold: Option<JoinHandle<Value>>,
     held_since: Option<tokio::time::Instant>,
@@ -171,8 +169,6 @@ fn observation_method(case: &str) -> Option<&'static str> {
         Some("manage.read")
     } else if case.starts_with("status-") {
         Some("hub.status")
-    } else if case.starts_with("fetch-") {
-        Some("hub.git.fetch")
     } else {
         None
     }
@@ -460,7 +456,6 @@ impl Fixture {
             operator: operator.clone(),
             other_actor: other_actor.clone(),
             session: hub_session,
-            connection: hub_conn,
             handler: Some(handler),
             config,
             device_session,
@@ -468,7 +463,6 @@ impl Fixture {
             baseline_records: Vec::new(),
             observations: Vec::new(),
             prepared: Vec::new(),
-            quarantine_baseline: Vec::new(),
             serve,
             _hold: None,
             held_since: None,
@@ -579,7 +573,6 @@ impl Fixture {
             return Err("baseline has an inbox file".into());
         }
         drop(store);
-        self.quarantine_baseline = self.quarantine_entries()?;
         self.reopen_receiver()?;
         if matches!(case, "inbox-boundary-queued" | "queue-backpressure") {
             self.hold_guest().await?;
@@ -740,33 +733,12 @@ impl Fixture {
     }
 
     pub async fn forward(&mut self, request: Value) -> Result<Value> {
-        if request["method"] == "hub.git.fetch" {
-            let (mut send, mut recv) = self.connection.open_bi().await?;
-            wire::write_frame(&mut send, &request).await?;
-            let frame = wire::read_frame(&mut recv).await?;
-            if frame["type"] == "transfer" {
-                let _ = send.reset(1u32.into());
-                let _ = recv.stop(1u32.into());
-            } else {
-                let _ = send.finish();
-            }
-            self.observations.push((request, frame.clone()));
-            return Ok(frame);
-        }
         if std::env::var_os("RECEIVER_FIXTURE_TRACE").is_some() {
             eprintln!("fixture: forwarding {}", request["method"]);
         }
         let reply = self.session.request(request.clone()).await?;
         self.observations.push((request, reply.clone()));
         Ok(reply)
-    }
-
-    fn quarantine_entries(&self) -> Result<Vec<String>> {
-        let mut entries = std::fs::read_dir(&self.config.quarantine)?
-            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-            .collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort();
-        Ok(entries)
     }
 
     async fn retire_and_open(&mut self) -> Result<coglet_runtime::DurableStore> {
@@ -822,15 +794,6 @@ impl Fixture {
         }
         let store = self.retire_and_open().await?;
         let state = store.state().ok_or("missing wal state")?;
-        if case.starts_with("fetch-") {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-            while self.quarantine_entries()? != self.quarantine_baseline {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err("fetch reset retained a quarantine lease".into());
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        }
         if let Ok(path) = std::env::var("COGLET_RECEIVER_RESULT") {
             std::fs::write(
                 format!("{path}.oracle.json"),

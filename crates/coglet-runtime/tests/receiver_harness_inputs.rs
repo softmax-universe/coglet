@@ -131,6 +131,28 @@ fn every_frozen_receiver_case_input_exists_and_parses() {
 }
 
 #[test]
+fn current_receiver_subset_excludes_archived_export_execution() {
+    let runner = read(&crate_dir().join("run_receiver_conformance.py"));
+    let archived = quoted_block(&runner, "ARCHIVED_GIT_CASES = (", ")");
+    let cases = runner_cases();
+    let registry = read(&crate_dir().join("hub-receiver-conformance.toml"));
+    for case in archived {
+        assert!(!cases.contains(&case));
+        assert!(
+            !registry.contains(&format!("[implementations.fixtures.\"hub.{case}\"]")),
+            "archived export {case} is advertised as executable"
+        );
+    }
+    // Structural retirement guard only, not a wire or persistence oracle.
+    let fixture = read(&crate_dir().join("examples/support/receiver_fixture.rs"));
+    assert!(!fixture.contains("self.connection.open_bi()"));
+    assert!(!fixture.contains("quarantine_baseline"));
+    assert!(!fixture.contains("case.starts_with(\"fetch-\")"));
+    let oracle = read(&crate_dir().join("receiver_oracles.py"));
+    assert!(!oracle.contains("FETCH_LOGS_SNAPSHOT"));
+}
+
+#[test]
 fn harness_reads_no_spec_tree_file() {
     // The spec tree is owned by ADRs and may drop fixtures; the harness may
     // depend only on this crate and the frozen `conformance/` tree.

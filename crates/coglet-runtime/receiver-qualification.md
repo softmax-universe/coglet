@@ -41,6 +41,10 @@ passing later does not erase those failures.
 
 Four frozen Git-export cases are explicitly archived in `ARCHIVED_GIT_CASES`;
 their inputs and historical snapshot self-consistency guard remain unchanged.
+The current fixture no longer contains their raw transfer dispatch, observation
+grant selector or quarantine polling, and the executable registry no longer
+advertises them. `current_receiver_subset_excludes_archived_export_execution`
+guards that structural retirement; it is not a wire or historical-replay proof.
 They are not skipped current passes or a wire alias. Replacement tail authority,
 shared patch conflict/replay/path/oversize fixtures against reference and mock,
 canonical-only/new-protocol corpus, and full router conformance remain gaps.

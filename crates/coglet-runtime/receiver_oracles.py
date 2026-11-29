@@ -12,9 +12,6 @@ OTHER = "8" * 32
 INBOX_OP = f"{15:032x}"
 MESSAGE = "f" * 32
 HOLD_OP = f"{6:032x}"
-# Crate-owned harness input shared with examples/support/receiver_fixture.rs.
-# It is not a spec fixture; tests/receiver_harness_inputs.rs guards it in CI.
-FETCH_LOGS_SNAPSHOT = Path(__file__).resolve().parent / "examples/support/receiver-fetch-logs-snapshot.json"
 
 
 def require(condition, message):
@@ -122,7 +119,7 @@ def validate(d):
     for request, reply in obs:
         require(reply["correlation_id"] == request["correlation_id"], "reply rebound")
 
-    if case.startswith(("read-", "status-", "fetch-")) and case != "read-grant-is-not-write":
+    if case.startswith(("read-", "status-")) and case != "read-grant-is-not-write":
         no_effect(d)
         request, reply = obs[-1]
         if case.endswith("scoped-allowed"):
@@ -141,16 +138,6 @@ def validate(d):
                 require(reply["result"] == {"state":"stopped", "step":0, "pending":0, "error":None,
                     "live_tree":s["managed"]["identity"]["patch"]["revision"],
                     "generation":s["managed"]["identity"]["patch"]["generation"]}, "not exact committed scoped status")
-            else:
-                import hashlib
-                fixture = json.loads(FETCH_LOGS_SNAPSHOT.read_text())
-                require(fixture["ref"] == request["params"]["ref"]
-                        and fixture["update"]["statement"]["ref"] == fixture["ref"]
-                        and hashlib.sha256(bytes.fromhex(fixture["bundle_hex"])).hexdigest() == fixture["sha256"],
-                        "crate-owned fetch snapshot input does not match the frozen request")
-                require(reply == {"type":"transfer", "correlation_id":request["correlation_id"],
-                    "size":len(bytes.fromhex(fixture["bundle_hex"])), "sha256":fixture["sha256"],
-                    "update":fixture["update"]}, "fetch metadata not exact granted snapshot")
         else:
             error_only(reply, "permission_denied")
         return
