@@ -30,23 +30,16 @@ struct Daemon {
     /// subprocess-local LD_PRELOAD fault shim. Empty for production-like runs.
     child_env: Vec<(String, String)>,
     action: bool,
-    barrier: Option<Barrier>,
+
     /// Methods whose successful daemon reply was validated against the shared schema.
     seen: std::sync::Mutex<Vec<String>>,
 }
-/// Validator wrapper: while `arm` exists the SECOND validation of a push (the
-/// one that follows durable queued admission) waits for `release`.
-#[derive(Clone)]
-struct Barrier {
-    arm: PathBuf,
-    entered: PathBuf,
-    release: PathBuf,
-}
+
 #[derive(Clone, Copy, Default)]
 struct Opts {
     /// Installed guest emits one real `speech.speak_chunk` action per step.
     action: bool,
-    barrier: bool,
+
     /// LD_PRELOAD WAL-write/BOOTTIME fault shim (inert until armed).
     shim: bool,
     /// Valid receiver authority (hub.inbox/manage.pause grants, delegation and back-channel pin).
@@ -145,25 +138,7 @@ impl Daemon {
             )
             .await
             .unwrap();
-        let mut validator = validator_path();
-        let mut barrier = None;
-        if opts.barrier {
-            let b = Barrier {
-                arm: root.join("barrier-arm"),
-                entered: root.join("barrier-entered"),
-                release: root.join("barrier-release"),
-            };
-            let (first, second) = (root.join("barrier-first"), root.join("barrier-second"));
-            let wrapper = root.join("validator-barrier");
-            std::fs::write(&wrapper, format!(
-                "#!/bin/sh\nif [ -f '{arm}' ]; then\n if /bin/mkdir '{first}' 2>/dev/null; then :; elif /bin/mkdir '{second}' 2>/dev/null; then : > '{entered}'; while [ ! -f '{release}' ]; do /bin/sleep 0.01; done; fi\nfi\nexec '{real}' \"$@\"\n",
-                arm = b.arm.display(), first = first.display(), second = second.display(),
-                entered = b.entered.display(), release = b.release.display(), real = validator.display()
-            )).unwrap();
-            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-            validator = wrapper;
-            barrier = Some(b);
-        }
+        let validator = validator_path();
         let mut child_env = vec![];
         if opts.shim {
             let library = root.join("policy_faults.so");
@@ -256,7 +231,7 @@ impl Daemon {
             private,
             child_env,
             action: opts.action,
-            barrier,
+
             seen: Default::default(),
         }
     }
