@@ -4,7 +4,7 @@ import os
 import pathlib
 import subprocess
 
-root = pathlib.Path(__file__).resolve().parent / 'repo'
+root = pathlib.Path(__file__).resolve().parents[3]
 target = root.parent / 'mixed-clean-final-target'
 assert not target.exists(), 'qualification target must start empty'
 out = root / 'docs/evidence/adr0031-c-mixed'

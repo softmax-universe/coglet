@@ -1,6 +1,6 @@
 {
   "source": "3f38f10e38c946715036b7fac527a5f96d59beb5",
-  "observed_at": "2026-11-29T11:42:16.069061+00:00",
+  "observed_at": "2026-11-29T11:42:59.675380+00:00",
   "files": [
     {
       "path": "default-clippy.log",
@@ -139,13 +139,13 @@
     },
     {
       "path": "run_checks.py",
-      "bytes": 1535,
-      "sha256": "2a65d1f880904b7bc5c9e017cae29ca99be86a7a22cdc511e5c652d8c13af0d1"
+      "bytes": 1530,
+      "sha256": "5a5348ac48b9031057ce095abc95aae4f7fd64240a2702fc27e474a76ff35dc8"
     },
     {
       "path": "run_clean.py",
-      "bytes": 1122,
-      "sha256": "c76bb3dce77518e7fbcec1310a89644693d49060bfe64d21ba0fc7843ef5a825"
+      "bytes": 1117,
+      "sha256": "46ef875d0ac389f6ed026a6f38db70c697f06d0cbf515697cdcfb6c1c6e97e27"
     },
     {
       "path": "startup-race/default-lib.log",

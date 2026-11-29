@@ -4,7 +4,7 @@ import pathlib
 import subprocess
 import sys
 
-root = pathlib.Path(__file__).resolve().parent / 'repo'
+root = pathlib.Path(__file__).resolve().parents[3]
 out = root / 'docs/evidence/adr0031-c-mixed'
 out.mkdir(parents=True, exist_ok=True)
 commands = [
