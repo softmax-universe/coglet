@@ -1,0 +1,168 @@
+[
+  {
+    "name": "native-package",
+    "cmd": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--",
+      "--test-threads=1"
+    ],
+    "start": "2026-11-29T16:07:12.540708+00:00",
+    "end": "2026-11-29T17:14:46.486752+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "transforms",
+    "cmd": [
+      "cargo",
+      "build",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-transform",
+      "--bins"
+    ],
+    "start": "2026-11-29T17:14:46.508389+00:00",
+    "end": "2026-11-29T17:14:49.120218+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "proto-consumers",
+    "cmd": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-proto",
+      "-p",
+      "coglet-hub",
+      "-p",
+      "coglet-cli",
+      "-p",
+      "coglet-mock",
+      "--",
+      "--test-threads=1"
+    ],
+    "start": "2026-11-29T17:14:49.142825+00:00",
+    "end": "2026-11-29T17:20:48.409802+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "clippy",
+    "cmd": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-proto",
+      "-p",
+      "coglet-runtime",
+      "-p",
+      "coglet-hub",
+      "-p",
+      "coglet-cli",
+      "-p",
+      "coglet-mock",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T17:20:48.418932+00:00",
+    "end": "2026-11-29T17:21:17.310347+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "clippy-native",
+    "cmd": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T17:21:17.322965+00:00",
+    "end": "2026-11-29T17:21:52.676100+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "peer-build",
+    "cmd": [
+      "cargo",
+      "build",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--example",
+      "manage_preinstall_peer"
+    ],
+    "start": "2026-11-29T17:21:52.701658+00:00",
+    "end": "2026-11-29T17:22:42.115995+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "common",
+    "cmd": [
+      "python3",
+      "crates/coglet-runtime/tools/manage-preinstall-conformance.py",
+      "--installed",
+      "--tail",
+      "--scratch",
+      "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/d3b2-final-gates/common-scratch",
+      "--output",
+      "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/d3b2-final-gates/common.json"
+    ],
+    "start": "2026-11-29T17:22:42.145690+00:00",
+    "end": "2026-11-29T17:25:12.197093+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "fmt",
+    "cmd": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "start": "2026-11-29T17:25:12.210366+00:00",
+    "end": "2026-11-29T17:25:14.838900+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  },
+  {
+    "name": "diff",
+    "cmd": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "start": "2026-11-29T17:25:14.853756+00:00",
+    "end": "2026-11-29T17:25:14.864050+00:00",
+    "exit": 0,
+    "head": "afb319b5d7b0f84bd30d2f11c64a49434cf1507c"
+  }
+]

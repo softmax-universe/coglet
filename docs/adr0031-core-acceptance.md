@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D3b2 runtime/driver pin NEXT**;evidence/adr0031-d3b-database.md.
-2549b812 DBprivate43ruleclosure,pin;DB84PASS;libs167/200;DBtargets9/51;
-strictClippyboth/fmt/diffPASS;6FULLlockedoffline closures/20lockcensus;
-scopedsa-0-51d0c870 APPROVE,NOTwholePR.D3a e0 proto158/1ignored,
-consumers233/3ignored;common50EACH retained.Dgrep158/34 NONEMPTY.
-C2/oldUNKNOWN/AppleCI/E OPEN;D2/earliernative553/daemon/C1/mixed retained.
+Phase **D4 dead archived-fetch harness NEXT**;evidence/adr0031-d3b2-runtime.md.
+afb319b runtime/driver currenttypes;private84nodeclosure exact;hub0crateREMOVED.
+FULLdefault411/0/3ignored;native566/0/4;consumers391/0/4;common50EACH;
+strictClippyboth/fmt/diffPASS;6FULLlockedoffline closures/20lockcensus.
+All terminalexit0;raw/counts/commands portable;scopedreviews NOTwholePR.
+Dgrep156 NONEMPTY;C2/oldUNKNOWN/AppleCI/E OPEN;daemon/C1/mixed retained.
 
 ## Original requirement → named evidence → remaining gap
 
