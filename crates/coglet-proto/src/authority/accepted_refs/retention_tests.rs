@@ -427,3 +427,188 @@ fn push_receipt_for_scope_cross_connection_revoke_cannot_interleave_authorized_r
             .is_none()
     );
 }
+
+// Local retained SQL probes, not old-wire admission or daemon execution.
+#[test]
+fn retired_queue_gate_waits_for_original_sql_writer_before_reading_terminal() {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let fixture = seed_scope_receipt(20, 1, "authoritative");
+    fixture
+        .store
+        .authority
+        .0
+        .lock()
+        .unwrap()
+        .db
+        .busy_handler(Some(|attempt| {
+            BUSY.store(true, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(1));
+            attempt < 5000
+        }))
+        .unwrap();
+    let mut holder = Connection::open(&fixture.path).unwrap();
+    let tx = holder
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let mut terminal = fixture.receipt.clone();
+    terminal["state"] = serde_json::json!("applied");
+    terminal["step"] = serde_json::json!(0);
+    tx.execute(
+        "UPDATE proto_git_operations SET receipt=?1",
+        [terminal.to_string()],
+    )
+    .unwrap();
+    thread::scope(|threads| {
+        let lookup = threads.spawn(|| fixture.store.require_settled(fixture.peer, &fixture.target));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !BUSY.load(Ordering::SeqCst) && !lookup.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let observed = BUSY.load(Ordering::SeqCst);
+        let waiting = !lookup.is_finished();
+        tx.commit().unwrap();
+        let result = lookup.join().unwrap();
+        assert!(
+            observed && waiting,
+            "gate must acquire actual SQL writer before reading"
+        );
+        result.unwrap();
+    });
+}
+
+#[test]
+fn retired_queue_gate_preserves_original_custody_across_reopen() {
+    let fixture = seed_scope_receipt(20, 1, "authoritative");
+    assert!(
+        fixture
+            .store
+            .require_settled(fixture.peer, &fixture.target)
+            .is_err()
+    );
+    let reopened = AcceptedRefStore::new(Authority::open(&fixture.path).unwrap()).unwrap();
+    assert!(
+        reopened
+            .require_settled(fixture.peer, &fixture.target)
+            .is_err()
+    );
+    let db = Connection::open(&fixture.path).unwrap();
+    let before: (String, String, i64) = db
+        .query_row(
+            "SELECT digest,receipt,audit_id FROM proto_git_operations",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    // Repeated refusal cannot terminalize or reinterpret an unresolved original.
+    assert!(
+        reopened
+            .require_settled(fixture.peer, &fixture.target)
+            .is_err()
+    );
+    let after: (String, String, i64) = db
+        .query_row(
+            "SELECT digest,receipt,audit_id FROM proto_git_operations",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(
+        serde_json::from_str::<Value>(&after.1).unwrap(),
+        fixture.receipt
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM proto_preinstall_boundaries",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert!(reopened.require_settled(fixture.peer, "unrelated").is_ok());
+    assert!(
+        reopened
+            .require_settled(SecretKey::from([9; 32]).public(), &fixture.target)
+            .is_ok()
+    );
+}
+
+#[test]
+fn retired_queue_gate_accepts_only_valid_terminal_receipts_without_changes() {
+    for state in ["applied", "failed", "cancelled"] {
+        let fixture = seed_scope_receipt(20, 1, "authoritative");
+        let db = Connection::open(&fixture.path).unwrap();
+        let mut receipt = fixture.receipt.clone();
+        receipt["state"] = serde_json::json!(state);
+        if state == "applied" {
+            receipt["step"] = serde_json::json!(0);
+        }
+        if state == "failed" {
+            receipt["error"] = serde_json::json!({"code":"permission_denied","message":"retained","retryable":false});
+        }
+        db.execute(
+            "UPDATE proto_git_operations SET receipt=?1",
+            [receipt.to_string()],
+        )
+        .unwrap();
+        let before: String = db
+            .query_row("SELECT receipt FROM proto_git_operations", [], |r| r.get(0))
+            .unwrap();
+        fixture
+            .store
+            .require_settled(fixture.peer, &fixture.target)
+            .unwrap();
+        let after: String = db
+            .query_row("SELECT receipt FROM proto_git_operations", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, after);
+    }
+}
+
+#[test]
+fn retired_queue_gate_refuses_corruption_and_allows_absent_ledger() {
+    let fixture = seed_scope_receipt(20, 1, "authoritative");
+    let db = Connection::open(&fixture.path).unwrap();
+    db.execute_batch("DROP TABLE proto_git_operations").unwrap();
+    fixture
+        .store
+        .require_settled(fixture.peer, &fixture.target)
+        .unwrap();
+    db.execute_batch("CREATE TABLE proto_git_operations(peer TEXT, operation_id TEXT, target TEXT, receipt TEXT)").unwrap();
+    for raw in [
+        "not-json",
+        "{}",
+        "[]",
+        "null",
+        "{\"operation_id\":\"bad\",\"state\":\"applied\",\"step\":0,\"error\":null}",
+    ] {
+        db.execute(
+            "INSERT INTO proto_git_operations VALUES(?1,?2,?3,?4)",
+            params![
+                fixture.peer.to_string(),
+                fixture.operation_id,
+                fixture.target,
+                raw
+            ],
+        )
+        .unwrap();
+        assert!(
+            fixture
+                .store
+                .require_settled(fixture.peer, &fixture.target)
+                .is_err()
+        );
+        db.execute("DELETE FROM proto_git_operations", []).unwrap();
+    }
+    db.execute_batch(
+        "DROP TABLE proto_git_operations; CREATE TABLE proto_git_operations(unrecognized TEXT)",
+    )
+    .unwrap();
+    assert!(
+        fixture
+            .store
+            .require_settled(fixture.peer, &fixture.target)
+            .is_err()
+    );
+}

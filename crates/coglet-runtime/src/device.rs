@@ -5,20 +5,19 @@ use crate::policy_local::ProducerProfile;
 use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, validate};
 #[path = "code_recovery.rs"]
 mod code_recovery;
-#[path = "initial_push.rs"]
-mod initial_push;
-#[path = "installed_push.rs"]
-mod installed_push;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
 #[path = "producer_ops.rs"]
 mod producer_ops;
 #[path = "receipt.rs"]
 mod receipt;
+#[cfg(test)]
+#[path = "retired_custody_tests.rs"]
+mod retired_custody_tests;
 use coglet_proto::{
     authority::{
         Authority, Grant, Scope,
-        accepted_refs::{Acceptance, AcceptedRefStore, Mode, PushOperation, StoreError},
+        accepted_refs::{AcceptedRefStore, StoreError},
         patches::{InstallPatch, PatchStore},
     },
     git_metadata::{RefKind, VerifiedRef},
@@ -198,7 +197,15 @@ impl DeviceHandler {
                 producer_started: AtomicBool::new(false),
             }),
         };
-        handler.resume_initial_pushes()?;
+        // Must precede every recovery task and endpoint/guest admission. No old
+        // queued transfer is executed using a new manage delegation.
+        for target in handler.inner.config.targets.keys() {
+            handler
+                .inner
+                .store
+                .require_settled(handler.inner.config.hub, target)
+                .map_err(|_| "unresolved or corrupt retired operation custody".to_owned())?;
+        }
         handler.resume_manage_patches()?;
         handler.resume_receiver()?;
         Ok(handler)

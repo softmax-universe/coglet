@@ -1,17 +1,15 @@
 //! `hub.receipt` for the lifecycle operations this device admits.
 //!
 //! A receipt is a durable record committed in the same frame/transaction as the
-//! admission it describes (managed WAL frame for install/start/stop, accepted-ref
-//! transaction for `hub.git.push`). This module only reads those records.
+//! admission it describes (managed WAL frame for lifecycle operations, patch SQL
+//! transaction for filesystem changes). Historical ledger reads remain scoped.
 //!
 //! * Lookup is bound to the original actor, ticket, target and method. Another
 //!   identity, another ticket, another target, a caller without the original
 //!   method's grant and a never-admitted ID all return the same `not_found`.
-//! * Records are returned verbatim. The device reports no applied generation
-//!   (ADR-0019). Initial pushes complete only through the separate verified
-//!   pre-install boundary driver (ADR-0026); accepted-ref presence alone is not
-//!   completion. Installed pushes complete through the serialized runtime WAL
-//!   boundary and reconcile their original SQL receipt after restart.
+//! * Records are returned verbatim. Current patches reconcile the original SQL
+//!   receipt from their serialized runtime WAL boundary after restart. Retired
+//!   unresolved mutations fence startup; no old completion driver is exposed.
 //! * Reading a receipt never executes, retries or mutates an operation.
 use super::*;
 use crate::execution::ReceiptScope;

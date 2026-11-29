@@ -28,6 +28,21 @@ pub(super) fn store_text(error: PatchStoreError) -> String {
 }
 
 impl DeviceHandler {
+    pub(super) fn sync_code_fence(&self, target: &str) -> Result<()> {
+        self.inner
+            .patches
+            .sync_installed_fence(self.inner.config.hub, target, |pending| {
+                if let Some(root) = self.original_setup(target)? {
+                    self.open_service(target, &root)?
+                        .lock()
+                        .map_err(|_| "unavailable")?
+                        .fence_code(pending)?;
+                }
+                Ok(())
+            })
+            .map_err(manage_patch_receiver::store_text)
+    }
+
     fn patch_pins(&self, target: &str) -> Result<PatchPins> {
         let pin = self.pin(target)?;
         Ok(PatchPins {
