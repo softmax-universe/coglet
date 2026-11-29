@@ -212,8 +212,9 @@ mod native {
         let mut s = corpus::setup(trace(&original));
         let code = wat::parse_str(corpus::program("trailing-write-after-abort")).unwrap();
         s["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(&code));
-        let mut p: Value = coglet_types::decode(
-            "hub-build-record",
+        // This editor consumes a retained build record; versioned validation is
+        // exercised below by import_trace and actual replay, not the current schema.
+        let mut p: Value = coglet_types::decode_profile(
             &hex::decode(
                 s["initial_files"]["/code/build/provenance.cbor"]
                     .as_str()

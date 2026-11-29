@@ -154,8 +154,9 @@ pub fn build() -> (Value, Vec<Value>) {
             let wat = program(name);
             let code = wat::parse_str(&wat).unwrap();
             let mut s = setup(t);
-            let mut provenance: Value = coglet_types::decode(
-                "hub-build-record",
+            // Edit the retained record without imposing the current build version.
+            // Runtime admission below still validates its complete versioned shape.
+            let mut provenance: Value = coglet_types::decode_profile(
                 &hex::decode(
                     control_setup["initial_files"]["/code/build/provenance.cbor"]
                         .as_str()
