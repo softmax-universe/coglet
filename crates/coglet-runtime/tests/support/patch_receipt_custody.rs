@@ -119,6 +119,58 @@ pub(super) async fn reopen_after_patch_attempt(env: &mut Env) {
     db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
 }
 
+/// Test-local panic at the trusted-clock callback AFTER independently visible
+/// COMMITTED admission of this exact ID. The read-only connection never reenters
+/// Authority. Tokio catches the blocking worker's panic; its SQL transaction
+/// rolls back before a code effect, and that poisoned owner is retired before
+/// recovery with a fresh Authority. No production fault switch is introduced.
+/// This is handler recovery, NOT wire-QUEUED/daemon-death or a concurrent revoke.
+pub(super) async fn interrupt_installed_completion(env: &mut Env, id: &str) -> Clock {
+    env.retire_handler().await;
+    let path = env.root.join("authority.sqlite");
+    let id = id.to_owned();
+    let clock = env.clock.clone();
+    let attempts = Arc::new(AtomicU64::new(0));
+    let observed = attempts.clone();
+    let handler = DeviceHandler::new(
+        env.config.clone(),
+        Authority::open(&path).unwrap(),
+        validator_path(),
+        Arc::new(move || {
+            let db = rusqlite::Connection::open_with_flags(
+                &path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            ).unwrap();
+            let queued: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM proto_patch_operations WHERE operation_id=?1 AND json_extract(receipt,'$.state')='queued')",
+                [&id], |r| r.get(0),
+            ).unwrap();
+            if queued {
+                observed.fetch_add(1, Ordering::SeqCst);
+                panic!("test post-admission pre-effect interruption");
+            }
+            Some(clock.load(Ordering::SeqCst))
+        }),
+    ).unwrap();
+    env.serve = tokio::spawn(serve(env.device_session.clone(), handler.clone()));
+    env.handler = Some(handler);
+    attempts
+}
+
+pub(super) async fn wait_terminal_sql(env: &Env, id: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let receipt = sql_receipt(env, id);
+            if receipt["state"] != "queued" {
+                break receipt;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("original operation autonomously reaches its own terminal receipt")
+}
+
 pub(super) fn assert_no_private_state(env: &Env) {
     assert!(
         env.handler

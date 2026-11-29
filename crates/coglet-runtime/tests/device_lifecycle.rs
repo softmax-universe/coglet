@@ -1244,7 +1244,13 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
         }
         // An invalid replacement fails without changing the live installed code.
         let next = env.bundle_wasm(2, Some(&bundle.tip), &[("next.txt", b"n")], "(module)");
-        assert_eq!(env.push(&next).await["result"]["state"], "failed");
+        use patch_receipt_custody as custody;
+        let request = custody::request(&mut env, &next);
+        let rejected = custody::send(&env, &request, &next).await;
+        assert_eq!(rejected["result"]["state"], "failed");
+        assert_eq!(rejected["result"]["error"]["code"], "invalid_argument");
+        let original = custody::original(&env, &request, &next);
+        let audit = custody::audit(&env, &request, &next, &rejected["result"]);
         let started = env.simple("hub.start").await;
         if NATIVE {
             applied(&started);
@@ -1259,9 +1265,21 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
                 json!(bundle.tip)
             )
         );
-        let conflict = env.install_request(correlation(5000), &next.initial).await;
-        assert_eq!(error_code(&conflict), "conflict", "{conflict}");
-        // Stop is a safety operation: an accepted replacement must not prevent it.
+        // A failed installed delta never becomes initial-install staging. Its
+        // bare revision selector lacks an applied root proof; do not mistake it
+        // for the historical accepted-ref conflict path.
+        let refused_install = env.install_request(correlation(5000), &next.initial).await;
+        assert_eq!(
+            error_code(&refused_install),
+            "permission_denied",
+            "{refused_install}"
+        );
+        assert_eq!(
+            env.simple("hub.status").await["result"]["live_tree"],
+            bundle.tip
+        );
+        assert_eq!(env.simple("hub.status").await["result"]["generation"], 1);
+        // Stop is a safety operation: a refused replacement must not prevent it.
         applied(&env.simple("hub.stop").await);
         let shared = env
             .handler
@@ -1274,6 +1292,25 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
         drop(shared);
         env.restart_handler().await;
         applied(&env.simple("hub.stop").await);
+        assert_eq!(custody::original(&env, &request, &next), original);
+        assert_eq!(
+            custody::audit(&env, &request, &next, &rejected["result"]),
+            audit
+        );
+        let wal = env.retire_handler().await;
+        let (saved, cuts) = custody::cuts(&wal);
+        assert!(
+            cuts.is_empty(),
+            "invalid executable cannot create a successor"
+        );
+        assert_eq!(saved["managed"]["live_commit"], bundle.tip);
+        assert_eq!(
+            saved["managed"]["identity"]["patch"],
+            coglet_proto::manage_patch::Patch::decode(&bundle.bytes)
+                .unwrap()
+                .value()
+                .clone()
+        );
     });
 }
 
@@ -2749,57 +2786,6 @@ async fn original_push_daemon_crash(installed_target: bool) {
     });
 }
 
-// Test-local validator seam: first pass admits, only the second pass blocks.
-// Later validations remain usable to test a superseding original operation.
-struct InitialBoundaryBarrier {
-    entered: PathBuf,
-    release: PathBuf,
-}
-impl Drop for InitialBoundaryBarrier {
-    fn drop(&mut self) {
-        let _ = std::fs::write(&self.release, b"release");
-    }
-}
-impl InitialBoundaryBarrier {
-    async fn install(env: &mut Env) -> Self {
-        use std::os::unix::fs::PermissionsExt;
-        env.serve.abort();
-        let _ = (&mut env.serve).await;
-        drop(env.handler.take());
-        let wrapper = env.root.join("initial-boundary-validator");
-        let first = env.root.join("validator-first");
-        let entered = env.root.join("validator-second");
-        let release = env.root.join("validator-release");
-        std::fs::write(&wrapper, format!(
-            "#!/bin/sh\nif /bin/mkdir '{}' 2>/dev/null; then :; elif /bin/mkdir '{}' 2>/dev/null; then while [ ! -f '{}' ]; do /bin/sleep 0.01; done; fi\nexec '{}' \"$@\"\n",
-            first.display(), entered.display(), release.display(), validator_path().display()
-        )).unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let handler = DeviceHandler::new(
-            env.config.clone(),
-            Authority::open(env.root.join("authority.sqlite")).unwrap(),
-            &wrapper,
-            clock_fn(&env.clock, &env.reads, &env.trap),
-        )
-        .unwrap();
-        env.serve = tokio::spawn(serve(env.device_session.clone(), handler.clone()));
-        env.handler = Some(handler);
-        Self { entered, release }
-    }
-    async fn wait(&self) {
-        tokio::time::timeout(Duration::from_secs(15), async {
-            while !self.entered.exists() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("second validation must follow durable admission");
-    }
-    fn release(&self) {
-        std::fs::write(&self.release, b"release").unwrap();
-    }
-}
-
 fn begin_push(env: &mut Env, bundle: &PatchFixture) -> (String, JoinHandle<Value>) {
     begin_push_with_timeout(env, bundle, 30_000)
 }
@@ -3478,42 +3464,41 @@ async fn installed_push_original_id_queued_then_applied() {
         let options = Options::receipts();
         let mut env = Env::new(0x48, options).await.unwrap();
         let (initial, installed) = pushed_and_installed(&mut env).await;
-        let bundle = env.bundle(2, Some(&initial.tip), &[]);
-        let barrier = InitialBoundaryBarrier::install(&mut env).await;
-        let (original_id, pushing) = begin_push(&mut env, &bundle);
-        barrier.wait().await;
-        assert_eq!(
-            result_of(&receipt_of(&mut env, &original_id).await)["state"],
-            "queued"
+        use patch_receipt_custody as custody;
+        let bundle = env.bundle(2, Some(&initial.tip), &[("revision", b"queued successor")]);
+        let request = custody::request(&mut env, &bundle);
+        let original_id = request["correlation_id"].as_str().unwrap();
+        let attempts = custody::interrupt_installed_completion(&mut env, original_id).await;
+        let interrupted = env
+            .session
+            .patch(request.clone(), &mut bundle.bytes.as_slice())
+            .await;
+        assert!(
+            interrupted.is_err(),
+            "panic before terminal reply must reset the stream"
         );
-        // Verification is outside the step mutex, but durable admission must
-        // prevent any next-step input/code pinning while it is pending.
-        {
-            let service = env
-                .handler
-                .as_ref()
-                .unwrap()
-                .share_service(&env.coglet)
-                .unwrap();
-            let mut locked = service.lock().unwrap();
-            assert!(
-                locked
-                    .run_next(
-                        &Value::Null,
-                        &mut coglet_runtime::MockEngine::new(Value::Null)
-                    )
-                    .unwrap()
-                    .is_none()
-            );
-        }
-        barrier.release();
-        let pushed = pushing.await.unwrap();
+        assert!(attempts.load(Ordering::SeqCst) > 0);
+        assert_eq!(custody::sql_receipt(&env, original_id)["state"], "queued");
+        let original = custody::original(&env, &request, &bundle);
+        let wal = env.retire_handler().await;
+        let (before, cuts) = custody::cuts(&wal);
+        assert!(
+            cuts.is_empty(),
+            "genuinely pre-effect, not a queued SQL mirror"
+        );
+        assert!(before["managed"]["operations"].get(original_id).is_none());
+        assert_eq!(before["managed"]["live_commit"], initial.tip);
+        assert_eq!(before["managed"]["code_pending"], true);
+        env.reopen_handler(true).await;
+        let recovered = custody::wait_terminal_sql(&env, original_id).await;
         applied(&installed);
-        assert_eq!(pushed["result"]["state"], "applied");
-        assert_eq!(operation_id(&pushed), original_id);
+        assert_eq!(recovered["state"], "applied");
+        assert_eq!(recovered["operation_id"], original_id);
+        assert_eq!(custody::original(&env, &request, &bundle), original);
+        let audit = custody::audit(&env, &request, &bundle, &recovered);
         let mut terminal = Value::Null;
         for _ in 0..2 {
-            let polled = receipt_of(&mut env, &original_id).await;
+            let polled = receipt_of(&mut env, original_id).await;
             let result = result_of(&polled);
             assert_eq!(result["state"], "applied", "{polled}");
             assert_eq!(result["operation_id"], original_id);
@@ -3526,13 +3511,41 @@ async fn installed_push_original_id_queued_then_applied() {
                 state(&env.simple("hub.status").await),
                 ("stopped".into(), json!(bundle.tip))
             );
+            assert_eq!(result, recovered);
+            assert_eq!(custody::original(&env, &request, &bundle), original);
+            assert_eq!(custody::audit(&env, &request, &bundle, &result), audit);
+            assert_eq!(env.simple("hub.status").await["result"]["generation"], 2);
             env.restart_handler().await;
         }
+        let wal = env.retire_handler().await;
+        let (after, cuts) = custody::cuts(&wal);
+        assert_eq!(cuts.len(), 1);
+        assert_eq!(cuts[0]["operation_id"], original_id);
+        assert_eq!(
+            cuts[0]["patch"],
+            coglet_proto::manage_patch::Patch::decode(&bundle.bytes)
+                .unwrap()
+                .value()
+                .clone()
+        );
+        assert_eq!(
+            after["managed"]["operations"][original_id]["receipt"],
+            recovered
+        );
+        env.reopen_handler(true).await;
         // A historical install retry cannot overwrite the new live code.
         let delegation = env.delegation();
         let reply = env.install(&initial.initial, &delegation).await;
-        assert_eq!(error_code(&reply), "permission_denied");
+        assert_eq!(
+            result_of(&reply),
+            result_of(&installed),
+            "exact original install retry returns its retained receipt"
+        );
         assert_eq!(state(&env.simple("hub.status").await).1, bundle.tip);
+        let wal = env.retire_handler().await;
+        let (retried, retried_cuts) = custody::cuts(&wal);
+        assert_eq!(retried_cuts, cuts);
+        assert_eq!(retried["completed_segments"], after["completed_segments"]);
     });
 }
 

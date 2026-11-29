@@ -228,14 +228,30 @@ async fn installed_push_stale_authority_fails_closed() {
         for mode in 0..3u8 {
             let mut env = Env::new(0x82 + mode, options()).await.unwrap();
             let (initial, _) = pushed_and_installed(&mut env).await;
-            let barrier = InitialBoundaryBarrier::install(&mut env).await;
+            use patch_receipt_custody as custody;
             let bundle = env.bundle(2, Some(&initial.tip), &[("revision", b"refused")]);
-            let (id, push) = begin_push(&mut env, &bundle);
-            barrier.wait().await;
-            assert_eq!(
-                result_of(&receipt_of(&mut env, &id).await)["state"],
-                "queued"
+            let request = custody::request(&mut env, &bundle);
+            let id = request["correlation_id"].as_str().unwrap();
+            let attempts = custody::interrupt_installed_completion(&mut env, id).await;
+            let interrupted = env
+                .session
+                .patch(request.clone(), &mut bundle.bytes.as_slice())
+                .await;
+            assert!(
+                interrupted.is_err(),
+                "panic before terminal reply resets stream"
             );
+            assert!(
+                attempts.load(Ordering::SeqCst) > 0,
+                "post-admission gate executed"
+            );
+            assert_eq!(custody::sql_receipt(&env, id)["state"], "queued");
+            let original = custody::original(&env, &request, &bundle);
+            let wal = env.retire_handler().await;
+            let (before, cuts) = custody::cuts(&wal);
+            assert!(cuts.is_empty(), "no applied replacement before revocation");
+            assert!(before["managed"]["operations"].get(id).is_none());
+            assert_eq!(before["managed"]["live_commit"], initial.tip);
             let authority = Authority::open(env.root.join("authority.sqlite")).unwrap();
             match mode {
                 0 => env.clock.store(DELEGATION_EXPIRES, Ordering::SeqCst),
@@ -263,38 +279,31 @@ async fn installed_push_stale_authority_fails_closed() {
                         .unwrap();
                 }
             }
-            barrier.release();
-            assert_eq!(push.await.unwrap()["result"]["state"], "failed");
-            // Local authorized audit oracle: revocation also correctly denies
-            // remote hub.receipt, so never bypass its disclosure checks.
-            let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
-            let raw: String = db
-                .query_row(
-                    "SELECT receipt FROM proto_git_operations WHERE operation_id=?1",
-                    [&id],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            let receipt: Value = serde_json::from_str(&raw).unwrap();
+            env.reopen_handler(true).await;
+            // Read locally: invalidated authority also denies remote disclosure.
+            let receipt = custody::wait_terminal_sql(&env, id).await;
             assert_eq!(receipt["state"], "failed", "mode {mode}: {receipt}");
             assert_eq!(receipt["operation_id"], id);
             assert_eq!(receipt["error"]["code"], "permission_denied");
-            let service = env
-                .handler
-                .as_ref()
-                .unwrap()
-                .share_service(&env.coglet)
-                .unwrap();
-            assert_eq!(
-                service.lock().unwrap().managed_status()["live_commit"],
-                initial.tip
-            );
+            assert_eq!(custody::original(&env, &request, &bundle), original);
+            let audit = custody::audit(&env, &request, &bundle, &receipt);
+            let wal = env.retire_handler().await;
+            let (after, cuts) = custody::cuts(&wal);
+            assert!(cuts.is_empty(), "refused patch never cut code");
+            assert_eq!(after["managed"]["live_commit"], initial.tip);
+            assert_eq!(after["managed"]["operations"][id]["receipt"], receipt);
+            assert_eq!(after["completed_segments"], before["completed_segments"]);
+            env.reopen_handler(true).await;
+            assert_eq!(custody::sql_receipt(&env, id), receipt);
+            assert_eq!(custody::audit(&env, &request, &bundle, &receipt), audit);
+            assert_eq!(custody::original(&env, &request, &bundle), original);
             assert!(
-                db.execute(
-                    "UPDATE proto_git_operations SET receipt=receipt WHERE operation_id=?1",
-                    [&id]
-                )
-                .is_err(),
+                custody::db(&env)
+                    .execute(
+                        "UPDATE proto_patch_operations SET receipt=receipt WHERE operation_id=?1",
+                        [id],
+                    )
+                    .is_err(),
                 "terminal completion immutable"
             );
         }
