@@ -1,4 +1,6 @@
 //! Real ADR-0033 producer endpoint/daemon tests. No in-process producer substitutes.
+#[path = "policy_attestation.rs"]
+mod attestation;
 use super::*;
 use std::io::Write;
 use std::os::fd::AsRawFd;
@@ -327,6 +329,10 @@ impl Daemon {
             for pin in ["generation", "commit", "executable_sha256"] {
                 assert_eq!(result[pin], params[pin], "{method} pin {pin}: {reply}");
             }
+        }
+        if method == "attest_applied" {
+            attestation::validate(result)
+                .unwrap_or_else(|e| panic!("attest semantics {e}: {reply}"));
         }
         if method == "enable_output_lease" {
             assert_eq!(result["daemon_instance"], params["daemon_instance"]);

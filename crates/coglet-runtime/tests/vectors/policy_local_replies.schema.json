@@ -390,28 +390,14 @@
       "additionalProperties": false
     },
     "admission": {
-      "type": "object",
-      "properties": {
-        "signed_ref": {
-          "$ref": "#/$defs/signed_generation"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/legacy_admission"
         },
-        "operation_id": {
-          "$ref": "#/$defs/hex32"
-        },
-        "intent": {
-          "$ref": "#/$defs/hex64"
-        },
-        "scope": {
-          "$ref": "#/$defs/receipt_scope"
+        {
+          "$ref": "#/$defs/patch_admission"
         }
-      },
-      "required": [
-        "signed_ref",
-        "operation_id",
-        "intent",
-        "scope"
-      ],
-      "additionalProperties": false
+      ]
     },
     "install_context": {
       "type": "object",
@@ -537,7 +523,7 @@
           "$ref": "#/$defs/u64"
         },
         "commit": {
-          "$ref": "#/$defs/hex40"
+          "$ref": "#/$defs/code_pin"
         },
         "executable_sha256": {
           "$ref": "#/$defs/hex64"
@@ -571,7 +557,34 @@
         "boundary",
         "record_offset"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "required": [
+                  "patch"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "commit": {
+                "$ref": "#/$defs/hex64"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "commit": {
+                "$ref": "#/$defs/hex40"
+              }
+            }
+          }
+        }
+      ]
     },
     "counters": {
       "type": "object",
@@ -660,7 +673,7 @@
           "$ref": "#/$defs/u64"
         },
         "commit": {
-          "$ref": "#/$defs/hex40"
+          "$ref": "#/$defs/code_pin"
         },
         "applied_operation_id": {
           "$ref": "#/$defs/hex32"
@@ -749,7 +762,7 @@
           "$ref": "#/$defs/u64"
         },
         "commit": {
-          "$ref": "#/$defs/hex40"
+          "$ref": "#/$defs/code_pin"
         },
         "executable_sha256": {
           "$ref": "#/$defs/hex64"
@@ -973,6 +986,140 @@
           }
         }
       ]
+    },
+    "code_pin": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/hex40"
+        },
+        {
+          "$ref": "#/$defs/hex64"
+        }
+      ]
+    },
+    "legacy_admission": {
+      "type": "object",
+      "properties": {
+        "signed_ref": {
+          "$ref": "#/$defs/signed_generation"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/hex32"
+        },
+        "intent": {
+          "$ref": "#/$defs/hex64"
+        },
+        "scope": {
+          "$ref": "#/$defs/receipt_scope"
+        }
+      },
+      "required": [
+        "signed_ref",
+        "operation_id",
+        "intent",
+        "scope"
+      ],
+      "additionalProperties": false
+    },
+    "patch_file": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*(?![\\s\\S])"
+        },
+        "bytes": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2})*(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "patch": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/hex64"
+        },
+        "revision": {
+          "$ref": "#/$defs/hex64"
+        },
+        "generation": {
+          "$ref": "#/$defs/u64"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/patch_file"
+          },
+          "minItems": 1,
+          "maxItems": 4096
+        },
+        "signature": {
+          "$ref": "#/$defs/hex128"
+        }
+      },
+      "required": [
+        "revision",
+        "generation",
+        "files",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "patch_scope": {
+      "type": "object",
+      "properties": {
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "ticket": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "method": {
+          "const": "manage.patch"
+        }
+      },
+      "required": [
+        "actor",
+        "method"
+      ],
+      "additionalProperties": false
+    },
+    "patch_admission": {
+      "type": "object",
+      "properties": {
+        "signed_ref": {
+          "type": "null"
+        },
+        "patch": {
+          "$ref": "#/$defs/patch"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/hex32"
+        },
+        "intent": {
+          "$ref": "#/$defs/hex64"
+        },
+        "scope": {
+          "$ref": "#/$defs/patch_scope"
+        }
+      },
+      "required": [
+        "signed_ref",
+        "patch",
+        "operation_id",
+        "intent",
+        "scope"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -7,6 +7,15 @@ mod reply_schema {
     pub const SCHEMA: &str = include_str!("../vectors/policy_local_replies.schema.json");
 /// `^` atoms `$` where an atom is a literal or `[class]`, optionally `{n}`/`{n,m}`.
 fn pattern_matches(pattern: &str, text: &str) -> bool {
+    // Exact generated manage patterns; the general subset below stays strict.
+    if pattern == r"^([0-9a-f]{2})*(?![\s\S])" {
+        return text.len().is_multiple_of(2)
+            && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    }
+    if pattern == r"^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*(?![\s\S])" {
+        return text.split('/').all(|part| !part.is_empty()
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)));
+    }
     struct Atom {
         set: Vec<(char, char)>,
         min: usize,
@@ -137,6 +146,9 @@ pub fn valid(root: &Value, schema: &Value, value: &Value) -> bool {
             "items" => value
                 .as_array()
                 .is_none_or(|items| items.iter().all(|v| valid(root, rule, v))),
+            "minItems" => value
+                .as_array()
+                .is_none_or(|items| items.len() as u64 >= rule.as_u64().unwrap()),
             "maxItems" => value
                 .as_array()
                 .is_none_or(|items| items.len() as u64 <= rule.as_u64().unwrap()),
