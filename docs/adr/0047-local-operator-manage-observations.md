@@ -3,7 +3,7 @@
 - Status: Proposed (accepted only by independently reviewed merge)
 - Date: 2026-11-29
 - Authors: Coglet contributors
-- Related PR: PR containing this ADR; implementation tracked by PR #235
+- Related PR: PR containing this ADR; PR #235 retains dependent attach acceptance
 - Supersedes / superseded by: narrowly extends ADR-0018; no other supersession
 
 ## Context
@@ -95,8 +95,11 @@ successfully validated local response. Follow mode, if offered, uses new operati
 IDs and bounded separate requests; it stops on denial/error and never restarts
 from zero or silently skips offsets.
 
-A `local-2` response contains exactly `version`, `operation_id`, `receipt`,
+A `local-2` response contains exactly `version`, `operation_id`, `op`, `receipt`,
 `result`, `error`. Version is `local-2`, operation ID matches the request; receipt
+and `op` match the original request, with `op` restricted to the two operations.
+The closed response union binds each successful result shape to that `op`.
+The receipt
 is the existing local admin `hub-mutation-receipt` or null for pre-admission
 errors. An applied receipt has non-null operation-selected result and null error.
 Queued/cancelled/failed receipts have null result; failed error equals receipt
@@ -120,22 +123,47 @@ or normal logs. Atomically commit successful observation bytes and receipt in a
 separate protected private-result table in the same transactional store. Require
 service-UID ownership, mode 0600 storage under the 0700 state directory (including
 WAL/sidecars), bounded per-result allocation and an explicit configured aggregate
-quota; reserve quota before dispatch. Keep payloads for the provisioning lifetime
-with their IDs; quota exhaustion refuses new work, not eviction or authority
-relaxation. This narrowly extends ADR-0018's retained-result rule to private
+quota; reserve quota before dispatch. Retain retrievable payloads with their IDs; quota exhaustion
+refuses new work, not eviction or authority relaxation. Local revoke, mapping
+replacement, applicable generation change and explicit trusted retirement of a
+target's local provisioning atomically delete affected private-result rows with
+the authority update. Discovering expired/revoked authority during an operation
+likewise deletes its payload before completing denial. Preserve the original
+non-private receipt and ID/digest tombstone permanently; never recycle the ID or
+resample a purged result. Such retries return pre-disclosure permission_denied,
+even after a newer grant is provisioned. This is logical deletion from active
+storage, not secure erasure of backups/filesystem history. Trusted retirement here
+means removal of the exact UID/target/device mapping by host-local provisioning,
+not a new remote or local-2 operation. Release reserved payload quota on any
+failed/cancelled operation and on purge; do not release permanent receipt/ID
+capacity. This narrowly extends ADR-0018's retained-result rule to private
 observation storage; it does not permit private audit content. Authorized exact
-retries are the only retrieval seam. Retirement follows existing trusted local
-provisioning retirement, never a caller-supplied cleanup command.
+retries are the only API retrieval seam. Same-service-UID processes can also read
+the protected store directly: these permissions do not isolate administrators
+sharing that UID. Never accept a caller-supplied cleanup command.
 
 A complete downstream error produces a failed local receipt with the same common
-error code, no private payload and no fabricated cursor. Do not treat admitted
+error code and retryable flag, a fixed code-derived public message, no details,
+no private payload and no fabricated cursor. Never copy downstream text or details
+into a local receipt/audit/error. An authority denial after admission and before
+commit is a failed permission_denied receipt, not a pre-admission rejection.
+Do not treat admitted
 or partial chunks as successful output. Transport/unknown-read outcome or restart
 between dispatch and atomic result commit terminalizes the original read as
 failed `unavailable`, with no resampling or guest entry. Already committed results
 survive restart unchanged. There is no downstream effect to replay or compensate.
 
-Timeout/disconnect ends the caller's wait, not permission to disclose or repeat a
-read. The admitted worker has its original finite deadline and bounded buffers;
+At first admission persist the first timeout_ms and a trusted-monotonic deadline
+measured from that admission, including queue time. Excluding timeout_ms from the
+intent digest permits a retry to wait for a different caller interval; it never
+alters the persisted worker deadline. Dispatch uses only the remaining interval
+(rounded down to whole milliseconds), never the original full timeout again.
+Zero remaining time fails the original operation as deadline_exceeded before
+dispatch. A downstream empty successful tail is accepted only if terminal success
+and the result commit occur before the local deadline; local expiry wins otherwise.
+Restart without a provable monotonic epoch fails unfinished work unavailable,
+without resampling. Timeout/disconnect ends the caller's wait, not permission to
+disclose or repeat a read. The admitted worker has that finite deadline and bounded buffers;
 it cancels/drains downstream transport and releases credit/budget permits on
 expiry/cancellation, then records failure without partial output. Retry can query
 the original queued/terminal receipt but cannot extend that worker's deadline.
@@ -144,6 +172,18 @@ never leave an unbounded background tail. Storage/authority failure after readin
 prevents successful commit/disclosure; a recoverable original record stays
 fail-closed until its failure can be durably recorded. No coglet file mutation,
 wake, synthetic event or guest reasoning is performed by these observations.
+
+Before admission reserve at most one local-2 tail and one local-2 read per
+authenticated downstream peer, plus a configured aggregate limit no greater than
+16 local-2 workers (operators may lower it). Saturation returns pre-admission
+resource_exhausted without consuming the new local ID. These limits never bypass
+the common per-peer scheduler or its two-transfer cap; the single local tail
+cannot reserve both patch/tail slots. Release every slot on completion/failure,
+including cancellation drain and restart terminalization. If downstream capacity
+still refuses an already admitted request, record a terminal failed local
+resource_exhausted receipt with retryable preserved. This intentionally consumes
+the LOCAL ID under ADR-0018, even if the downstream peer consumed no request ID;
+a future observation requires a new local ID, never reuse of the failed one.
 
 ## Alternatives
 
@@ -178,6 +218,7 @@ Dependent implementation MUST name and execute:
   wrong UID/missing credentials/mapping and no direct CLI device connection.
 - `operator_attach_closed_envelope_and_bounds`: both versions, unknown fields/ops,
   actor/ticket spoofing, duplicate keys, byte limits, malformed cursor/UTF-8.
+  Require op/result pairing and reject a read result labelled as tail or vice versa.
 - `operator_attach_exact_scope_and_disclosure_recheck`: method/path isolation,
   historical log paths, foreign/unknown target, generation/revoke/expiry/kill and
   no-clock controls at credit, commit and cached-result disclosure.
@@ -185,9 +226,13 @@ Dependent implementation MUST name and execute:
   exact bytes/cursor, dropped response/reopen, immutable ID/digest, and no resample.
 - `operator_attach_private_result_atomicity`: result/receipt crash windows, private
   sidecar permissions, quota refusal, no private receipt/audit/error/log payload.
+  Include revoke/mapping/generation purge with permanent receipt tombstones,
+  quota release on failure/cancel/purge, and malicious downstream error details.
 - `operator_attach_deadline_and_credit_cleanup`: partial chunks/error/restart,
   disconnect/expiry, no emitted partial result, unchanged cursor, terminal original
   failure and recovery of every occupied downstream budget slot.
+  Include queue-time deadline expiry, retry timeout changes, one-tail/one-read
+  peer and aggregate caps, and downstream resource_exhausted local-ID semantics.
 - `cli_attach_read_and_tail`: real local socket through router to actual runtime,
   restart cursor continuity and no implicit pause/start/write/event/guest step.
 
