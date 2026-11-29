@@ -1,4 +1,4 @@
-use coglet_fs::{DiskStore, GitStore, Snapshot};
+use coglet_fs::{DiskStore, Snapshot};
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
 fn snapshot(new: bool) -> Snapshot {
     let word = if new { b"new" } else { b"old" };
@@ -24,23 +24,6 @@ fn snapshot(new: bool) -> Snapshot {
         ),
     ]))
     .unwrap()
-}
-fn git(repo: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
-}
-fn init_git(repo: &Path) {
-    git(repo, &["init", "--bare", "--quiet"]);
 }
 fn child(kind: &str, path: &Path, stage: usize) {
     let output = Command::new(std::env::current_exe().unwrap())
@@ -88,13 +71,6 @@ fn crash_worker() {
             DiskStore::open(&path)
                 .unwrap()
                 .flush_with(&snapshot(true), None, |_| crash())
-                .unwrap();
-        }
-        "git" => {
-            let store = GitStore::new(&path);
-            let old = store.logs_head().unwrap();
-            store
-                .flush_logs_with(&snapshot(true), old.as_deref(), |_| crash())
                 .unwrap();
         }
         "hash" => {
@@ -244,112 +220,6 @@ fn disk_io_failure_does_not_publish_new_tree() {
     );
     assert_eq!(store.recover().unwrap().unwrap().export(), old.export());
 }
-#[test]
-fn git_crash_at_every_object_and_ref_point_selects_complete_old_or_new() {
-    let dir = tempfile::tempdir().unwrap();
-    init_git(dir.path());
-    let store = GitStore::new(dir.path());
-    let old = store.flush_logs(&snapshot(false), None).unwrap();
-    let mut points = Vec::new();
-    let new = store
-        .flush_logs_with(&snapshot(true), Some(&old), |p| {
-            points.push(p);
-            Ok(())
-        })
-        .unwrap();
-    for stage in 1..=points.len() {
-        let dir = tempfile::tempdir().unwrap();
-        init_git(dir.path());
-        let store = GitStore::new(dir.path());
-        assert_eq!(store.flush_logs(&snapshot(false), None).unwrap(), old);
-        child("git", dir.path(), stage);
-        let head = store.logs_head().unwrap().unwrap();
-        assert!(head == old || head == new, "unexpected ref at {stage}");
-        for (path, old_bytes) in snapshot(false)
-            .files()
-            .filter(|(p, _)| p.starts_with("/logs/"))
-        {
-            let bytes = if head == old {
-                old_bytes.to_vec()
-            } else {
-                snapshot(true).read(path).unwrap().to_vec()
-            };
-            let expected = String::from_utf8(bytes).unwrap().trim().to_owned();
-            assert_eq!(
-                git(
-                    dir.path(),
-                    &[
-                        "show",
-                        &format!("{head}:{}", path.strip_prefix("/logs/").unwrap())
-                    ]
-                ),
-                expected
-            );
-        }
-        git(dir.path(), &["fsck", "--full"]);
-    }
-    println!("git process-crash points: {} {points:?}", points.len());
-}
-#[test]
-fn git_never_writes_private_or_code_objects_and_preserves_nested_names() {
-    let dir = tempfile::tempdir().unwrap();
-    init_git(dir.path());
-    let store = GitStore::new(dir.path());
-    let snapshot = snapshot(true);
-    let commit = store.flush_logs(&snapshot, None).unwrap();
-    assert_eq!(
-        git(dir.path(), &["ls-tree", "-r", "--name-only", &commit]),
-        "a\nnested/b"
-    );
-    let objects = git(
-        dir.path(),
-        &[
-            "cat-file",
-            "--batch-all-objects",
-            "--batch-check=%(objectname) %(objecttype)",
-        ],
-    );
-    let blobs: Vec<_> = objects.lines().filter(|l| l.ends_with(" blob")).collect();
-    assert_eq!(blobs.len(), 2);
-    for blob in blobs {
-        let id = blob.split_whitespace().next().unwrap();
-        assert!(git(dir.path(), &["cat-file", "blob", id]).starts_with("old log"));
-    }
-    assert!(store.flush_logs(&snapshot, None).is_err());
-    assert_eq!(store.logs_head().unwrap().unwrap(), commit);
-    assert!(store.flush_logs(&snapshot, Some("--malformed")).is_err());
-}
-#[test]
-fn git_empty_logs_tree_and_same_content_are_deterministic() {
-    let mut commits = Vec::new();
-    for _ in 0..2 {
-        let dir = tempfile::tempdir().unwrap();
-        init_git(dir.path());
-        commits.push(
-            GitStore::new(dir.path())
-                .flush_logs(&Snapshot::default(), None)
-                .unwrap(),
-        );
-    }
-    assert_eq!(commits[0], commits[1]);
-}
-
-#[test]
-fn git_symbolic_logs_ref_cannot_modify_an_unrelated_branch() {
-    let dir = tempfile::tempdir().unwrap();
-    init_git(dir.path());
-    let store = GitStore::new(dir.path());
-    let old = store.flush_logs(&snapshot(false), None).unwrap();
-    git(dir.path(), &["update-ref", "refs/heads/unrelated", &old]);
-    git(
-        dir.path(),
-        &["symbolic-ref", "refs/heads/logs", "refs/heads/unrelated"],
-    );
-    assert!(store.logs_head().is_err());
-    assert!(store.flush_logs(&snapshot(true), Some(&old)).is_err());
-    assert_eq!(git(dir.path(), &["rev-parse", "refs/heads/unrelated"]), old);
-}
-
 #[test]
 fn concurrent_disk_writers_have_exactly_one_cas_winner() {
     let dir = tempfile::tempdir().unwrap();

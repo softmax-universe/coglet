@@ -1,5 +1,4 @@
-use coglet_fs::{EVENTS, Error, GitStore, HEARD, INBOX, Snapshot};
-use std::process::Command;
+use coglet_fs::{DiskStore, EVENTS, Error, HEARD, INBOX, Snapshot};
 
 #[test]
 fn reserved_ancestor_and_descendant_aliases_cannot_wedge_host_boundaries() {
@@ -63,49 +62,13 @@ fn unallocatable_truncate_returns_resource_error_without_mutation() {
 }
 
 #[test]
-fn git_store_rejects_uninitialized_subdirectory_without_writing_parent() {
+fn reserved_log_component_is_rejected_before_snapshot_or_checkpoint() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(
-        Command::new("git")
-            .args(["init", "--quiet"])
-            .arg(dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
-    let sub = dir.path().join("not-a-repo");
-    std::fs::create_dir(&sub).unwrap();
-    assert!(
-        GitStore::new(&sub)
-            .flush_logs(&Snapshot::default(), None)
-            .is_err()
-    );
-    assert!(GitStore::new(dir.path()).logs_head().unwrap().is_none());
-    assert!(
-        std::fs::read_dir(dir.path().join(".git/objects"))
-            .unwrap()
-            .all(|e| {
-                let name = e.unwrap().file_name();
-                name == "info" || name == "pack"
-            })
-    );
-}
-
-#[test]
-fn git_incompatible_log_name_is_rejected_before_snapshot_or_projection() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(
-        Command::new("git")
-            .args(["init", "--bare", "--quiet"])
-            .arg(dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    let store = DiskStore::open(dir.path()).unwrap();
     let mut tx = Snapshot::default().transaction();
     let before = tx.snapshot().tree_hash();
-    // ADR-0035 rejects these at ABI admission, before the logs-only GitStore
-    // guard is reachable. Refusal must leave the snapshot and ref untouched.
+    // ADR-0035's path grammar survives retirement of repository export.
+    // Rejection must leave both the snapshot and durable checkpoint untouched.
     for path in [
         "/logs/.git/config",
         "/logs/.Git/config",
@@ -116,11 +79,21 @@ fn git_incompatible_log_name_is_rejected_before_snapshot_or_projection() {
             Err(Error::PermissionDenied)
         );
         assert_eq!(tx.snapshot().tree_hash(), before);
-        assert!(GitStore::new(dir.path()).logs_head().unwrap().is_none());
+        assert!(store.recover().unwrap().is_none());
     }
     tx.append("/logs/git/config", b"valid guest path").unwrap();
-    GitStore::new(dir.path())
-        .flush_logs(&tx.commit(), None)
+    let expected = tx.commit();
+    store.flush(&expected, None).unwrap();
+    drop(store);
+    let recovered = DiskStore::open(dir.path())
+        .unwrap()
+        .recover()
+        .unwrap()
         .unwrap();
-    assert!(GitStore::new(dir.path()).logs_head().unwrap().is_some());
+    assert_eq!(recovered.export(), expected.export());
+    assert_eq!(
+        recovered.read("/logs/git/config").unwrap(),
+        b"valid guest path"
+    );
+    assert!(!dir.path().join(".git").exists());
 }
