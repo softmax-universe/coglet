@@ -1,38 +1,41 @@
 import Foundation
 
-/// Ordinary OS/AppKit termination (logout, restart, Apple-Event quit, installer
-/// quit) must close the local runtime and its durable surface session exactly
-/// as the in-app Quit does. Without that, the next launch finds the ledger's
-/// running marker and fails closed ("Unclean surface restart").
-///
-/// This never resets, deletes or recreates the surface/WAL: a crash or SIGKILL
-/// still leaves the marker and still fails closed. A failed or timed-out stop
-/// never blocks termination (the OS will not wait indefinitely) and never
-/// expands grants.
+/// One irreversible, bounded AppKit termination attempt. Cancellation of logout
+/// by another app leaves this process quiesced until relaunch, never re-admitted.
+/// No reset is performed: crash, cleanup failure and timeout remain fail-closed.
 @MainActor public final class RuntimeTerminationCoordinator {
     public enum Decision: Equatable, Sendable { case terminateNow, terminateLater }
+    private enum State { case idle, pending, completed }
     private let host: RuntimeHost
     private let quiesce: () -> Void
     private let finish: () -> Void
     private let bound: Duration
-    private var pending = false
+    private var state = State.idle
 
-    /// - quiesce: synchronous native input stop (runs before any await).
-    /// - finish: replies to AppKit (`reply(toApplicationShouldTerminate: true)`); called exactly once per deferred request.
+    /// The bound is cooperative (main-actor/native synchronous work cannot be preempted).
+    /// `finish` replies exactly once for a deferred request, including cleanup failure.
     public init(host: RuntimeHost, bound: Duration = .seconds(5),
                 quiesce: @escaping () -> Void, finish: @escaping () -> Void) {
         self.host = host; self.bound = bound; self.quiesce = quiesce; self.finish = finish
     }
 
     public func request() -> Decision {
-        if pending { return .terminateLater }
-        // Synchronous local off-switches first: speech output and input.
-        host.cancelOutput(); quiesce()
-        if host.state == .stopped && !host.isTransitioning { return .terminateNow }
-        pending = true
+        switch state {
+        case .pending: return .terminateLater
+        case .completed: return .terminateNow
+        case .idle: break
+        }
+        // Latch before any synchronous callback, which may reenter request().
+        state = .pending
+        host.beginTermination(); quiesce()
+        if host.state == .stopped && !host.isTransitioning {
+            state = .completed
+            return .terminateNow
+        }
+        // Do not cancel best-effort durable cleanup when the reply bound expires.
         let stop = Task { @MainActor [host] in await host.stopForTermination() }
         let timer = Task { @MainActor [weak self, bound] in
-            try? await Task.sleep(for: bound)
+            do { try await Task.sleep(for: bound) } catch { return }
             self?.complete()
         }
         Task { @MainActor [weak self] in
@@ -44,8 +47,8 @@ import Foundation
     }
 
     private func complete() {
-        guard pending else { return }
-        pending = false
+        guard state == .pending else { return }
+        state = .completed
         finish()
     }
 }

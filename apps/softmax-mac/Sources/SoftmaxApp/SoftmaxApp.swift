@@ -240,7 +240,7 @@ final class ShellModel: ObservableObject {
     /// Startup is independent of microphone permissions and voice lifecycle.
     /// Isolated UI/snapshot runs never instantiate a Keychain store or transport.
     func configureHub() {
-        guard !testing else { return }
+        guard !testing, !runtime.isTerminating else { return }
         if hubConnection == nil {
             let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
             let connection = HubConnection(account: HubAccount(store: KeychainHubStore()),
@@ -263,7 +263,7 @@ final class ShellModel: ObservableObject {
     private var runtimeSubscription: AnyCancellable?
     private var speechDelivery: Task<Void, Never>?
     func configureRuntime() {
-        guard !testing, speechDelivery == nil else { return }
+        guard !testing, !runtime.isTerminating, speechDelivery == nil else { return }
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         runtime.onStopOutput = { [weak self] in self?.faceHost.stopRuntimeOutput() }
         runtime.onAction = { [weak self] action in
@@ -340,7 +340,7 @@ final class ShellModel: ObservableObject {
     }
 
     func configureTalk() {
-        guard !testing else { return }
+        guard !testing, !runtime.isTerminating else { return }
         if UserDefaults.standard.object(forKey: "talkKeyCode") != nil {
             keySource.keyCode = UserDefaults.standard.integer(forKey: "talkKeyCode")
             keySource.modifiers = UInt64(UserDefaults.standard.integer(forKey: "talkModifiers"))
@@ -572,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch { exit(2) }
             while !Task.isCancelled {
                 if FileManager.default.fileExists(atPath: model.runtime.directory.appendingPathComponent("terminate").path) {
-                    NSApp.terminate(nil) // ordinary AppKit, deliberately NOT quit()
+                    requestApplicationTermination() // ordinary AppKit, NOT custom quit()
                     return
                 }
                 do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
@@ -582,6 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     #endif
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        guard !model.runtime.isTerminating else { return }
         model.refreshPermissions()
         if !model.testing && model.machine.state != .onboarding && model.permissions.canUseGlobalPushToTalk {
             model.ptt.start()
@@ -591,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Close the runtime surface (ledger) before AppKit proceeds; crash/kill still fail closed.
     private lazy var runtimeTermination = RuntimeTerminationCoordinator(
         host: model.runtime,
-        quiesce: { [weak self] in self?.model.ptt.cancel() },
+        quiesce: { [weak self] in self?.model.ptt.shutdown() },
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
@@ -709,8 +710,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "Quit Softmax"); alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        model.ptt.cancel()
-        Task { await model.runtime.stop(); NSApp.terminate(nil) }
+        requestApplicationTermination()
+    }
+
+    /// AppKit's terminateLater enters a nested modal run loop. Enter from a
+    /// native run-loop turn, not a Swift/main-dispatch job that would keep that
+    /// executor occupied and starve the async cleanup and its deadline.
+    private func requestApplicationTermination() {
+        RunLoop.main.perform(inModes: [.default]) {
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
     }
 
     // Product native dispatch; the runtime actor owns transport, SDK admission

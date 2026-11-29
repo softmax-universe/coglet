@@ -86,9 +86,14 @@ final class RuntimeTerminationTests: XCTestCase {
         host.automaticallyPolls = false
         var finished = 0
         let coordinator = RuntimeTerminationCoordinator(host: host, quiesce: {}, finish: { finished += 1 })
+        var release: CheckedContinuation<Void, Never>?
+        host.afterBootHandoff = { await withCheckedContinuation { release = $0 } }
         let boot = Task { @MainActor in await host.start() }
-        await Task.yield()
+        for _ in 0..<500 where release == nil { try await Task.sleep(for: .milliseconds(10)) }
+        guard let unblock = release else { XCTFail("native boot never reached barrier"); return }
+        XCTAssertTrue(try runningMarker(ledger))
         XCTAssertEqual(coordinator.request(), .terminateLater)
+        unblock.resume()
         await boot.value
         for _ in 0..<500 where finished == 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(finished, 1)
@@ -150,7 +155,8 @@ final class RuntimeTerminationTests: XCTestCase {
     @MainActor func testTimeoutWhileBootIsBlockedHasNoSecondReplyOrAdmission() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-term-barrier-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let (dir, _) = try provision(root)
+        let (dir, ledger) = try provision(root)
+        let originalLedger = try Data(contentsOf: ledger)
         let host = RuntimeHost(directory: dir)
         host.automaticallyPolls = false
         var release: CheckedContinuation<Void, Never>?
@@ -169,9 +175,10 @@ final class RuntimeTerminationTests: XCTestCase {
         unblock.resume()
         await boot.value
         host.beforeBootHandoff = nil
-        for _ in 0..<500 where host.isTransitioning { try await Task.sleep(for: .milliseconds(10)) }
-        await host.stop()
-        try await Task.sleep(for: .milliseconds(30))
+        // Observe automatic cleanup, never repair it with a fallback stop.
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(host.isTransitioning)
+        XCTAssertEqual(try Data(contentsOf: ledger), originalLedger, "termination before handoff never opens or resets the ledger")
         XCTAssertEqual(finished, 1, "late completion must not reply a second time")
         XCTAssertEqual(host.state, .stopped)
         await host.start()
