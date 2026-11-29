@@ -1,0 +1,45 @@
+direct-flush diagnostic 1000.0 Hz: 48.077 ms
+direct-flush diagnostic 1400.0 Hz: 101.58 ms
+direct-flush diagnostic 1800.0 Hz: 74.076 ms
+direct-flush diagnostic 2200.0 Hz: 44.57 ms
+direct-flush diagnostic 2600.0 Hz: 93.694 ms
+direct-flush diagnostic 1000.0 Hz: 50.666 ms
+direct-flush diagnostic 1400.0 Hz: 98.231 ms
+direct-flush diagnostic 1800.0 Hz: 73.175 ms
+direct-flush diagnostic 2200.0 Hz: 39.186 ms
+direct-flush diagnostic 2600.0 Hz: 90.75 ms
+direct-flush diagnostic 1000.0 Hz: 48.774 ms
+direct-flush diagnostic 1400.0 Hz: 100.582 ms
+direct-flush diagnostic 1800.0 Hz: 71.794 ms
+direct-flush diagnostic 2200.0 Hz: 49.652 ms
+direct-flush diagnostic 2600.0 Hz: 92.794 ms
+direct-flush diagnostic 1000.0 Hz: 49.392 ms
+direct-flush diagnostic 1400.0 Hz: 97.537 ms
+direct-flush diagnostic 1800.0 Hz: 72.602 ms
+direct-flush diagnostic 2200.0 Hz: 43.19 ms
+direct-flush diagnostic 2600.0 Hz: 91.922 ms
+direct-flush diagnostic 1000.0 Hz: 48.968 ms
+direct-flush diagnostic 1400.0 Hz: 100.785 ms
+direct-flush diagnostic 1800.0 Hz: 76.818 ms
+direct-flush diagnostic 2200.0 Hz: 47.311 ms
+direct-flush diagnostic 2600.0 Hz: 93.012 ms
+barge rep=0 off=100 conformant=true ack=45.698
+barge rep=0 off=1007 conformant=true ack=100.763
+barge rep=0 off=1496 conformant=true ack=68.206
+barge rep=0 off=2093 conformant=true ack=42.507
+barge rep=1 off=100 conformant=true ack=46.185
+barge rep=1 off=986 conformant=true ack=104.306
+barge rep=1 off=1490 conformant=true ack=75.006
+barge rep=1 off=2083 conformant=true ack=50.569
+barge rep=2 off=100 conformant=true ack=45.958
+barge rep=2 off=1016 conformant=true ack=102.544
+barge rep=2 off=1493 conformant=true ack=70.348
+barge rep=2 off=2093 conformant=true ack=53.547
+barge rep=3 off=100 conformant=true ack=47.305
+barge rep=3 off=1001 conformant=true ack=98.312
+barge rep=3 off=1519 conformant=true ack=76.283
+barge rep=3 off=2100 conformant=true ack=35.53
+barge rep=4 off=100 conformant=true ack=46.07
+barge rep=4 off=1012 conformant=true ack=93.5
+barge rep=4 off=1481 conformant=true ack=72.397
+error: coreAudio(1852797029)

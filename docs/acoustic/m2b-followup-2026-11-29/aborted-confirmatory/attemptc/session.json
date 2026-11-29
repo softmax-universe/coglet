@@ -1,0 +1,65 @@
+{
+  "acoustic_coupling_ok" : true,
+  "aec" : false,
+  "calibration" : {
+    "noise_1000_p99" : 0.00139,
+    "noise_1400_p99" : 0.00062,
+    "noise_1800_p99" : 0.00054000000000000001,
+    "noise_2200_p99" : 0.00040999999999999999,
+    "noise_2600_p99" : 0.00038999999999999999,
+    "noise_stim_p99" : 0.00032000000000000003,
+    "snr_1000_db" : 35.731000000000002,
+    "snr_1400_db" : 40.558999999999997,
+    "snr_1800_db" : 44.165999999999997,
+    "snr_2200_db" : 58.009,
+    "snr_2600_db" : 64.018000000000001,
+    "snr_min_db" : 35.731000000000002,
+    "snr_stim_db" : 56.976999999999997,
+    "stim_p10" : 0.22312000000000001,
+    "threshold_1000" : 0.042630000000000001,
+    "threshold_1400" : 0.033210000000000003,
+    "threshold_1800" : 0.043610000000000003,
+    "threshold_2200" : 0.16177,
+    "threshold_2600" : 0.31192999999999999,
+    "threshold_stim" : 0.0083999999999999995,
+    "tone_1000_p10" : 0.085260000000000002,
+    "tone_1400_p10" : 0.066409999999999997,
+    "tone_1800_p10" : 0.087220000000000006,
+    "tone_2200_p10" : 0.32355,
+    "tone_2600_p10" : 0.62387000000000004
+  },
+  "devices" : [
+    {
+      "in" : false,
+      "name" : "LG ULTRAWIDE",
+      "out" : true,
+      "uid" : "1E6DE476-0000-0000-0A1D-0104B5502278"
+    },
+    {
+      "in" : true,
+      "name" : "Unknown USB Audio Device",
+      "out" : false,
+      "uid" : "AppleUSBAudioEngine:Unknown Manufacturer:Unknown USB Audio Device:9EDD88D0:3"
+    },
+    {
+      "in" : false,
+      "name" : "Mac mini Speakers",
+      "out" : true,
+      "uid" : "BuiltInSpeakerDevice"
+    }
+  ],
+  "host" : "daveey-mini-1.local",
+  "input_uid" : null,
+  "label" : "confirm",
+  "offsets_ms" : [
+    100,
+    1000,
+    1500,
+    2100
+  ],
+  "os" : "Version 27.2.1 (Build 26B131)",
+  "output_uid" : "1E6DE476-0000-0000-0A1D-0104B5502278",
+  "seed" : 203,
+  "started" : "2026-11-29T02:52:37Z",
+  "tool" : "face-acoustic"
+}
