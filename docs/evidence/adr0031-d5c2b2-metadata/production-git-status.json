@@ -1,0 +1,15 @@
+{
+  "command": [
+    "git",
+    "grep",
+    "-n",
+    "-E",
+    "git2|gix|/usr/bin/git|Command::new\\(\"git\"\\)",
+    "--",
+    "crates/*/src/*.rs",
+    ":!*tests*"
+  ],
+  "exit": 1,
+  "bytes": 0,
+  "observed_at": "2026-11-29T20:16:42.044322+00:00"
+}

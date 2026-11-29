@@ -232,8 +232,8 @@ fn metadata_oracle(name: &str, payload: &[u8], directory: bool) -> (bool, bool) 
 
 #[test]
 fn d5c2b_metadata_names_and_attribute_bounds_match_git() {
-    // Modules are still delegated to the exact original fsck path. This corpus
-    // tests names without modules and their independent attribute semantics.
+    // This corpus separates names without module semantics from independent
+    // attribute checks; module callback behavior has its own differential below.
     for name in [
         "ordinary~file",
         "git~2",

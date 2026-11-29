@@ -109,7 +109,7 @@ server, mock hub and registry claims are not yet implemented.
   **absolute installation path** of the matching `coglet-git-validator` binary;
   never take executable paths from remote inputs. Install this binary with the
   service (`cargo build -p coglet-proto --bin coglet-git-validator`). Validation
-  currently requires Linux, `/usr/bin/prlimit`, `/usr/bin/git`, advisory file
+  currently requires Linux, `/usr/bin/prlimit`, advisory file
   locks and a private durable filesystem with allocation units <=4 KiB; it fails
   closed if the required mechanism is unavailable.
   The helper checks the pack checksum and bounded zlib sizes before retaining
@@ -120,13 +120,14 @@ server, mock hub and registry claims are not yet implemented.
   logs commits allow only the `logs/` subtree. Expanded tip-tree multiplicity is
   separately precharged before archive generation to stop tree-DAG bombs.
   The helper checks commit identities/headers, typed references and strict tree
-  order/duplicates in-process, including every stored object. Ordinary names
-  need no loose repository or Git process. Potential protected metadata aliases
-  (any tilde or HFS-ignored formatting character) retain the original precharged
-  loose objects and read-only strict Git fsck: harmless aliases remain accepted,
-  dangerous modules/attributes remain refused. This conservative fallback is
-  still a Git dependency, not completed Git removal. Original signed tar digests
-  are checked by the bounded in-helper serializer. Code refs require a valid core Wasm module and canonical
+  order/duplicates and protected metadata in-process, including every stored
+  object. No loose repository is created and no Git executable is invoked.
+  Exact original-component HFS/NTFS classification retains harmless aliases;
+  per-OID module config/URL callbacks and attribute size/line checks preserve
+  warning-versus-error acceptance. The byte parser preserves historical Linux
+  signed-char Git 2.43 memory-reader behavior, including NUL callback boundaries
+  and 0xff EOF; it is not a general config or URL parser. Original signed tar
+  digests are checked by the bounded in-helper serializer. Code refs require a valid core Wasm module and canonical
   shared `hub-build-record` whose rewritten digest binds the exact module.
   This checks provenance structure/output binding, **not** retained build-input
   availability, transform/policy qualification, current authority or promotion.
@@ -136,9 +137,9 @@ server, mock hub and registry claims are not yet implemented.
   its own ceiling of the same value, including conservative tar overhead. Disk
   reservations prepay rounded file blocks and per-entry directory growth;
   conservative reservations can reject before the physical ceiling is reached.
-  CPU retains the conservative thirds: helper (including integrity/tar hashing)
-  and conditional metadata fsck each receive one share; the removed archive
-  process's share and integer remainder stay unused. Configured totals must be
+  CPU retains the conservative thirds: the helper (including integrity, metadata
+  and tar hashing) receives one share; both removed Git subprocess shares and
+  integer remainder stay unused. Configured totals must be
   3..30 seconds. A 1 GiB
   per-process address-space backstop also applies. The parent wall watchdog
   kills the isolated process group on timeout/cancellation, keeps the leader
