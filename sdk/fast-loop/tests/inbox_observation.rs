@@ -101,11 +101,10 @@ fn wake_event(index: u64) -> Event {
     let value = json!({"source":COGLET,"kind":"runtime.inbox","seq":index + 100,"logical_time":1,
         "payload":{"index":index,"id":format!("{:032x}", 0x3000 + index)},
         "correlation_id":format!("{:032x}", 0x3000 + index)});
-    coglet_types::decode_typed::<Event>(
-        "common::event",
-        &coglet_types::encode_typed("common::event", &value).unwrap(),
-    )
-    .unwrap()
+    // Match the SDK's typed event intake. Serializing serde_json::Value via
+    // serde under arbitrary_precision represents numbers as private maps,
+    // not profile integers (workspace feature unification enables it in CI).
+    serde_json::from_value(value).unwrap()
 }
 
 fn run(fl: &FastLoop<Echo>, sim: &mut Sim, index: u64) {
