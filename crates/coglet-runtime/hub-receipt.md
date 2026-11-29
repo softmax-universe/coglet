@@ -1,6 +1,6 @@
 # Device `hub.receipt`
 
-`DeviceHandler` serves hub 1.0 `hub.receipt {operation_id}` for admitted
+`DeviceHandler` serves router 2.0 `hub.receipt {operation_id}` for admitted
 lifecycle/receiver mutations and filesystem patches (`src/receipt.rs`).
 `hub.status`, `manage.read` and `manage.tail_log` are observations, not mutation
 receipts. Positive action execution and complete protocol conformance remain

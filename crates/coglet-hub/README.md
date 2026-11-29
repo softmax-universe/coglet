@@ -36,7 +36,7 @@ reducer. `bind_policy_registry` and
 methods. They retain immutable role/repository metadata and exact deterministic
 CBOR revisions in this Store, CAS replacements and atomically audit installation.
 Repository bindings are opaque ASCII references (`._:/-` plus alphanumerics),
-not URLs. Current target `hub.git.push` enrollment/delegation is an additional
+not URLs. Current target `manage.patch` enrollment/delegation is an additional
 eligibility requirement; it does not authorize the administrative caller.
 
 `promotion_installation` exercises restart/idempotency, role isolation,
@@ -74,7 +74,7 @@ bundle is a separate BLOB (nonempty, at most 64 MiB), not a CBOR integer array.
 The local schema is unreleased; incompatible experimental outbox layouts fail
 closed instead of silently rewriting retained commands. Card C must extend this
 same outbox, revalidate all authorities, retain exact signed bytes before I/O,
-reconcile the original `hub.git.push`/`hub.receipt` scope, and independently attest
+reconcile the original `manage.patch`/`hub.receipt` scope, and independently attest
 applied generation/executable before changing live state. Nothing here signs,
 sends, activates code, starts probation or qualifies a native runtime.
 

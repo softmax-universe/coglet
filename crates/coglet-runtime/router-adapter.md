@@ -1,7 +1,11 @@
 # Router-managed device lifecycle
 
-`cogletd --router-service CONFIG.json` enrolls as `Role::Device` and serves
-hub 1.0 over authenticated `coglet/hub/0` framing. The device receives
+`cogletd --router-service CONFIG.json` enrolls as `Role::Device` and serves the
+router 2.0 management methods over authenticated `coglet/hub/0` framing.
+ADR-0035 separates the current Git-tree identity from frozen router 1.0's CBOR
+hashes; the ALPN suffix does not select that semantic version. Router 2.1 presence
+is a separately owned extension, not qualified by this device lifecycle suite.
+The device receives
 `manage.patch`, `manage.tail_log`, `manage.read`, `manage.write`, `manage.pause`,
 `manage.step`, `hub.install`, `hub.start`, `hub.stop`, `hub.status`, `hub.receipt`,
 `hub.inbox` and `hub.cancel`. The action receiver has separate expiry/refusal

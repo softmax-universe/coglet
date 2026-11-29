@@ -133,9 +133,10 @@ member below is required unless stated.
   `signed_ref` = `{statement:{purpose:"hub-ref", hub: hex64, coglet: "coglet:"+hex64,
   ref:"refs/heads/hub", old: hex40|null, new: hex40, archive_sha256: hex64,
   generation: u64}, signer: hex64, signature: hex128}` (the whole signed statement).
-- scope = `{actor, method, ticket?}` with `method` ∈ `hub.git.push` (code) /
-  `hub.install` (install). The `ticket` member is OMITTED, never `null`, when the
-  original had none (this is the only optional member in any reply).
+- scope = `{actor, method, ticket?}`. Current code uses `manage.patch`; retained
+  historical admission keeps its ORIGINAL retired method, never a relabeled
+  patch scope. Install uses `hub.install`. The `ticket` member is OMITTED, never
+  `null`, when the original had none (this is the only optional member in any reply).
 - No `ok`/health/lease claim is carried; a stopped initial install may attest.
 
 ### `observe_health` result — the generation-bound sample
