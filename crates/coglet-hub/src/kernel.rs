@@ -18,6 +18,8 @@ use std::{
 use tokio::sync::Semaphore;
 mod actions;
 #[cfg(unix)]
+mod observe;
+#[cfg(unix)]
 mod operator;
 pub mod promotion;
 #[cfg(unix)]
@@ -61,6 +63,9 @@ struct State {
     authority: Authority,
     hub: EndpointId,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    /// Random per-open identity of this monotonic clock (ADR-0047). A restart
+    /// can never prove an older deadline, so unfinished observations fail.
+    epoch: String,
 }
 #[derive(Default)]
 struct DispatchFence {
@@ -312,6 +317,7 @@ impl Kernel {
                 authority,
                 hub,
                 clock,
+                epoch: hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]),
             })),
             blocking: Arc::new(Semaphore::new(8)),
             control: Arc::new(Semaphore::new(2)),

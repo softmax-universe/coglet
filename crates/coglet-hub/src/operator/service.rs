@@ -15,6 +15,8 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex},
 };
+mod observe;
+pub use observe::{ObservationMapping, ObservationPolicy};
 type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
 
 #[derive(Clone, Deserialize)]
@@ -100,8 +102,10 @@ pub struct Service {
     kernel: Kernel,
     provisioning: Option<Provisioning>,
     executor: Option<Executor>,
-    sessions: Mutex<BTreeMap<String, (u64, Session)>>,
-    observers: Mutex<Observers>,
+    sessions: Arc<Mutex<BTreeMap<String, (u64, Session)>>>,
+    observers: Arc<Mutex<Observers>>,
+    observation: Option<Arc<ObservationPolicy>>,
+    slots: Arc<Mutex<observe::Slots>>,
     wake: tokio::sync::Notify,
     execution: tokio::sync::Mutex<()>,
 }
@@ -112,8 +116,10 @@ impl Service {
             kernel,
             provisioning: Some(provisioning),
             executor: None,
-            sessions: Mutex::new(BTreeMap::new()),
-            observers: Mutex::new(BTreeMap::new()),
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            observers: Arc::new(Mutex::new(BTreeMap::new())),
+            observation: None,
+            slots: Arc::default(),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
         })
@@ -124,8 +130,10 @@ impl Service {
             kernel,
             provisioning: None,
             executor: None,
-            sessions: Mutex::new(BTreeMap::new()),
-            observers: Mutex::new(BTreeMap::new()),
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            observers: Arc::new(Mutex::new(BTreeMap::new())),
+            observation: None,
+            slots: Arc::default(),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
         }
@@ -179,6 +187,7 @@ impl Service {
     /// The caller owns this task and must abort/join it on process shutdown.
     /// Socket waiters never own or cancel admitted execution.
     pub async fn run(self: Arc<Self>) {
+        self.recover_observations().await;
         loop {
             if let (Some(p), Some(executor)) = (&self.provisioning, &self.executor)
                 && let Ok(pending) = self.kernel.saga_pending(p.uid).await
@@ -264,6 +273,9 @@ impl Handler for Service {
         request: Request,
     ) -> Pin<Box<dyn Future<Output = io::Result<Reply>> + Send + '_>> {
         Box::pin(async move {
+            if request.is_attach() {
+                return self.admit_observation(peer, request).await;
+            }
             let is_saga = matches!(
                 request.value()["op"].as_str(),
                 Some("deploy" | "push" | "stop" | "status")

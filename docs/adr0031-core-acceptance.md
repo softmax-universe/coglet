@@ -3,14 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B2 CLOSED; B3b2b service wiring NEXT**. B1 c3303e44; B2 mapping
+Phase **B2 CLOSED; B3b2b service built, qualification NEXT**. B1 c3303e44; B2 mapping
 `docs/evidence/adr0031-b2/mapping.md` (lifecycle43PASS; obsolete proto archived).
 B3a CLI local-2 client/schema and B3b1 router parser are done, not end-to-end.
 47259d60 corrects B3 store: atomic ID/quota/pins/deadline/child; private6+race2PASS;
-fullhub143PASS/0FAIL/3ignored,strictClippyPASS,scopedreview. Service STILL DENIES.
+fullhub143PASS/0FAIL/3ignored,strictClippyPASS,scopedreview. Service denied until policy.
 Evidence: `docs/evidence/adr0031-attach-47259d60.md` + full raw log alongside.
-NEXT explicit protected mapping/actual scope checks→bounded worker→fresh
-credit/commit/disclosure rechecks; unknown-epoch restart→unavailable,NO resample.
+B3b2b service wired (unreviewed): operator_attach_service 7PASS real iroh+socket,
+fixture device; real runtime/CLI socket gate + scoped review + full hub rerun OPEN.
 Then B4 fullproto/runtime default+native inventories. ADR247 MERGED64804bba.
 Older rows below are retained evidence, NOT fresh executions.
 
