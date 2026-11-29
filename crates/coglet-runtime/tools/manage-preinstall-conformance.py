@@ -194,6 +194,7 @@ async def exercise(binary, kind, inputs):
         assert terminal['result']['state'] == 'applied', terminal
         assert terminal['result']['step'] == 0, terminal
         results.append('signed-multichunk-initial')
+        retained = [(request, raw, terminal)]
         assert await peer.patch(request, raw) == terminal
         results.append('exact-original-id-retry')
         cases = json.loads(pathlib.Path(__file__).with_name('manage-preinstall-cases.json').read_text())
@@ -222,6 +223,7 @@ async def exercise(binary, kind, inputs):
             assert reply['result']['state'] == 'failed', (name, reply)
             assert reply['result']['error']['code'] == code, (name, reply)
             assert await peer.patch(req, data) == reply, (name, 'changed receipt')
+            retained.append((req, data, reply))
             results.append(name)
         # A forged router signature has a typed transport refusal and never
         # creates a receipt; the harness still uploads the original raw bytes.
@@ -246,8 +248,10 @@ async def exercise(binary, kind, inputs):
         files = copy.deepcopy(inputs.files)
         files['payload'] = '00'
         data = wire.encode(inputs.patch(6, files))
-        reply = await peer.patch(inputs.request(31, data), data)
+        replacement = inputs.request(31, data)
+        reply = await peer.patch(replacement, data)
         assert reply['result']['state'] == 'applied', reply
+        retained.append((replacement, data, reply))
         results.append('higher-generation-after-failures')
         poll: dict = dict(correlation_id='ee'*16, method='hub.receipt', target=inputs.target,
                     params=dict(operation_id=request['correlation_id']), context=request['context'],timeout_ms=10000)
@@ -258,6 +262,18 @@ async def exercise(binary, kind, inputs):
             reply = await peer.unary(poll)
             assert reply['error']['code'] == 'not_found', reply
         results.append('pre-admission-refusals-no-receipt')
+        assert await peer.command({'restart': True}) == {'restarted': True}
+        for original_request, original_bytes, original_reply in retained:
+            poll['params']['operation_id'] = original_request['correlation_id']
+            assert (await peer.unary(poll))['result'] == original_reply['result']
+            assert await peer.patch(original_request, original_bytes) == original_reply
+        results.extend(['original-applied-receipts-reopen', 'immutable-failed-receipts-reopen'])
+        # No fresh ID may reuse the recovered generation, even with valid bytes.
+        replay = wire.encode(inputs.patch(6, files))
+        reply = await peer.patch(inputs.request(32, replay), replay)
+        assert reply['result']['state'] == 'failed', reply
+        assert reply['result']['error']['code'] == 'conflict', reply
+        results.append('watermark-after-handler-sql-reopen')
         # Closing is an explicit test control, never a hub method.
         await wire.write_frame(process.stdin, wire.encode({'close': True}))
         process.stdin.close()
@@ -273,14 +289,25 @@ async def exercise(binary, kind, inputs):
 
 
 async def run(args):
-    with tempfile.TemporaryDirectory(prefix='manage-preinstall-', dir=args.scratch) as directory:
-        inputs = Inputs(directory)
-        summary = {}
-        for kind in ['reference', 'mock']:
-            summary[kind] = await asyncio.wait_for(exercise(args.binary, kind, inputs), 90)
-            print(f'{kind}: {len(summary[kind])} PASS / 0 skips', flush=True)
-        assert summary['reference'] == summary['mock']
-        args.output.write_text(json.dumps(summary, indent=2)+'\n')
+    report = {'status': 'running', 'implementations': {}}
+    args.output.write_text(json.dumps(report, indent=2)+'\n')
+    try:
+        with tempfile.TemporaryDirectory(prefix='manage-preinstall-', dir=args.scratch) as directory:
+            inputs = Inputs(directory)
+            for kind in ['reference', 'mock']:
+                cases = await asyncio.wait_for(exercise(args.binary, kind, inputs), 90)
+                assert len(cases) == 18 and len(set(cases)) == 18
+                report['implementations'][kind] = {'passed': len(cases), 'skipped': 0, 'cases': cases}
+                args.output.write_text(json.dumps(report, indent=2)+'\n')
+                print(f'{kind}: {len(cases)} PASS / 0 skips', flush=True)
+            assert report['implementations']['reference'] == report['implementations']['mock']
+            report['status'] = 'passed'
+    except BaseException as error:
+        report['status'] = 'failed'
+        report['error'] = repr(error)
+        raise
+    finally:
+        args.output.write_text(json.dumps(report, indent=2)+'\n')
 
 
 if __name__ == '__main__':

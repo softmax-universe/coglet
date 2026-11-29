@@ -88,47 +88,54 @@ async fn main() -> Result<(), Error> {
         &json!({"statement":statement,"signer":key.public().to_string(),"signature":signature}),
         || Some(NOW),
     )?;
-    let handler: Arc<dyn OperationHandler> = if kind == "mock" {
-        Arc::new(MockPatchReceiver::open(
-            authority,
-            MockPatchConfig {
-                hub: hub.id(),
-                device: device.id(),
-                quarantine: root.path().join("quarantine"),
-                targets: BTreeMap::from([(target, (7, 9))]),
-            },
-            Arc::new(|| Some(NOW)),
-        )?)
-    } else {
-        Arc::new(DeviceHandler::new(
-            DeviceConfig {
-                hub: hub.id(),
-                device: device.id(),
-                wal_root: root.path().join("wal"),
-                quarantine: root.path().join("quarantine"),
-                catalog: json!([]),
-                grants: json!({"coglet":target,"operations":[],"resources":[]}),
-                kill_switch: None,
-                targets: BTreeMap::from([(
-                    target,
-                    TargetPin {
-                        fetch_snapshots: BTreeMap::new(),
-                        manage: Default::default(),
-                        grant_generation: 7,
-                        delegation_generation: 9,
-                        native_schedule: None,
-                    },
-                )]),
-                adapter: None,
-                profile: None,
-            },
-            authority,
-            root.path().join("never-invoked-git-validator"),
-            Arc::new(|| Some(NOW)),
-        )?)
+    let reopen = || -> Result<Arc<dyn OperationHandler>, Error> {
+        let authority = Authority::open(root.path().join("authority.db"))?;
+        let target = target.clone();
+        let handler: Arc<dyn OperationHandler> = if kind == "mock" {
+            Arc::new(MockPatchReceiver::open(
+                authority,
+                MockPatchConfig {
+                    hub: hub.id(),
+                    device: device.id(),
+                    quarantine: root.path().join("quarantine"),
+                    targets: BTreeMap::from([(target, (7, 9))]),
+                },
+                Arc::new(|| Some(NOW)),
+            )?)
+        } else {
+            Arc::new(DeviceHandler::new(
+                DeviceConfig {
+                    hub: hub.id(),
+                    device: device.id(),
+                    wal_root: root.path().join("wal"),
+                    quarantine: root.path().join("quarantine"),
+                    catalog: json!([]),
+                    grants: json!({"coglet":target,"operations":[],"resources":[]}),
+                    kill_switch: None,
+                    targets: BTreeMap::from([(
+                        target,
+                        TargetPin {
+                            fetch_snapshots: BTreeMap::new(),
+                            manage: Default::default(),
+                            grant_generation: 7,
+                            delegation_generation: 9,
+                            native_schedule: None,
+                        },
+                    )]),
+                    adapter: None,
+                    profile: None,
+                },
+                authority,
+                root.path().join("never-invoked-git-validator"),
+                Arc::new(|| Some(NOW)),
+            )?)
+        };
+        Ok(handler)
     };
+    drop(authority);
+    let handler = reopen()?;
     let hub_task = tokio::spawn(hub_session.serve(Arc::new(Enroll)));
-    let device_task = tokio::spawn(device_session.clone().serve(handler));
+    let mut device_task = tokio::spawn(device_session.clone().serve(handler));
     let enrolled = device_session.request(json!({"correlation_id":"01".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("negotiation failed".into());
@@ -148,7 +155,17 @@ async fn main() -> Result<(), Error> {
         if command == json!({"close":true}) {
             break;
         }
-        if command == json!({"open":true}) {
+        if command == json!({"restart":true}) {
+            if stream.is_some() {
+                return Err("retire only between completed operations".into());
+            }
+            device_task.abort();
+            let _ = (&mut device_task).await;
+            // Retire the original handler/SQL and reopen the same file. This is
+            // not process death, daemon restart or a fresh authenticated link.
+            device_task = tokio::spawn(device_session.clone().serve(reopen()?));
+            wire::write_frame(&mut output, &json!({"restarted":true})).await?;
+        } else if command == json!({"open":true}) {
             if stream.is_some() {
                 return Err("stream already open".into());
             }

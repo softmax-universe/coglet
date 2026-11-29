@@ -34,8 +34,11 @@ cannot count as receiver proof.
 `tools/manage-preinstall-cases.json` supplies eight signed negative input
 mutations. The same procedural sequence adds initial multichunk apply, exact-ID
 retry, forged signature, raw over-cap declaration, higher-generation replacement,
-original receipt after replacement, and absence of receipts for pre-admission
-refusals. Output contains **15 named checks per receiver, zero skips**. Every
+original receipt after replacement, absence of receipts for pre-admission
+refusals, original applied/failed receipts across handler+SQL reopen, and the
+recovered generation watermark. Output contains **18 named checks per receiver,
+zero skips**. The same original SQL file is reopened after handler retirement;
+there is no process death, copied snapshot or fresh network connection. Every
 terminal response is followed by actual FIN verification. A byte/frame/reset or
 case mismatch exits nonzero. Temporary fixture keys are deleted by the harness.
 
@@ -65,9 +68,10 @@ that reset nor the initial over-cap failure is erased by later passes.
 
 - Preinstall only. No installed target/base CAS, install/native engine/guest,
   H-build qualification, private state preservation, live status or tail.
-- Original receipts are checked over the wire, but this new shared suite does
-  not reopen the receiver/SQL or kill a daemon. Existing separate recovery tests
-  remain necessary and cannot be relabeled as shared-suite restart proof.
+- Original receipts are checked over the wire before and after original handler/
+  SQL reopen, but this new shared suite does not kill a daemon. Existing separate
+  recovery tests remain necessary and cannot be relabeled as shared-suite
+  process-death proof.
 - No tail/rotation/restart corpus, alias/cutoff corpus, cancellation/revocation,
   concurrent writer proof, actual 64MiB encoded-boundary upload or full frame
   adversarial inventory. Other focused tests cover some of these separately.
