@@ -7,7 +7,7 @@ use coglet_hub::{
     kernel::saga::{Executor, Recipe},
     operator::{
         server,
-        service::{GrantPolicy, Provisioning, Service},
+        service::{GrantPolicy, ObservationMapping, ObservationPolicy, Provisioning, Service},
         socket::{OperatorSocket, StateLock},
     },
 };
@@ -28,6 +28,9 @@ use std::{
     time::Duration,
 };
 const NOW: u64 = 1_800_000_000;
+#[path = "support/attach_runtime.rs"]
+mod attach_runtime;
+use attach_runtime::{ATTACH_WAT, qualify_attach};
 const METHODS: [&str; 6] = [
     "manage.patch",
     "hub.install",
@@ -73,13 +76,25 @@ fn result(out: Output) -> Value {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_reference_router_deploy_push_status_stop_and_idempotent_retry() {
-    exercise(false).await;
+    exercise(false, false, false).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_reference_router_push_is_staging_not_install_or_start() {
-    exercise(true).await;
+    exercise(true, false, false).await;
 }
-async fn exercise(push_only: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step() {
+    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, false))
+        .await
+        .expect("bounded actual CLI/runtime attach qualification");
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cli_attach_tail_checks_historical_runtime_log_paths() {
+    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, true))
+        .await
+        .expect("bounded historical-path qualification");
+}
+async fn exercise(push_only: bool, attach: bool, historical: bool) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -89,6 +104,17 @@ async fn exercise(push_only: bool) {
     let coglet_key = SecretKey::generate();
     let target = format!("coglet:{}", coglet_key.public());
     let actor = format!("hub:{}", key.public());
+    let observer = format!("coglet:{}", "33".repeat(32));
+    let mut methods = METHODS.to_vec();
+    if attach {
+        methods.extend([
+            "manage.read",
+            "manage.tail_log",
+            "manage.pause",
+            "manage.step",
+        ]);
+    }
+    let wat = if attach { ATTACH_WAT } else { WAT };
     let router = Endpoint::builder(presets::Minimal)
         .secret_key(key.clone())
         .alpns(vec![ALPN.to_vec()])
@@ -102,12 +128,12 @@ async fn exercise(push_only: bool) {
         .await
         .unwrap();
     let device = endpoint.id();
-    let statement = json!({"purpose":"delegation","hub":router.id().to_string(),"device":device.to_string(),"coglet":target,"generation":1,"expires":NOW+10000,"methods":METHODS});
+    let statement = json!({"purpose":"delegation","hub":router.id().to_string(),"device":device.to_string(),"coglet":target,"generation":1,"expires":NOW+10000,"methods":methods});
     let sig = coglet_key.sign(&signing::preimage("delegation", &statement).unwrap());
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(sig.to_bytes())});
     let kernel = Kernel::open(&router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
     kernel.open_window(Duration::from_secs(60)).await.unwrap();
-    let grants: Vec<_> = METHODS
+    let grants: Vec<_> = methods
         .iter()
         .map(|m| Grant {
             method: (*m).into(),
@@ -148,6 +174,18 @@ async fn exercise(push_only: bool) {
                 grant,
             )
             .unwrap();
+        if attach && ["manage.read", "manage.tail_log"].contains(&grant.method.as_str()) {
+            authority
+                .provision_scope(
+                    router.id(),
+                    &Scope {
+                        actor: observer.clone(),
+                        ticket: None,
+                    },
+                    grant,
+                )
+                .unwrap();
+        }
     }
     authority
         .accept_delegation(router.id(), device, &target, &proof, || Some(NOW))
@@ -165,72 +203,133 @@ async fn exercise(push_only: bool) {
     );
     let kill = root.path().join("kill.json");
     std::fs::write(&kill, b"{\"latched\":false}").unwrap();
-    let handler=DeviceHandler::new(DeviceConfig{hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),targets:BTreeMap::from([(target.clone(),TargetPin{grant_generation:1,delegation_generation:1,manage:Default::default(),fetch_snapshots:BTreeMap::new(),native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536}))})]),adapter:None,profile:None},authority,&validator,Arc::new(||Some(NOW))).unwrap();
+    let mut device_config = DeviceConfig {
+        hub: router.id(),
+        device,
+        wal_root: root.path().join("wal"),
+        quarantine: root.path().join("quarantine"),
+        catalog: json!([]),
+        grants: json!({"coglet":target,"operations":[],"resources":[]}),
+        kill_switch: Some(kill),
+        targets: BTreeMap::from([(
+            target.clone(),
+            TargetPin {
+                grant_generation: 1,
+                delegation_generation: 1,
+                manage: Default::default(),
+                fetch_snapshots: BTreeMap::new(),
+                native_schedule: Some(
+                    json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536}),
+                ),
+            },
+        )]),
+        adapter: None,
+        profile: None,
+    };
+    if attach {
+        device_config
+            .targets
+            .get_mut(&target)
+            .unwrap()
+            .manage
+            .read_paths = if historical {
+            vec!["/logs/stdout".into()]
+        } else {
+            vec!["/logs/stdout".into(), "/logs/stderr".into()]
+        };
+    }
+
+    let handler = Arc::new(
+        DeviceHandler::new(device_config, authority, &validator, Arc::new(|| Some(NOW))).unwrap(),
+    );
     let source = root.path().join("source");
     std::fs::create_dir(&source).unwrap();
     let manifest=serde_json::to_vec(&json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":2,"wall_time_us":100000,"max_events":16,"host_bytes":65536}})).unwrap();
-    std::fs::write(source.join("guest.wat"), WAT).unwrap();
+    std::fs::write(source.join("guest.wat"), wat).unwrap();
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
     let commit = source_tree(&source);
     // SAFETY: geteuid has no pointers.
     let uid = unsafe { libc::geteuid() };
 
-    let service = Arc::new(
-        Service::new(
-            kernel.clone(),
+    let service = Service::new(
+        kernel.clone(),
+        uid,
+        Provisioning {
             uid,
-            Provisioning {
-                uid,
-                actor,
-                operations: vec![
-                    "deploy".into(),
-                    "push".into(),
-                    "stop".into(),
-                    "status".into(),
-                ],
-                max_window_ms: 0,
-                grants: METHODS
-                    .iter()
-                    .map(|m| GrantPolicy {
-                        peer: device.to_string(),
-                        method: (*m).into(),
-                        target: Some(target.clone()),
-                        max_expires_unix_s: NOW + 10000,
-                    })
-                    .collect(),
+            actor,
+            operations: vec![
+                "deploy".into(),
+                "push".into(),
+                "stop".into(),
+                "status".into(),
+            ],
+            max_window_ms: 0,
+            grants: METHODS
+                .iter()
+                .map(|m| GrantPolicy {
+                    peer: device.to_string(),
+                    method: (*m).into(),
+                    target: Some(target.clone()),
+                    max_expires_unix_s: NOW + 10000,
+                })
+                .collect(),
+        },
+    )
+    .unwrap()
+    .with_executor(Executor {
+        key,
+        recipes: vec![Recipe {
+            target: Target {
+                source_root: source,
+                coglet: target.clone(),
+                device: device.to_string(),
             },
-        )
-        .unwrap()
-        .with_executor(Executor {
-            key,
-            recipes: vec![Recipe {
-                target: Target {
-                    source_root: source,
-                    coglet: target.clone(),
-                    device: device.to_string(),
+            profile: Profile::integer_wat(
+                "fixture",
+                digest(wat.as_bytes()),
+                digest(&manifest),
+                digest(&wat::parse_str(wat).unwrap()),
+            ),
+            delegation: Delegation {
+                id: "fixture".into(),
+                signed: proof,
+            },
+            generation: 1,
+        }],
+    });
+    let service = Arc::new(if attach {
+        let service = service
+            .with_observation(
+                uid,
+                ObservationPolicy {
+                    uid,
+                    actor: observer,
+                    quota_bytes: 16 * 1024 * 1024,
+                    max_workers: 2,
+                    mappings: vec![ObservationMapping {
+                        device: device.to_string(),
+                        target: target.clone(),
+                        read_paths: vec!["/logs/stdout".into()],
+                        tail: true,
+                        max_expires_unix_s: NOW + 10000,
+                    }],
                 },
-                profile: Profile::integer_wat(
-                    "fixture",
-                    digest(WAT.as_bytes()),
-                    digest(&manifest),
-                    digest(&wat::parse_str(WAT).unwrap()),
-                ),
-                delegation: Delegation {
-                    id: "fixture".into(),
-                    signed: proof,
-                },
-                generation: 1,
-            }],
-        }),
-    );
+            )
+            .unwrap();
+        service.provision_observation().await.unwrap();
+        service
+    } else {
+        service
+    });
     let outgoing = endpoint.connect(router.addr(), ALPN);
     let incoming = async { router.accept().await.unwrap().await.unwrap() };
     let (dc, hc) = tokio::join!(outgoing, incoming);
     let ds = Session::new(dc.unwrap(), device, Role::Device).unwrap();
     let hs = Session::new(hc, router.id(), Role::Hub).unwrap();
     let serving = ds.clone();
+    let device_handler = handler.clone();
     let device_task = tokio::spawn(async move {
-        let _ = serving.serve(Arc::new(handler)).await;
+        let _ = serving.serve(device_handler).await;
     });
     let serving = hs.clone();
     let k = kernel.clone();
@@ -286,6 +385,18 @@ async fn exercise(push_only: bool) {
         );
         let running = result(cli(args("status", &"03".repeat(16))).await);
         assert_eq!(running["result"]["state"], "running");
+        if attach {
+            qualify_attach(
+                &router_root,
+                device,
+                &target,
+                &hs,
+                &handler,
+                &format!("hub:{}", router.id()),
+                historical,
+            )
+            .await;
+        }
         let conflict = cli(args("stop", &"02".repeat(16))).await;
         assert!(!conflict.status.success());
         let conflict: Value = serde_json::from_slice(&conflict.stdout).unwrap();

@@ -22,6 +22,8 @@ struct Config {
     #[serde(default)]
     operator: Option<coglet_hub::operator::service::Provisioning>,
     #[serde(default)]
+    observation: Option<coglet_hub::operator::service::ObservationPolicy>,
+    #[serde(default)]
     recipes: Vec<coglet_hub::kernel::saga::Recipe>,
     #[serde(default)]
     peers: Vec<Peer>,
@@ -76,6 +78,35 @@ fn identity(root: &Path) -> Result<(SecretKey, StateLock), Box<dyn std::error::E
         .map_err(|_| "invalid identity key")?;
     Ok((SecretKey::from_bytes(&bytes), lock))
 }
+fn read_config(path: &Path, service_uid: u32) -> Result<Config, Box<dyn std::error::Error>> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    const LIMIT: u64 = 1_048_576;
+    // Inspect the opened inode, not a check-then-read pathname. NONBLOCK avoids
+    // hanging on a FIFO; NOFOLLOW refuses a substituted final symlink.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file()
+        || meta.uid() != service_uid
+        || meta.mode() & 0o077 != 0
+        || meta.nlink() != 1
+        || meta.len() > LIMIT
+    {
+        return Err("config must be a service-owned private regular file (at most 1 MiB)".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT
+        || bytes.iter().copied().find(|b| !b.is_ascii_whitespace()) != Some(b'{')
+    {
+        return Err("config must be a bounded JSON object".into());
+    }
+    // Direct typed decoding preserves duplicate-field rejection.
+    Ok(serde_json::from_slice(&bytes)?)
+}
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -94,9 +125,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", json!({"hub":key.public().to_string()}));
         return Ok(());
     }
-    let config: Config = serde_json::from_slice(&fs::read(&args[3])?)?;
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
+    let config = read_config(Path::new(&args[3]), service_uid)?;
+    if let Some(policy) = &config.observation {
+        policy.validate(service_uid)?;
+    }
     if let Some(provisioning) = &config.operator {
         provisioning.validate(service_uid)?;
     }
@@ -129,13 +163,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for coglet in config.coglets {
         kernel.register(coglet).await?;
     }
-    let service = Arc::new(match config.operator {
+    let service = match config.operator {
         Some(p) => coglet_hub::operator::service::Service::new(kernel.clone(), service_uid, p)?
             .with_executor(coglet_hub::kernel::saga::Executor {
                 key,
                 recipes: config.recipes,
             }),
         None => coglet_hub::operator::service::Service::unprovisioned(kernel.clone()),
+    };
+    // Registrations must exist before exact scope provisioning. Complete policy
+    // replacement/retirement BEFORE exposing the socket. Service admission
+    // terminalizes unfinished prior-epoch observations before any dispatch.
+    let service = Arc::new(match config.observation {
+        Some(policy) => {
+            let service = service.with_observation(service_uid, policy)?;
+            service.provision_observation().await?;
+            service
+        }
+        None => {
+            kernel.retire_observation_policy(service_uid).await?;
+            service
+        }
     });
     let socket = coglet_hub::operator::socket::OperatorSocket::bind_locked(&state_lock).await?;
     let (operator_stop, stopped) = tokio::sync::oneshot::channel();

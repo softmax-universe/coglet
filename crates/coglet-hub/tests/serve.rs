@@ -16,6 +16,10 @@ fn serve_starts_excludes_concurrent_identity_writers_and_stops_cleanly() {
     let state = dir.path().join("state");
     let config = dir.path().join("config.json");
     std::fs::write(&config, b"{}").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     let bin = env!("CARGO_BIN_EXE_coglet-hub");
     let mut server = Server(
         Command::new(bin)
