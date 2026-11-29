@@ -65,7 +65,11 @@ class WorkflowCustody(unittest.TestCase):
             keys = re.findall(r"^          ([\w-]+):", step, re.M)
             self.assertEqual(set(keys), {"path", "pattern" if "pattern:" in step else "name"})
 
-    def test_rerun_names_preserve_prior_evidence_across_reusable_modes(self):
+    def test_attempt_names_avoid_collisions_and_isolate_reusable_modes(self):
+        # A synthetic namespace containing both attempts tests collisions and
+        # selectors only. It does not model GitHub retention: full reruns can
+        # remove prior artifacts regardless of their names. See
+        # docs/ci-artifact-custody.md for the pre-rerun archival prerequisite.
         self.assertIn("  workflow_call:", self.text)
         self.assertNotRegex(self.text, r"(?i)overwrite:|delete-artifact|gh .*artifact.*delete|DELETE.*artifacts")
         store = {}

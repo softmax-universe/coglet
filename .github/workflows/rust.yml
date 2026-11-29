@@ -66,8 +66,10 @@ jobs:
           rustup show active-toolchain
           python3 crates/coglet-transform/tests/check_runner.py
           python3 crates/coglet-transform/check.py --native-leg
-      # v4 artifact names are immutable within a run. Keep every upload/download
-      # attempt-scoped: full reruns preserve prior evidence; failed-only reruns
+      # Attempt-scoped names prevent collisions and isolate current consumers;
+      # they do NOT preserve prior GitHub artifacts across full reruns.
+      # Before rerunning, archive complete evidence and independently verify
+      # durable off-host bytes (docs/ci-artifact-custody.md). Failed-only reruns
       # cannot reuse earlier producer legs as current-attempt qualification.
       - uses: actions/upload-artifact@v4
         with:
