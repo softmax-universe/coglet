@@ -19,6 +19,27 @@ type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct MemoryAudience {
+    pub actor: String,
+    pub purpose: crate::memory_boundary::Purpose,
+    pub max_expires_unix_s: u64,
+}
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryPolicy {
+    pub source: crate::memory_boundary::SourceBinding,
+    pub operations: Vec<String>,
+    pub grants: Vec<MemoryAudience>,
+}
+fn memory_operation(op: &str) -> bool {
+    matches!(
+        op,
+        "memory.source.bind" | "memory.grant.provision" | "memory.grant.revoke"
+    )
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GrantPolicy {
     pub peer: String,
     pub method: String,
@@ -35,13 +56,16 @@ pub struct Provisioning {
     pub operations: Vec<String>,
     pub max_window_ms: u64,
     pub grants: Vec<GrantPolicy>,
+    /// Absent means NO memory configuration authority, never a wildcard.
+    #[serde(default)]
+    pub memory_sources: Vec<MemoryPolicy>,
 }
 impl Provisioning {
     pub fn validate(&self, service_uid: u32) -> Result<()> {
         if self.uid != service_uid
             || !super::valid("source-id", &json!(self.actor))
             || self.max_window_ms > 300000
-            || self.operations.len() > 9
+            || self.operations.len() > 11
             || self.grants.len() > 256
             || self.operations.iter().enumerate().any(|(i, op)| {
                 !matches!(
@@ -54,7 +78,8 @@ impl Provisioning {
                         | "push"
                         | "stop"
                         | "status"
-                ) || self.operations[..i].contains(op)
+                ) && !memory_operation(op)
+                    || self.operations[..i].contains(op)
             })
             || self.grants.iter().any(|g| {
                 g.peer.parse::<iroh::EndpointId>().is_err()
@@ -63,6 +88,31 @@ impl Provisioning {
             })
         {
             return Err(Error::Invalid);
+        }
+        if self.memory_sources.len() > 256 {
+            return Err(Error::Invalid);
+        }
+        for (i, m) in self.memory_sources.iter().enumerate() {
+            m.source.validate()?;
+            if self.memory_sources[..i]
+                .iter()
+                .any(|p| p.source.source == m.source.source)
+                || m.operations.is_empty()
+                || m.operations.len() > 3
+                || m.grants.len() > 256
+                || m.operations
+                    .iter()
+                    .enumerate()
+                    .any(|(i, op)| !memory_operation(op) || m.operations[..i].contains(op))
+            {
+                return Err(Error::Invalid);
+            }
+            for g in &m.grants {
+                crate::memory_boundary::purpose(&g.purpose)?;
+                if !super::valid("source-id", &json!(g.actor)) {
+                    return Err(Error::Invalid);
+                }
+            }
         }
         Ok(())
     }
@@ -73,6 +123,27 @@ impl Provisioning {
         }
         let p = &r["params"];
         match r["op"].as_str() {
+            Some(op) if memory_operation(op) => self.memory_sources.iter().any(|m| {
+                if !m.operations.iter().any(|allowed| allowed == op) {
+                    return false;
+                }
+                if op == "memory.source.bind" {
+                    return serde_json::from_value::<crate::memory_boundary::SourceBinding>(
+                        p.clone(),
+                    )
+                    .is_ok_and(|s| s == m.source);
+                }
+                serde_json::from_value::<crate::memory_boundary::AccessGrant>(p.clone()).is_ok_and(
+                    |g| {
+                        g.source == m.source
+                            && m.grants.iter().any(|a| {
+                                a.actor == g.actor
+                                    && a.purpose == g.purpose
+                                    && g.expires_unix_s <= a.max_expires_unix_s
+                            })
+                    },
+                )
+            }),
             Some("grant.provision" | "grant.revoke") => self.permits_grant(p),
             Some("enrollment.window") => p["duration_ms"]
                 .as_u64()

@@ -1,5 +1,11 @@
 # Scoped memory composed gate (synthetic, non-production)
 
+This document describes the retained test-only compiled-guest fixture, not the
+new [production metadata slice](memory-boundary.md). That slice separately wires
+authenticated local configuration and public Store APIs, but does not yet wire
+compiled execution, runtime custody or external export. The limitations below
+still apply to this fixture; none of its selectors are production-runner proof.
+
 This bounded implementation exercises the sole hub Store and the real compiled
 memory guest together. It does not enable a private route. The runner is compiled
 only into hub unit tests: no DeviceHandler, network, provider, manage, status,
@@ -38,8 +44,8 @@ receiver qualification is inferred from this finite synthetic gate.
 
 Enable explicitly with `coglet-hub/scoped-memory-fixture`; it is additionally
 `cfg(test)` and Unix-only. Default tests do not require an external Wasm artifact.
-The sole production delta is the transaction-bound Authority eligibility seam;
-no production memory API, startup setting or service route is installed.
+The fixture itself adds only the transaction-bound Authority eligibility seam;
+it does not consume the separate production memory APIs or operator configuration.
 
 The fixture stores exact runtime snapshot plus journal bytes in `kernel.db`, binds
 those bytes to the independently retained dependency set, closes/reopens Store,
