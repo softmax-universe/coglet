@@ -12,6 +12,7 @@ use iroh::{EndpointId, SecretKey};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{future::Future, path::PathBuf, time::Duration};
+mod review_regressions;
 mod tests;
 
 type Gate<T> = std::result::Result<T, &'static str>;
@@ -123,6 +124,10 @@ impl Eligibility {
         if dependencies.is_empty() {
             return Err(DENIED);
         }
+        // Every successfully committed authorization observation advances the
+        // durable clock floor, including publish and restore, not only compute.
+        tx.execute("UPDATE memory_clock SET high=?1 WHERE id=1", [now])
+            .map_err(|_| DENIED)?;
         Ok((
             digest(&serde_json::to_vec(&dependencies).unwrap()),
             serde_json::to_string(&grants).unwrap(),

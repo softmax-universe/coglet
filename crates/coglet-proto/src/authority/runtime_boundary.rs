@@ -32,6 +32,11 @@ impl Authority {
         {
             return Err(deny);
         }
+        // Acquire the SQLite writer fence BEFORE the first authority read. A
+        // Deferred transaction is not a lease: after an earlier read, upgrading
+        // a stale WAL snapshot fails instead of authorizing revoked state. This
+        // zero-row write changes no enrollment data but reserves the writer.
+        tx.execute("UPDATE proto_peers SET peer=peer WHERE 0", [])?;
         let row: Option<(String, String, String, String)> = tx.query_row(
             "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?4 AND s.target=?5 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
             params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,coglet],

@@ -267,7 +267,7 @@ fn memory_intent_conflict_expiry_and_clock_rollback_fail_closed() {
         f.compute(&mut r, "01", f.local_write("local", "changed"))
             .is_err()
     );
-    f.now = 100;
+    f.now = 90; // Original intent deadline; grants do not expire until 100.
     assert!(f.publish(&r, "01").is_err());
     f.now = 9;
     assert!(f.publish(&r, "01").is_err(), "trusted clock rollback");

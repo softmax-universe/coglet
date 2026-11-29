@@ -66,9 +66,9 @@ no catch-up merge or duplicate train/queue intake. No merge claimed for these PR
    GAP: production current ABI-LLM authority/generation/revocation serialization,
    target/trace/local-step pre-I/O intent and actual allocated line readback;
    compiled actual cogletd TCP/vault success/error/timeout/restart/revoke tests.
-   Dependency-cycle placement must be settled before manifest changes: hub may not
-   depend on runtime (runtime already depends on hub); orchestrator must live on
-   runtime/adapter side with sole-Store authority methods in hub, not reverse edge.
+   Dependency placement: outer runner composes hub/runtime; current runtime has hub
+   only as dev-dependency (verified by independent source check). Do not introduce
+   a production cycle; authority/custody stays hub, actual runner stays outer layer.
    No cache bypass, uncertain resend, automatic fallback/retry or unbounded exposure.
 6. Ten compiled turns, provider-disabled independent Runtime::replay per state hash:
    `crates/coglet-runtime/tests/support/shadow_turn.rs` included by device_lifecycle;
