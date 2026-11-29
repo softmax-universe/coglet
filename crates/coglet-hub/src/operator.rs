@@ -339,6 +339,7 @@ impl Store {
             return Err(Error::Invalid);
         }
         response["receipt"] = json!({"operation_id":id,"state":state,"step":step,"error":error});
+        response["error"] = error.unwrap_or(Value::Null);
         response["result"] = result;
         audit(
             &tx,
@@ -364,69 +365,83 @@ impl Store {
         request: &Request,
         actor: Option<&str>,
     ) -> Result<Value> {
-        let intent = request.intent()?;
-        let id = request.0["operation_id"].as_str().ok_or(Error::Invalid)?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some((old, response)) = tx
-            .query_row(
-                "SELECT intent,response FROM operator_operations WHERE uid=?1 AND id=?2",
-                params![peer.uid, id],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
-            )
-            .optional()?
-        {
-            if let Some(actor) = actor {
-                let saved: Option<String>=tx.query_row("SELECT json_extract(progress,'$.actor') FROM operator_sagas WHERE uid=?1 AND id=?2",params![peer.uid,id],|r|r.get(0)).optional()?;
-                if saved.as_deref() != Some(actor) {
-                    return Err(Error::Denied);
-                }
+        let response = admit_in(&tx, peer, request, actor)?;
+        tx.commit()?;
+        Ok(response)
+    }
+}
+
+/// Shared transaction seam: observation admission reserves private quota and
+/// immutable authority/deadline pins in this SAME commit, not after ID custody.
+fn admit_in(
+    tx: &rusqlite::Transaction<'_>,
+    peer: PeerIdentity,
+    request: &Request,
+    actor: Option<&str>,
+) -> Result<Value> {
+    let intent = request.intent()?;
+    let id = request.0["operation_id"].as_str().ok_or(Error::Invalid)?;
+    if let Some((old, response)) = tx
+        .query_row(
+            "SELECT intent,response FROM operator_operations WHERE uid=?1 AND id=?2",
+            params![peer.uid, id],
+            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    {
+        if let Some(actor) = actor {
+            let saved: Option<String>=tx.query_row("SELECT json_extract(progress,'$.actor') FROM operator_sagas WHERE uid=?1 AND id=?2",params![peer.uid,id],|r|r.get(0)).optional()?;
+            if saved.as_deref() != Some(actor) {
+                return Err(Error::Denied);
             }
-            return if old == intent {
-                Ok(serde_json::from_str(&response)?)
-            } else {
-                Err(Error::Conflict(0))
-            };
         }
-        // Permanent records are never evicted. Reserve enough admin sequence
-        // space for every queued operation before admitting another effect.
-        let (count, bytes, pending): (u32, u32, u32) = tx.query_row(
+        return if old == intent {
+            Ok(serde_json::from_str(&response)?)
+        } else {
+            Err(Error::Conflict(0))
+        };
+    }
+    // Permanent records are never evicted. Reserve enough admin sequence
+    // space for every queued operation before admitting another effect.
+    let (count, bytes, pending): (u32, u32, u32) = tx.query_row(
             "SELECT count(*),coalesce(sum(length(intent)+length(response)),0),coalesce(sum(CASE WHEN json_extract(response,'$.receipt.state')='queued' THEN 1 ELSE 0 END),0) FROM operator_operations",
             [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
-        let sequence: String = tx.query_row(
-            "SELECT value FROM operator_sequence WHERE singleton=1",
-            [],
-            |r| r.get(0),
-        )?;
-        if count >= 4096
-            || u64::from(bytes)
-                .saturating_add(intent.len() as u64)
-                .saturating_add(1024)
-                > 64 * 1024 * 1024
-            || crate::number(sequence)?
-                .checked_add(u64::from(pending))
-                .and_then(|v| v.checked_add(1))
-                .is_none()
-        {
-            return Err(Error::Full);
-        }
-        let digest = hex::encode(Sha256::digest(&intent));
-        let response = json!({"version":request.0["version"],"operation_id":id,"op":request.0["op"],
+    let sequence: String = tx.query_row(
+        "SELECT value FROM operator_sequence WHERE singleton=1",
+        [],
+        |r| r.get(0),
+    )?;
+    if count >= 4096
+        || u64::from(bytes)
+            .saturating_add(intent.len() as u64)
+            .saturating_add(1024)
+            > 64 * 1024 * 1024
+        || crate::number(sequence)?
+            .checked_add(u64::from(pending))
+            .and_then(|v| v.checked_add(1))
+            .is_none()
+    {
+        return Err(Error::Full);
+    }
+    let digest = hex::encode(Sha256::digest(&intent));
+    let response = json!({"version":request.0["version"],"operation_id":id,"op":request.0["op"],
             "receipt":{"operation_id":id,"state":"queued","step":null,"error":null},
             "result":null,"error":null});
+    tx.execute(
+        "INSERT INTO operator_operations VALUES(?1,?2,?3,?4,?5)",
+        params![
+            peer.uid,
+            id,
+            intent,
+            digest,
+            serde_json::to_string(&response)?
+        ],
+    )?;
+    if let Some(actor) = actor {
         tx.execute(
-            "INSERT INTO operator_operations VALUES(?1,?2,?3,?4,?5)",
-            params![
-                peer.uid,
-                id,
-                intent,
-                digest,
-                serde_json::to_string(&response)?
-            ],
-        )?;
-        if let Some(actor) = actor {
-            tx.execute(
                 "INSERT INTO operator_sagas VALUES(?1,?2,?3)",
                 params![
                     peer.uid,
@@ -436,13 +451,11 @@ impl Store {
                     )?
                 ],
             )?;
-        }
-        audit(
-            &tx,
-            json!({"method":"operator.admit","uid":peer.uid,"gid":peer.gid,"pid":peer.pid,
-            "operation_id":id,"op":request.0["op"],"intent_sha256":digest}),
-        )?;
-        tx.commit()?;
-        Ok(response)
     }
+    audit(
+        tx,
+        json!({"method":"operator.admit","uid":peer.uid,"gid":peer.gid,"pid":peer.pid,
+            "operation_id":id,"op":request.0["op"],"intent_sha256":digest}),
+    )?;
+    Ok(response)
 }
