@@ -3,7 +3,8 @@
 
 No Rust implementation imports. CBOR/framing comes from the existing neutral
 harness; OpenSSL signs independently generated inputs. --installed adds stopped
-install/live-CAS qualification, not native engine, H-build, daemon death or tail.
+install/live-CAS qualification. --tail adds committed logs using a synthetic local
+Engine, not native Wasm, H-build or daemon death.
 """
 import argparse
 import asyncio
@@ -14,6 +15,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import traceback
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'conformance'))
@@ -174,7 +176,7 @@ class Peer:
         return reply
 
 
-async def exercise(binary, kind, inputs, installed=False):
+async def exercise(binary, kind, inputs, installed=False, tail=False):
     process = await asyncio.create_subprocess_exec(str(binary), kind, stdin=asyncio.subprocess.PIPE,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     assert process.stdin is not None and process.stderr is not None
@@ -277,6 +279,9 @@ async def exercise(binary, kind, inputs, installed=False):
         if installed:
             import manage_installed_cases
             results.extend(await manage_installed_cases.exercise(peer, inputs, wire, files, retained))
+        if tail:
+            import manage_tail_cases
+            results.extend(await manage_tail_cases.exercise(peer, inputs))
         # Closing is an explicit test control, never a hub method.
         await wire.write_frame(process.stdin, wire.encode({'close': True}))
         process.stdin.close()
@@ -298,17 +303,21 @@ async def run(args):
         with tempfile.TemporaryDirectory(prefix='manage-preinstall-', dir=args.scratch) as directory:
             inputs = Inputs(directory)
             for kind in ['reference', 'mock']:
-                cases = await asyncio.wait_for(exercise(args.binary, kind, inputs, args.installed), 90)
-                expected = 39 if args.installed else 18
+                report['active_implementation'] = kind
+                args.output.write_text(json.dumps(report, indent=2)+'\n')
+                cases = await asyncio.wait_for(exercise(args.binary, kind, inputs, args.installed, args.tail), 120)
+                expected = (39 if args.installed else 18) + (11 if args.tail else 0)
                 assert len(cases) == expected and len(set(cases)) == expected
                 report['implementations'][kind] = {'passed': len(cases), 'skipped': 0, 'cases': cases}
                 args.output.write_text(json.dumps(report, indent=2)+'\n')
                 print(f'{kind}: {len(cases)} PASS / 0 skips', flush=True)
             assert report['implementations']['reference'] == report['implementations']['mock']
+            report.pop('active_implementation', None)
             report['status'] = 'passed'
     except BaseException as error:
         report['status'] = 'failed'
         report['error'] = repr(error)
+        report['traceback'] = traceback.format_exc()
         raise
     finally:
         args.output.write_text(json.dumps(report, indent=2)+'\n')
@@ -320,4 +329,8 @@ if __name__ == '__main__':
     parser.add_argument('--scratch', type=pathlib.Path, required=True)
     parser.add_argument('--output', type=pathlib.Path, required=True)
     parser.add_argument('--installed', action='store_true', help='also run shared stopped-install/installed-CAS cases; not log/native qualification')
-    asyncio.run(run(parser.parse_args()))
+    parser.add_argument('--tail', action='store_true', help='shared committed-log/tail cases; requires --installed; synthetic Engine, not native Wasm')
+    args = parser.parse_args()
+    if args.tail and not args.installed:
+        parser.error('--tail requires --installed')
+    asyncio.run(run(args))

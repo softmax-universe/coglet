@@ -397,6 +397,7 @@ name = "coglet-mock"
 version = "0.1.0"
 dependencies = [
  "coglet-engine",
+ "coglet-fs",
  "coglet-hub",
  "coglet-llm",
  "coglet-proto",

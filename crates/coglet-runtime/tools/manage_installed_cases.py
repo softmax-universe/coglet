@@ -27,7 +27,7 @@ async def exercise(peer, inputs, wire, files, retained):
     results.append('staging-not-live-status')
     statement = dict(purpose='delegation', hub=inputs.hub, device=identity['device'], coglet=inputs.target,
                      generation=9, expires=1800001000,
-                     methods=['hub.install', 'hub.receipt', 'hub.status', 'manage.patch'])
+                     methods=['hub.install', 'hub.receipt', 'hub.status', 'manage.patch', 'manage.tail_log'])
     signing = pathlib.Path(inputs.directory)/'delegation-input'
     signing.write_bytes(b'coglet/hub/0:delegation\n'+wire.encode(statement))
     signature = subprocess.run(['openssl', 'pkeyutl', '-sign', '-rawin', '-keyform', 'DER',

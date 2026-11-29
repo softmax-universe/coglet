@@ -20,6 +20,7 @@ iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-thread", "time", "sync", "signal"] }
 tempfile = "3"
 coglet-engine = { path = "../coglet-engine" }
+coglet-fs = { path = "../coglet-fs" }
 coglet-llm = { path = "../coglet-llm" }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
 serde = { version = "1", features = ["derive"] }

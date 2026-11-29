@@ -7,13 +7,65 @@ use coglet_proto::{
     transport::{ALPN, OperationHandler, RequestContext, Role, Session},
     wire,
 };
-use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
+use coglet_runtime::{DeviceConfig, DeviceHandler, Engine, EngineReport, StepHost, TargetPin};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
+// Trusted-local synthetic producer; not a wire method or native Wasm engine.
+struct LogScript(Vec<(String, Vec<u8>)>);
+impl Engine for LogScript {
+    fn execute(&mut self, _: &Value, host: &mut StepHost) -> Result<EngineReport, String> {
+        for (path, bytes) in &self.0 {
+            let mut file = host
+                .files
+                .files()
+                .get(path)
+                .map(|h| hex::decode(h).unwrap())
+                .unwrap_or_default();
+            file.extend_from_slice(bytes);
+            host.guest_write(path, &file)?;
+        }
+        Ok(EngineReport {
+            usage: json!({"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}),
+            failure: None,
+        })
+    }
+}
+enum Local {
+    Mock(Arc<MockPatchReceiver>),
+    Reference(Arc<DeviceHandler>, Value),
+}
+impl Local {
+    fn append(&self, target: &str, ops: Vec<(String, Vec<u8>)>) -> Result<(), Error> {
+        match self {
+            Self::Mock(receiver) => receiver.append_logs(target, &ops)?,
+            Self::Reference(handler, trace_id) => {
+                let service = handler
+                    .share_service(target)
+                    .ok_or("installed service missing")?;
+                let mut service = service.lock().map_err(|_| "poisoned service")?;
+                let setup = service.managed_setup().clone();
+                let seq = service.records().len() as u64;
+                let now = NOW * 1_000_000 + seq;
+                service.managed_start()?;
+                let context = json!({"trace_id":trace_id,"logical_time":now,"seed":7,"engine":{"build":"synthetic-log-producer","policy":"TBD-by-ADR-0003"},"budgets":setup["manifest"]["budgets"],"grants":[],"boundary":[]});
+                let event = json!({"source":target,"correlation_id":"ab".repeat(16),"seq":seq,"logical_time":now,"kind":"sensor.tick","payload":{}});
+                service.enqueue(event)?;
+                let result = service
+                    .run_next(&context, &mut LogScript(ops))?
+                    .ok_or("no committed step")?;
+                if result["journal"]["status"] != "committed" {
+                    return Err(format!("log step failed: {result}").into());
+                }
+                service.managed_stop(now)?;
+            }
+        }
+        Ok(())
+    }
+}
 struct Enroll;
 impl OperationHandler for Enroll {
     fn handle<'a>(
@@ -55,15 +107,21 @@ async fn main() -> Result<(), Error> {
     let target = format!("coglet:{}", key.public());
     let authority = Authority::open(root.path().join("authority.db"))?;
     authority.open_window(Duration::from_secs(30))?;
-    let grants: Vec<_> = ["manage.patch", "hub.receipt", "hub.install", "hub.status"]
-        .iter()
-        .map(|m| Grant {
-            method: (*m).into(),
-            target: Some(target.clone()),
-            expires: NOW + 1000,
-            generation: 7,
-        })
-        .collect();
+    let grants: Vec<_> = [
+        "manage.patch",
+        "manage.tail_log",
+        "hub.receipt",
+        "hub.install",
+        "hub.status",
+    ]
+    .iter()
+    .map(|m| Grant {
+        method: (*m).into(),
+        target: Some(target.clone()),
+        expires: NOW + 1000,
+        generation: 7,
+    })
+    .collect();
     let invite = authority.issue_invite(hub.id(), Duration::from_secs(30), grants.clone())?;
     authority.enroll(hub.id(), Some(&invite))?;
     for grant in &grants {
@@ -76,7 +134,7 @@ async fn main() -> Result<(), Error> {
             grant,
         )?;
     }
-    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.install","hub.receipt","hub.status","manage.patch"]});
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.install","hub.receipt","hub.status","manage.patch","manage.tail_log"]});
     let signature = hex::encode(
         key.sign(&signing::preimage("delegation", &statement)?)
             .to_bytes(),
@@ -88,22 +146,50 @@ async fn main() -> Result<(), Error> {
         &json!({"statement":statement,"signer":key.public().to_string(),"signature":signature}),
         || Some(NOW),
     )?;
-    let reopen = || -> Result<Arc<dyn OperationHandler>, Error> {
+    let reopen = |paths: Vec<String>| -> Result<(Arc<dyn OperationHandler>, Local), Error> {
         let authority = Authority::open(root.path().join("authority.db"))?;
         let target = target.clone();
-        let handler: Arc<dyn OperationHandler> = if kind == "mock" {
-            Arc::new(MockPatchReceiver::open(
-                authority,
-                MockPatchConfig {
-                    hub: hub.id(),
-                    device: device.id(),
-                    quarantine: root.path().join("quarantine"),
-                    targets: BTreeMap::from([(target, (7, 9))]),
-                },
-                Arc::new(|| Some(NOW)),
-            )?)
+        let pair: (Arc<dyn OperationHandler>, Local) = if kind == "mock" {
+            let receiver = Arc::new(
+                MockPatchReceiver::open(
+                    authority,
+                    MockPatchConfig {
+                        hub: hub.id(),
+                        device: device.id(),
+                        quarantine: root.path().join("quarantine"),
+                        targets: BTreeMap::from([(target.clone(), (7, 9))]),
+                    },
+                    Arc::new(|| Some(NOW)),
+                )?
+                .with_log_read_paths(BTreeMap::from([(target, paths)])),
+            );
+            (receiver.clone(), Local::Mock(receiver))
         } else {
-            Arc::new(DeviceHandler::new(
+            // Read the original retired WAL before the handler reacquires custody.
+            // This selects actual current trace identity after installed code cuts.
+            let mut trace_id = Value::Null;
+            let wal = root
+                .path()
+                .join("wal")
+                .join(coglet_runtime::digest(target.as_bytes()))
+                .join("state.wal");
+            if wal.is_file() {
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let store = loop {
+                    match coglet_runtime::DurableStore::open(&wal) {
+                        Ok(store) => break store,
+                        Err(error)
+                            if error.starts_with("WAL already owned:")
+                                && std::time::Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                };
+                trace_id = store.state().ok_or("missing WAL state")?["runtime"]["trace_id"].clone();
+            }
+            let receiver = Arc::new(DeviceHandler::new(
                 DeviceConfig {
                     hub: hub.id(),
                     device: device.id(),
@@ -116,7 +202,10 @@ async fn main() -> Result<(), Error> {
                         target,
                         TargetPin {
                             fetch_snapshots: BTreeMap::new(),
-                            manage: Default::default(),
+                            manage: coglet_runtime::ManageLimits {
+                                read_paths: paths,
+                                ..Default::default()
+                            },
                             grant_generation: 7,
                             delegation_generation: 9,
                             native_schedule: None,
@@ -128,12 +217,15 @@ async fn main() -> Result<(), Error> {
                 authority,
                 root.path().join("never-invoked-git-validator"),
                 Arc::new(|| Some(NOW)),
-            )?)
+            )?);
+            (receiver.clone(), Local::Reference(receiver, trace_id))
         };
-        Ok(handler)
+        Ok(pair)
     };
     drop(authority);
-    let handler = reopen()?;
+    let mut paths = vec!["/logs/".to_string()];
+    let (handler, local) = reopen(paths.clone())?;
+    let mut local = Some(local);
     let hub_task = tokio::spawn(hub_session.serve(Arc::new(Enroll)));
     let mut device_task = tokio::spawn(device_session.clone().serve(handler));
     let enrolled = device_session.request(json!({"correlation_id":"01".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000})).await?;
@@ -157,7 +249,24 @@ async fn main() -> Result<(), Error> {
         }
         if command == json!({"identity":true}) {
             wire::write_frame(&mut output, &json!({"hub":hub.id().to_string(),"device":device.id().to_string(),"target":target})).await?;
-        } else if command == json!({"restart":true}) {
+        } else if command.get("append_logs").is_some() {
+            let ops = command["append_logs"]
+                .as_array()
+                .ok_or("append array required")?
+                .iter()
+                .map(|op| {
+                    Ok((
+                        op["path"].as_str().ok_or("path required")?.to_string(),
+                        hex::decode(op["hex"].as_str().ok_or("hex required")?)?,
+                    ))
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            local
+                .as_ref()
+                .ok_or("missing handler")?
+                .append(&target, ops)?;
+            wire::write_frame(&mut output, &json!({"appended":true})).await?;
+        } else if command.get("read_paths").is_some() || command == json!({"restart":true}) {
             if stream.is_some() {
                 return Err("retire only between completed operations".into());
             }
@@ -165,7 +274,13 @@ async fn main() -> Result<(), Error> {
             let _ = (&mut device_task).await;
             // Retire the original handler/SQL and reopen the same file. This is
             // not process death, daemon restart or a fresh authenticated link.
-            device_task = tokio::spawn(device_session.clone().serve(reopen()?));
+            drop(local.take());
+            if let Some(value) = command.get("read_paths") {
+                paths = serde_json::from_value(value.clone())?;
+            }
+            let (handler, control) = reopen(paths.clone())?;
+            local = Some(control);
+            device_task = tokio::spawn(device_session.clone().serve(handler));
             wire::write_frame(&mut output, &json!({"restarted":true})).await?;
         } else if command == json!({"open":true}) {
             if stream.is_some() {

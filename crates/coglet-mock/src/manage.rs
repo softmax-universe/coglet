@@ -2,7 +2,8 @@
 //!
 //! Uses real encrypted Session framing, Authority and original-operation SQL
 //! custody. This mock owns a stopped installed-state store; it refuses guest
-//! execution, start/stop and tail methods. It cannot stand in for a runtime or
+//! execution and start/stop methods. Trusted local log appends and explicitly
+//! scoped tail observations are supported. It cannot stand in for a runtime or
 //! native engine. Its finite executable policy admits only capability-free ABI
 //! 1.0 manifests and engine-independent valid Wasm/provenance; no H-build or guest
 //! instantiation is implied. Keep this Authority exclusive to this mock: sharing
@@ -36,8 +37,69 @@ pub struct MockPatchReceiver {
     state: Arc<state::State>,
     config: MockPatchConfig,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    log_read_paths: BTreeMap<String, Vec<String>>,
 }
 impl MockPatchReceiver {
+    /// Trusted local export provisioning. Empty/missing target scope denies all
+    /// tails, including an empty stream. This grants no remote method authority.
+    pub fn with_log_read_paths(mut self, paths: BTreeMap<String, Vec<String>>) -> Self {
+        self.log_read_paths = paths;
+        self
+    }
+    /// Commit a trusted local mock boundary, not guest execution or a wire write.
+    /// The mock remains stopped. File bytes and ordered stream commit together.
+    pub fn append_logs(&self, target: &str, appends: &[(String, Vec<u8>)]) -> Result<(), String> {
+        if !self.config.targets.contains_key(target) {
+            return Err("permission_denied".into());
+        }
+        self.state.append_logs(target, appends)
+    }
+    async fn tail(
+        &self,
+        ctx: RequestContext,
+        request: Value,
+        mut stream: ManageStream<'_>,
+    ) -> Result<Value, ManageError> {
+        let target = request["target"]
+            .as_str()
+            .ok_or(ManageError::Rejected("invalid_argument"))?;
+        let pins = self
+            .pins(target)
+            .ok_or(ManageError::Rejected("permission_denied"))?;
+        let scope = request_scope(&request).map_err(ManageError::Rejected)?;
+        let paths = self
+            .log_read_paths
+            .get(target)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let grant = Grant {
+            method: "manage.tail_log".into(),
+            target: Some(target.into()),
+            expires: 0,
+            generation: pins.grant_generation,
+        };
+        let sample = |offset, limit| {
+            self.authority
+                .runtime_boundary(
+                    pins.hub,
+                    pins.device,
+                    target,
+                    &scope,
+                    &grant,
+                    pins.delegation_generation,
+                    None,
+                    || (self.clock)(),
+                    |_, gate| {
+                        gate()?;
+                        let result = self.state.sample_logs(target, offset, limit, paths)?;
+                        gate()?;
+                        Ok(result)
+                    },
+                )
+                .map_err(local_code)
+        };
+        stream.send_tail_log(ctx.deadline, &sample).await
+    }
     /// Open original Authority state and reconcile queued preinstall operations.
     /// Synchronous SQL/verification: call from a blocking worker when embedding.
     /// Recovery failure refuses construction; it never invents a terminal receipt.
@@ -53,6 +115,7 @@ impl MockPatchReceiver {
             authority,
             config,
             clock,
+            log_read_paths: BTreeMap::new(),
         };
         for target in receiver.config.targets.keys() {
             let pins = receiver
@@ -320,6 +383,9 @@ impl OperationHandler for MockPatchReceiver {
             }
             if !valid_request(&request) {
                 return Ok(fail(&request, "invalid_argument"));
+            }
+            if request["method"] == "manage.tail_log" {
+                return self.tail(ctx, request, stream).await;
             }
             if request["method"] != "manage.patch" {
                 return Ok(fail(&request, "unavailable"));
