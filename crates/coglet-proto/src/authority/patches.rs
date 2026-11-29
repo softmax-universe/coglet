@@ -265,23 +265,54 @@ impl PatchStore {
         let tx = state
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let now = authorize(&tx, op, pins, &clock)?;
         let row = lookup(&tx, op)?.ok_or(StoreError::Conflict)?;
-        if row.pins != (pins.grant_generation, pins.delegation_generation)
-            || row.device != pins.device
-        {
-            return Err(AuthorityError::PermissionDenied.into());
-        }
         if row.receipt["state"] != "queued" {
+            // Reconciliation never changes a terminal receipt, but returning it
+            // to a caller still requires the original live authority/pins.
+            authorize(&tx, op, pins, &clock)?;
+            if row.pins != (pins.grant_generation, pins.delegation_generation)
+                || row.device != pins.device
+            {
+                return Err(AuthorityError::PermissionDenied.into());
+            }
             return Ok(row.receipt);
         }
-        // An installed target belongs to the serialized WAL boundary. Never
-        // terminalize it as a preinstall CAS, including verifier failure.
+        let now = clock().ok_or(StoreError::Storage)?;
+        // Installed or uncertain WAL custody must never be terminalized here.
         if !absent().map_err(|_| StoreError::Storage)? {
             return Err(StoreError::Conflict);
         }
-        let watermark = watermark(&tx, pins.hub, &op.target)?;
         let patch = Patch::decode(&row.patch)?;
+        patch.verify(&op.peer.to_string(), &op.target)?;
+        let authorized = |sample| -> Result<bool> {
+            if row.pins != (pins.grant_generation, pins.delegation_generation)
+                || row.device != pins.device
+            {
+                return Ok(false);
+            }
+            match authorize(&tx, op, pins, &|| Some(sample)) {
+                Ok(_) => Ok(true),
+                Err(StoreError::Authority(
+                    AuthorityError::PermissionDenied | AuthorityError::Unauthenticated,
+                )) => Ok(false),
+                Err(error) => Err(error),
+            }
+        };
+        let fresh = clock().ok_or(StoreError::Storage)?;
+        if fresh < now {
+            return Err(StoreError::Storage);
+        }
+        let denied = |sample| -> Result<Value> {
+            let receipt = json!({"operation_id":op.id,"state":"failed","step":null,"error":{"code":"permission_denied","message":"Original patch authority no longer valid","retryable":false}});
+            record_terminal(&tx, op, &patch, &receipt, sample)?;
+            Ok(receipt)
+        };
+        if !authorized(fresh)? {
+            let receipt = denied(fresh)?;
+            tx.commit()?;
+            return Ok(receipt);
+        }
+        let watermark = watermark(&tx, pins.hub, &op.target)?;
         let candidate = patch.prepare(
             &pins.hub.to_string(),
             &op.target,
@@ -290,10 +321,16 @@ impl PatchStore {
             watermark,
             verify,
         );
-        let fresh = authorize(&tx, op, pins, &clock)?;
-        if fresh < now {
-            return Err(AuthorityError::PermissionDenied.into());
+        let completed_at = clock().ok_or(StoreError::Storage)?;
+        if completed_at < fresh {
+            return Err(StoreError::Storage);
         }
+        if !authorized(completed_at)? {
+            let receipt = denied(completed_at)?;
+            tx.commit()?;
+            return Ok(receipt);
+        }
+        let fresh = completed_at;
         let candidate = match candidate {
             Ok(candidate) => candidate,
             Err(error) => {

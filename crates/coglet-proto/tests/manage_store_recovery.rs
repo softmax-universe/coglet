@@ -539,7 +539,7 @@ fn independent_patch_writers_never_rewind_a_newer_generation() {
 }
 
 #[test]
-fn expiry_after_synthetic_verification_leaves_original_queue_and_no_effect() {
+fn expiry_after_synthetic_verification_retains_terminal_original_and_no_effect() {
     let root = Root::new();
     let f = Fixture::provision(&root.db());
     let (op, patch) = f.operation(40, 5);
@@ -562,19 +562,30 @@ fn expiry_after_synthetic_verification_leaves_original_queue_and_no_effect() {
         entered.get(),
         "must cross actual policy callback, not an earlier refusal"
     );
-    assert!(matches!(
-        result,
-        Err(StoreError::Authority(AuthorityError::PermissionDenied))
-    ));
-    assert_eq!(snapshot(&root.db()), before);
+    let terminal = result.unwrap();
+    assert_eq!(terminal["state"], "failed");
+    assert_eq!(terminal["error"]["code"], "permission_denied");
+    assert!(f.store.receipt(&op, || Some(1000)).is_err());
+    let after = snapshot(&root.db());
+    assert_eq!(after["staging"], before["staging"]);
+    assert_eq!(after["watermarks"], before["watermarks"]);
+    let mut original = after["operations"].clone();
+    original[0][9] = before["operations"][0][9].clone();
+    assert_eq!(
+        original, before["operations"],
+        "only terminal receipt may change"
+    );
+    assert_eq!(after["audit"].as_array().unwrap().len(), 1);
     drop(f);
     let f = Fixture::open(&root.db());
+    // A separately authorized test-clock epoch may disclose, never resurrect
+    // the original. This is not production rollback permission.
     assert_eq!(
-        f.store.receipt(&op, || Some(10)).unwrap().unwrap()["state"],
-        "queued"
+        f.store.receipt(&op, || Some(10)).unwrap(),
+        Some(terminal.clone())
     );
-    // Separate explicit test-clock valid epoch, not a production time rollback.
-    assert_eq!(f.complete(&op)["state"], "applied");
+    assert_eq!(f.complete(&op), terminal);
+    assert_eq!(snapshot(&root.db()), after);
 }
 
 #[test]

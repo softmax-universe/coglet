@@ -40,15 +40,15 @@ fn preinstall_requires_absence_before_policy_and_never_terminalizes_installed_wo
         "queued"
     );
     assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
-    let clock = std::cell::Cell::new(10);
+    let clock = std::cell::Cell::new(Some(10));
     assert!(
         f.store
             .complete_preinstall(
                 &op,
                 &f.pins(),
-                || Some(clock.get()),
+                || clock.get(),
                 || {
-                    clock.set(1000);
+                    clock.set(None);
                     Ok(true)
                 },
                 |_| Ok(())
@@ -76,6 +76,181 @@ fn preinstall_requires_absence_before_policy_and_never_terminalizes_installed_wo
             .unwrap(),
         terminal
     );
+}
+
+#[test]
+fn preinstall_authority_loss_terminalizes_without_effect_and_uncertainty_stays_queued() {
+    // Expiry before work, expiry at absence/verification, stale pins/revoke;
+    // missing/rollback time, unknown custody and installed state remain queued.
+    for mode in 0..11 {
+        let f = Fixture::new(std::path::Path::new(":memory:"));
+        let (op, patch) = f.operation(45, 1);
+        f.store
+            .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
+            .unwrap();
+        let mut pins = f.pins();
+        if mode == 2 {
+            pins.delegation_generation += 1;
+        }
+        if mode == 3 {
+            f.authority.revoke_delegation(pins.hub, &f.coglet).unwrap();
+        }
+        let clock = std::cell::Cell::new(Some(if mode == 0 { 1000 } else { 10 }));
+        let verified = std::cell::Cell::new(false);
+        let completed = f.store.complete_preinstall(
+            &op,
+            &pins,
+            || clock.get(),
+            || {
+                if mode == 1 {
+                    clock.set(Some(1000));
+                }
+                if mode == 4 {
+                    clock.set(None);
+                }
+                if mode == 5 {
+                    clock.set(Some(9));
+                }
+                if mode == 6 {
+                    return Err("unknown WAL custody".into());
+                }
+                Ok(mode != 10)
+            },
+            |_| {
+                verified.set(true);
+                match mode {
+                    7 => clock.set(Some(1000)),
+                    8 => clock.set(Some(9)),
+                    9 => clock.set(None),
+                    _ => {}
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(verified.get(), matches!(mode, 7..=9), "mode {mode}");
+        let state = f.authority.0.lock().unwrap();
+        for table in ["proto_patch_staging", "proto_patch_watermarks"] {
+            assert_eq!(
+                state
+                    .db
+                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                0,
+                "mode {mode}: {table}"
+            );
+        }
+        let saved: String = state
+            .db
+            .query_row("SELECT receipt FROM proto_patch_operations", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        if matches!(mode, 4..=6 | 8..=10) {
+            assert!(completed.is_err(), "mode {mode}");
+            assert_eq!(saved["state"], "queued");
+        } else {
+            let terminal = completed.unwrap();
+            assert_eq!(terminal["state"], "failed", "mode {mode}");
+            assert_eq!(terminal["operation_id"], op.request()["correlation_id"]);
+            assert_eq!(terminal["error"]["code"], "permission_denied");
+            assert_eq!(saved, terminal);
+            assert_eq!(
+                state
+                    .db
+                    .query_row("SELECT count(*) FROM proto_patch_audit", [], |r| r
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            drop(state);
+            assert!(
+                f.store
+                    .complete_preinstall(
+                        &op,
+                        &f.pins(),
+                        || None,
+                        || panic!("terminal absence"),
+                        |_| panic!("terminal verifier")
+                    )
+                    .is_err()
+            );
+            continue;
+        }
+        for table in [
+            "proto_patch_staging",
+            "proto_patch_watermarks",
+            "proto_patch_audit",
+        ] {
+            assert_eq!(
+                state
+                    .db
+                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                0,
+                "mode {mode}: {table}"
+            );
+        }
+    }
+}
+
+#[test]
+fn preinstall_authority_failure_audit_and_receipt_commit_together() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    let (op, patch) = f.operation(46, 1);
+    f.store
+        .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    f.authority.0.lock().unwrap().db.execute_batch("CREATE TRIGGER test_fail_receipt BEFORE UPDATE ON proto_patch_operations BEGIN SELECT RAISE(ABORT,'receipt fault'); END;").unwrap();
+    assert!(
+        f.store
+            .complete_preinstall(
+                &op,
+                &f.pins(),
+                || Some(1000),
+                || Ok(true),
+                |_| panic!("expired verifier")
+            )
+            .is_err()
+    );
+    assert_eq!(
+        f.store.receipt(&op, || Some(10)).unwrap().unwrap()["state"],
+        "queued"
+    );
+    let state = f.authority.0.lock().unwrap();
+    for table in [
+        "proto_patch_audit",
+        "proto_patch_staging",
+        "proto_patch_watermarks",
+    ] {
+        assert_eq!(
+            state
+                .db
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    state
+        .db
+        .execute_batch("DROP TRIGGER test_fail_receipt")
+        .unwrap();
+    drop(state);
+    let terminal = f
+        .store
+        .complete_preinstall(
+            &op,
+            &f.pins(),
+            || Some(1000),
+            || Ok(true),
+            |_| panic!("expired verifier"),
+        )
+        .unwrap();
+    assert_eq!(terminal["state"], "failed");
+    assert_eq!(terminal["error"]["code"], "permission_denied");
 }
 
 #[test]
@@ -280,14 +455,23 @@ fn patch_scope_revocation_and_boundary_policy_do_not_advance_watermark() {
     f.authority
         .revoke_delegation(f.pins().hub, &f.coglet)
         .unwrap();
-    assert!(
-        f.store
-            .complete_preinstall(&op, &f.pins(), || Some(10), || Ok(true), |_| Ok(()))
-            .is_err()
-    );
+    let failed = f
+        .store
+        .complete_preinstall(
+            &op,
+            &f.pins(),
+            || Some(10),
+            || Ok(true),
+            |_| panic!("revoked verifier"),
+        )
+        .unwrap();
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error"]["code"], "permission_denied");
+    assert!(f.store.receipt(&op, || Some(10)).is_err());
+    assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
     assert_eq!(
         f.store.pending(f.pins().hub, &f.coglet, 0).unwrap().len(),
-        1
+        0
     );
 }
 

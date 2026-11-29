@@ -2957,12 +2957,12 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
             // background owner. No old pass can apply in this transition.
             custody::release_completion(&env);
             custody::reopen_after_patch_attempt(&mut env).await;
+            let terminal = custody::wait_terminal_sql(&env, &id).await;
+            assert_eq!(terminal["state"], "failed", "mode {mode}");
+            assert_eq!(terminal["error"]["code"], "permission_denied");
+            let audit = custody::audit(&env, &request, &bundle, &terminal);
             let db = custody::db(&env);
-            for table in [
-                "proto_patch_staging",
-                "proto_patch_audit",
-                "proto_patch_watermarks",
-            ] {
+            for table in ["proto_patch_staging", "proto_patch_watermarks"] {
                 assert_eq!(
                     db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
                         .get::<_, i64>(0))
@@ -2971,7 +2971,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     "mode {mode}: {table}"
                 );
             }
-            assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+            assert_eq!(custody::sql_receipt(&env, &id), terminal);
             assert_eq!(custody::original(&env, &request, &bundle), original);
             custody::assert_no_private_state(&env);
             // Receipt and install authorization are independently denied: a
@@ -2998,17 +2998,19 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     .delegation_generation = DELEGATION_GEN + 1;
             }
             env.retire_handler().await;
-            custody::reopen_after_patch_attempt(&mut env).await;
-            // New pins may authorize NEW work, never rewrite the admitted
-            // original's frozen generation to make it apply retroactively.
-            assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+            env.reopen_handler(true).await;
+            // New pins may authorize NEW work, never resurrect the terminal
+            // original or rewrite its frozen generation.
+            assert_eq!(custody::sql_receipt(&env, &id), terminal);
+            assert_eq!(custody::audit(&env, &request, &bundle, &terminal), audit);
             assert_eq!(custody::original(&env, &request, &bundle), original);
             let fresh = env.bundle(2, None, &[("renewed", b"new authority")]);
             let fresh_request = custody::request(&mut env, &fresh);
             let fresh_reply = custody::send(&env, &fresh_request, &fresh).await;
             applied(&fresh_reply);
             assert_ne!(operation_id(&fresh_reply), id);
-            assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+            assert_eq!(custody::sql_receipt(&env, &id), terminal);
+            assert_eq!(custody::audit(&env, &request, &bundle, &terminal), audit);
             assert_eq!(custody::original(&env, &request, &bundle), original);
             assert_eq!(
                 db.query_row(
@@ -3017,7 +3019,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     |r| r.get::<_, i64>(0)
                 )
                 .unwrap(),
-                0
+                1
             );
             assert_eq!(
                 db.query_row("SELECT operation_id FROM proto_patch_staging", [], |r| {

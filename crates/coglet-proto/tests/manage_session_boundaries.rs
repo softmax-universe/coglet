@@ -201,6 +201,23 @@ impl Fixture {
         );
         assert_eq!(self.receiver.unary_calls.load(Ordering::SeqCst), 0);
     }
+    async fn wait_empty_after_reset(&self) {
+        // A peer observes RESET before the receiver task necessarily drops its
+        // cancelled receive future and BundleSink. No sweep/removal/retry of the
+        // request here: require natural cleanup of this original transfer.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while std::fs::read_dir(self.receiver.root.path())
+                .unwrap()
+                .count()
+                != 0
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("cancelled original transfer releases quarantine");
+        self.empty();
+    }
     async fn close(self) {
         for task in self.tasks {
             task.abort();
@@ -335,7 +352,7 @@ async fn signed_patch_dispatch_requires_fin_and_rejects_missing_fin_or_trailing_
                 send.finish().unwrap();
             }
             assert!(matches!(recv.read(&mut [0]).await,Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner()==1));
-            f.empty();
+            f.wait_empty_after_reset().await;
         }
         f.close().await;
     }).await.unwrap();
