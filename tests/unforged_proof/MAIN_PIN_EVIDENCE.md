@@ -1,5 +1,27 @@
 # Containing-main source-pin renewal (not stage2 PASS)
 
+## PR238 containing-main follow-up: test-only source
+
+PR238 actually merged at `33cf97003d7de6379f9efa548bab5e945954d750`.
+All seven exact merge-group workflows succeeded: rust46207659512,
+conformance46207659566, python46207659499, apple46207659557, go46207659583,
+docs46207659585 and SoftmaxMac46207659535. No repeat enqueue was performed.
+
+Actual selected-source guard refused240 selected files against239 pins. Independent
+source-delta review `sa-0-6b7be765` APPROVED exactly three entry renewals:
+`receiver_tests.rs` adds one test behind receiver's cfg(test) module;
+`tests/device_lifecycle.rs` retains both independently merged WAL readiness
+witnesses; new `tests/support/wal_readiness.rs` is included only by that integration
+test. No production runtime, dispatcher, import, build or guard bytes change.
+The237other original pins remain unchanged. Selected-source set now has240 pins.
+
+Executor ran137fast tests normal and optimized, zero skips, the actual70package
+native-only selected Cargo graph, and all locked builds (daemon/CLI, actual
+sim/native proof, supervisor prepare, static driver, currentUnforgedc8aeece
+unforge/bridge). All succeeded. This review is source-delta scope only, not final
+stage2 acceptance. Exact-head review/CI/native queue and containing-source proof
+remain mandatory; no hosted batches repeated, no historical source relabeling.
+
 ## PR237 containing-main follow-up: Darwin interpreter source
 
 PR237 actually merged at `074b955cc3750e653fda2b8853336b95da4236bc`.
