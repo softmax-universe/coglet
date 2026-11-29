@@ -218,6 +218,7 @@ struct Options {
     var timelines = "spec/fixtures/speech/timelines.json"
     var out = "."
     var barge = 3, duck = 3, capture = 3, stimulus = 3
+    var gapControl = 0 // no-barge negative control: how fast does the detector "stop" when nothing stops?
     var ringdown = 0 // separately labelled direct-flush diagnostic, never a timeline pass
     var inputUID: String?, outputUID: String?
     var offsets = [100, 1000, 1500, 2100]
@@ -236,6 +237,7 @@ func parse() -> Options {
         case "--out": o.out = v()
         case "--barge-runs": o.barge = Int(v()) ?? o.barge
         case "--duck-runs": o.duck = Int(v()) ?? o.duck
+        case "--gap-control-runs": o.gapControl = Int(v()) ?? o.gapControl
         case "--ringdown-runs": o.ringdown = Int(v()) ?? o.ringdown
         case "--input-uid": o.inputUID = v()
         case "--output-uid": o.outputUID = v()
@@ -436,7 +438,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
     }
 
     /// One conformance timeline on the real graph. `offset` re-times the barge on the `play` timeline.
-    func timelineRun(name: String, offset: Int, index: Int, kind: String) async throws -> [String: Any] {
+    func timelineRun(name: String, offset: Int, index: Int, kind: String, suppressBarge: Bool = false) async throws -> [String: Any] {
         guard let tl = timelines.first(where: { $0["name"] as? String == name }),
               let steps = tl["steps"] as? [[String: Any]], let expected = tl["expected"] as? [String: Any] else { throw Fail(description: "no timeline \(name)") }
         guard let config = tl["config"] as? [String: String], let mode = FaceBargeMode(rawValue: config["barge"] ?? "") else {
@@ -464,8 +466,9 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 try host.receive(speakWire(host: host, id: item, stream: stream))
             case "start":
                 tPress = nowNS()
-                _ = try host.beginCapture(recognition: rec, positionMS: UInt64(step["position_ms"] as? Int ?? 0))
+                if !suppressBarge { _ = try host.beginCapture(recognition: rec, positionMS: UInt64(step["position_ms"] as? Int ?? 0)) }
                 tPressDone = nowNS()
+            case "partial" where suppressBarge, "end" where suppressBarge: break // negative control: no capture, no barge
             case "partial":
                 try rec.receive?(.init(revision: UInt64(step["revision"] as! Int), text: step["text"] as! String, final: false, positionMS: 0))
             case "end":
@@ -501,10 +504,10 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         let positionEvents = evs.filter { $0.kind == "speech.position" }.count
         let wantKinds = expected["events"] as? [String] ?? []
         // The first speech.position may arrive before/after; compare ordered kinds exactly.
-        var conformant = kinds == wantKinds && Int(discarded) == (expected["discarded"] as? Int ?? -1)
+        var conformant = suppressBarge || (kinds == wantKinds && Int(discarded) == (expected["discarded"] as? Int ?? -1))
         let terminal = evs.last(where: { $0.kind == "action.outcome" })?.payload?["status"]
         let output = evs.last(where: { $0.kind == "speech.position" })?.payload?["state"]
-        if hasPlay {
+        if hasPlay && !suppressBarge {
             conformant = conformant && terminal == .text(expected["terminal"] as? String ?? "")
                 && output == .text(expected["output"] as? String ?? "")
             let barges = collapsed.indices.filter { collapsed[$0].kind == "speech.barge_in" }
@@ -552,7 +555,11 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
             r["tone_present_at_barge"] = tonePresentAtBarge; r["barge_ref_level"] = round3(ref)
             // Acoustic stop: first fall below 25% of the run's own pre-barge level (>= 3 ms low).
             let stop = fallTime(env, from: tPress, ref: ref)
-            if let st = stop, tonePresentAtBarge, mode == .stop { r["barge_to_acoustic_stop_ms"] = round3(msBetween(tPress, st)) }
+            if suppressBarge, let st = stop, tonePresentAtBarge {
+                // Same first-fall detector with nothing stopping playback: a natural inter-word gap or word end.
+                r["gap_control_fall_ms"] = round3(msBetween(tPress, st))
+            }
+            if !suppressBarge, let st = stop, tonePresentAtBarge, mode == .stop { r["barge_to_acoustic_stop_ms"] = round3(msBetween(tPress, st)) }
             if mode == .duck {
                 // Gain=0.25 has a nonzero floor: detect its halfway crossing,
                 // then score sustained reduced output separately (not a stop).
@@ -579,7 +586,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                     r["duck_render_continued"] = after.frames > before.frames + 2400
                 } else { r["duck_render_continued"] = false }
             }
-            if let o = on, let st = stop, mode == .stop {
+            if !suppressBarge, let o = on, let st = stop, mode == .stop {
                 let heard = msBetween(o, st); r["acoustic_heard_ms"] = round3(heard)
                 if let b = evs.first(where: { $0.kind == "speech.barge_in" }), let played = uint(b.payload?["played_ms"]) {
                     r["reported_played_ms"] = played
@@ -610,7 +617,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
             var i = 0
             while i < env.v.count { dec.append([round3(msBetween(tAct, env.t[i])), round3(env.v[i])]); i += 5 }
             r["envelope_norm"] = dec
-            r["barge_event_ok"] = evs.contains { $0.kind == "speech.barge_in" }
+            r["barge_event_ok"] = evs.contains { $0.kind == "speech.barge_in" } != suppressBarge // control must see no barge
             conformant = conformant && (r["barge_event_ok"] as? Bool ?? false)
         }
         r["conformant"] = conformant
@@ -705,6 +712,15 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                     let r = try await h.timelineRun(name: "barge-in-stop", offset: off + jitter, index: idx, kind: "barge")
                     appendLine(runsPath, jsonLine(r)); idx += 1
                     print("barge rep=\(rep) off=\(off + jitter) conformant=\(r["conformant"] ?? "?") ack=\(r["barge_to_acoustic_stop_ms"] ?? "-")")
+                    await h.sleepMS(300)
+                }
+            }
+            for rep in 0..<o.gapControl {
+                for off in o.offsets {
+                    let jitter = off == 100 ? 0 : Int(h.rng.next() % 41) - 20
+                    let r = try await h.timelineRun(name: "barge-in-stop", offset: off + jitter, index: idx, kind: "gap_control", suppressBarge: true)
+                    appendLine(runsPath, jsonLine(r)); idx += 1
+                    print("gap-control rep=\(rep) off=\(off + jitter) fall=\(r["gap_control_fall_ms"] ?? "-")")
                     await h.sleepMS(300)
                 }
             }
