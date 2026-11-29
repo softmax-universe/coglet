@@ -1,8 +1,7 @@
 # Baby Bear macOS embedded-runtime distribution
 
-Owner: `t_01a224ab66974e3f` (BB Coglet M2-A). This is the producer boundary and
-evidence statement for the macOS runtime archive, not a product rollout. The Baby
-Bear Mac client host (M2-D) is a separate card and is not wired here.
+This is the producer boundary and evidence statement for the macOS runtime
+archive, not a product rollout. The Baby Bear Mac client host is not wired here.
 
 ## Producer boundary
 
@@ -14,7 +13,9 @@ packages one macOS slice as `CogletRuntime.xcframework` and link-smokes each
 architecture against the SDK. `COGLET_XCFRAMEWORK_OUTPUT` chooses the output;
 `COGLET_RUNTIME_TEST_HOOKS` stays unset (the workflow pins it to `0`) so
 fault-injection exports are never compiled in. The release workflow also sets
-`MACOSX_DEPLOYMENT_TARGET=14.0` for the build environment.
+`MACOSX_DEPLOYMENT_TARGET=14.0` for the build environment. The manifest's
+`minimum_macos` is therefore **declared, not observed**: no Mach-O load-command
+check backs it.
 
 This is **archive/link evidence, not execution**. Only the arm64 link smoke is run
 (on an arm64 runner); the x86_64 slice is link-only. Nothing here executes a guest,
@@ -34,13 +35,14 @@ originals and verifies every ZIP member before making the prerelease visible. A
 failed draft is kept for diagnosis, not replaced.
 
 `release/macos_framework.py seal|verify` records the exact checkout SHA, rustc and
-Xcode versions, platforms, minimum macOS, per-file hashes and the ZIP digest/size.
-It refuses symlinks, wrong platform/architecture slices, malformed tags and archives
+Xcode versions, platforms, the declared minimum macOS, per-file hashes and the ZIP
+digest/size. It refuses symlinks, a slice that is not plain macOS, a binary whose
+universal (fat) header does not name exactly arm64 and x86_64, malformed tags and archives
 containing the `coglet_runtime_test_panic` or `coglet_surface_test_*` exports. Its
 tests use synthetic archives and are not compiler evidence. The workflow additionally
 extracts the sealed ZIP and re-links a probe against it for both architectures.
 
-The Baby Bear pin records tag, source SHA, manifest SHA256 and ZIP SHA256/size. The
+A Baby Bear pin (planned, separate PR) records tag, source SHA, manifest SHA256 and ZIP SHA256/size. The
 manifest digest is not a signature: trust comes from the reviewed release workflow
 and the product's independently pinned ZIP digest. Consumers fail closed on any
 mismatch and never fall back to unversioned Actions artifacts.

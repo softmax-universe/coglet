@@ -3,7 +3,7 @@ on:
   push:
     tags: ['macos-runtime-v*']
   pull_request:
-    paths: ['release/macos_framework.py', 'release/test_macos_framework.py', '.github/workflows/macos-runtime-release.yml', 'docs/integrations/babybear-mac.md']
+    paths: ['scripts/build-runtime-xcframework.sh', 'release/macos_framework.py', 'release/test_macos_framework.py', '.github/workflows/macos-runtime-release.yml', 'docs/integrations/babybear-mac.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Distribution and builder regression tests
+      - name: Distribution regression tests
         run: |
           python3 -m unittest discover -s release -p test_macos_framework.py -v
       - name: Install pinned header generator
@@ -84,7 +84,7 @@ jobs:
         run: |
           gh release create "$MACOS_RELEASE_TAG" dist-macos/* --verify-tag --target "$(git rev-parse HEAD)" --draft --latest=false \
             --title "Coglet macOS runtime $MACOS_RELEASE_TAG" \
-            --notes "Source: $(git rev-parse HEAD). Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. WAMR interpreter-only universal (arm64 + x86_64) macOS 14.0 static archive and SDK-link qualification (arm64 executed, x86_64 link-only); not product execution. Pin macos-runtime.json source_sha and ZIP SHA256. Existing product releases are unchanged."
+            --notes "Source: $(git rev-parse HEAD). Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. WAMR interpreter-only universal (arm64 + x86_64) macOS static archive (deployment target 14.0 declared in the build environment, not verified in Mach-O) and SDK-link qualification (arm64 executed, x86_64 link-only); not product execution. Pin macos-runtime.json source_sha and ZIP SHA256. Existing product releases are unchanged."
           gh release download "$MACOS_RELEASE_TAG" --dir downloaded-macos
           cmp dist-macos/macos-runtime.json downloaded-macos/macos-runtime.json
           cmp dist-macos/SHA256SUMS downloaded-macos/SHA256SUMS

@@ -6,12 +6,26 @@ from pathlib import Path
 import plistlib
 import re
 import stat
+import struct
 import zipfile
 
 ARCHS = ["arm64", "x86_64"]
 MINIMUM_MACOS = "14.0"
 FORBIDDEN = (b"coglet_runtime_test_panic", b"coglet_surface_test_")
 MANIFEST = "macos-runtime.json"
+CPU_ARM64, CPU_X86_64 = 0x0100000C, 0x01000007
+
+
+def fat_cputypes(data):
+    """cputypes named by a universal (fat32/fat64) header; refuse anything else."""
+    magic = data[:4]
+    if magic not in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+        raise ValueError("Expected a universal (fat) static archive")
+    width = 20 if magic == b"\xca\xfe\xba\xbe" else 32
+    (count,) = struct.unpack(">I", data[4:8])
+    if not 0 < count <= 8 or len(data) < 8 + count * width:
+        raise ValueError("Malformed universal header")
+    return sorted(struct.unpack(">I", data[8 + i * width:12 + i * width])[0] for i in range(count))
 
 
 def digest(path):
@@ -44,8 +58,8 @@ def inventory(framework):
         raise ValueError("Unexpected slice architecture/layout")
     directory = framework / ident
     data = (directory / "libCogletRuntime.a").read_bytes()
-    if not data.startswith(b"!<arch>\n") and not data.startswith(b"\xca\xfe\xba\xbe"):
-        raise ValueError("Expected static archive")
+    if fat_cputypes(data) != sorted([CPU_ARM64, CPU_X86_64]):
+        raise ValueError("Expected exactly arm64 and x86_64 architectures")
     if any(m in data for m in FORBIDDEN):
         raise ValueError("Refusing distribution with fault-injection hooks")
     for name in ("coglet_runtime.h", "module.modulemap"):
@@ -65,6 +79,7 @@ def seal(framework, out, tag, sha, rust, xcode):
     manifest = {
         "format": 1, "tag": tag, "source_sha": sha,
         "engine": "wamr-interpreter", "minimum_macos": MINIMUM_MACOS, "platforms": ARCHS,
+        "minimum_macos_basis": "declared via MACOSX_DEPLOYMENT_TARGET in the build environment; not verified in Mach-O load commands",
         "qualification": "universal archive and SDK link (arm64 executed, x86_64 link-only); not product execution",
         "toolchain": {"rust": rust.strip(), "xcode": xcode.strip()},
         "slices": libs,

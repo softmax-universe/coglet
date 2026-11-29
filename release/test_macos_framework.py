@@ -1,8 +1,10 @@
 """Distribution checks over synthetic archives, not native build or product execution proof."""
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import plistlib
+import struct
 import tempfile
 import unittest
 import zipfile
@@ -10,6 +12,21 @@ import zipfile
 SPEC = importlib.util.spec_from_file_location("macos_framework", Path(__file__).with_name("macos_framework.py"))
 assert SPEC is not None and SPEC.loader is not None
 TAG = "macos-runtime-v0.0.0-rc1"
+ARM64, X86_64 = 0x0100000C, 0x01000007
+ROOT = "CogletRuntime.xcframework/"
+LIB = ROOT + "macos-arm64_x86_64/libCogletRuntime.a"
+
+
+def fat(*cputypes, magic=b"\xca\xfe\xba\xbe", body=b"fixture only"):
+    width = 20 if magic == b"\xca\xfe\xba\xbe" else 32
+    out = magic + struct.pack(">I", len(cputypes))
+    for cpu in cputypes:
+        out += struct.pack(">I", cpu) + b"\0" * (width - 4)
+    return out + body
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 class DistributionTests(unittest.TestCase):
@@ -23,21 +40,44 @@ class DistributionTests(unittest.TestCase):
         folder = self.framework / "macos-arm64_x86_64"
         (folder / "Headers").mkdir(parents=True)
         self.lib = folder / "libCogletRuntime.a"
-        self.lib.write_bytes(b"!<arch>\nfixture only")
+        self.lib.write_bytes(fat(ARM64, X86_64))
         (folder / "Headers/coglet_runtime.h").write_text("fixture header")
         (folder / "Headers/module.modulemap").write_text("fixture module")
         self.save_plist()
 
-    def save_plist(self):
-        (self.framework / "Info.plist").write_bytes(plistlib.dumps({"AvailableLibraries": [self.entry], "XCFrameworkFormatVersion": "1.0"}))
+    def save_plist(self, entries=None):
+        entries = [self.entry] if entries is None else entries
+        (self.framework / "Info.plist").write_bytes(plistlib.dumps({"AvailableLibraries": entries, "XCFrameworkFormatVersion": "1.0"}))
 
     def module(self):
         module = importlib.util.module_from_spec(SPEC)
         SPEC.loader.exec_module(module)
         return module
 
-    def seal(self, tag=TAG):
-        return self.module().seal(self.framework, self.root / "out", tag, "a" * 40, "fixture rust", "fixture Xcode")
+    def seal(self, tag=TAG, name="out"):
+        return self.module().seal(self.framework, self.root / name, tag, "a" * 40, "fixture rust", "fixture Xcode")
+
+    def refuse_seal(self, label):
+        with self.assertRaises(ValueError, msg=label):
+            self.seal(name=label.replace(" ", "-"))
+
+    def reseal(self, directory, mutate_members=None, mutate_manifest=None, extra=()):
+        """Rewrite ZIP, manifest and SHA256SUMS consistently so only verify's own checks can object."""
+        manifest_path = directory / "macos-runtime.json"
+        manifest = json.loads(manifest_path.read_text())
+        archive = directory / manifest["archive"]["name"]
+        with zipfile.ZipFile(archive) as z:
+            members = [(i, z.read(i)) for i in z.infolist()]
+        with zipfile.ZipFile(archive, "w") as z:
+            for item, data in members:
+                z.writestr(item, mutate_members(item, data) if mutate_members else data)
+            for item, data in extra:
+                z.writestr(item, data)
+        manifest["archive"].update(size=archive.stat().st_size, sha256=sha(archive.read_bytes()))
+        if mutate_manifest:
+            mutate_manifest(manifest)
+        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+        (directory / "SHA256SUMS").write_text(f"{sha(archive.read_bytes())}  {archive.name}\n{sha(manifest_path.read_bytes())}  macos-runtime.json\n")
 
     def test_sealed_inventory_and_zip_are_bound(self):
         manifest = self.seal()
@@ -45,6 +85,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(data["source_sha"], "a" * 40)
         self.assertEqual(data["platforms"], ["arm64", "x86_64"])
         self.assertEqual(data["minimum_macos"], "14.0")
+        self.assertIn("declared", data["minimum_macos_basis"])
         self.assertEqual(data["archive"]["name"], f"CogletRuntime-{TAG}.macos.xcframework.zip")
         self.module().verify(manifest.parent)
         archive = manifest.parent / data["archive"]["name"]
@@ -65,29 +106,104 @@ class DistributionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.module().verify(manifest.parent)
 
-    def test_wrong_architectures_or_platform_are_refused(self):
-        for key, value in [("SupportedArchitectures", ["arm64"]), ("SupportedPlatform", "ios"), ("SupportedPlatformVariant", "maccatalyst")]:
-            saved = dict(self.entry)
-            self.entry[key] = value
-            self.save_plist()
-            with self.assertRaises(ValueError, msg=key):
-                self.seal()
-            self.entry = saved
-        self.entry["LibraryIdentifier"] = "../outside"
-        self.save_plist()
-        with self.assertRaises(ValueError):
-            self.seal()
+    def test_consistently_rewritten_archives_are_refused_by_verify(self):
+        poisoned = fat(ARM64, X86_64, body=b"_coglet_surface_test_hold")
 
-    def test_symlink_is_refused(self):
-        (self.framework / "external").symlink_to(self.root)
+        def swap_lib(item, data):
+            return poisoned if item.filename == LIB else data
+
+        def relist_lib(manifest):
+            for entry in manifest["files"]:
+                if entry["name"] == LIB:
+                    entry.update(size=len(poisoned), sha256=sha(poisoned))
+
+        def add(name, data):
+            return lambda m: m["files"].append({"name": name, "size": len(data), "sha256": sha(data)})
+
+        cases = {
+            "traversal": dict(extra=[(ROOT + "../escape", b"x")], mutate_manifest=add(ROOT + "../escape", b"x")),
+            "outside-prefix": dict(extra=[("other/file", b"x")], mutate_manifest=add("other/file", b"x")),
+            "unlisted-member": dict(extra=[(ROOT + "unlisted", b"x")]),
+            "member-content": dict(mutate_members=lambda i, d: b"tampered" if i.filename.endswith("coglet_runtime.h") else d),
+            "equal-size-flip": dict(mutate_members=lambda i, d: bytes([d[0] ^ 1]) + d[1:] if i.filename.endswith("module.modulemap") else d),
+            "forbidden-symbol": dict(mutate_members=swap_lib, mutate_manifest=relist_lib),
+            "platforms": dict(mutate_manifest=lambda m: m.update(platforms=["arm64"])),
+            "minimum": dict(mutate_manifest=lambda m: m.update(minimum_macos="15.0")),
+            "archive-name": dict(mutate_manifest=lambda m: m["archive"].update(name="other.zip")),
+            "duplicate-file": dict(mutate_manifest=lambda m: m["files"].append(dict(m["files"][0]))),
+            "bad-tag": dict(mutate_manifest=lambda m: m.update(tag="v0.0.0")),
+        }
+        for label, options in cases.items():
+            with self.subTest(label):
+                out = self.seal(name=label).parent
+                self.module().verify(out)
+                self.reseal(out, **options)
+                with self.assertRaises((ValueError, KeyError, FileNotFoundError)):
+                    self.module().verify(out)
+
+    def test_symlink_zip_entry_is_refused_by_verify(self):
+        out = self.seal().parent
+
+        def link(item, data):
+            if item.filename.endswith("module.modulemap"):
+                item.external_attr = 0o120777 << 16
+            return data
+
+        self.reseal(out, mutate_members=link)
         with self.assertRaises(ValueError):
-            self.seal()
+            self.module().verify(out)
+
+    def test_seal_runs_verify(self):
+        calls = []
+        module = self.module()
+        original = module.verify
+        module.verify = lambda out: calls.append(out) or original(out)
+        module.seal(self.framework, self.root / "checked", TAG, "a" * 40, "r", "x")
+        self.assertEqual(calls, [self.root / "checked"])
+
+    def test_wrong_slice_metadata_is_refused(self):
+        for key, value in [("SupportedArchitectures", ["arm64"]), ("SupportedPlatform", "ios"), ("SupportedPlatformVariant", "maccatalyst"), ("LibraryPath", "other.a"), ("HeadersPath", "Include"), ("LibraryIdentifier", "../outside")]:
+            self.save_plist([{**self.entry, key: value}])
+            self.refuse_seal(key)
+        self.save_plist([self.entry, self.entry])
+        self.refuse_seal("two slices")
+
+    def test_binary_must_be_a_universal_arm64_x86_64_archive(self):
+        for label, data in {
+            "thin": b"!<arch>\nfixture only",
+            "arm64-only": fat(ARM64),
+            "x86-only": fat(X86_64),
+            "empty-fat": fat(),
+            "truncated-header": b"\xca\xfe\xba\xbe\x00\x00\x00\x02" + b"\0" * 8,
+            "extra-arch": fat(ARM64, X86_64, 7),
+        }.items():
+            self.lib.write_bytes(data)
+            self.refuse_seal(label)
+        self.lib.write_bytes(fat(X86_64, ARM64, magic=b"\xca\xfe\xba\xbf"))
+        self.seal(name="fat64")
+
+    def test_missing_headers_and_special_files_are_refused(self):
+        header = self.framework / "macos-arm64_x86_64/Headers/module.modulemap"
+        header.unlink()
+        self.refuse_seal("missing modulemap")
+        header.write_text("fixture module")
+        (self.framework / "stray").symlink_to(self.root)
+        self.refuse_seal("symlink")
+
+    def test_framework_directory_must_be_the_real_named_directory(self):
+        link = self.root / "CogletRuntime.xcframework.link"
+        link.symlink_to(self.framework)
+        with self.assertRaises(ValueError):
+            self.module().seal(link, self.root / "a", TAG, "a" * 40, "r", "x")
+        renamed = self.root / "Other.xcframework"
+        self.framework.rename(renamed)
+        with self.assertRaises(ValueError):
+            self.module().seal(renamed, self.root / "b", TAG, "a" * 40, "r", "x")
 
     def test_fault_injection_symbols_are_refused(self):
         for marker in (b"_coglet_surface_test_hold", b"_coglet_runtime_test_panic"):
-            self.lib.write_bytes(b"!<arch>\n" + marker)
-            with self.assertRaises(ValueError, msg=marker):
-                self.seal()
+            self.lib.write_bytes(fat(ARM64, X86_64, body=marker))
+            self.refuse_seal(marker.decode())
 
     def test_existing_output_and_invalid_identity_are_refused(self):
         self.seal()
