@@ -3,14 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **C mixed-root NEXT**; docs/evidence/adr0031-c-528b689.md.
-B4 exactc141 nativePACKAGE553/0/4ignored/0filtered46summaries,exit0;
-3selectedchildren1PASS EACH/39filtered separate;rawlog+status+hashes retained.
-528b689 changedWasm actualdaemonSIGKILL/restart/no-new-start/nativehash+compute+
-newmarker/originaljournal+receipts+cursor2PASS69.74s;strictnativeClippyPASS;
-sa-0-e688a8c6 exact528b689 scopedAPPROVE,not wholecard.
-Prior124timeouts retained;common50EACH/0skip PASS. C mixedhistoricalroot,
-terminalauthority/generation mapping;D/E unchanged. No merge/deploy clearance.
+Phase **C terminal authority NEXT**; evidence/adr0031-c-mixed.md.
+3f38f10 mixed signed-root/intermediate→patch auth+originalWAL reopen;
+4testsEACH/default165/native198LIB PASS;strictClippy/fmt PASS;
+emptytarget4PASS;sa-0-1c669fba scopedAPPROVE,not wholecard.
+B4c141553/0/4ignored retained;528b689 realchangedWasm/SIGKILL proof retained.
+C queuedrevoke/expiry/cancel+generation mapping;D/E OPEN;no merge/deploy.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -27,8 +25,8 @@ terminalauthority/generation mapping;D/E unchanged. No merge/deploy clearance.
 | Queued root authority/supersession/pagination | 1d46e1b `hub_receipt_preinstall_`3 EACH; installed_push_drains_more_than_one_recovery_batch1 EACH; docs/evidence/adr0031-queued-recovery-1d46.md | Recovery not concurrent verifier revoke;130 backlog rows explicitly test-local |
 | Installed pre-effect recovery | b5e8eca `installed_push_original_id_queued_then_applied`, installed_push_cases::installed_push_stale_authority_fails_closed: part of focused3 EACH default/native,0fail/skip,exit0; current portable evidence. Actual encrypted admission,committed SQL queued,callback panic,NO WAL receipt/cut; retire poisoned owner,fresh recovery applied/failed OWN original,fenceclear,immutable pins/bytes/audit | Handler panic/reopen,NOT wireQUEUED/daemon death;fence field not running-step blocking proof |
 | Installed vs refused artifact | b5e8eca start_and_restart_revalidate_installed_artifact_not_newer_staged_ref: focused3 EACH; invalid Wasm OWN failed/invalid_argument,original signed root/start+native recovery intact,failed delta not root staging,no cut; MANAGE_MIGRATION.md | Not changed-Wasm daemon proof |
-| Real native rollback/restart | 528b689 manage_tail_daemon2PASS/69.74s;changedWasm/signedgen6/SIGKILL/nosecondstart/newcodehash+compute+marker/originaljournal+receipts+cursor;scopedAPPROVE;adr0031-c-528b689.md | Mixedhistoricalroot OPEN;earlier A→B→A gen3 retained |
-| Artifact tamper/loss | 56c8ca7 native restart_revalidation_refuses_tampered_artifact1PASS/SIGKILL/originalWAL/freshchecksum/specificstartuprefusal/nosocket/unchangedrecords+WAL;normalresume1PASS;priorf920start2EACH | Mixedroots OPEN;changedWasm528b689 above |
+| Real native rollback/restart | 528b689 manage_tail_daemon2PASS/69.74s;changedWasm/signedgen6/SIGKILL/nosecondstart/newcodehash+compute+marker/originaljournal+receipts+cursor;scopedAPPROVE;adr0031-c-528b689.md | Mixedroot3f38auth4EACH+WALreopen PASS;not daemon/native execution;adr0031-c-mixed.md |
+| Artifact tamper/loss | 56c8ca7 native restart_revalidation_refuses_tampered_artifact1PASS/SIGKILL/originalWAL/freshchecksum/specificstartuprefusal/nosocket/unchangedrecords+WAL;normalresume1PASS;priorf920start2EACH | Mixedroots3f38auth/refusal/WAL PASS;changedWasm528b689 above |
 | Mock custody | e2cd6142PASS post-state/SQL-mirror fault+revocation/reopen,scoped/bidirectional method-ID collisions | Not autonomous mock/daemon |
 | Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | Absent retired ledger optional,malformed present refused;safe deletion pending |
 | Daemon original queued death | c3303e44 installed_push_crash_reconciles_exactly_once + root hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install:2PASS EACH default/native,0fail/skip,exit0,74.39/69.42s;docs/evidence/adr0031-b1-c330.md+rawlogs. Real wireQUEUED/pre-effectSQLfault/SIGKILL/originalWALnocut/authreconnect/autonomoussameID/onecut/exacttreegen/immutableintent | No changed-Wasm/tamper;handler mirror separate |
@@ -51,6 +49,6 @@ panic qualified handler only. B2 mapped+removed retired fetch/proto consumers.
 Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
 No hosted clearance;3c576CI logs retained b4-56c8ca7/:Python+featurebuild
 reproduced/repaired locally;Mac nativeenroll cancel unresolved.40653/bda41 retained.
-B3tail STOP typedrefusal repaired;B4native/common PASS;C mixedroots/
-terminalization/generation; D Git/grep/locks; E finalgates/wholecardreview/queue.
+B3tail STOP typedrefusal repaired;B4native/common PASS;C terminalqueued/
+generation;3f38mixedroot auth PASS. D Git/grep/locks;E finalCI/review/queue.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
