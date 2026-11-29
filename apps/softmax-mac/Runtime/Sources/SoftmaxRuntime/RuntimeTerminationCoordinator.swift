@@ -11,6 +11,10 @@ import Foundation
     private let finish: () -> Void
     private let bound: Duration
     private var state = State.idle
+    // Internal completion handle: the reply deadline is not a cleanup join.
+    // Tests observe this existing task without issuing another stop or changing
+    // the production timeout / best-effort cleanup behavior.
+    private(set) var cleanupTask: Task<Void, Never>?
 
     /// The bound is cooperative (main-actor/native synchronous work cannot be preempted).
     /// `finish` replies exactly once for a deferred request, including cleanup failure.
@@ -38,7 +42,7 @@ import Foundation
             do { try await Task.sleep(for: bound) } catch { return }
             self?.complete()
         }
-        Task { @MainActor [weak self] in
+        cleanupTask = Task { @MainActor [weak self] in
             await stop.value
             timer.cancel()
             self?.complete()

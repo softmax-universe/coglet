@@ -175,8 +175,17 @@ final class RuntimeTerminationTests: XCTestCase {
         unblock.resume()
         await boot.value
         host.beforeBootHandoff = nil
-        // Observe automatic cleanup, never repair it with a fallback stop.
-        try await Task.sleep(for: .milliseconds(100))
+        // The timeout reply and boot completion do not join the independent
+        // native stop. Join its original observer, including the late complete()
+        // attempt, before checking cleanup and exactly-once reply invariants.
+        // Never repair the outcome by issuing a fallback stop.
+        let cleanup = try XCTUnwrap(coordinator.cleanupTask)
+        let cleaned = expectation(description: "original termination cleanup completed")
+        Task { @MainActor in
+            await cleanup.value
+            cleaned.fulfill()
+        }
+        await fulfillment(of: [cleaned], timeout: 5)
         XCTAssertFalse(host.isTransitioning)
         XCTAssertEqual(try Data(contentsOf: ledger), originalLedger, "termination before handoff never opens or resets the ledger")
         XCTAssertEqual(finished, 1, "late completion must not reply a second time")
