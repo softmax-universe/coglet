@@ -34,6 +34,13 @@ mod tests {
 
     #[test]
     fn retained_record_closure_is_exact_and_has_no_router_or_adapter_roots() {
+        use sha2::{Digest, Sha256};
+        // Independently compared expression-for-expression with the pinned
+        // snapshot. Preserve this pin after the whole snapshot crate is deleted.
+        assert_eq!(
+            hex::encode(Sha256::digest(SCHEMA.as_bytes())),
+            "c27a6efa2ddf388668a764bb817fb077d4802df722ec3d641535a86141a2a493"
+        );
         let rules: serde_json::Value = serde_json::from_str(SCHEMA).unwrap();
         let rules = rules.as_object().unwrap();
         assert_eq!(rules.len(), 43);
