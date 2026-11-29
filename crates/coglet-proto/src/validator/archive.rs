@@ -139,10 +139,17 @@ fn emit(objects: &Objects, job: &Job, write: impl FnMut(&[u8]) -> Result<()>) ->
         .take_while(|l| !l.is_empty())
         .find_map(|l| l.strip_prefix(b"committer "))
         .ok_or_else(|| invalid("archive timestamp"))?;
-    let time = committer
-        .rsplit(|b| *b == b' ')
-        .nth(1)
-        .and_then(|s| std::str::from_utf8(s).ok())
+    // Strict fsck permits ASCII whitespace before a positive timestamp. Read
+    // the date after the identity delimiter, not from normalized space tokens:
+    // retained signed commits need not have commit-tree's canonical spacing.
+    let date = committer
+        .iter()
+        .rposition(|b| *b == b'>')
+        .map(|i| committer[i + 1..].trim_ascii_start())
+        .ok_or_else(|| invalid("archive timestamp"))?;
+    let digits = date.iter().take_while(|b| b.is_ascii_digit()).count();
+    let time = std::str::from_utf8(&date[..digits])
+        .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .ok_or_else(|| invalid("archive timestamp"))?;
     let mut out = Stream {

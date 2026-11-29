@@ -57,6 +57,15 @@ fn fixture(
     empty_subtree: bool,
     payload: usize,
 ) -> (Objects, Job, Vec<u8>) {
+    fixture_identity(date, populated, empty_subtree, payload, None)
+}
+fn fixture_identity(
+    date: &str,
+    populated: bool,
+    empty_subtree: bool,
+    payload: usize,
+    whitespace: Option<&str>,
+) -> (Objects, Job, Vec<u8>) {
     let root = Root::new();
     let p = &root.0;
     git(p, date, &["init", "--quiet", "--initial-branch=main"], b"");
@@ -125,6 +134,40 @@ fn fixture(
         ))
         .unwrap();
         git(p, date, &["update-ref", "refs/heads/main", tip.trim()], b"");
+    }
+    if let Some(whitespace) = whitespace {
+        let original =
+            String::from_utf8(git(p, date, &["cat-file", "commit", "HEAD"], b"")).unwrap();
+        let old = "committer Test <test@example.invalid> ";
+        assert!(original.contains(old));
+        let raw = original.replacen(
+            old,
+            &format!("committer Test <test@example.invalid> {whitespace}"),
+            1,
+        );
+        let tip = String::from_utf8(git(
+            p,
+            date,
+            &["hash-object", "-t", "commit", "-w", "--stdin"],
+            raw.as_bytes(),
+        ))
+        .unwrap();
+        git(p, date, &["update-ref", "refs/heads/main", tip.trim()], b"");
+        // Qualify raw, non-normalized identities with production's exact
+        // strict-fsck invocation before using the tar oracle.
+        git(
+            p,
+            date,
+            &[
+                "fsck",
+                "--full",
+                "--strict",
+                "--no-reflogs",
+                "--no-dangling",
+                tip.trim(),
+            ],
+            b"",
+        );
     }
     let tip = String::from_utf8(git(p, date, &["rev-parse", "HEAD"], b""))
         .unwrap()
@@ -205,6 +248,14 @@ fn historical_tar_exact_limit_and_signed_digest_are_enforced() {
             .to_string()
             .ends_with("archive digest")
     );
+}
+#[test]
+fn historical_tar_matches_strict_valid_raw_committer_whitespace() {
+    for whitespace in ["\t", "  ", "\t \t"] {
+        let (objects, job, expected) =
+            fixture_identity("@1 +0000", true, false, 3, Some(whitespace));
+        compare(&objects, &job, &expected);
+    }
 }
 #[test]
 fn historical_tar_charges_before_disclosing_any_overlimit_chunk() {
