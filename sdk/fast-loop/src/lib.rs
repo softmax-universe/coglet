@@ -96,6 +96,12 @@ pub trait Controller {
     fn wants_plan(&self, obs: &Self::Obs, plan: Option<&Self::Plan>) -> bool;
     /// Slow-path prompt input for `llm.complete`. Must be bounded and O(1)-ish.
     fn plan_request(&self, obs: &Self::Obs) -> Map<String, Value>;
+    /// Correlation ID for the `llm.complete` request staged for `obs`. `None` (default)
+    /// uses a fresh deterministic ID; a product that must tie the slow path back to the
+    /// observation's own correlation returns that ID (`event_correlation`).
+    fn plan_correlation_id(&self, _obs: &Self::Obs, _event_correlation: &str) -> Option<String> {
+        None
+    }
     /// Validate and decode a successful reply's `output`. `None` rejects it.
     fn parse_plan(&self, output: &Value) -> Option<Self::Plan>;
     /// The plan is spent (goal reached, last step consumed); the loop drops it.
@@ -198,14 +204,36 @@ impl<P: Serialize> State<P> {
     }
 }
 
+/// One observation delivered through the authenticated inbox instead of the event
+/// router: the decoded payload and the message's own correlation ID.
+struct InboxObservation {
+    payload: Value,
+    correlation_id: String,
+}
+
 pub struct FastLoop<C: Controller> {
     pub controller: C,
     pub config: Config,
+    /// When set, inbox messages whose event kind is the controller's observation kind and
+    /// whose authenticated sender equals this ID are ticked like routed observations.
+    /// Any other sender's message of that kind is counted `ignored` and never ticks.
+    /// `None` (the default) keeps the routed-events-only behavior.
+    pub observation_sender: Option<String>,
 }
 
 impl<C: Controller> FastLoop<C> {
     pub fn new(controller: C, config: Config) -> Self {
-        Self { controller, config }
+        Self {
+            controller,
+            config,
+            observation_sender: None,
+        }
+    }
+
+    /// Also accept observations from the inbox, from this authenticated sender only.
+    pub fn with_inbox_observations(mut self, sender: impl Into<String>) -> Self {
+        self.observation_sender = Some(sender.into());
+        self
     }
 
     pub fn load<H: Host>(&self, ctx: &mut Context<'_, H>) -> Result<State<C::Plan>, HostError> {
@@ -233,10 +261,14 @@ impl<C: Controller> FastLoop<C> {
             .filter_map(|e| e.payload.get("index"))
             .filter_map(|v| u64::try_from(v.as_integer()?).ok())
             .max();
+        let mut observed = Vec::new();
         if let Some(upto) = upto
             && upto >= state.inbox_cursor
-            && self.consume_inbox(ctx, &mut state, upto).is_err()
+            && self
+                .consume_inbox(ctx, &mut state, upto, &mut observed)
+                .is_err()
         {
+            observed.clear();
             // The slow path must never stop the fast path. An unreadable, oversized
             // or damaged inbox is counted, its lines up to the wake are skipped, and
             // any pending request simply times out. The runtime keeps the file.
@@ -247,7 +279,11 @@ impl<C: Controller> FastLoop<C> {
             .iter()
             .filter(|e| e.kind == self.controller.observation_kind())
         {
-            self.tick(ctx, &mut state, event)?;
+            let payload = cbor_map_to_json(&event.payload).ok();
+            self.tick(ctx, &mut state, payload, &event.correlation_id)?;
+        }
+        for item in observed {
+            self.tick(ctx, &mut state, Some(item.payload), &item.correlation_id)?;
         }
         let after = state.to_bytes()?;
         if before.as_deref() != Some(after.as_slice()) {
@@ -261,6 +297,7 @@ impl<C: Controller> FastLoop<C> {
         ctx: &mut Context<'_, H>,
         state: &mut State<C::Plan>,
         upto: u64,
+        observed: &mut Vec<InboxObservation>,
     ) -> Result<(), HostError> {
         let bytes = ctx
             .read_file("/data/inbox.jsonl")?
@@ -295,15 +332,37 @@ impl<C: Controller> FastLoop<C> {
         }
         // Validated whole range first: a bad line leaves no partial application.
         for row in &staged {
-            self.apply_row(state, row);
+            self.apply_row(state, row, observed);
         }
         state.inbox_cursor = upto.saturating_add(1);
         Ok(())
     }
 
-    fn apply_row(&self, state: &mut State<C::Plan>, row: &Value) {
+    fn apply_row(
+        &self,
+        state: &mut State<C::Plan>,
+        row: &Value,
+        observed: &mut Vec<InboxObservation>,
+    ) {
         let event = &row["event"];
         let payload = &event["payload"];
+        if event["kind"].as_str() == Some(self.controller.observation_kind()) {
+            // Authenticated sender binding: the runtime set `sender == event.source`
+            // (validated above); a stranger's observation never reaches the controller.
+            if let (Some(want), Some(correlation)) = (
+                self.observation_sender.as_deref(),
+                event["correlation_id"].as_str(),
+            ) && row["sender"].as_str() == Some(want)
+            {
+                observed.push(InboxObservation {
+                    payload: payload.clone(),
+                    correlation_id: correlation.to_owned(),
+                });
+            } else {
+                state.stats.ignored += 1;
+            }
+            return;
+        }
         let awaited = state.pending.as_ref().map(|p| p.request_id.as_str());
         let is_reply = event["kind"] == "llm.reply"
             && row["sender"] == self.config.llm_sender.as_str()
@@ -343,11 +402,10 @@ impl<C: Controller> FastLoop<C> {
         &self,
         ctx: &mut Context<'_, H>,
         state: &mut State<C::Plan>,
-        event: &Event,
+        payload: Option<Value>,
+        correlation_id: &str,
     ) -> Result<(), HostError> {
-        let Some(obs) = cbor_map_to_json(&event.payload)
-            .ok()
-            .and_then(|payload| self.controller.parse_observation(&payload))
+        let Some(obs) = payload.and_then(|payload| self.controller.parse_observation(&payload))
         else {
             state.stats.bad_observations += 1;
             return Ok(());
@@ -401,7 +459,7 @@ impl<C: Controller> FastLoop<C> {
                 capability: command.capability,
                 args,
                 deadline,
-                correlation_id: event.correlation_id.clone(),
+                correlation_id: correlation_id.to_owned(),
             })?;
             state.stats.actions += 1;
         }
@@ -419,7 +477,11 @@ impl<C: Controller> FastLoop<C> {
             && self.controller.wants_plan(&obs, state.plan.as_ref())
         {
             let request_id = ctx.next_id()?;
-            let correlation_id = ctx.next_id()?;
+            let generated = ctx.next_id()?;
+            let correlation_id = self
+                .controller
+                .plan_correlation_id(&obs, correlation_id)
+                .unwrap_or(generated);
             let input = self.controller.plan_request(&obs);
             let request = LlmRequest {
                 id: request_id.clone(),
