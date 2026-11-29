@@ -2717,6 +2717,9 @@ async fn original_push_daemon_crash(installed_target: bool) {
         }
         let installed = env.install(&bundle.initial, &delegation).await;
         applied(&installed);
+        let status = env.simple("hub.status").await;
+        assert_eq!(status["result"]["live_tree"], bundle.tip);
+        assert_eq!(status["result"]["generation"], 1);
         let id = operation_id(&installed);
         assert_eq!(
             result_of(&receipt_of(&mut env, &id).await),
@@ -2885,22 +2888,8 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     )
                     .unwrap(),
             }
-            let samples = env.reads.load(Ordering::SeqCst);
-            env.reopen_handler(true).await;
-            // An uninstalled startup has no other clock consumer. Observe the
-            // queued recovery authorization sample BEFORE sending any RPC,
-            // then take the SQL writer to wait for that transaction to exit.
-            // Mere constructor return/unchanged rows would race the task.
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while env.reads.load(Ordering::SeqCst) == samples {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
-            .expect("queued recovery actually rechecks authority");
+            custody::reopen_after_patch_attempt(&mut env).await;
             let db = custody::db(&env);
-            db.busy_timeout(Duration::from_secs(5)).unwrap();
-            db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
             for table in [
                 "proto_patch_staging",
                 "proto_patch_audit",
@@ -2940,7 +2929,8 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     .unwrap()
                     .delegation_generation = DELEGATION_GEN + 1;
             }
-            env.restart_handler().await;
+            env.retire_handler().await;
+            custody::reopen_after_patch_attempt(&mut env).await;
             // New pins may authorize NEW work, never rewrite the admitted
             // original's frozen generation to make it apply retroactively.
             assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");

@@ -100,6 +100,25 @@ pub(super) fn audit(env: &Env, request: &Value, patch: &PatchFixture, terminal: 
     found
 }
 
+/// Call only after retiring the prior handler. A per-handler counter prevents
+/// an old recovery task's final clock sample from satisfying the new attempt.
+pub(super) async fn reopen_after_patch_attempt(env: &mut Env) {
+    env.reads = Arc::new(AtomicU64::new(0));
+    env.reopen_handler(true).await;
+    // An uninstalled startup has no other clock consumer. Observe recovery's
+    // authority sample before any RPC, then wait for its SQL writer to exit.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while env.reads.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("queued recovery actually rechecks authority");
+    let db = db(env);
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
+}
+
 pub(super) fn assert_no_private_state(env: &Env) {
     assert!(
         env.handler
