@@ -1,8 +1,8 @@
 //! Receiver tests share only the real encrypted-iroh lifecycle fixture. They
 //! invoke production DeviceHandler and independently reopen its WAL after retire.
 use super::*;
-#[path = "receiver_fetch_tests.rs"]
-mod fetch_tests;
+#[path = "receiver_action_tests.rs"]
+mod action_tests;
 
 async fn receiver_env(seed: u8) -> Env {
     receiver_env_guest(seed, WASM_WAT, 10000).await

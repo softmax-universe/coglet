@@ -188,73 +188,12 @@ cargo test --locked -p coglet-proto --features test-controls --test test_control
 cargo test --locked -p coglet-proto --doc
 ```
 
-## Validated fetch integration (bounded acceptance slice)
+## Archived Git ref/fetch acceptance (ADR-0031)
 
-`AcceptedRefStore::precheck` checks trusted routing pins, current scoped grants,
-delegation and the durable ref watermark in one SQLite snapshot before credit.
-It is blocking and conveys no lease: use bounded off-reactor execution, a fresh
-trusted clock fenced by the Session deadline, and repeat through `accept` after
-full Git validation. It shares the exact pin/comparison logic with commit.
-
-The real-iroh test
-`accepted_refs::git_acceptance_session::real_iroh_validated_git_fetch_reopen_statement_revalidation_and_limits`
-connects actual Session fetch to a Git-created logs bundle, envelope validation,
-bounded fsck/archive validation and durable same-Authority acceptance. It checks
-retained bundle bytes, identical-statement full revalidation, separate-connection
-reopen visibility, changed-tip skipped-generation observation, corrupted-pack and
-expanded-limit rejection/cleanup, stale/equal-different pre-credit rejection,
-a newer independent connection committing between validation and local commit,
-and revocation after validated custody but before commit. The latter proves that
-terminal transport FIN does not replace the commit-time authority check.
-
-`FetchHandler::accept` receives a private-field `ReceivedTransfer` carrying the
-Session-validated raw size/SHA-256, separately from signed archive metadata.
-The consumer needs no preknown bundle hash. The sender snapshot remains a
-trusted test input, not a production per-disclosure authorization service.
-
-`accepted_refs::git_acceptance_session::git_push_acceptance::real_iroh_validated_code_push_provenance_replay_and_post_fin_slots`
-sends Git-created code bundles through Session push, fsynced quarantine,
-fsck/archive/Wasm/provenance validation and same-Authority authoritative CAS.
-Invalid Wasm and missing provenance leave no audit or quarantine. Two paused
-validations after end+FIN retain both caller slots; a raw third peer stream
-bypasses caller admission and independently proves responder saturation. One
-concurrent CAS wins, exact bundle bytes are retained, and a new-operation signed
-replay is rejected without polling an instrumented source. Success is queued
-admission, not live activation or qualified build reproduction.
-
-`PushOperation::new(authenticated_peer, &actual_request)` binds identity,
-operation ID and target to a deterministic-CBOR SHA-256 of method, params and
-actor/ticket context; timeout is excluded. `precheck_push` permits a known exact
-intent without replaying its old-tip CAS, but repeats current authorization.
-`accept_push` additionally binds the validated raw bundle's size/hash and commits
-its queued receipt in the **same** transaction as ref and retained audit bytes.
-Receipt insertion failure or final-check expiry rolls all three back. A duplicate
-still completes transfer/FIN, fsck/archive validation and current authority checks;
-changed intent conflicts before credit and a new-ID signed replay still fails CAS.
-`push_receipt` recovers this exact admission receipt under current authority.
-These synchronous calls require bounded off-reactor execution and a fresh clock.
-The receipt table currently owns immutable **queued admission only**, not the
-router/runtime's later applied/failed/cancelled lifecycle or a `hub.receipt` server.
-
-`accepted_refs::git_acceptance_session::git_push_acceptance::real_iroh_code_push_process_restart_replays_original_receipt`
-launches two separate child processes. The first performs actual validated code
-push and exits without destructors; the second opens the same Authority database,
-recovers the original receipt and replays the same operation through fresh real
-Session/iroh endpoints with full validation, returning the exact original reply
-without another audit. This proves after-commit process restart, not power-loss
-simulation or a pre-commit Session crash. The store-level before/after-COMMIT
-process tests remain separate. `git_operation_store` also checks atomic receipt
-failure, final expiry rollback, exact context binding and revoked retry denial.
-
-`accepted_refs::git_acceptance_session::git_push_acceptance::real_iroh_validated_published_code_fetch_checks_wasm_and_provenance`
-fetches an actual coglet-key-signed published code bundle through Session and
-validates Wasm/provenance before durable observation. Validly signed invalid
-Wasm or missing provenance leaves no audit; identical valid observations fully
-revalidate without a second audit. Source snapshots remain trusted fixture data.
-
-Remaining adversarial streaming cases still need end-to-end qualification;
-kernel policy, activation and per-disclosure authorization remain their owners'
-responsibility.
+The Git ref-acceptance and `hub.git.fetch` integration tests were removed with the
+Git wire; row-by-row dispositions are in `docs/evidence/adr0031-b2/mapping.md`.
+Current patch authority, replay, race and recovery coverage is `manage_patch`,
+`manage_store_recovery` and `authority::patches_tests`.
 
 ## Tests executed for this milestone
 

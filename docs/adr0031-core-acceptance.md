@@ -3,8 +3,8 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B1 CLOSED; B2 NEXT**. Source `c3303e44` (base `2b045a44`).
-Map 2runtime fetch+proto accepted_refs19/git_session2 before removal, then B3
+Phase **B2 CLOSED; B3 NEXT** (attach). B1 source `c3303e44`; B2 mapping `docs/evidence/adr0031-b2/mapping.md` (device_lifecycle 43PASS/0FAIL; proto accepted_refs+git_session archived).
+B2 done: 2runtime fetch+accepted_refs19/git_session2 mapped+removed. Next B3
 attach (ADR247 MERGED64804bba,main ancestry verified), B4 full inventories.
 Evidence: `docs/evidence/adr0031-b1-c330.md` + raw logs alongside.
 Historical rows below are retained results, NOT fresh executions.
