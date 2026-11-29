@@ -77,6 +77,13 @@ fn fixture() -> (Vec<u8>, VerifiedRef) {
 }
 // Write exact raw objects: git add/mktree intentionally refuse some fsck fixtures.
 fn metadata_alias_fixture(name: &str, payload: &[u8]) -> (Vec<u8>, VerifiedRef, bool) {
+    historical_name_fixture(name, payload, false)
+}
+fn historical_name_fixture(
+    name: &str,
+    payload: &[u8],
+    ancestor_only: bool,
+) -> (Vec<u8>, VerifiedRef, bool) {
     use flate2::{Compression, write::ZlibEncoder};
     use sha1::Sha1;
     use std::io::Write;
@@ -95,12 +102,21 @@ fn metadata_alias_fixture(name: &str, payload: &[u8]) -> (Vec<u8>, VerifiedRef, 
     };
     let blob = write_object("blob", payload);
     let mut tree = format!("100644 {name}\0").into_bytes();
-    tree.extend(hex::decode(blob).unwrap());
+    tree.extend(hex::decode(&blob).unwrap());
     let logs = write_object("tree", &tree);
     let mut tree = b"40000 logs\0".to_vec();
     tree.extend(hex::decode(logs).unwrap());
     let root = write_object("tree", &tree);
-    let tip = write_object("commit", format!("tree {root}\nauthor Test <test@example.invalid> 1 +0000\ncommitter Test <test@example.invalid> 1 +0000\n\nfixture\n").as_bytes());
+    let mut tip = write_object("commit", format!("tree {root}\nauthor Test <test@example.invalid> 1 +0000\ncommitter Test <test@example.invalid> 1 +0000\n\nfixture\n").as_bytes());
+    if ancestor_only {
+        let mut clean = b"100644 x\0".to_vec();
+        clean.extend(hex::decode(&blob).unwrap());
+        let logs = write_object("tree", &clean);
+        let mut clean = b"40000 logs\0".to_vec();
+        clean.extend(hex::decode(logs).unwrap());
+        let root = write_object("tree", &clean);
+        tip = write_object("commit", format!("tree {root}\nparent {tip}\nauthor Test <test@example.invalid> 2 +0000\ncommitter Test <test@example.invalid> 2 +0000\n\nclean tip\n").as_bytes());
+    }
     source.git(&["update-ref", "refs/heads/logs", &tip]);
     let fsck = Command::new("/usr/bin/git")
         .current_dir(&source.0)
@@ -125,6 +141,17 @@ fn metadata_alias_fixture(name: &str, payload: &[u8]) -> (Vec<u8>, VerifiedRef, 
         signed(&tip, &archive),
         fsck.status.success(),
     )
+}
+
+#[tokio::test]
+async fn d5c2b_historical_name_limit_checks_ancestor_not_only_tip() {
+    for length in [4096, 4097] {
+        let (bytes, metadata, git_ok) =
+            historical_name_fixture(&"a".repeat(length), b"payload", true);
+        assert_eq!(git_ok, length == 4096, "real Git strict limit");
+        let actual = validate_bytes(&bytes, &metadata, Limits::default()).await;
+        assert_eq!(actual.is_ok(), git_ok, "ancestor name {length}: {actual:?}");
+    }
 }
 
 #[tokio::test]

@@ -41,13 +41,18 @@ pub(super) fn check(objects: &Objects) -> Result<bool> {
                 let mut names = BTreeSet::new();
                 let mut previous: Option<(&str, bool)> = None;
                 for entry in entries {
+                    // Strict fsck bounds each component in ALL stored trees,
+                    // not merely the expanded tip path checked by policy.
+                    if entry.name.len() > 4096 {
+                        return Err(invalid("strict fsck"));
+                    }
                     if !names.insert(entry.name) {
                         return Err(invalid("duplicate tree entry"));
                     }
-                    if let Some((name, directory)) = previous {
-                        if order(name, directory, entry.name, entry.tree) != Ordering::Less {
-                            return Err(invalid("tree not sorted"));
-                        }
+                    if let Some((name, directory)) = previous
+                        && order(name, directory, entry.name, entry.tree) != Ordering::Less
+                    {
+                        return Err(invalid("tree not sorted"));
                     }
                     previous = Some((entry.name, entry.tree));
                     needs_legacy_metadata_fsck |= entry.name.contains('~')
