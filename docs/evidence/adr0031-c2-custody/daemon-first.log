@@ -1,0 +1,29 @@
+    Finished `test` profile [unoptimized] target(s) in 0.17s
+     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/550d756110128013/out/device_lifecycle-550d756110128013)
+
+running 1 test
+test installed_push_crash_reconciles_exactly_once ... FAILED
+
+failures:
+
+---- installed_push_crash_reconciles_exactly_once stdout ----
+
+thread 'installed_push_crash_reconciles_exactly_once' (24725) panicked at crates/coglet-runtime/tests/device_lifecycle.rs:1788:13:
+cogletd exited exit status: 1: cogletd router service: authority storage unavailable
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failed manage-patch daemon fixture retained: /home/ubuntu/.hermes/cache/scratch/.tmpbXP0Q5
+child.log:
+cogletd manage patch reconciliation: unavailable
+
+restart.log:
+cogletd router service: authority storage unavailable
+
+
+
+failures:
+    installed_push_crash_reconciles_exactly_once
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 47 filtered out; finished in 31.23s
+
+error: test failed, to rerun pass `-p coglet-runtime --test device_lifecycle`

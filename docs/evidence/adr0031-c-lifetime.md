@@ -1,5 +1,10 @@
 # ADR0031 C2: supported generation lifetime qualification
 
+Historical execution record below retained unchanged. Its OPEN interpretation
+was subsequently answered by the owning chat; see
+[C2 custody follow-through](adr0031-c2-custody.md) for the ruling, complete
+supported-path census, fail-closed custody repair and fresh exact-source gates.
+
 Observed 2026-11-29T13:05:36+00:00 on hermes-worker-a3.
 Source `4f89f41c1645924575ea26fdad923e63af6c9d88`, parent `8d2caab`.
 Test-only increment; no production behavior or contract changes. PR235 remains
