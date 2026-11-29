@@ -186,14 +186,12 @@ async fn exercise_manage_control(aliases: bool) {
         adapter: None,
         profile: None,
     };
-    let handler = DeviceHandler::new(
-        config.clone(),
-        authority.clone(),
-        root.path().join("no-git-validator"),
-        Arc::new(|| Some(10)),
-    )
-    .unwrap();
-    let wal = handler.wal(&coglet);
+    // Provision before starting recovery drivers: creating a second WAL owner
+    // after handler startup races its legitimate startup inspection.
+    let wal = config
+        .wal_root
+        .join(digest(coglet.as_bytes()))
+        .join("state.wal");
     create_private_dir(wal.parent().unwrap()).unwrap();
     let initial_hash = {
         let mut service = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
@@ -211,7 +209,15 @@ async fn exercise_manage_control(aliases: bool) {
             Snapshot::new(serde_json::from_value(setup["initial_files"].clone()).unwrap()).unwrap();
         files.tree_hash().unwrap()
     };
-    let handler = Arc::new(handler);
+    let handler = Arc::new(
+        DeviceHandler::new(
+            config.clone(),
+            authority.clone(),
+            root.path().join("no-git-validator"),
+            Arc::new(|| Some(10)),
+        )
+        .unwrap(),
+    );
     let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
     let serving_device = tokio::spawn(device_session.clone().serve(handler.clone()));
     let enroll = json!({"method":"hub.enroll","target":null,"correlation_id":"01".repeat(16),"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000});
@@ -474,14 +480,12 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
         adapter: None,
         profile: None,
     };
-    let handler = DeviceHandler::new(
-        config.clone(),
-        authority.clone(),
-        root.path().join("no-git-validator"),
-        Arc::new(|| Some(10)),
-    )
-    .unwrap();
-    let wal = handler.wal(&coglet);
+    // Provision before starting recovery drivers: creating a second WAL owner
+    // after handler startup races its legitimate startup inspection.
+    let wal = config
+        .wal_root
+        .join(digest(coglet.as_bytes()))
+        .join("state.wal");
     create_private_dir(wal.parent().unwrap()).unwrap();
     let _initial_hash = {
         let mut service = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
@@ -499,7 +503,15 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
             Snapshot::new(serde_json::from_value(setup["initial_files"].clone()).unwrap()).unwrap();
         files.tree_hash().unwrap()
     };
-    let handler = Arc::new(handler);
+    let handler = Arc::new(
+        DeviceHandler::new(
+            config.clone(),
+            authority.clone(),
+            root.path().join("no-git-validator"),
+            Arc::new(|| Some(10)),
+        )
+        .unwrap(),
+    );
     let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
     let serving_device = tokio::spawn(device_session.clone().serve(handler.clone()));
     let enroll = json!({"method":"hub.enroll","target":null,"correlation_id":"01".repeat(16),"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000});

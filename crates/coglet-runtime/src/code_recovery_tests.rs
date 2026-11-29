@@ -36,6 +36,49 @@ fn git(path: &Path, args: &[&str]) -> Vec<u8> {
     out.stdout
 }
 
+/// Lib-only Cargo tests do not build package binaries. Build this exact source
+/// once, offline and locked, and consume Cargo's artifact receipt rather than a
+/// stale adjacent executable. Cargo releases its build lock before running tests;
+/// this prerequisite completes before any artifact validation begins.
+fn validator_path() -> PathBuf {
+    static VALIDATOR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    VALIDATOR
+        .get_or_init(|| {
+            let output = Command::new(env!("CARGO"))
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .args([
+                    "build",
+                    "--offline",
+                    "--locked",
+                    "-j2",
+                    "-p",
+                    "coglet-runtime",
+                    "--bin",
+                    "coglet-runtime-git-validator",
+                    "--message-format=json",
+                ])
+                .output()
+                .expect("build real isolated validator");
+            assert!(
+                output.status.success(),
+                "validator build failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .find(|message| {
+                    message["reason"] == "compiler-artifact"
+                        && message["target"]["name"] == "coglet-runtime-git-validator"
+                        && message["executable"].is_string()
+                })
+                .map(|message| PathBuf::from(message["executable"].as_str().unwrap()))
+                .expect("Cargo must identify the exact validator executable")
+        })
+        .clone()
+}
+
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -63,14 +106,7 @@ impl Fixture {
             adapter: None,
             profile: None,
         };
-        let exe = std::env::current_exe().unwrap();
-        // Cargo's isolated test runner may execute under debug/build/.../out
-        // rather than debug/deps; locate the actual package binary in either.
-        let validator = exe
-            .ancestors()
-            .map(|dir| dir.join("coglet-runtime-git-validator"))
-            .find(|path| path.is_file())
-            .expect("build actual runtime validator first");
+        let validator = validator_path();
         let handler = DeviceHandler::new(
             config,
             Authority::open(dir.path().join("authority.db")).unwrap(),
@@ -339,6 +375,66 @@ async fn overwritten_historical_root_and_intermediate_must_still_authenticate() 
         )
         .unwrap();
     }
+    f.handler.recover_setup(&f.target).await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changed_history_during_real_artifact_validation_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    f.seed(true).await;
+    let marker = f.dir.path().join("validating");
+    let release = f.dir.path().join("release");
+    let wrapper = f.dir.path().join("validator-barrier");
+    let validator = validator_path();
+    // Test-local rendezvous before the REAL bounded validator. No verdict or
+    // artifact bytes are synthesized; exec preserves its original arguments.
+    std::fs::write(&wrapper, format!(
+        "#!/bin/sh\n: > {marker:?}\nn=0\nwhile [ ! -f {release:?} ]; do\n n=$((n+1))\n [ $n -lt 1000 ] || exit 22\n /bin/sleep 0.01\ndone\nexec {validator:?} \"$@\"\n"
+    )).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let handler = DeviceHandler::new(
+        f.handler.config().clone(),
+        Authority::open(f.dir.path().join("authority.db")).unwrap(),
+        wrapper,
+        Arc::new(|| Some(10)),
+    )
+    .unwrap();
+    let service = f.handler.share_service(&f.target).unwrap();
+    handler
+        .inner
+        .services
+        .lock()
+        .unwrap()
+        .insert(f.target.clone(), service.clone());
+    let recovering = {
+        let handler = handler.clone();
+        let target = f.target.clone();
+        tokio::spawn(async move { handler.recover_setup(&target).await })
+    };
+    let waiting = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !marker.is_file() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    if waiting.is_err() {
+        std::fs::write(&release, b"release").unwrap();
+        panic!("real artifact validation rendezvous not observed");
+    }
+    {
+        let mut locked = service.lock().unwrap();
+        let revision = f.patch_revision(&locked, 9);
+        locked
+            .complete_code_revision(&revision, &|| Ok(10))
+            .unwrap();
+    }
+    std::fs::write(&release, b"release").unwrap();
+    assert_eq!(
+        recovering.await.unwrap().unwrap_err(),
+        "installed code changed during recovery validation"
+    );
+    assert_eq!(service.lock().unwrap().managed_status()["generation"], 9);
     f.handler.recover_setup(&f.target).await.unwrap().unwrap();
 }
 
