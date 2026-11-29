@@ -60,10 +60,38 @@ async fn production_manage_alias_original_delegation_canonical_receipt_and_wal_r
     exercise_manage_control(true).await;
 }
 
+// Distinct independent fixtures need distinct authenticated endpoint identities:
+// Session's admission registry is keyed by (local, peer), not UDP address/SQL.
+// Keep these deterministic identities unchanged within each reopen/reconnect.
+fn fixture_keys(scenario: &str) -> (SecretKey, SecretKey) {
+    use sha2::{Digest, Sha256};
+    let key = |role: &str| {
+        SecretKey::from_bytes(
+            &Sha256::digest(format!("manage-control-fixture:{scenario}:{role}")).into(),
+        )
+    };
+    (key("hub"), key("device"))
+}
+
+#[test]
+fn manage_fixtures_have_disjoint_endpoint_identity_pairs() {
+    let pairs: std::collections::BTreeSet<_> = ["canonical", "aliases", "installed-patch"]
+        .map(|scenario| {
+            let (hub, device) = fixture_keys(scenario);
+            (hub.public(), device.public())
+        })
+        .into_iter()
+        .collect();
+    assert_eq!(
+        pairs.len(),
+        3,
+        "independent fixtures must not share process-wide peer admission"
+    );
+}
+
 async fn exercise_manage_control(aliases: bool) {
     let root = tempfile::tempdir().unwrap();
-    let hub_key = SecretKey::from_bytes(&[61; 32]);
-    let device_key = SecretKey::from_bytes(&[62; 32]);
+    let (hub_key, device_key) = fixture_keys(if aliases { "aliases" } else { "canonical" });
     let coglet_key = SecretKey::from_bytes(&[63; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let actor = format!("hub:{}", hub_key.public());
@@ -360,8 +388,7 @@ fn patch_request(target: &str, actor: &str, id: u64, bytes: &[u8]) -> Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror() {
     let root = tempfile::tempdir().unwrap();
-    let hub_key = SecretKey::from_bytes(&[61; 32]);
-    let device_key = SecretKey::from_bytes(&[62; 32]);
+    let (hub_key, device_key) = fixture_keys("installed-patch");
     let coglet_key = SecretKey::from_bytes(&[63; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let actor = format!("hub:{}", hub_key.public());

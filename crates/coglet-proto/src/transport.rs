@@ -341,6 +341,10 @@ fn failure(request: &Value, code: &str) -> Value {
         "error":{"code":code,"message":code,"retryable":false}})
 }
 
+#[cfg(test)]
+#[path = "transport/scheduler_fixture_tests.rs"]
+mod scheduler_fixture_tests;
+
 impl Session {
     pub fn new(
         connection: Connection,
