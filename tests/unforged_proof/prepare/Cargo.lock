@@ -470,7 +470,6 @@ dependencies = [
  "ciborium",
  "coglet-fs",
  "coglet-types",
- "coglet-types-hub0",
  "ed25519-dalek 2.2.0",
  "flate2",
  "hex",
