@@ -3,12 +3,13 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **C2 same-pair custody qualified; UNKNOWN diagnosis NEXT**.
-49d8ddd schema/lost-floor failclosed; docs/evidence/adr0031-c2-custody.md.
-Fullproto188/0/1ignored;libs173/206;wireLifetime+installedDaemon1 EACHmode;
-strictClippyboth/fmt/diffPASS;sa-0-c24d1acf exactsource scopedAPPROVE.
-67df GitcensusEMPTY/6closures20locks retained;UNKNOWN/E OPEN.
-Original bytes/grants intact;old failed evidence retained;not final CI/review.
+Phase **real main-conflict integration NEXT; UNKNOWN/E OPEN**.
+C2 qualified49d8:docs/evidence/adr0031-c2-custody.md;11gates/scopedAPPROVE.
+d513 fixtureisolation/mechanism:adr0031-unknown-linux.md;proto189/0/1ignored,
+libs174/207;parallelcontrols4EACH;strictClippyboth/fmt/diff;scopedAPPROVE.
+HistoricalLinuxcause NOT proven;Apple preconnect/Swiftcancel distinct UNKNOWN.
+Actual4mainconflicts need custody-preserving integration then freshfinalE.
+67df Gitcensus/locks retained;originalbytes/grants intact;no final CI/review.
 
 ## Original requirement → named evidence → remaining gap
 
