@@ -333,6 +333,102 @@ fn cancellation_reopen_retains_both_ids_and_fences_new_patch_and_lifecycle_ids()
     drop(authority);
     std::fs::remove_dir_all(root).unwrap();
 }
+thread_local! {
+    static BUSY_MARKER: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> = const { std::cell::RefCell::new(None) };
+}
+fn observed_sql_contention(attempt: i32) -> bool {
+    BUSY_MARKER.with(|marker| {
+        if let Some(sender) = marker.borrow_mut().take() {
+            let _ = sender.send(());
+        }
+    });
+    std::thread::yield_now();
+    attempt < 1_000_000
+}
+
+#[test]
+fn cancellation_capacity_refuses_before_effect_but_keeps_original_retries() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    let (first, patch) = f.operation(81, 3);
+    f.store
+        .admit(&first, &patch, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    let cancel = cancel_request(&first, 82);
+    let terminal = f
+        .store
+        .cancel_preinstall(
+            f.pins().hub,
+            &cancel,
+            &f.pins(),
+            || Some(10),
+            || Ok(true),
+            || Ok(()),
+            || Ok(()),
+        )
+        .unwrap()
+        .unwrap();
+    // Explicit synthetic ledger-pressure rows, not signed-operation provenance
+    // proof. The original and boundary admissions below use the real API.
+    f.authority.0.lock().unwrap().db.execute_batch("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<4094) INSERT INTO proto_patch_cancellations SELECT peer,printf('%032x',n.x+1000),target,digest,request,receipt,device,grant_generation,delegation_generation,completed_at FROM proto_patch_cancellations,n WHERE operation_id='52525252525252525252525252525252';").unwrap();
+    assert_eq!(count(&f, "proto_patch_cancellations"), 4095);
+    let (second, patch2) = f.operation(83, 3);
+    f.store
+        .admit(&second, &patch2, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    f.store
+        .cancel_preinstall(
+            f.pins().hub,
+            &cancel_request(&second, 84),
+            &f.pins(),
+            || Some(10),
+            || Ok(true),
+            || Ok(()),
+            || Ok(()),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(count(&f, "proto_patch_cancellations"), 4096);
+    assert_eq!(
+        f.store
+            .cancel_preinstall(
+                f.pins().hub,
+                &cancel,
+                &f.pins(),
+                || Some(10),
+                || panic!("full retry absence"),
+                || panic!("full retry fence"),
+                || Ok(())
+            )
+            .unwrap()
+            .unwrap(),
+        terminal
+    );
+    let (third, patch3) = f.operation(85, 3);
+    f.store
+        .admit(&third, &patch3, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    assert!(matches!(
+        f.store.cancel_preinstall(
+            f.pins().hub,
+            &cancel_request(&third, 86),
+            &f.pins(),
+            || Some(10),
+            || Ok(true),
+            || Ok(()),
+            || Ok(())
+        ),
+        Err(StoreError::Authority(AuthorityError::ResourceExhausted))
+    ));
+    assert_eq!(
+        f.store.receipt(&third, || Some(10)).unwrap().unwrap()["state"],
+        "queued"
+    );
+    assert_eq!(count(&f, "proto_patch_cancellations"), 4096);
+    assert_eq!(count(&f, "proto_patch_audit"), 2);
+    assert_eq!(count(&f, "proto_patch_staging"), 0);
+    assert_eq!(count(&f, "proto_patch_watermarks"), 0);
+}
+
 #[test]
 fn cancellation_and_completion_serialize_under_independent_sql_writers() {
     for cancel_first in [false, true] {
@@ -343,7 +439,8 @@ fn cancellation_and_completion_serialize_under_independent_sql_writers() {
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("authority.db");
         let f = Fixture::new(&path);
-        let other = PatchStore::new(Authority::open(&path).unwrap()).unwrap();
+        let other_authority = Authority::open(&path).unwrap();
+        let other = PatchStore::new(other_authority.clone()).unwrap();
         let (op, patch) = f.operation(81, 3);
         f.store
             .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
@@ -351,6 +448,14 @@ fn cancellation_and_completion_serialize_under_independent_sql_writers() {
         let cancel = cancel_request(&op, 82);
         let (entered_tx, entered_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (busy_tx, busy_rx) = std::sync::mpsc::channel();
+        other_authority
+            .0
+            .lock()
+            .unwrap()
+            .db
+            .busy_handler(Some(observed_sql_contention))
+            .unwrap();
         let release_rx = std::sync::Mutex::new(release_rx);
         let pins = f.pins();
         std::thread::scope(|s| {
@@ -396,6 +501,7 @@ fn cancellation_and_completion_serialize_under_independent_sql_writers() {
             });
             entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
             let second = s.spawn(|| {
+                BUSY_MARKER.with(|marker| *marker.borrow_mut() = Some(busy_tx));
                 if cancel_first {
                     other
                         .complete_preinstall(&op, &pins, || Some(10), || Ok(true), |_| Ok(()))
@@ -412,7 +518,14 @@ fn cancellation_and_completion_serialize_under_independent_sql_writers() {
                     )
                 }
             });
+            // SQLite itself confirms the second writer is contending BEFORE
+            // releasing the first: this is not merely aligned thread starts.
+            let contention = busy_rx.recv_timeout(Duration::from_secs(5));
             release_tx.send(()).unwrap();
+            assert!(
+                contention.is_ok(),
+                "second writer never reached SQLite contention"
+            );
             let first = first.join().unwrap();
             let second = second.join().unwrap();
             if cancel_first {
