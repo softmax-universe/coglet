@@ -3,11 +3,16 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B2 CLOSED; B3a CLI half done (local-2 schema+client); B3b1 router local-2 parse DONE; B3b2a private-result store DONE (operator_attach_private 2PASS: reserve/commit/fail/purge/quota); B3b2b admission mapping+dispatch+recheck+deadline NEXT**. B1 source `c3303e44`; B2 mapping `docs/evidence/adr0031-b2/mapping.md` (device_lifecycle 43PASS/0FAIL; proto accepted_refs+git_session archived).
-B2 done: 2runtime fetch+accepted_refs19/git_session2 mapped+removed. Next B3
-attach (ADR247 MERGED64804bba,main ancestry verified), B4 full inventories.
-Evidence: `docs/evidence/adr0031-b1-c330.md` + raw logs alongside.
-Historical rows below are retained results, NOT fresh executions.
+Phase **B2 CLOSED; B3b2b service wiring NEXT**. B1 c3303e44; B2 mapping
+`docs/evidence/adr0031-b2/mapping.md` (lifecycle43PASS; obsolete proto archived).
+B3a CLI local-2 client/schema and B3b1 router parser are done, not end-to-end.
+47259d60 corrects B3 store: atomic ID/quota/pins/deadline/child; private6+race2PASS;
+fullhub143PASS/0FAIL/3ignored,strictClippyPASS,scopedreview. Service STILL DENIES.
+Evidence: `docs/evidence/adr0031-attach-47259d60.md` + full raw log alongside.
+NEXT explicit protected mapping/actual scope checks→bounded worker→fresh
+credit/commit/disclosure rechecks; unknown-epoch restart→unavailable,NO resample.
+Then B4 fullproto/runtime default+native inventories. ADR247 MERGED64804bba.
+Older rows below are retained evidence, NOT fresh executions.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -35,7 +40,7 @@ Historical rows below are retained results, NOT fresh executions.
 | Alias/grants/cutoff | d475461 delegation4+grant4 original signedbytes before projection/exclusivecutoff/noclock; e2cd614 aliasinstall2;f920a68 direct forgeddelegation+validcontrol EACH | Full common aliases;no historical rewrite |
 | CLI packages/enroll/push | 051cd40 CLI16;realrun/replay2.0/encrypteddeploy2;unsignedbuild→prepare5→native5→independentreplayPASS | B3attach OPEN;ADR247 merged64804bba;local provenance != qualifiedH |
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
-| FULL inventory | Retained b5e8 default device_lifecycle45:42PASS3FAIL0ignored/filtered,167.59s,exit101;installed-custody-b5e8.md. Older f920 defaultpackages519/37/6;02b nativePACKAGEwatchdog124/incomplete333/19/2,attachment220 | c330 B1 focused fixed daemon;2fetch stillOPEN;no new fullinventory |
+| FULL inventory | 47259hub143PASS/0FAIL/3ignored,36summaries,exit0; rawlog+evidence. Retained b5e8 lifecycle42/3;B2 lifecycle43/0,removedfetch archived. Older f920 packages519/37/6;02bnativePACKAGE124/incomplete333/19/2,attachment220 | B4fresh FULLproto/runtime default+native OPEN |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
 | Git/hub0 deletion | Earlier router/CLI/gate/trace/mock subset empty | D original ALL-crates grep NONEMPTY;preserve historical bytes/custody+FS Git-tree hash |
 | Locks | 2b67606 eight full locked/offline closuresPASS incl factory/HubTransport | Real Unforged sibling absent;never fabricate;repeat after D |
@@ -43,14 +48,10 @@ Historical rows below are retained results, NOT fresh executions.
 
 ## Retained failures and ordering
 
-Focused baseline3FAIL (removed verifier waits2+old installconflict1). Attempted
-clock None produced failed WAL receipts (not recoverable queued effect); replaced
-with explicit postadmission callback panic. Initial repeated --exact refused by
-libtest before tests; final commands use three OR filters, one --.
-Sweep eb0e28 exactc64 apple-check/startup-budget red acknowledged,NOT cleared.
-Prior apple-check merged duplicate sha2 remains actual integration issue.
-ADR247 merged64804bba verified on main;no dependent attach implementation yet.
-A finite common profile complete;B1 daemon installed/preinstall closed c330.
-B2 obsolete-consumer mapping NEXT;B3attach;B4fullinventories. C changedWasm/
-tamper/mixedroots/terminalization/generation. D Git/grep/locks. E finalgates.
+Retained failures: b5e8 clockNone terminalized (not queued); explicit callback
+panic qualified handler only. B2 mapped+removed retired fetch/proto consumers.
+Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
+No stability/hosted-CI claim. Sweepb756dd71 exactd5c7 checks remain red.
+B3 service wiring OPEN; B4 fullinventories; C changedWasm/tamper/mixedroots/
+terminalization/generation; D Git/grep/locks; E finalgates/wholecardreview/queue.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
