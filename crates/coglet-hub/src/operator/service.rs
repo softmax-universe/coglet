@@ -307,7 +307,7 @@ impl Handler for Service {
                 .filter(|p| p.permits(peer, &request));
             let Some(provisioning) = provisioning else {
                 return Ok(Reply::Rejected(
-                    json!({"version":"local-1","operation_id":request.value()["operation_id"],"op":request.value()["op"],"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
+                    json!({"version":request.value()["version"],"operation_id":request.value()["operation_id"],"op":request.value()["op"],"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
                 ));
             };
             let id = request.value()["operation_id"].clone();

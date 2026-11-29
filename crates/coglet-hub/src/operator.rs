@@ -33,7 +33,7 @@ impl Request {
             &value,
             &["version", "operation_id", "op", "timeout_ms", "params"],
         )?;
-        if value["version"] != "local-1"
+        if !matches!(value["version"].as_str(), Some("local-1" | "local-2"))
             || !valid("correlation-id", &value["operation_id"])
             || !value["timeout_ms"]
                 .as_u64()
@@ -41,11 +41,18 @@ impl Request {
         {
             return Err(Error::Invalid);
         }
-        validate_params(
-            value["op"].as_str().ok_or(Error::Invalid)?,
-            &value["params"],
-        )?;
+        let op = value["op"].as_str().ok_or(Error::Invalid)?;
+        // The two versions have disjoint closed operation catalogs (ADR-0047).
+        if value["version"] == "local-2" {
+            validate_attach_params(op, &value["params"])?;
+        } else {
+            validate_params(op, &value["params"])?;
+        }
         Ok(Self(value))
+    }
+    /// True for the ADR-0047 read-only manage observation envelope.
+    pub fn is_attach(&self) -> bool {
+        self.0["version"] == "local-2"
     }
     pub fn value(&self) -> &Value {
         &self.0
@@ -58,6 +65,33 @@ impl Request {
             .remove("timeout_ms");
         coglet_proto::wire::encode(&intent).map_err(|_| Error::Invalid)
     }
+}
+
+/// ADR-0047 `local-2` params: exactly device, target and `read` xor `tail`.
+fn validate_attach_params(op: &str, p: &Value) -> Result<()> {
+    let key = match op {
+        "manage.read" => "read",
+        "manage.tail_log" => "tail",
+        _ => return Err(Error::Invalid),
+    };
+    closed(p, &["device", "target", key])?;
+    if !valid("node-id", &p["device"]) || !valid("coglet-id", &p["target"]) {
+        return Err(Error::Invalid);
+    }
+    if key == "read" {
+        // Same canonical-path/limit rules as hub.read; 65536-byte local profile.
+        if !valid_current("hub-read-params", &p["read"])
+            || p["read"]["limit"].as_u64().is_none_or(|l| l > 65536)
+        {
+            return Err(Error::Invalid);
+        }
+    } else {
+        closed(&p["tail"], &["from_offset"])?;
+        if p["tail"]["from_offset"].as_u64().is_none() {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
 }
 
 fn validate_params(op: &str, p: &Value) -> Result<()> {
@@ -376,7 +410,7 @@ impl Store {
             return Err(Error::Full);
         }
         let digest = hex::encode(Sha256::digest(&intent));
-        let response = json!({"version":"local-1","operation_id":id,"op":request.0["op"],
+        let response = json!({"version":request.0["version"],"operation_id":id,"op":request.0["op"],
             "receipt":{"operation_id":id,"state":"queued","step":null,"error":null},
             "result":null,"error":null});
         tx.execute(
