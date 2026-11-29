@@ -256,12 +256,14 @@ mod native {
 
     #[test]
     fn frozen_archive_corpus_and_spec_v0_remain_unchanged() {
-        // ADR-0035 regenerates state/record identities, not inventory or semantics.
-        // Pins below bind that regenerated corpus; the original spec-v0 tag stays.
+        // ADR-0035 regenerates state/record identities; ADR-0031 emits current
+        // manage boundaries in NEW source/companion traces and inventory together.
+        // These pins bind the current corpus; predecessor bytes remain in Git and
+        // the original spec-v0 tag stays unchanged. Never rewrite imported history.
         for (name, expected) in [
             (
                 "boundary-receipts",
-                "f71273c8c95fe68e5d2f1f7aa0744eccf44257f2878ea0adb5c45b77c42ed78b",
+                "4facdeaa2296dcba735403aa89d6c4270c8d8b0935f3108df12a9982bca774af",
             ),
             (
                 "provenance",
