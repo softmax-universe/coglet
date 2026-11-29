@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D5 remaining historical/control retirement NEXT**;evidence/adr0031-d4-fixture.md.
-804270d deadfetchharnessREMOVED;inputs4/helper6/currentreceiver21+147mutantsPASS;
-strictClippyboth/fmt/diffPASS;scopedsa-0-599aaf25 APPROVE,NOTwholePR.
-afb FULLdefault411/native566/consumers391/common50EACH retained;private84exact;
-hub0crateREMOVED;6FULLlockedoffline/20lockcensus;adr0031-d3b2-runtime.md.
-Dgrep154 NONEMPTY;C2/oldUNKNOWN/AppleCI/E OPEN;daemon/C1/mixed retained.
+Phase **D5b historical/control retirement NEXT**;evidence/adr0031-d5-terminology.md.
+0ed docs/f904Rust;libs172/205,usage1EACH,wire4/5,strictClippyboth PASS;
+build21/saga2+explicitdaemon1/promotion20/transforms/fmt/diffPASS;
+sa-0-22eaf528 exact0ed scopedAPPROVE,NOTwholePR;Dgrep131/19filesNONEMPTY.
+D3b2 FULLdefault411/native566/consumers391/common50EACH retained;private84exact;
+C2/oldUNKNOWN/AppleCI/E OPEN;originalsigned/SQL/WAL/grants/vectors UNCHANGED.
 
 ## Original requirement → named evidence → remaining gap
 

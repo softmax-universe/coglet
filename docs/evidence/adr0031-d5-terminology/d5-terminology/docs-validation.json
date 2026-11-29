@@ -1,0 +1,39 @@
+[
+  {
+    "doc": "crates/coglet-runtime/router-adapter.md",
+    "named_tests": [
+      "push_install_stopped_then_stop_and_repeat_receipt",
+      "install_start_running_stop_with_native_engine",
+      "start_fails_closed_without_native_engine_and_stays_stopped",
+      "wrong_exact_method_and_wrong_generation_pins_are_denied",
+      "unauthorized_peer_context_ticket_and_target_are_denied",
+      "start_and_restart_revalidate_installed_artifact_not_newer_staged_ref",
+      "start_refuses_tampered_retained_bundle_bytes",
+      "start_refuses_after_authority_loses_the_installed_artifact",
+      "wal_restart_preserves_installed_and_stopped_state",
+      "installed_push_crash_reconciles_exactly_once",
+      "hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install",
+      "restart_revalidation_refuses_tampered_artifact"
+    ]
+  },
+  {
+    "doc": "crates/coglet-runtime/hub-receipt.md",
+    "named_tests": [
+      "hub_receipt_original_scope_roundtrip",
+      "hub_receipt_denies_cross_identity",
+      "hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart",
+      "hub_receipt_conflicting_intent_typed",
+      "hub_receipt_install_retry_cannot_borrow_scope_or_reuse_stop_id",
+      "hub_receipt_identical_retry_no_reexecute",
+      "hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install",
+      "installed_push_crash_reconciles_exactly_once",
+      "hub_receipt_queued_never_applied_without_boundary",
+      "hub_receipt_request_validation_and_fixtures",
+      "hub_receipt_preinstall_original_push_completes_before_install",
+      "hub_receipt_original_push_retry_retains_single_boundary",
+      "hub_receipt_preinstall_rechecks_authority_after_queued_admission",
+      "hub_receipt_preinstall_superseded_original_never_borrows_new_boundary",
+      "hub_receipt_constructor_refuses_missing_recovery_runtime"
+    ]
+  }
+]
