@@ -798,12 +798,24 @@ impl Session {
                 .await
                 .map_err(error)?;
             authorize_credit().await?;
-            write_frame(
+            if let Err(cause) = write_frame(
                 &mut streams.send,
                 &json!({"type":"credit","correlation_id":request["correlation_id"],"bytes":65536}),
             )
             .await
-            .map_err(error)?;
+            {
+                // A runtime may deny scope before consuming the first credit.
+                // STOP on that direction must not erase its complete typed
+                // refusal in the other direction. No partial data or success
+                // can be accepted by this strict error+FIN recovery path.
+                let terminal = self
+                    .upload_rejection(&mut streams, &request, error(cause))
+                    .await?;
+                return Ok(TailLogResult {
+                    chunks: Vec::new(),
+                    terminal,
+                });
+            }
             let mut next = request["params"]["from_offset"].as_u64().unwrap();
             let mut total = 0usize;
             let mut chunks = Vec::new();

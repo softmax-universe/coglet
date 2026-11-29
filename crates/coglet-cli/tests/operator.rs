@@ -31,6 +31,8 @@ const NOW: u64 = 1_800_000_000;
 #[path = "support/attach_runtime.rs"]
 mod attach_runtime;
 use attach_runtime::{ATTACH_WAT, qualify_attach};
+#[path = "support/attach_daemon.rs"]
+mod attach_daemon;
 const METHODS: [&str; 6] = [
     "manage.patch",
     "hub.install",
@@ -76,25 +78,31 @@ fn result(out: Output) -> Value {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_reference_router_deploy_push_status_stop_and_idempotent_retry() {
-    exercise(false, false, false).await;
+    exercise(false, false, false, false).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_reference_router_push_is_staging_not_install_or_start() {
-    exercise(true, false, false).await;
+    exercise(true, false, false, false).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step() {
-    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, false))
+    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, false, false))
         .await
         .expect("bounded actual CLI/runtime attach qualification");
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_attach_tail_checks_historical_runtime_log_paths() {
-    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, true))
+    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, true, false))
         .await
         .expect("bounded historical-path qualification");
 }
-async fn exercise(push_only: bool, attach: bool, historical: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cli_attach_actual_daemon_sigkill_restart_original_results_and_cursor() {
+    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, false, true))
+        .await
+        .expect("bounded real daemon CLI restart qualification");
+}
+async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -122,7 +130,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool) {
         .await
         .unwrap();
     let endpoint = Endpoint::builder(presets::Minimal)
-        .secret_key(device_key)
+        .secret_key(device_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
@@ -239,6 +247,18 @@ async fn exercise(push_only: bool, attach: bool, historical: bool) {
         };
     }
 
+    let mut daemon_process = if daemon {
+        endpoint.close().await;
+        Some(attach_daemon::Daemon::prepare(
+            root.path(),
+            &router,
+            &device_key,
+            &target,
+            &invite,
+        ))
+    } else {
+        None
+    };
     let handler = Arc::new(
         DeviceHandler::new(device_config, authority, &validator, Arc::new(|| Some(NOW))).unwrap(),
     );
@@ -321,28 +341,44 @@ async fn exercise(push_only: bool, attach: bool, historical: bool) {
     } else {
         service
     });
-    let outgoing = endpoint.connect(router.addr(), ALPN);
-    let incoming = async { router.accept().await.unwrap().await.unwrap() };
-    let (dc, hc) = tokio::join!(outgoing, incoming);
-    let ds = Session::new(dc.unwrap(), device, Role::Device).unwrap();
-    let hs = Session::new(hc, router.id(), Role::Hub).unwrap();
-    let serving = ds.clone();
-    let device_handler = handler.clone();
-    let device_task = tokio::spawn(async move {
-        let _ = serving.serve(device_handler).await;
-    });
-    let serving = hs.clone();
-    let k = kernel.clone();
-    let hub_task = tokio::spawn(async move {
-        let _ = serving.serve(Arc::new(k)).await;
-    });
-    let enrolled=ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"aa".repeat(16),"timeout_ms":10000,"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
-    assert_eq!(enrolled["type"], "reply", "{enrolled}");
-    service.attach(hs.clone()).unwrap();
+    let (ds, hs, device_task, hub_task) = if daemon {
+        let hs = attach_daemon::accept(&router).await;
+        let serving = hs.clone();
+        let connection = service.connection(hs.clone(), 0);
+        let task = tokio::spawn(async move {
+            let _ = serving.serve(connection).await;
+        });
+        (None, hs, tokio::spawn(async {}), task)
+    } else {
+        let outgoing = endpoint.connect(router.addr(), ALPN);
+        let incoming = async { router.accept().await.unwrap().await.unwrap() };
+        let (dc, hc) = tokio::join!(outgoing, incoming);
+        let ds = Session::new(dc.unwrap(), device, Role::Device).unwrap();
+        let hs = Session::new(hc, router.id(), Role::Hub).unwrap();
+        let serving = ds.clone();
+        let device_handler = handler.clone();
+        let device_task = tokio::spawn(async move {
+            let _ = serving.serve(device_handler).await;
+        });
+        let serving = hs.clone();
+        let k = kernel.clone();
+        let hub_task = tokio::spawn(async move {
+            let _ = serving.serve(Arc::new(k)).await;
+        });
+        let enrolled=ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"aa".repeat(16),"timeout_ms":10000,"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
+        assert_eq!(enrolled["type"], "reply", "{enrolled}");
+        service.attach(hs.clone()).unwrap();
+        (Some(ds), hs, device_task, hub_task)
+    };
     let driver = tokio::spawn(service.clone().run());
     let lock = StateLock::acquire(&router_root).unwrap();
     let socket = OperatorSocket::bind_locked(&lock).await.unwrap();
-    let socket_task = tokio::spawn(server::serve(socket, service, 8, std::future::pending()));
+    let socket_task = tokio::spawn(server::serve(
+        socket,
+        service.clone(),
+        8,
+        std::future::pending(),
+    ));
     let args = |op: &str, id: &str| -> Vec<String> {
         let mut a = vec![
             op.into(),
@@ -385,7 +421,11 @@ async fn exercise(push_only: bool, attach: bool, historical: bool) {
         );
         let running = result(cli(args("status", &"03".repeat(16))).await);
         assert_eq!(running["result"]["state"], "running");
-        if attach {
+        if let Some(child) = daemon_process.as_mut() {
+            child
+                .qualify(&router_root, &router, &service, &kernel, &hs, &target)
+                .await;
+        } else if attach {
             qualify_attach(
                 &router_root,
                 device,

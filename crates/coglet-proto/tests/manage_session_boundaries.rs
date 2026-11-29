@@ -119,6 +119,7 @@ struct Fixture {
     hub: Endpoint,
     device: Endpoint,
     connection: Connection,
+    device_connection: Connection,
     session: Session,
     receiver: Arc<Receiver>,
     tasks: Vec<tokio::task::JoinHandle<Result<(), TransportError>>>,
@@ -127,6 +128,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::new_raw(false).await
+    }
+    async fn new_raw(raw: bool) -> Self {
         let key = SecretKey::generate();
         let hub = Endpoint::builder(presets::Minimal)
             .secret_key(key.clone())
@@ -140,7 +144,7 @@ impl Fixture {
         let dc = device.connect(hub.addr(), ALPN).await.unwrap();
         let hc = incoming.await.unwrap();
         let hs = Session::new(hc.clone(), hub.id(), Role::Hub).unwrap();
-        let ds = Session::new(dc, device.id(), Role::Device).unwrap();
+        let ds = Session::new(dc.clone(), device.id(), Role::Device).unwrap();
         let receiver = Arc::new(Receiver {
             root: TestRoot::new(),
             deny: AtomicBool::new(false),
@@ -155,7 +159,11 @@ impl Fixture {
         let enrolled = ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"ab".repeat(16),"timeout_ms":5000,
             "params":{"offer":{"versions":["2.0"]},"invite":null}})).await.unwrap();
         assert_eq!(enrolled["result"]["selection"]["version"], "2.0");
-        let serving_device = tokio::spawn(ds.serve(receiver.clone()));
+        let serving_device = if raw {
+            tokio::spawn(async { Ok(()) })
+        } else {
+            tokio::spawn(ds.serve(receiver.clone()))
+        };
         let target = format!("coglet:{}", SecretKey::generate().public());
         let files = BTreeMap::from([
             ("bin/step.wasm".into(), "0061736d01000000".into()),
@@ -175,6 +183,7 @@ impl Fixture {
             hub,
             device,
             connection: hc,
+            device_connection: dc,
             session: hs,
             receiver,
             tasks: vec![serving_hub, serving_device],
@@ -200,6 +209,40 @@ impl Fixture {
         self.device.close().await;
         self.hub.close().await;
     }
+}
+
+#[tokio::test]
+async fn tail_retains_early_typed_refusal_when_credit_is_stopped() {
+    let f = Fixture::new_raw(true).await;
+    let (issued, stopped) = tokio::sync::oneshot::channel();
+    let raw = f.device_connection.clone();
+    let peer = tokio::spawn(async move {
+        let (mut send, mut recv) = raw.accept_bi().await.unwrap();
+        let req = read_frame(&mut recv).await.unwrap();
+        let reply = json!({"type":"error","correlation_id":req["correlation_id"],"error":{"code":"permission_denied","message":"scope denied","retryable":false}});
+        write_frame(&mut send, &reply).await.unwrap();
+        send.finish().unwrap();
+        recv.stop(1u32.into()).unwrap();
+        issued.send(()).unwrap();
+        // Keep the response stream alive until the caller has read its FIN.
+        let _ = send.stopped().await;
+    });
+    let req = json!({"method":"manage.tail_log","target":f.request["target"],"context":f.request["context"],"correlation_id":"ef".repeat(16),"timeout_ms":1000,"params":{"from_offset":0}});
+    let result = f
+        .session
+        .tail_log_authorized(req, || async {
+            stopped.await.unwrap();
+            // Deliberate bounded credit delay after actual peer STOP, not an
+            // authority timeout or runtime grace change.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Ok(())
+        })
+        .await
+        .expect("completed typed refusal survives request-side STOP");
+    assert!(result.chunks.is_empty());
+    assert_eq!(result.terminal["error"]["code"], "permission_denied");
+    peer.await.unwrap();
+    f.close().await;
 }
 
 #[tokio::test]
