@@ -655,6 +655,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-memory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-mock"
 version = "0.1.0"
 dependencies = [
@@ -709,6 +717,7 @@ dependencies = [
  "coglet-mock",
  "coglet-proto",
  "coglet-surface-rust",
+ "coglet-trace",
  "coglet-types",
  "coglet-types-hub0",
  "hex",

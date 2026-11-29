@@ -34,6 +34,10 @@ pub(super) struct ReceiverState {
 struct ReceiverOperation {
     #[serde(default)]
     response: Option<Value>,
+    /// Local durable custody only; absent historical rows cannot attest which
+    /// trace a numeric step belongs to. Never changes the frozen wire receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    completed_trace: Option<Value>,
     intent: String,
     request: Value,
     scope: ReceiptScope,
@@ -113,6 +117,12 @@ impl ReceiverState {
         for (id, saved) in &self.operations {
             validate("hub-request", &saved.request)?;
             validate("hub-mutation-receipt", &saved.receipt)?;
+            if let Some(trace) = &saved.completed_trace {
+                validate("correlation-id", trace)?;
+                if saved.scope.method != "debug.step" || saved.receipt["state"] != "applied" {
+                    return Err("invalid completed trace custody".into());
+                }
+            }
             if let Some(response) = &saved.response {
                 validate("hub-step-result", response)?;
                 if saved.scope.method != "debug.step"
@@ -446,6 +456,7 @@ impl RuntimeService {
             id.into(),
             ReceiverOperation {
                 response: None,
+                completed_trace: None,
                 intent,
                 request: request.clone(),
                 scope: receiver_scope(request),

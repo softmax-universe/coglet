@@ -1,0 +1,16 @@
+{
+  "source_repository": "softmax-universe/babybear",
+  "source_commit": "aede795e483f5656318ceed94e2dd012e886fc44",
+  "source_path": "coglets/shadow-guest",
+  "independent_review": "sa-0-174500fc: approve exact source head aede795e483f5656318ceed94e2dd012e886fc44",
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+  "cargo_lock_sha256": "e70d7f4c3f52f2fa7ceafc88493ee48b24aebc0c2b98b5b32fb20e36647524e9",
+  "catalog_sha256": "fb948fcf73a273d954803f8582494d91ad878d4627a64d389d3455ef7dd0dd35",
+  "build": "cargo +1.91.1 rustc --locked --manifest-path coglets/shadow-guest/Cargo.toml --target wasm32-wasip1 --release --lib -- -C link-arg=--max-memory=16777216",
+  "original_wasm_sha256": "8ac5e3facdf038db6edb62c4d68b2e93a8486913b9a3c50c313bf05356cf5ba5",
+  "qualification_source": "softmax-universe/coglet@c8b590e4509729d6f0564ffe5da20922a5b4e3bc",
+  "qualification": "cargo run --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- babybear_shadow_coglet.wasm",
+  "qualified_wasm_sha256": "44b7579c7b10df116860d75940cb047b89894445875c7f1deadbfe107e8be1fe",
+  "qualification_operators": 26,
+  "scope": "Synthetic shadow fixture only; no household data, deployment, output adapter or production qualification. Product controller source remains exclusively in Baby Bear; this immutable binary is test input."
+}

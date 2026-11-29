@@ -107,6 +107,84 @@ fn clock_fn(
     })
 }
 
+/// Open the runtime's single-writer WAL for an independent test read once every
+/// in-process owner has let go of it.
+///
+/// A live `DeviceHandler` has a detached receiver driver (`resume_receiver`,
+/// 250 ms ticks) that, for an installed-or-not WAL file the handler has not
+/// cached a coordinator for, transiently opens the file under the handler's own
+/// service mutex (`original_setup`) and holds the flock across two fsyncs. A
+/// test thread reading the same path outside that mutex can therefore observe
+/// `WAL already owned` although no coordinator survives. That is the
+/// handler's custody serialising a read-only probe, not a leaked owner, so the
+/// observer waits on the lock itself: only `WAL already owned` is retried, any
+/// other open error is returned at once, and a lock that is still held at
+/// `within` is returned as an error naming the last refusal (never waived).
+async fn open_wal_when_unowned(
+    wal: &Path,
+    within: Duration,
+) -> std::result::Result<coglet_runtime::DurableStore, String> {
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        match coglet_runtime::DurableStore::open(wal) {
+            Ok(store) => return Ok(store),
+            Err(owned) if owned.starts_with("WAL already owned:") => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("WAL still owned after {within:?}: {owned}"));
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Err(other) => return Err(other),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wal_observer_waits_for_a_transient_owner_but_not_a_persistent_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("state.wal");
+    // Hold the real lock until the observer has actually polled and stayed
+    // pending. Scheduling cannot release the owner before the observation.
+    let owner = coglet_runtime::DurableStore::open(&wal).unwrap();
+    assert!(
+        coglet_runtime::DurableStore::open(&wal)
+            .err()
+            .expect("owner really holds the WAL")
+            .starts_with("WAL already owned:")
+    );
+    let waiting = open_wal_when_unowned(&wal, Duration::from_secs(5));
+    tokio::pin!(waiting);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut waiting)
+            .await
+            .is_err(),
+        "observer must remain pending while the owner holds the lock"
+    );
+    drop(owner);
+    let store = waiting.await.expect("transient owner releases");
+    assert!(store.state().is_none() && store.records().is_empty());
+    // A persistent owner (`store`, still held) is never waived: the same
+    // helper reports it once its bound passes.
+    let refused = open_wal_when_unowned(&wal, Duration::from_millis(100))
+        .await
+        .err()
+        .expect("persistent owner times out");
+    assert!(refused.starts_with("WAL still owned after"), "{refused}");
+    drop(store);
+    drop(
+        open_wal_when_unowned(&wal, Duration::from_millis(100))
+            .await
+            .expect("released owner is observable again"),
+    );
+    // Non-lock failures are not retried.
+    let missing = dir.path().join("absent").join("state.wal");
+    let error = open_wal_when_unowned(&missing, Duration::from_secs(5))
+        .await
+        .err()
+        .expect("missing directory is refused");
+    assert!(!error.starts_with("WAL"), "{error}");
+}
+
 fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
     let out = Command::new("/usr/bin/git")
         .current_dir(dir)
@@ -453,18 +531,31 @@ impl Env {
         wat: &str,
         compute: u64,
     ) -> Bundle {
-        let work = self.root.join(format!("git-{generation}"));
-        std::fs::create_dir_all(&work).unwrap();
-        git(&work, &["init", "--initial-branch=hub"]);
         let wasm = wat::parse_str(wat).unwrap();
         let mode = native_compute_mode();
         let manifest = json!({"version":"1.0","id":self.coglet,"subscriptions":[],
             "required_capabilities":[],"exclusive_outputs":[],
             "budgets":{"compute":compute,"compute_mode":mode,"memory_pages":2,
                 "wall_time_us":2_000_000,"max_events":16,"host_bytes":65536}});
+        self.bundle_code(generation, old, extra, &wasm, &manifest)
+    }
+
+    /// Signed bundle for an already compiled guest and an explicit manifest.
+    fn bundle_code(
+        &self,
+        generation: u64,
+        old: Option<&str>,
+        extra: &[(&str, &[u8])],
+        wasm: &[u8],
+        manifest: &Value,
+    ) -> Bundle {
+        let work = self.root.join(format!("git-{generation}"));
+        std::fs::create_dir_all(&work).unwrap();
+        git(&work, &["init", "--initial-branch=hub"]);
+        let wasm = wasm.to_vec();
         std::fs::write(
             work.join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
+            serde_json::to_vec(manifest).unwrap(),
         )
         .unwrap();
         std::fs::create_dir_all(work.join("bin")).unwrap();
@@ -483,7 +574,9 @@ impl Env {
         std::fs::create_dir_all(work.join("build")).unwrap();
         std::fs::write(work.join("build/provenance.cbor"), record).unwrap();
         for (path, bytes) in extra {
-            std::fs::write(work.join(path), bytes).unwrap();
+            let target = work.join(path);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::write(target, bytes).unwrap();
         }
         git(&work, &["add", "."]);
         git(&work, &["commit", "-m", "code"]);
@@ -577,22 +670,11 @@ impl Env {
             .join(coglet_runtime::digest(self.coglet.as_bytes()))
             .join("state.wal");
         if wal.exists() {
-            tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    match coglet_runtime::DurableStore::open(&wal) {
-                        Ok(store) => {
-                            drop(store);
-                            break;
-                        }
-                        Err(error) if error.starts_with("WAL already owned:") => {
-                            tokio::task::yield_now().await;
-                        }
-                        Err(error) => panic!("restart WAL recovery failed: {error}"),
-                    }
-                }
-            })
-            .await
-            .expect("old stream tasks release the WAL lock");
+            drop(
+                open_wal_when_unowned(&wal, Duration::from_secs(5))
+                    .await
+                    .expect("old stream tasks release the WAL lock"),
+            );
         }
         let handler = DeviceHandler::new(
             self.config.clone(),
@@ -714,6 +796,12 @@ macro_rules! timed {
 
 #[path = "support/installed_push_cases.rs"]
 mod installed_push_cases;
+// M1b.1 shadow-turn skeleton. Its two named tests share this file's real iroh/cogletd
+// fixture (Env, MockHub, ChildGuard), so the module lives here instead of a standalone
+// tests/shadow_turn.rs that would need a verbatim copy of that fixture.
+#[cfg(feature = "native-engine")]
+#[path = "support/shadow_turn.rs"]
+mod shadow_turn;
 
 // ---- tests ---------------------------------------------------------------
 
@@ -1540,17 +1628,9 @@ async fn handler_installed_native_guest_commits_a_real_step_and_journal() {
             .join("state.wal");
         // Weak upgrade fails when the last Arc begins Drop, before its nested
         // store destructor necessarily releases the OS flock. Observe the lock.
-        let durable = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                match coglet_runtime::DurableStore::open(&wal) {
-                    Ok(store) => break store,
-                    Err(e) if e.starts_with("WAL already owned:") => tokio::task::yield_now().await,
-                    Err(e) => panic!("WAL recovery failed: {e}"),
-                }
-            }
-        })
-        .await
-        .expect("retired coordinator releases WAL lock");
+        let durable = open_wal_when_unowned(&wal, Duration::from_secs(5))
+            .await
+            .expect("retired coordinator releases WAL lock");
         assert_eq!(durable.records(), &[journal]);
     });
 }
@@ -1588,7 +1668,12 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
                 .join(coglet_runtime::digest(env.coglet.as_bytes()))
                 .join("state.wal");
             {
-                let store = coglet_runtime::DurableStore::open(&wal).unwrap();
+                // The handler stays live here, so its receiver driver may be
+                // transiently reading this unopened WAL: wait for the lock
+                // (bounded), then assert the unchanged empty-WAL facts.
+                let store = open_wal_when_unowned(&wal, Duration::from_secs(5))
+                    .await
+                    .expect("rejected install leaves no durable owner");
                 assert!(store.state().is_none(), "no unmanaged initial code frame");
                 assert!(store.records().is_empty());
             }
