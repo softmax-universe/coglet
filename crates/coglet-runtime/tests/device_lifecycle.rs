@@ -2367,10 +2367,12 @@ async fn original_push_daemon_crash(installed_target: bool) {
         let device = device_key.public();
         // Retain real failed daemon fixtures, not only the parent assertion.
         // Declared before ChildGuard so children are reaped before preservation.
-        struct DaemonEvidence(Option<tempfile::TempDir>);
+        struct DaemonEvidence(Option<tempfile::TempDir>, bool);
         impl Drop for DaemonEvidence {
             fn drop(&mut self) {
-                if std::thread::panicking() {
+                // timed! drops the future before its timeout assertion panics.
+                // Explicit completion retains diagnostics on that path too.
+                if !self.1 {
                     let path = self.0.take().unwrap().keep();
                     eprintln!(
                         "failed manage-patch daemon fixture retained: {}",
@@ -2384,7 +2386,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 }
             }
         }
-        let evidence = DaemonEvidence(Some(tempfile::tempdir().unwrap()));
+        let mut evidence = DaemonEvidence(Some(tempfile::tempdir().unwrap()), false);
         let root = evidence.0.as_ref().unwrap().path().to_path_buf();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2786,6 +2788,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 state["managed"]["operations"][&push_id]["receipt"],
                 terminal
             );
+            evidence.1 = true;
             return;
         }
         let installed = env.install(&bundle.initial, &delegation).await;
@@ -2819,6 +2822,7 @@ async fn original_push_daemon_crash(installed_target: bool) {
         // Install and retry cannot change the original terminal push.
         assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), terminal);
         restarted.kill_and_wait();
+        evidence.1 = true;
     });
 }
 
