@@ -13,6 +13,7 @@ final class RuntimeFaceOutput: @unchecked Sendable {
     private var pending: [UUID: RuntimeAction] = [:]
     private var completed: [UUID: NativeSurfaceResult] = [:]
     private var enabled = false
+    private var terminated = false
     private var cancellationEpoch: UInt64 = 0
     var epoch: UInt64 {
         lock.lock(); defer { lock.unlock() }
@@ -69,11 +70,22 @@ final class RuntimeFaceOutput: @unchecked Sendable {
     }
     func resume(ifCurrent expected: UInt64) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard cancellationEpoch == expected else { return false }
+        guard !terminated, cancellationEpoch == expected else { return false }
         enabled = true
         return true
     }
-    func resume() { lock.lock(); enabled = true; lock.unlock() }
+    func resume() { lock.lock(); if !terminated { enabled = true }; lock.unlock() }
+    /// Irreversible fence, including an executor startup already in flight.
+    func terminate() {
+        lock.lock()
+        guard !terminated else { lock.unlock(); return }
+        terminated = true; enabled = false; cancellationEpoch &+= 1
+        for key in pending.keys where completed[key] == nil {
+            completed[key] = .failed(NativeSurfaceError("cancelled"))
+        }
+        lock.unlock()
+        stop() // native stop is synchronous and must run outside the mailbox lock
+    }
 }
 
 @MainActor final class RuntimeOutputStop {

@@ -218,7 +218,15 @@ final class ShellModel: ObservableObject {
         appControlRegistrationFailed = true
     }
     let updates = UpdateController()
-    let runtime = RuntimeHost()
+    let runtime: RuntimeHost = {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
+            return RuntimeHost(directory: URL(fileURLWithPath: args[i + 1]))
+        }
+        #endif
+        return RuntimeHost()
+    }()
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
     @Published private(set) var hubConnection: HubConnection?
@@ -232,7 +240,7 @@ final class ShellModel: ObservableObject {
     /// Startup is independent of microphone permissions and voice lifecycle.
     /// Isolated UI/snapshot runs never instantiate a Keychain store or transport.
     func configureHub() {
-        guard !testing else { return }
+        guard !testing, !runtime.isTerminating else { return }
         if hubConnection == nil {
             let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
             let connection = HubConnection(account: HubAccount(store: KeychainHubStore()),
@@ -255,7 +263,7 @@ final class ShellModel: ObservableObject {
     private var runtimeSubscription: AnyCancellable?
     private var speechDelivery: Task<Void, Never>?
     func configureRuntime() {
-        guard !testing, speechDelivery == nil else { return }
+        guard !testing, !runtime.isTerminating, speechDelivery == nil else { return }
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         runtime.onStopOutput = { [weak self] in self?.faceHost.stopRuntimeOutput() }
         runtime.onAction = { [weak self] action in
@@ -332,7 +340,7 @@ final class ShellModel: ObservableObject {
     }
 
     func configureTalk() {
-        guard !testing else { return }
+        guard !testing, !runtime.isTerminating else { return }
         if UserDefaults.standard.object(forKey: "talkKeyCode") != nil {
             keySource.keyCode = UserDefaults.standard.integer(forKey: "talkKeyCode")
             keySource.modifiers = UInt64(UserDefaults.standard.integer(forKey: "talkModifiers"))
@@ -503,6 +511,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probe.makeKeyAndOrderFront(nil)
             return
         }
+        #if DEBUG
+        if model.testing && arguments.contains("--runtime-lifecycle-proof-directory") {
+            startRuntimeLifecycleProof()
+            return
+        }
+        #endif
         NSApp.setActivationPolicy(.accessory)
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -544,11 +558,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #endif
     }
 
+    #if DEBUG
+    /// Disposable process regression only. Uses the real RuntimeHost and actual
+    /// AppDelegate termination callbacks, without microphone, Hub or TCC work.
+    private func startRuntimeLifecycleProof() {
+        catalogProbeTask = Task { @MainActor [self] in
+            await model.runtime.start()
+            let state: [String: Any] = ["state": model.runtime.state.rawValue,
+                "unclean": model.runtime.errorMessage?.contains("Unclean surface restart") == true]
+            do {
+                try JSONSerialization.data(withJSONObject: state).write(
+                    to: model.runtime.directory.appendingPathComponent("lifecycle-state.json"), options: .atomic)
+            } catch { exit(2) }
+            while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: model.runtime.directory.appendingPathComponent("terminate").path) {
+                    requestApplicationTermination() // ordinary AppKit, NOT custom quit()
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+            }
+        }
+    }
+    #endif
+
     func applicationDidBecomeActive(_ notification: Notification) {
+        guard !model.runtime.isTerminating else { return }
         model.refreshPermissions()
         if !model.testing && model.machine.state != .onboarding && model.permissions.canUseGlobalPushToTalk {
             model.ptt.start()
         }
+    }
+    /// Logout, restart, Apple-Event quit and installer quit reach here, not `quit()`.
+    /// Close the runtime surface (ledger) before AppKit proceeds; crash/kill still fail closed.
+    private lazy var runtimeTermination = RuntimeTerminationCoordinator(
+        host: model.runtime,
+        quiesce: { [weak self] in self?.model.ptt.shutdown() },
+        finish: { NSApp.reply(toApplicationShouldTerminate: true) })
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
         #if DEBUG
@@ -663,8 +710,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "Quit Softmax"); alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        model.ptt.cancel()
-        Task { await model.runtime.stop(); NSApp.terminate(nil) }
+        requestApplicationTermination()
+    }
+
+    /// AppKit's terminateLater enters a nested modal run loop. Enter from a
+    /// native run-loop turn, not a Swift/main-dispatch job that would keep that
+    /// executor occupied and starve the async cleanup and its deadline.
+    private func requestApplicationTermination() {
+        RunLoop.main.perform(inModes: [.default]) {
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
     }
 
     // Product native dispatch; the runtime actor owns transport, SDK admission
