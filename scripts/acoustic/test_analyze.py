@@ -120,7 +120,7 @@ class GateTests(unittest.TestCase):
         loose = copy.deepcopy(self.thresholds)
         loose['latency_ms']['barge_to_acoustic_stop_ms']['max_max'] = 235
         fails = analyze.check(loose, self.runs)[0]
-        self.assertTrue(any('would pass a non-stopping adapter' in f for f in fails), fails)
+        self.assertTrue(any('non-stopping' in f for f in fails), fails)
 
     def test_derived_stop_gate_is_below_natural_fall_floor(self):
         lim = self.thresholds['latency_ms']['barge_to_acoustic_stop_ms']

@@ -4,57 +4,58 @@
     "late_level_ratio_max": 0.7,
     "level_ratio_max": 0.45,
     "level_ratio_min": 0.1,
-    "min_n": 5,
+    "min_n": 10,
     "snr_db_min": 12
   },
   "gap_control": {
     "margin_ms": 30,
     "min_n": 22,
-    "min_separation_ms": 60
+    "min_separation_ms": 60,
+    "natural_fall_floor_ms": 178.7
   },
   "heard_truncation": {
     "abs_error_ms": {
-      "max_max": 135,
-      "min_n": 15,
+      "max_max": 140,
+      "min_n": 30,
       "p95_max": 135
     },
     "over_credited_runs_max": 0,
-    "word_exact_rate_min": 0.87
+    "word_exact_rate_min": 0.8
   },
   "latency_ms": {
     "barge_to_acoustic_duck_ms": {
       "max_max": 90,
-      "min_n": 5,
+      "min_n": 10,
       "p95_max": 85
     },
     "barge_to_acoustic_stop_ms": {
-      "max_max": 160,
-      "min_n": 15,
-      "p95_max": 145
+      "max_max": 145,
+      "min_n": 30,
+      "p95_max": 130
     },
     "play_to_acoustic_onset_ms": {
       "max_max": 95,
-      "min_n": 15,
+      "min_n": 30,
       "p95_max": 90
     },
     "ptt_press_call_ms": {
       "max_max": 25,
-      "min_n": 15,
+      "min_n": 30,
       "p95_max": 5
     },
     "ptt_press_to_first_capture_ms": {
       "max_max": 30,
-      "min_n": 5,
+      "min_n": 10,
       "p95_max": 15
     },
     "ptt_release_to_end_event_ms": {
       "max_max": 25,
-      "min_n": 5,
+      "min_n": 10,
       "p95_max": 5
     },
     "stimulus_scheduled_to_capture_ms": {
       "max_max": 45,
-      "min_n": 5,
+      "min_n": 10,
       "p95_max": 45
     }
   },

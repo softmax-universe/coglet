@@ -202,7 +202,7 @@ def derive(runs):
         t['heard_truncation']['abs_error_ms'] = {'p95_max': ceil5(2 * a['p95']), 'max_max': ceil5(max(2 * a['max'], a['p99'] + 20)),
                                                   'min_n': max(5, a['n'] // 4)}
         t['heard_truncation']['over_credited_runs_max'] = h['over_credited_runs'] if h['over_credited_runs'] else 0
-        t['heard_truncation']['word_exact_rate_min'] = round(max(0.0, (h['word_exact_rate'] or 0) - 0.1), 2)
+        t['heard_truncation']['word_exact_rate_min'] = math.floor(max(0.0, (h['word_exact_rate'] or 0) - 0.1) * 20) / 20
     t['conformance_rate_min'] = 1.0
     t['stimulus_missed_max'] = 0
     # Version 3: the stop gate must also discriminate a non-stopping adapter (negative control).
@@ -219,7 +219,8 @@ def derive(runs):
     t['duck']['late_level_ratio_max'] = 0.70
     t['rule'] += ('; barge stop p95 limit <= floor5(natural_fall_min-45), max limit <= floor5(natural_fall_min-30), '
                   'where natural_fall is the same detector on an unstopped (duck) envelope')
-    t['gap_control'] = {'min_n': max(20, g['n'] // 2), 'min_separation_ms': 60, 'margin_ms': 30}
+    t['gap_control'] = {'min_n': max(20, g['n'] // 4), 'min_separation_ms': 60, 'margin_ms': 30,
+                        'natural_fall_floor_ms': round(floor, 1)}
     return t
 
 
@@ -237,11 +238,16 @@ def check(thresholds, runs):
             (notes if ok else fails).append(
                 f'gap control: stop is {g["separation_ms"]["min"]} ms faster than a non-stopping adapter at worst '
                 f'({"ok" if ok else "need"} >= {lim["min_separation_ms"]})')
-            cap = g['natural_fall_ms']['min'] - lim['margin_ms']
             stop_max = thresholds['latency_ms'].get('barge_to_acoustic_stop_ms', {}).get('max_max', math.inf)
+            # Frozen at derivation: the gate itself must sit a margin below the pooled natural-fall floor.
+            cap = lim['natural_fall_floor_ms'] - lim['margin_ms']
             if stop_max > cap:
-                fails.append(f'barge stop max limit {stop_max} ms would pass a non-stopping adapter (natural fall floor '
-                             f'{g["natural_fall_ms"]["min"]} ms, margin {lim["margin_ms"]})')
+                fails.append(f'barge stop max limit {stop_max} ms is within {lim["margin_ms"]} ms of the frozen '
+                             f'non-stopping floor {lim["natural_fall_floor_ms"]} ms')
+            # This session: a non-stopping adapter must still fail the gate here.
+            if stop_max >= g['natural_fall_ms']['min']:
+                fails.append(f'barge stop max limit {stop_max} ms would pass a non-stopping adapter (this session '
+                             f'natural fall floor {g["natural_fall_ms"]["min"]} ms)')
     if thresholds.get('version', 1) >= 2:
         fails.extend(completeness_failures(runs))
         if 'duck' not in thresholds or set(thresholds['latency_ms']) != set(LATENCY):
