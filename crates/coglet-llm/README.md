@@ -92,6 +92,11 @@ outbox/delivery plumbing; no claim of a live hub rollout or production credentia
   They assume the provider's normal unbilled-rejection contract. All other non-2xx
   statuses, transport loss/timeouts and ambiguous bodies remain uncertain. Error
   bodies, URLs, keys and raw transport error text are never copied into recordings.
+  Successful text reflecting the exact current SecretStore value is refused before
+  settlement too (after JSON decoding and joining Anthropic text blocks). It remains
+  uncertain with the full reservation held, because rejecting a credential-bearing
+  reply does not establish an unbilled provider call. This exact-value safeguard is
+  not a general secret detector, encoded-secret filter or memory-zeroization claim.
 - Claim is committed **before** I/O. A crash in that gap can leave an unsent call
   uncertain. There is no automatic retry. `reconcile` requires an actual definitive
   receipt, validates reply identity/schema and cost bounds, then atomically stores
@@ -146,6 +151,17 @@ The last executes committed runtime request -> gateway recording -> exact inbox
 boundary -> real runtime replay and compares each state hash; altered recordings
 fail. The guest is the deterministic MockEngine; native-engine qualification and
 full language-neutral hub/runtime conformance are **not** claimed by these tests.
+
+`secret_store_values_absent_from_retained_artifacts` uses a fake AWS executable
+and actual loopback subscription-pool TCP requests in success, 401, 503, body-timeout,
+credential-reflection, AWS failure and AWS timeout cases. It scans every artifact it
+creates (gateway SQLite, live WAL/SHM, recorded CBOR, delivery intents and diagnostic
+files) before/after reopening the gateway, and proves no repeated provider/secret
+lookup after restart. `COGLET_RETAIN_SYNTHETIC_ARTIFACTS=1` retains its synthetic
+artifact root and `retention-scan.json`; WAL/SHM paths in that manifest were scanned
+while live and may be removed by SQLite on final close. This is **not** a native
+`/data`, `/logs`, trace or Git retention scan, actual authorized `hub.inbox`
+confirmation, or a production committed-outbox driver qualification.
 
 Optional paid live smoke is ignored by default. Start
 `~/.hermes/plugins/pool-llm/bin/hermes-pool-llm serve`; explicitly set its local
