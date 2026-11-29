@@ -114,12 +114,60 @@ impl AcceptedRefStore {
         let tx = state
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let present: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='proto_git_operations')",
-            [],
-            |r| r.get(0),
-        )?;
-        if present {
+        let kind: Option<String> = tx
+            .query_row(
+                "SELECT type FROM sqlite_master WHERE name='proto_git_operations'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(kind) = kind {
+            if kind != "table" {
+                return Err(StoreError::Storage);
+            }
+            // CREATE TABLE IF NOT EXISTS cannot validate an existing ledger.
+            // Reading terminal-shaped values from a truncated or unconstrained
+            // table is not proof that original custody survived. Check the frozen
+            // required columns/NOT NULL/compound primary key and audit linkage.
+            let columns = tx
+                .prepare("PRAGMA table_info(proto_git_operations)")?
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, bool>(3)?,
+                        r.get::<_, i32>(5)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let expected = [
+                ("peer", "TEXT", true, 1),
+                ("operation_id", "TEXT", true, 2),
+                ("target", "TEXT", true, 3),
+                ("digest", "TEXT", true, 0),
+                ("receipt", "TEXT", true, 0),
+                ("audit_id", "INTEGER", true, 0),
+            ];
+            if columns
+                .iter()
+                .map(|(n, t, nn, pk)| (n.as_str(), t.as_str(), *nn, *pk))
+                .ne(expected)
+            {
+                return Err(StoreError::Storage);
+            }
+            let links = tx
+                .prepare("PRAGMA foreign_key_list(proto_git_operations)")?
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if links != [("proto_ref_audit".into(), "audit_id".into(), "id".into())] {
+                return Err(StoreError::Storage);
+            }
             let mut query = tx.prepare(
                 "SELECT operation_id,receipt FROM proto_git_operations WHERE peer=?1 AND target=?2",
             )?;

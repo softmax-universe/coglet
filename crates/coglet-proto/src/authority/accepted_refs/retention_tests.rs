@@ -575,7 +575,7 @@ fn retired_queue_gate_refuses_corruption_and_allows_absent_ledger() {
         .store
         .require_settled(fixture.peer, &fixture.target)
         .unwrap();
-    db.execute_batch("CREATE TABLE proto_git_operations(peer TEXT, operation_id TEXT, target TEXT, receipt TEXT)").unwrap();
+    db.execute_batch("CREATE TABLE proto_git_operations(peer TEXT NOT NULL,operation_id TEXT NOT NULL,target TEXT NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,audit_id INTEGER NOT NULL REFERENCES proto_ref_audit(id),PRIMARY KEY(peer,operation_id,target))").unwrap();
     for raw in [
         "not-json",
         "{}",
@@ -584,7 +584,7 @@ fn retired_queue_gate_refuses_corruption_and_allows_absent_ledger() {
         "{\"operation_id\":\"bad\",\"state\":\"applied\",\"step\":0,\"error\":null}",
     ] {
         db.execute(
-            "INSERT INTO proto_git_operations VALUES(?1,?2,?3,?4)",
+            "INSERT INTO proto_git_operations VALUES(?1,?2,?3,'digest',?4,1)",
             params![
                 fixture.peer.to_string(),
                 fixture.operation_id,
@@ -611,4 +611,49 @@ fn retired_queue_gate_refuses_corruption_and_allows_absent_ledger() {
             .require_settled(fixture.peer, &fixture.target)
             .is_err()
     );
+}
+
+#[test]
+fn retired_queue_gate_refuses_terminal_shaped_malformed_schema_after_constructor() {
+    for definition in [
+        "peer TEXT,operation_id TEXT,target TEXT,receipt TEXT",
+        "peer TEXT NOT NULL,operation_id TEXT NOT NULL,target TEXT NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,audit_id INTEGER NOT NULL REFERENCES proto_ref_audit(id)",
+        "peer TEXT,operation_id TEXT,target TEXT,digest TEXT,receipt TEXT,audit_id INTEGER REFERENCES proto_ref_audit(id),PRIMARY KEY(peer,operation_id,target)",
+        "peer TEXT NOT NULL,operation_id TEXT NOT NULL,target TEXT NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,audit_id INTEGER NOT NULL,PRIMARY KEY(peer,operation_id,target)",
+    ] {
+        let fixture = seed_scope_receipt(20, 1, "authoritative");
+        let db = Connection::open(&fixture.path).unwrap();
+        db.execute_batch(&format!(
+            "DROP TABLE proto_git_operations; CREATE TABLE proto_git_operations({definition})"
+        ))
+        .unwrap();
+        let receipt = serde_json::json!({"operation_id":fixture.operation_id,"state":"applied","step":0,"error":null}).to_string();
+        let sql = if definition == "peer TEXT,operation_id TEXT,target TEXT,receipt TEXT" {
+            "INSERT INTO proto_git_operations VALUES(?1,?2,?3,?4)"
+        } else {
+            "INSERT INTO proto_git_operations VALUES(?1,?2,?3,'digest',?4,1)"
+        };
+        db.execute(
+            sql,
+            params![
+                fixture.peer.to_string(),
+                fixture.operation_id,
+                fixture.target,
+                receipt
+            ],
+        )
+        .unwrap();
+        // Exercise exact production constructor, not just an altered live handle.
+        let reopened = AcceptedRefStore::new(Authority::open(&fixture.path).unwrap()).unwrap();
+        assert!(
+            reopened
+                .require_settled(fixture.peer, &fixture.target)
+                .is_err(),
+            "{definition}"
+        );
+        let after: String = db
+            .query_row("SELECT receipt FROM proto_git_operations", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after, receipt);
+    }
 }

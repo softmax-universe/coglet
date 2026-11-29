@@ -86,4 +86,27 @@ async fn retired_queued_original_blocks_handler_before_recovery_tasks() {
             0
         );
     }
+    // Valid-looking terminal values cannot hide loss of the original custody
+    // schema. Reopen the actual production constructor, preserving the bad row
+    // as evidence rather than repairing or deleting it.
+    db.execute_batch("DROP TABLE proto_git_operations; CREATE TABLE proto_git_operations(peer TEXT,operation_id TEXT,target TEXT,receipt TEXT)").unwrap();
+    let terminal = json!({"operation_id":id,"state":"applied","step":0,"error":null}).to_string();
+    db.execute(
+        "INSERT INTO proto_git_operations VALUES(?1,?2,?3,?4)",
+        rusqlite::params![hub.to_string(), id, target, terminal],
+    )
+    .unwrap();
+    let result = DeviceHandler::new(
+        config.clone(),
+        Authority::open(&authority_path).unwrap(),
+        dir.path().join("no-validator-may-run"),
+        Arc::new(|| panic!("no execution authority may be sampled")),
+    );
+    assert!(matches!(result, Err(ref e) if e == "unresolved or corrupt retired operation custody"));
+    assert_eq!(std::fs::read_dir(&config.wal_root).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&config.quarantine).unwrap().count(), 0);
+    let retained: String = db
+        .query_row("SELECT receipt FROM proto_git_operations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(retained, terminal);
 }
