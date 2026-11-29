@@ -3,13 +3,13 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **real main-conflict integration NEXT; UNKNOWN/E OPEN**.
-C2 qualified49d8:docs/evidence/adr0031-c2-custody.md;11gates/scopedAPPROVE.
-d513 fixtureisolation/mechanism:adr0031-unknown-linux.md;proto189/0/1ignored,
-libs174/207;parallelcontrols4EACH;strictClippyboth/fmt/diff;scopedAPPROVE.
-HistoricalLinuxcause NOT proven;Apple preconnect/Swiftcancel distinct UNKNOWN.
-Actual4mainconflicts need custody-preserving integration then freshfinalE.
-67df Gitcensus/locks retained;originalbytes/grants intact;no final CI/review.
+Phase **E current-head inventories NEXT; original acceptance OPEN**.
+027 merged actual4mainconflicts;scopedAPPROVE;traceRestart1/proto189/default421
+PASS;nativePACKAGE interrupted-15,NOT PASS;actual queuedprobe1PASS/39.88s.
+d915 CIrepair:FULLDB85/helper2/loopback3EACHmode/strictClippyboth+helper/fmt
+PASS;exactscoped sa-0-c61f88d5 APPROVE;docs/evidence/adr0031-ci-d915.md.
+DBtest serde bridge repaired;helper0.1→2.0;MacLANcause/Swift UNKNOWN pending
+hosted. C2qualified49d8/Dqualified67df retained;no finalCI/wholecardreview.
 
 ## Original requirement → named evidence → remaining gap
 
