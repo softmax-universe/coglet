@@ -11,8 +11,7 @@ Historical evidence: ledger history and crate qualification docs.
 
 ## Original requirement → named evidence → remaining gap
 
-Historical rows are not fresh execution. Logs live in repo parent; retained
-execution is not whole-card/CI clearance.
+Historical rows are not fresh execution. Logs: repo parent; no fullCI clearance.
 
 | Requirement | Named source/evidence | Remaining gap |
 |---|---|---|

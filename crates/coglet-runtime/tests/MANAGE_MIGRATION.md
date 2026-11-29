@@ -14,7 +14,7 @@ installation. Install consumes the exact staged tree and receipts keep original 
 | absent accepted artifact | same name: missing applied original patch custody | port in progress |
 | retained artifact tamper/loss and installed vs staging | same named tests, actual patch audit tamper/loss, live tree unchanged | port in progress |
 | expiry while waiting on service mutex, kill switch, native journal | same names with real current patch/install setup, existing WASM/native assertions | port in progress |
-| initial install expiry and later revision | same name; later root generation without illegal successor base preinstall | port in progress |
+| initial install expiry and later revision | `first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanly`: expired boundary creates NO WAL/private namespace, restarted/non-restarted controls, higher-generation root installs exact new code. Old test incorrectly opened the intentionally absent WAL (ENOENT); actual absence assertions are stronger, no production change | default+native1PASS EACH; remaining lifecycle migration open |
 | lifecycle retries/receipt original scope/foreign scope/method collision | same names, retained WAL and SQL original receipt checks | port in progress |
 | preinstall original queued ID / receipt / supersession / revoke / expiry / capacity | same cases must use patch admission/boundary, not retired validator | OPEN; no fake verifier or test skip |
 | actual daemon SIGKILL original queued patch | same original IDs, actual process death required | OPEN phase C; old Git validator barrier is NOT patch proof |

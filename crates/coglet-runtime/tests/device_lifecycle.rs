@@ -1646,11 +1646,14 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
                 .wal_root
                 .join(coglet_runtime::digest(env.coglet.as_bytes()))
                 .join("state.wal");
-            {
-                let store = coglet_runtime::DurableStore::open(&wal).unwrap();
-                assert!(store.state().is_none(), "no unmanaged initial code frame");
-                assert!(store.records().is_empty());
-            }
+            // Current patch/install admission refuses before creating ANY
+            // installed private namespace. Opening a nonexistent WAL here would
+            // manufacture the very empty artifact this control must forbid.
+            assert!(!wal.exists(), "refused install created an unmanaged WAL");
+            assert!(
+                !wal.parent().unwrap().exists(),
+                "refused install created a private namespace"
+            );
             env.clock.store(T0, Ordering::SeqCst);
             if restart {
                 env.restart_handler().await;
