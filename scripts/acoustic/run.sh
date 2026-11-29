@@ -22,6 +22,11 @@ PKG="$ROOT/surfaces/face-mac"
 APP="${FACE_ACOUSTIC_APP:-$HOME/.cache/coglet-face-acoustic/FaceAcoustic.app}"
 VOLUME="${ACOUSTIC_VOLUME:-90}"
 
+if [ "${FACE_ACOUSTIC_REQUEST_MICROPHONE_ONLY:-0}" = 1 ] && [ "${FACE_ACOUSTIC_SKIP_BUILD:-0}" != 1 ]; then
+  echo 'microphone request requires a separately built and verified signed bundle; refusing rebuild/sign' >&2
+  exit 2
+fi
+
 if [ "${FACE_ACOUSTIC_SKIP_BUILD:-0}" != 1 ]; then
   swift build -c release --package-path "$PKG" --product face-acoustic
   BIN="$(swift build -c release --package-path "$PKG" --show-bin-path)/face-acoustic"
@@ -46,6 +51,19 @@ fi
 if [ "${FACE_ACOUSTIC_PREFLIGHT_ONLY:-0}" = 1 ]; then
   rm -f "$OUT/permission.txt" "$OUT/permission-stderr.txt"
   open -W -n "$APP" --stdout "$OUT/permission.txt" --stderr "$OUT/permission-stderr.txt" --args --permission-status
+  cat "$OUT/permission.txt"
+  exit 0
+fi
+
+# This requires a binary implementing the exclusive flag; never use an older bundle.
+# Read-only preflight above takes precedence if both modes are set.
+if [ "${FACE_ACOUSTIC_REQUEST_MICROPHONE_ONLY:-0}" = 1 ]; then
+  /usr/bin/strings "$APP/Contents/MacOS/face-acoustic" | /usr/bin/grep -F -- '--request-microphone-only' >/dev/null || {
+    echo 'bundle does not implement exclusive microphone request; refusing launch' >&2
+    exit 2
+  }
+  rm -f "$OUT/permission.txt" "$OUT/permission-stderr.txt"
+  open -W -n "$APP" --stdout "$OUT/permission.txt" --stderr "$OUT/permission-stderr.txt" --args --request-microphone-only
   cat "$OUT/permission.txt"
   exit 0
 fi

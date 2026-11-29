@@ -652,6 +652,15 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
             print("microphone_status=\(MicrophonePermission.status.rawValue)")
             return // Never request a grant or start I/O in a preflight.
         }
+        if CommandLine.arguments.contains("--request-microphone-only") {
+            // Exclusive grant path: never parse trials, construct Harness, change volume,
+            // calibrate, capture, or play sound, including after successful authorization.
+            if MicrophonePermission.status == .notDetermined {
+                _ = await MicrophonePermission.request()
+            }
+            print("microphone_status=\(MicrophonePermission.status.rawValue)")
+            return
+        }
         if CommandLine.arguments.contains("--list-devices") {
             let devices = (try? AudioDevices.list().map { ["name": $0.name, "uid": $0.uid, "in": $0.hasInput, "out": $0.hasOutput] }) ?? []
             print(jsonLine(["devices": devices])); return
