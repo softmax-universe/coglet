@@ -2636,17 +2636,38 @@ async fn original_push_daemon_crash(installed_target: bool) {
         assert!(env.hub.session(device).await.is_none());
         config["invite"] = Value::Null;
         std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
-        let restart_log = root.join("restart.log");
-        let mut restarted = ChildGuard::spawn(&config_path, &restart_log);
-        env.session = child_session(&env.hub, device, &mut restarted, &restart_log).await;
-        assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), queued);
-        if !installed_target {
-            denied(&env.install(&bundle.initial, &delegation).await);
-        }
         if installed_target {
-            // Fresh authenticated daemon still reports the ORIGINAL queued ID.
-            // Release the test-only read failure; no patch retransmission or
-            // new lifecycle operation drives autonomous recovery.
+            // C2: a view replacing required durable custody must now prevent
+            // startup, not be silently recreated or treated as generation zero.
+            let refused_log = root.join("restart-custody-refused.log");
+            let mut refused = ChildGuard::spawn(&config_path, &refused_log);
+            let status = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    if let Some(status) = refused.0.try_wait().unwrap() {
+                        break status;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(status.code(), Some(1));
+            assert!(
+                std::fs::read_to_string(&refused_log)
+                    .unwrap()
+                    .contains("authority storage unavailable")
+            );
+            let receipt: String = db
+                .query_row(
+                    "SELECT receipt FROM proto_patch_operations WHERE operation_id=?1",
+                    [&push_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&receipt).unwrap(), queued);
+            // Restore the EXACT original table/rows, not a zero watermark or
+            // new operation. Fresh authenticated startup autonomously completes
+            // this same admitted ID with no retransmission or second install.
             db.execute_batch(
                 "BEGIN IMMEDIATE;
                  DROP VIEW proto_patch_watermarks;
@@ -2654,6 +2675,13 @@ async fn original_push_daemon_crash(installed_target: bool) {
                  COMMIT;",
             )
             .unwrap();
+        }
+        let restart_log = root.join("restart.log");
+        let mut restarted = ChildGuard::spawn(&config_path, &restart_log);
+        env.session = child_session(&env.hub, device, &mut restarted, &restart_log).await;
+        if !installed_target {
+            assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), queued);
+            denied(&env.install(&bundle.initial, &delegation).await);
         }
         if !installed_target {
             assert_eq!(

@@ -146,7 +146,7 @@ fn canonical_grants(mut grants: Vec<Grant>, trusted_unix: Option<u64>) -> Result
 }
 impl Authority {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS proto_peers(peer TEXT PRIMARY KEY);
@@ -156,7 +156,7 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_scopes(peer TEXT NOT NULL, actor TEXT NOT NULL, ticket TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,actor,ticket,method,target));
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
-        db.execute_batch(patches::SCHEMA)?;
+        patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
         Ok(Self(Arc::new(Mutex::new(State {
             db,
             window: None,

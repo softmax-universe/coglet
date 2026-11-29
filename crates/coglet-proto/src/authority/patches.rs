@@ -11,6 +11,11 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 mod cancellation;
+mod custody;
+
+pub(super) fn initialize(db: &mut Connection) -> Result<()> {
+    custody::initialize(db)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -91,11 +96,7 @@ impl PatchStore {
     pub fn new(authority: Authority) -> Result<Self> {
         {
             let mut state = authority.0.lock().map_err(|_| StoreError::Storage)?;
-            let tx = state
-                .db
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(SCHEMA)?;
-            tx.commit()?;
+            initialize(&mut state.db)?;
         }
         Ok(Self { authority })
     }
@@ -576,6 +577,10 @@ fn watermark(db: &Connection, hub: EndpointId, target: &str) -> Result<u64> {
         if let Some(value) = value {
             high = high.max(value.parse::<u64>().map_err(|_| StoreError::Storage)?);
         }
+    }
+    custody::staging_witness(db, hub, target)?;
+    if high != custody::applied_floor(db, hub, target)? {
+        return Err(StoreError::Storage);
     }
     Ok(high)
 }

@@ -7,6 +7,7 @@ use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 
 mod cancellation;
+mod custody;
 mod lifetime;
 
 fn cancel_request(op: &PatchOperation, id: u8) -> serde_json::Value {
