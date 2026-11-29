@@ -1,0 +1,43 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `test` profile [unoptimized] target(s) in 1.25s
+     Running tests/bundle_validator.rs (target/debug/build/coglet-proto/0cadf81c621684ca/out/bundle_validator-0cadf81c621684ca)
+
+running 21 tests
+test attacks::validator_compression_bomb_is_bounded_independent_of_build_speed ... ok
+test attacks::validator_kernel_cpu_fence_terminates_deterministic_busy_helper ... ok
+test attacks::validator_malicious_delta_chain_hits_depth_before_reconstruction ... ok
+test attacks::validator_rejects_dag_archive_bomb_before_running_archive ... ok
+test attacks::validator_rejects_missing_delta_base_and_delta_result_bomb ... ok
+test attacks::validator_rejects_symlinks_gitlinks_and_traversal_without_checkout ... ok
+test attacks::validator_strict_fsck_rejects_invalid_commit_identity ... 
+thread 'attacks::validator_strict_fsck_rejects_invalid_commit_identity' (2941106) panicked at crates/coglet-proto/tests/support/validator_attacks.rs:90:5:
+expected strict fsck, got invalid Git bundle: invalid Git bundle: commit identity name
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test attacks::validator_wall_deadline_cleans_real_bundle_without_accepting ... ok
+test d5c2b_metadata_fallback_healthy_aliases_match_git ... ok
+test d5c2b_metadata_fallback_malicious_aliases_match_git ... ok
+test validator_accepts_real_delta_bundle ... ok
+test validator_accepts_real_logs_bundle_and_retains_private_cleanup_custody ... ok
+test validator_cancellation_keeps_cleanup_with_worker_until_helper_stops ... ok
+test validator_code_requires_valid_wasm_and_canonical_output_bound_provenance ... ok
+test validator_content_export_larger_than_pipe_buffer_and_within_limit ... ok
+test validator_enforces_expanded_object_and_disk_fences ... 
+thread 'validator_enforces_expanded_object_and_disk_fences' (2941589) panicked at crates/coglet-proto/tests/bundle_validator.rs:352:69:
+called `Result::unwrap_err()` on an `Ok` value: ()
+FAILED
+test validator_exports_immutable_bounded_verified_contents ... ok
+test validator_precharges_empty_logs_archive_before_git ... ok
+test validator_rejects_archive_digest_and_pack_corruption ... ok
+test validator_rejects_component_even_with_matching_provenance ... ok
+test validator_rejects_forbidden_paths_and_logs_code_smuggling ... ok
+
+failures:
+
+failures:
+    attacks::validator_strict_fsck_rejects_invalid_commit_identity
+    validator_enforces_expanded_object_and_disk_fences
+
+test result: FAILED. 19 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.39s
+
+error: test failed, to rerun pass `-p coglet-proto --test bundle_validator`

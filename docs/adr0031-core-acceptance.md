@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D5c2b strictfsck NEXT**;evidence/adr0031-d5c-retirement.md.
-1db204e removesGitTar;50413e6 removesFSprojection;originalgrepEMPTY/Dopen.
-Fullproto165/0/1ignored;libs173/206;nativeDaemonTail2;tar5/bundle19PASS;
-strictClippyboth/fmt/diffPASS;sa-0-ddf86256 exactsource scopedAPPROVE.
+Phase **D5c2b2 metadatafsck NEXT**;evidence/adr0031-d5c2b-integrity.md.
+e23d404 strictcore/no ordinaryGit;metadatafallbackREMAINS;Dopen.
+Fullproto178/0/1ignored;libs173/206;nativeDaemonTail2;bundle23PASS;
+strictClippyboth/fmt/diffPASS;sa-0-a8e19e62 exactsource scopedAPPROVE.
 D3b2 full411/566/common50EACH retained;C2/UNKNOWN/AppleCI/E OPEN.
-Signedbytes/digests/grants unchanged;strictfsckREMAINS;not wholecard/CI.
+Signedbytes/grants unchanged;failedalias+ancestorREDretained;not wholecardCI.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -38,7 +38,7 @@ Signedbytes/digests/grants unchanged;strictfsckREMAINS;not wholecard/CI.
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
 | FULL inventory | c141native553/0/4ignored46outer+3selectedchildren1PASS/39filtered,exit0;adr0031-b4-c141b1d/.03a25proto138/0/1ignored;default399/0/3ignored;CLIhub185/0/3ignored;common50EACH,exit0 | B4closed;E exactfinal gates OPEN |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
-| Git/hub0 deletion | 434fgrepEMPTY/131mapped;504FSprojectionretired;1dbGitTarremoved/originaldigest;tar5/bundle19/mixed4EACH PASS | D5c2b strictfsck/helpercensus NONEMPTY;preserve history+FS hash |
+| Git/hub0 deletion | 434fgrepEMPTY;504FSretired;1dbtar; e23strict9/bundle23/ancestors4096+4097/aliasesPASS | D5c2b2 metadatafsck/helpers NONEMPTY;originalhistory+FS hash intact |
 | Locks | 434f six full locked/offline closuresPASS/20trackedlocks;actual provisioned Unforged | Repeat after remaining D |
 | Integration/review/landing | c330 runtime strict alltargetClippy default/native+fmt/diffPASS;sa-0-3887ed11 exactsource scoped APPROVE;B1rawlogs | E workspace/nativePACKAGE/Clippy/crossarch/exactFINALCI/wholecardreview/queue/mainancestry OPEN |
 
@@ -50,5 +50,5 @@ Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
 No hosted clearance;3c576CI logs retained b4-56c8ca7/:Python+featurebuild
 reproduced/repaired locally;Mac nativeenroll cancel unresolved.40653/bda41 retained.
 B3tail STOP typedrefusal repaired;B4native/common PASS;ff403terminal PASS;
-C1PASS;C2OPEN;D2/D3/D4/D5a-c2aPASS;enrollreset UNKNOWN;D5c2b/E open.
+C1PASS;C2OPEN;D2/D3/D4/D5a-c2aPASS;enrollreset UNKNOWN;D5c2b1PASS/metadata/Eopen.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.

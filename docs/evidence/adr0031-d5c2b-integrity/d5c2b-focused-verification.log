@@ -1,0 +1,31 @@
+{
+  "head": "bca0efc789dd17c25a00c340f325180ab26a9e96",
+  "exact_head_restoration_checks": {
+    "disk_methods_exact": true,
+    "materialization_and_fsck_exact": true,
+    "fsync_block_exact": true,
+    "git_helper_exact": true
+  },
+  "sha256": {
+    "crates/coglet-proto/src/validator.rs": "af2d17237e4505aec1c0e3573e3dfa4738305b833accd2a1c377ac0f8800f697",
+    "crates/coglet-proto/src/validator/strict.rs": "28c01efd18c1e35c40dd89dc380f62706bd96a933db03654c544842fbd6fb6f1",
+    "crates/coglet-proto/src/validator/strict_tests.rs": "fef3252ec7968094c2cd4f9e3ac53384a0b9d84ba936f9be9e3630eee015fb90",
+    "crates/coglet-proto/tests/bundle_validator.rs": "a1f42d99001134ecd78a1911351d9a0fdf2d4b6df3dc5e17e47e3dc658426ace"
+  },
+  "final_runs": {
+    "d5c2b-focused-green-unit-run2.log": {
+      "exit": 0,
+      "passed": 15
+    },
+    "d5c2b-focused-green-bundle-run2.log": {
+      "exit": 0,
+      "passed": 22
+    }
+  },
+  "red_run": {
+    "log": "d5c2b-focused-red.log",
+    "exit": 101,
+    "failed": 2
+  },
+  "boundary": "D remains open: conditional original Git strict fsck retained for all tilde/HFS-ignored-formatting names; no config parser replacement."
+}
