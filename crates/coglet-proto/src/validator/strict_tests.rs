@@ -188,8 +188,12 @@ fn d5c2b_module_only_fallback_dispatch() {
         "gitmod~1\u{200c}",
     ] {
         let tree = entry("100644", name, id("blob", b"# harmless\n"));
-        let needs = check(&objects(&[("blob", b"# harmless\n"), ("tree", &tree)])).unwrap();
-        assert_eq!(needs, matches!(name, "gitmod~1" | "~1234567"), "{name:?}");
+        check(&objects(&[("blob", b"# harmless\n"), ("tree", &tree)])).unwrap();
+        assert_eq!(
+            metadata::classify(name).modules,
+            matches!(name, "gitmod~1" | "~1234567"),
+            "{name:?}"
+        );
     }
     for c in (0x200c..=0x200f)
         .chain(0x202a..=0x202e)
@@ -198,7 +202,8 @@ fn d5c2b_module_only_fallback_dispatch() {
     {
         let name = format!("ordinary{}name", char::from_u32(c).unwrap());
         let tree = entry("100644", &name, id("blob", b"x"));
-        assert!(!check(&objects(&[("blob", b"x"), ("tree", &tree)])).unwrap());
+        check(&objects(&[("blob", b"x"), ("tree", &tree)])).unwrap();
+        assert!(!metadata::classify(&name).modules);
     }
 }
 
@@ -331,6 +336,72 @@ fn d5c2b_shared_attribute_oid_is_checked_once_after_all_trees() {
             .is_err()
         );
     }
+}
+
+#[test]
+fn d5c2b_module_config_warning_callback_and_url_match_git() {
+    let head = b"[submodule \"x\"]\n";
+    let danger = b"update=!evil\n";
+    let mut cases = vec![
+        vec![],
+        b"[bad\n[submodule \"x\"]\nupdate=!evil\n".to_vec(),
+        [head.as_slice(), danger, b"[bad"].concat(),
+        [b"\xef\xbb\xbf".as_slice(), head, danger].concat(),
+        [b"\xff".as_slice(), head, danger].concat(),
+        b"[submodule \"..\"]".to_vec(),
+        b"[submodule \"..\"]\nurl ;comment".to_vec(),
+        b"[submodule \"..\"]\nurl".to_vec(),
+        b"[submodule.x]UPDATE=!evil".to_vec(),
+        b"[submodule]update=!evil".to_vec(),
+        b"[include]\npath=/missing".to_vec(),
+        b"[submodule \"x.url\0hidden\"]\nx=-bad".to_vec(),
+    ];
+    for value in [
+        b"update=!evil\nupdate=checkout".as_slice(),
+        b"update=checkout\nupdate=!evil",
+        b"update=!\\\nevil",
+        b"update=\" !evil\"",
+        b"update=\x0b!evil",
+        b"update=\x0c!evil",
+        b"x=\\q\nupdate=!evil",
+        b"x=\xff\nupdate=!evil",
+        b"x=\x80\nupdate=!evil",
+        b"update=\"!evil\"",
+        b"path=-bad",
+        b"path=../allowed",
+        b"url=-bad",
+        b"url=../%0aevil",
+        b"url=../..//evil",
+        b"url=./:fine",
+        b"url=../%00%0aevil",
+        b"url=https:///evil",
+        b"url=HTTPS:///fine",
+        b"url=http::https:///evil",
+        b"url=git://host%0abar/x",
+        b"url=https://host/a%0a:z",
+        b"url=https://host/a:z%0a",
+        b"url=https://user%0a:pw@host",
+        b"url=https://host?%0a",
+    ] {
+        cases.push([head.as_slice(), value].concat());
+    }
+    for payload in cases {
+        let (actual, expected) = metadata_oracle("gitmod~1", &payload, false);
+        assert_eq!(actual, expected, "module config {payload:?}");
+    }
+}
+
+#[test]
+fn d5c2b_module_parser_linear_retained_header_and_value() {
+    let mut payload = b"[submodule \"".to_vec();
+    payload.extend(vec![b'x'; 100_000]);
+    payload.extend_from_slice(b"\"]\n");
+    for _ in 0..100_000 {
+        payload.extend_from_slice(b"x\n");
+    }
+    assert!(modules::check(&payload));
+    payload.extend_from_slice(b"update=!evil\n");
+    assert!(!modules::check(&payload));
 }
 
 fn valid_commit() -> Vec<u8> {

@@ -14,12 +14,13 @@ mod tests;
 
 #[path = "metadata.rs"]
 mod metadata;
+#[path = "modules.rs"]
+mod modules;
 
-/// Only recognized module blobs still require original Git config/URL checks.
-/// Protected-name and attribute checks apply to EVERY stored tree, including
-/// deleted ancestors. Collect each attribute blob once, independently of OID order.
-pub(super) fn check(objects: &Objects) -> Result<bool> {
-    let mut needs_legacy_metadata_fsck = false;
+/// Protected metadata checks apply to EVERY stored tree, including deleted
+/// ancestors. Each marked blob is scanned once per kind independently of OID order.
+pub(super) fn check(objects: &Objects) -> Result<()> {
+    let mut module_ids = BTreeSet::new();
     let mut attributes = BTreeSet::new();
     for (id, object) in objects {
         if id != &object.oid {
@@ -63,7 +64,9 @@ pub(super) fn check(objects: &Objects) -> Result<bool> {
                     if kind.git || ((kind.modules || kind.attributes) && entry.tree) {
                         return Err(invalid("strict fsck"));
                     }
-                    needs_legacy_metadata_fsck |= kind.modules;
+                    if kind.modules {
+                        module_ids.insert(entry.oid);
+                    }
                     if kind.attributes {
                         attributes.insert(entry.oid);
                     }
@@ -81,7 +84,12 @@ pub(super) fn check(objects: &Objects) -> Result<bool> {
         // Reference kind/existence was checked above before borrowing bytes.
         metadata::attributes(&objects[&id].bytes)?;
     }
-    Ok(needs_legacy_metadata_fsck)
+    for id in module_ids {
+        if !modules::check(&objects[&id].bytes) {
+            return Err(invalid("strict fsck"));
+        }
+    }
+    Ok(())
 }
 
 fn reference(objects: &Objects, id: &[u8; 20], kind: &str) -> Result<()> {

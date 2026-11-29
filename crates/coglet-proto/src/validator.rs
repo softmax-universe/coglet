@@ -8,11 +8,10 @@
 //! there is no reaping fallback on unsupported platforms. Porting exit detection
 //! alone is insufficient: the helper also requires Linux resource enforcement.
 //! The helper expands the attacker pack with allocation/depth fences, then
-//! checks every object's structure and typed references in-process. Potential
-//! protected metadata aliases retain the original precharged loose-object/Git
-//! fsck path. Ordinary names create no loose repository and invoke no Git.
+//! checks every object's structure, typed references and protected metadata
+//! in-process. No loose repository is created and no Git executable is invoked.
 //! Signed tar identity remains in-helper. No working tree or accepted ref is
-//! created. Strict fsck metadata fallback remains; D is not complete Git removal.
+//! created. Historical Git bytes remain immutable inputs, not a control plane.
 use crate::{git_metadata::VerifiedRef, quarantine::BundleEnvelope};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -53,9 +52,8 @@ fn resource(message: &str) -> ValidationError {
 /// All bounds are local receiver policy, never remote suggestions. Expanded
 /// bytes charge delta programs AND reconstructed objects, and archive output.
 /// CPU seconds retain the original conservative thirds: the helper (including
-/// integrity checking and archive hashing) receives one third; conditional
-/// metadata fsck receives one third; the retired archive process's share and
-/// sub-second remainder remain unused.
+/// integrity checking, metadata and archive hashing) receives one third;
+/// retired subprocess shares and sub-second remainder remain unused.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -496,25 +494,6 @@ impl Disk {
             .ok_or_else(|| resource("disk"))?;
         Ok(())
     }
-    fn directory(&mut self, path: &Path) -> Result<()> {
-        self.charge(4096)?;
-        fs::create_dir(path)?;
-        Ok(())
-    }
-    fn write(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
-        use std::io::Write;
-        // Reserve a directory growth/index block as well as file data before
-        // creation. This deliberately overcharges tiny files and fanout growth.
-        self.charge(4096)?;
-        self.charge(bytes.len() as u64)?;
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        Ok(())
-    }
 }
 fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
     let stat = nix::sys::statvfs::statvfs(directory).map_err(io::Error::other)?;
@@ -543,17 +522,13 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
     let objects = pack::decode(&raw[header.len()..], job.limits)?;
     // Independent integrity pass precedes policy/expanded-path processing and
     // visits every decoded object, including unreachable ones.
-    let needs_legacy_metadata_fsck = strict::check(&objects)?;
+    strict::check(&objects)?;
     let files = tree::check(&objects, job)?;
-    if needs_legacy_metadata_fsck {
-        legacy_metadata_fsck(directory, job, &objects, &mut disk)?;
-    }
     // Preserve the original signed archive identity; do not replace it with a
     // filesystem/tree digest. Serialization runs under the helper's existing
     // CPU/address-space/wall fences and streams into its bounded hash sink.
     archive::verify(&objects, job)?;
-    // Conditional metadata fsck retains the original disk ledger, fsyncs and
-    // inherited lease. Ordinary validation writes no output to disk.
+    // The helper retains its inherited lease and writes no output to disk.
     // Export only after every check succeeded; tree::check already charged each
     // path and blob against `expanded_bytes`.
     let mut frames = Vec::new();
@@ -568,95 +543,4 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
         frames.extend_from_slice(bytes);
     }
     Ok(frames)
-}
-
-/// Exact historical loose-object/fsck path, retained for ambiguous metadata names.
-/// No Git config/alias parser is approximated here; D remains open.
-fn legacy_metadata_fsck(
-    directory: &Path,
-    job: &Job,
-    objects: &pack::Objects,
-    disk: &mut Disk,
-) -> Result<()> {
-    let repo = directory.join("repo");
-    disk.directory(&repo)?;
-    disk.directory(&repo.join("objects"))?;
-    disk.directory(&repo.join("refs"))?;
-    disk.write(&repo.join("HEAD"), b"ref: refs/heads/unborn\n")?;
-    disk.write(
-        &repo.join("config"),
-        b"[core]\nrepositoryformatversion = 0\nbare = true\nhooksPath = /dev/null\n",
-    )?;
-    use flate2::{Compression, write::ZlibEncoder};
-    use std::io::Write;
-    let mut dirs = std::collections::HashSet::new();
-    for object in objects.values() {
-        let name = hex::encode(object.oid);
-        if dirs.insert(name[..2].to_owned()) {
-            disk.directory(&repo.join("objects").join(&name[..2]))?;
-        }
-        let mut encoded = ZlibEncoder::new(Vec::new(), Compression::fast());
-        write!(encoded, "{} {}\0", object.kind, object.bytes.len())?;
-        encoded.write_all(&object.bytes)?;
-        let encoded = encoded.finish()?;
-        disk.write(
-            &repo.join("objects").join(&name[..2]).join(&name[2..]),
-            &encoded,
-        )?;
-    }
-    // No importer, refs, hooks, alternates, replace refs, filters, or attributes.
-    let mut fsck = git(&repo, job.limits.cpu_seconds / 3);
-    let status = fsck
-        .args([
-            "fsck",
-            "--full",
-            "--strict",
-            "--no-reflogs",
-            "--no-dangling",
-            &job.tip,
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if !status.success() {
-        return Err(if status.code().is_none() {
-            resource("fsck CPU")
-        } else {
-            invalid("strict fsck")
-        });
-    }
-    // Persist all newly created directory entries before handing private custody
-    // back to the parent. These are known paths, not an untrusted recursive walk.
-    for prefix in dirs {
-        fs::File::open(repo.join("objects").join(prefix))?.sync_all()?;
-    }
-    fs::File::open(repo.join("objects"))?.sync_all()?;
-    fs::File::open(repo.join("refs"))?.sync_all()?;
-    fs::File::open(&repo)?.sync_all()?;
-    fs::File::open(directory)?.sync_all()?;
-    Ok(())
-}
-fn git(repo: &Path, cpu: u64) -> Command {
-    let mut command = limited_command(Path::new("/usr/bin/git"), cpu);
-    command
-        .current_dir(repo)
-        .arg("--no-replace-objects")
-        .arg("-c")
-        .arg("core.attributesFile=/dev/null")
-        .arg("-c")
-        .arg("core.hooksPath=/dev/null")
-        .arg("-c")
-        .arg("protocol.allow=never");
-    // stdin is an inherited locked lease, never bundle input. Duplicate the
-    // same open description so Git retains custody if its supervisor crashes.
-    use std::os::fd::AsFd;
-    match std::io::stdin().as_fd().try_clone_to_owned() {
-        Ok(fd) => {
-            command.stdin(Stdio::from(fs::File::from(fd)));
-        }
-        Err(_) => {
-            command.arg("--invalid-lease");
-        } // fail closed
-    }
-    command
 }

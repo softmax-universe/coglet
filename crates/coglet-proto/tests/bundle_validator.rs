@@ -209,7 +209,16 @@ async fn d5c2b_metadata_fallback_disk_ledger_and_ordinary_no_repository() {
     };
     let (bytes, metadata, git_ok) = metadata_alias_fixture("gitmod~1", b"# harmless\n");
     assert!(git_ok);
-    let error = validate_bytes(&bytes, &metadata, tight).await.unwrap_err();
+    let error = validate_bytes(
+        &bytes,
+        &metadata,
+        Limits {
+            disk_bytes: 8192,
+            ..tight
+        },
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(
         error,
         coglet_proto::validator::ValidationError::Resource(_)
@@ -278,6 +287,9 @@ async fn d5c2b_attribute_helper_signed_digest_history_and_no_repository() {
     // Tight disk bound admits the original bundle+lease only, and confirms
     // protected attributes/ordinary tildes no longer create any loose repo.
     for name in [
+        "gitmod~1",
+        "gi7eba~1",
+        "~1234567",
         "gitatt~1",
         "gi7d29~1",
         ".g\u{200c}itattributes",
@@ -321,6 +333,36 @@ async fn d5c2b_attribute_helper_signed_digest_history_and_no_repository() {
             );
         }
         drop(verified);
+    }
+}
+
+#[tokio::test]
+async fn d5c2b_modules_actual_helper_warning_error_and_ancestor_custody() {
+    for ancestor in [false, true] {
+        for (payload, expected) in [
+            (
+                b"[submodule \"x\"]\npath=../okay\nupdate=checkout".as_slice(),
+                true,
+            ),
+            (b"[bad\n[submodule \"x\"]\nupdate=!evil", true),
+            (b"[submodule \"x\"]\nupdate=!evil\n[bad", false),
+            (b"[submodule \"x\"]\nurl=https:///evil", false),
+            (b"[submodule \"x\"]\nurl=../%0aevil", false),
+            (b"[submodule \"..\"]\nx=yes", false),
+            (b"[submodule \"x\"]\nupdate=\x0b!evil", true),
+            (b"\xef\xbb\xbf[submodule \"x\"]\nupdate=!evil", true),
+        ] {
+            let (bytes, metadata, git_ok) = historical_name_fixture("~1234567", payload, ancestor);
+            assert_eq!(git_ok, expected);
+            let signed_before = metadata.signed().clone();
+            let result = validate_bytes(&bytes, &metadata, Limits::default()).await;
+            assert_eq!(
+                result.is_ok(),
+                expected,
+                "ancestor={ancestor}, config={payload:?}: {result:?}"
+            );
+            assert_eq!(metadata.signed(), &signed_before);
+        }
     }
 }
 
