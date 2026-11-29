@@ -1,0 +1,373 @@
+use super::*;
+use crate::validator::{Limits, pack};
+use flate2::{Compression, write::ZlibEncoder};
+use sha1::{Digest, Sha1};
+use std::io::Write;
+
+fn id(kind: &str, bytes: &[u8]) -> [u8; 20] {
+    let mut hash = Sha1::new();
+    hash.update(format!("{kind} {}\0", bytes.len()));
+    hash.update(bytes);
+    hash.finalize().into()
+}
+fn objects(input: &[(&str, &[u8])]) -> Objects {
+    let mut raw = b"PACK\0\0\0\x02".to_vec();
+    raw.extend_from_slice(&(input.len() as u32).to_be_bytes());
+    for (kind, bytes) in input {
+        let kind = match *kind {
+            "commit" => 1,
+            "tree" => 2,
+            "blob" => 3,
+            "tag" => 4,
+            _ => panic!(),
+        };
+        let mut n = bytes.len();
+        let mut first = (kind << 4) | (n as u8 & 15);
+        n >>= 4;
+        if n != 0 {
+            first |= 128;
+        }
+        raw.push(first);
+        while n != 0 {
+            let mut byte = n as u8 & 127;
+            n >>= 7;
+            if n != 0 {
+                byte |= 128;
+            }
+            raw.push(byte);
+        }
+        let mut zip = ZlibEncoder::new(Vec::new(), Compression::fast());
+        zip.write_all(bytes).unwrap();
+        raw.extend(zip.finish().unwrap());
+    }
+    let checksum = Sha1::digest(&raw);
+    raw.extend_from_slice(&checksum);
+    pack::decode(&raw, Limits::default()).unwrap()
+}
+fn entry(mode: &str, name: &str, oid: [u8; 20]) -> Vec<u8> {
+    let mut raw = format!("{mode} {name}\0").into_bytes();
+    raw.extend_from_slice(&oid);
+    raw
+}
+// Independent oracle: exact loose bytes, not Git's object constructors.
+fn git_fsck(input: &[(&str, &[u8])], tip: [u8; 20]) -> bool {
+    use std::{fs, process::Command};
+    let path = std::env::temp_dir().join(format!(
+        "strict-differential-{}",
+        iroh::SecretKey::generate().public()
+    ));
+    fs::create_dir(&path).unwrap();
+    let git = |args: &[&str]| {
+        Command::new("/usr/bin/git")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .current_dir(&path)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(git(&["init", "--bare"]).status.success());
+    for (kind, bytes) in input {
+        let name = hex::encode(id(kind, bytes));
+        let dir = path.join("objects").join(&name[..2]);
+        fs::create_dir_all(&dir).unwrap();
+        let mut zip = ZlibEncoder::new(Vec::new(), Compression::fast());
+        write!(zip, "{kind} {}\0", bytes.len()).unwrap();
+        zip.write_all(bytes).unwrap();
+        fs::write(dir.join(&name[2..]), zip.finish().unwrap()).unwrap();
+    }
+    let output = git(&[
+        "fsck",
+        "--full",
+        "--strict",
+        "--no-reflogs",
+        "--no-dangling",
+        &hex::encode(tip),
+    ]);
+    fs::remove_dir_all(path).unwrap();
+    output.status.success()
+}
+
+#[test]
+fn d5c2b_git_differential_commit_headers_and_identity() {
+    let valid = valid_commit();
+    let text = String::from_utf8(valid.clone()).unwrap();
+    let end = valid.windows(2).position(|w| w == b"\n\n").unwrap();
+    let mut cases = vec![
+        valid.clone(),
+        valid[..end + 1].to_vec(),
+        valid[..end].to_vec(),
+    ];
+    for ident in [
+        " <> 0 -0000",
+        "Test <> \t 123 +9999",
+        "Test <> 9223372036854775807 +0000",
+        "<a> 1 +0000",
+        "Test<a> 1 +0000",
+        "Test >a< 1 +0000",
+        "Test <a<b> 1 +0000",
+        "Test <a> -1 +0000",
+        "Test <a> 01 +0000",
+        "Test <a> 9223372036854775808 +0000",
+        "Test <a> 1 +000",
+        "Test <a> 1 +0000 extra",
+    ] {
+        cases.push(
+            text.replace("Test <test@example.invalid> 1 +0000", ident)
+                .into_bytes(),
+        );
+    }
+    for (from, to) in [
+        ("tree ", "parent "),
+        ("author ", "unknown "),
+        ("committer ", "author "),
+        ("\n\nmessage", "\n\nmes\0sage"),
+        (
+            "\n\nmessage",
+            "\ngpgsig opaque\n continuation\nencoding ISO-8859-1\n\nmessage",
+        ),
+    ] {
+        cases.push(text.replacen(from, to, 1).into_bytes());
+    }
+    for bytes in cases {
+        let input = [("tree", b"".as_slice()), ("commit", bytes.as_slice())];
+        assert_eq!(
+            check(&objects(&input)).is_ok(),
+            git_fsck(&input, id("commit", &bytes)),
+            "{:?}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
+}
+
+#[test]
+fn d5c2b_git_differential_tree_order_duplicates_and_references() {
+    let blob = id("blob", b"payload");
+    let empty = id("tree", b"");
+    let mut sorted = entry("100644", "foo.bar", blob);
+    sorted.extend(entry("40000", "foo", empty));
+    let mut reversed = entry("40000", "foo", empty);
+    reversed.extend(entry("100644", "foo.bar", blob));
+    let mut duplicate = entry("100644", "foo", blob);
+    duplicate.extend_from_slice(&sorted);
+    for raw in [
+        sorted,
+        reversed,
+        duplicate,
+        entry("100644", "a", [0; 20]),
+        entry("100644", "a", [1; 20]),
+        entry("100644", "a", empty),
+    ] {
+        let commit = String::from_utf8(valid_commit())
+            .unwrap()
+            .replace(&hex::encode(empty), &hex::encode(id("tree", &raw)));
+        let input = [
+            ("blob", b"payload".as_slice()),
+            ("tree", b"".as_slice()),
+            ("tree", raw.as_slice()),
+            ("commit", commit.as_bytes()),
+        ];
+        assert_eq!(
+            check(&objects(&input)).is_ok(),
+            git_fsck(&input, id("commit", commit.as_bytes())),
+            "tree bytes {raw:?}"
+        );
+    }
+}
+
+#[test]
+fn d5c2b_fallback_dispatch_is_conservative_not_an_alias_parser() {
+    for name in [
+        "ordinary",
+        "gitmod~1",
+        "gi7d29~1",
+        "~1234567",
+        "ordinary~file",
+        ".g\u{200c}it",
+    ] {
+        let tree = entry("100644", name, id("blob", b"# harmless\n"));
+        let needs = check(&objects(&[("blob", b"# harmless\n"), ("tree", &tree)])).unwrap();
+        assert_eq!(needs, name != "ordinary", "{name:?}");
+    }
+    for c in (0x200c..=0x200f)
+        .chain(0x202a..=0x202e)
+        .chain(0x206a..=0x206f)
+        .chain(std::iter::once(0xfeff))
+    {
+        let name = format!("ordinary{}name", char::from_u32(c).unwrap());
+        let tree = entry("100644", &name, id("blob", b"x"));
+        assert!(check(&objects(&[("blob", b"x"), ("tree", &tree)])).unwrap());
+    }
+}
+
+fn valid_commit() -> Vec<u8> {
+    format!("tree {}\nauthor Test <test@example.invalid> 1 +0000\ncommitter Test <test@example.invalid> 1 +0000\n\nmessage\n", hex::encode(id("tree", b""))).into_bytes()
+}
+
+#[test]
+fn strict_identity_accepts_historical_noncanonical_spacing_and_zones() {
+    for identity_bytes in [
+        &b"Test <test@example.invalid> 1 +0000"[..],
+        b" <> 0 -0000",
+        b"Test <> \t 123 +9999",
+        b"Test <> 9223372036854775807 +0000",
+        b"\xff <> 1 +0000",
+    ] {
+        identity(identity_bytes).unwrap();
+    }
+}
+#[test]
+fn strict_identity_rejects_structure_dates_and_timezone_errors() {
+    for raw in [
+        "<a> 1 +0000",
+        "Test<a> 1 +0000",
+        "Test >a< 1 +0000",
+        "Test <a<b> 1 +0000",
+        "Test <a>1 +0000",
+        "Test <a> -1 +0000",
+        "Test <a> +1 +0000",
+        "Test <a> 01 +0000",
+        "Test <a> 00 +0000",
+        "Test <a> 9223372036854775808 +0000",
+        "Test <a> 18446744073709551616 +0000",
+        "Test <a> 1\t+0000",
+        "Test <a> 1 +000",
+        "Test <a> 1 +00000",
+        "Test <a> 1 +00x0",
+        "Test <a> 1 +0000 extra",
+        "Test <a> \r1 +0000",
+    ] {
+        assert!(identity(raw.as_bytes()).is_err(), "{raw:?}");
+    }
+}
+#[test]
+fn strict_commit_headers_and_opaque_signed_extensions() {
+    let valid = valid_commit();
+    commit(&valid).unwrap();
+    // A message is optional; a final header LF is sufficient.
+    let end = valid.windows(2).position(|w| w == b"\n\n").unwrap();
+    commit(&valid[..end + 1]).unwrap();
+    assert!(commit(&valid[..end]).is_err());
+    let signed = String::from_utf8(valid.clone()).unwrap().replace(
+        "\n\nmessage", "\ngpgsig -----BEGIN SIGNATURE-----\n opaque\n mergetag data\nencoding ISO-8859-1\n\nmessage");
+    commit(signed.as_bytes()).unwrap();
+    for (from, to) in [
+        ("tree ", "parent "),
+        ("author ", "unknown "),
+        ("committer ", "author "),
+        ("author Test", "author Test <x> 1 +0000\nauthor Test"),
+        ("\n\nmessage", "\n\nmes\0sage"),
+    ] {
+        let bad = String::from_utf8(valid.clone())
+            .unwrap()
+            .replacen(from, to, 1);
+        assert!(commit(bad.as_bytes()).is_err(), "{bad:?}");
+    }
+}
+#[test]
+fn strict_checks_references_in_every_stored_object() {
+    let valid = valid_commit();
+    check(&objects(&[("tree", b""), ("commit", &valid)])).unwrap();
+    assert!(check(&objects(&[("commit", &valid)])).is_err());
+    let wrong_tree = String::from_utf8(valid.clone())
+        .unwrap()
+        .replace(&hex::encode(id("tree", b"")), &hex::encode(id("blob", b"")));
+    assert!(
+        check(&objects(&[
+            ("blob", b""),
+            ("commit", wrong_tree.as_bytes())
+        ]))
+        .is_err()
+    );
+    let missing_parent = String::from_utf8(valid.clone()).unwrap().replace(
+        "\nauthor ",
+        &format!("\nparent {}\nauthor ", "11".repeat(20)),
+    );
+    assert!(
+        check(&objects(&[
+            ("tree", b""),
+            ("commit", missing_parent.as_bytes())
+        ]))
+        .is_err()
+    );
+    let wrong_parent = String::from_utf8(valid.clone()).unwrap().replace(
+        "\nauthor ",
+        &format!("\nparent {}\nauthor ", hex::encode(id("tree", b""))),
+    );
+    assert!(
+        check(&objects(&[
+            ("tree", b""),
+            ("commit", wrong_parent.as_bytes())
+        ]))
+        .is_err()
+    );
+    // No tip is supplied to this pass: hidden invalid objects are not skipped.
+    assert!(
+        check(&objects(&[
+            ("tree", b""),
+            ("commit", &valid),
+            ("commit", b"malformed")
+        ]))
+        .is_err()
+    );
+    assert!(
+        check(&objects(&[
+            ("tree", b""),
+            ("commit", &valid),
+            ("tag", b"hidden")
+        ]))
+        .is_err()
+    );
+}
+#[test]
+fn strict_tree_order_and_nonadjacent_file_directory_duplicates() {
+    let blob = id("blob", b"payload");
+    let empty = id("tree", b"");
+    let mut good = entry("100644", "foo.bar", blob);
+    good.extend(entry("40000", "foo", empty));
+    check(&objects(&[
+        ("blob", b"payload"),
+        ("tree", b""),
+        ("tree", &good),
+    ]))
+    .unwrap();
+    let mut bad_order = entry("40000", "foo", empty);
+    bad_order.extend(entry("100644", "foo.bar", blob));
+    assert!(
+        check(&objects(&[
+            ("blob", b"payload"),
+            ("tree", b""),
+            ("tree", &bad_order)
+        ]))
+        .is_err()
+    );
+    let mut duplicates = entry("100644", "foo", blob);
+    duplicates.extend_from_slice(&good);
+    assert!(
+        check(&objects(&[
+            ("blob", b"payload"),
+            ("tree", b""),
+            ("tree", &duplicates)
+        ]))
+        .is_err()
+    );
+    let mut adjacent = entry("100644", "foo", blob);
+    adjacent.extend(entry("100755", "foo", blob));
+    assert!(check(&objects(&[("blob", b"payload"), ("tree", &adjacent)])).is_err());
+}
+#[test]
+fn strict_tree_null_missing_wrong_type_modes_and_aliases() {
+    for raw in [
+        entry("100644", "a", [0; 20]),
+        entry("100644", "a", [1; 20]),
+        entry("100644", "a", id("tree", b"")),
+        entry("040000", "a", id("tree", b"")),
+        entry("120000", "a", id("tree", b"")),
+        entry("160000", "a", id("tree", b"")),
+        entry("100644", ".g\u{200c}it", id("tree", b"")),
+    ] {
+        assert!(check(&objects(&[("tree", b""), ("tree", &raw)])).is_err());
+    }
+}

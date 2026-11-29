@@ -119,9 +119,14 @@ server, mock hub and registry claims are not yet implemented.
   path components and attributes/modules/data are rejected throughout history;
   logs commits allow only the `logs/` subtree. Expanded tip-tree multiplicity is
   separately precharged before archive generation to stop tree-DAG bombs.
-  The helper writes its own precharged loose objects (never asks Git to import
-  attacker-compressed bytes), then runs read-only strict fsck and config-scrubbed
-  tar archive hashing. Code refs require a valid core Wasm module and canonical
+  The helper checks commit identities/headers, typed references and strict tree
+  order/duplicates in-process, including every stored object. Ordinary names
+  need no loose repository or Git process. Potential protected metadata aliases
+  (any tilde or HFS-ignored formatting character) retain the original precharged
+  loose objects and read-only strict Git fsck: harmless aliases remain accepted,
+  dangerous modules/attributes remain refused. This conservative fallback is
+  still a Git dependency, not completed Git removal. Original signed tar digests
+  are checked by the bounded in-helper serializer. Code refs require a valid core Wasm module and canonical
   shared `hub-build-record` whose rewritten digest binds the exact module.
   This checks provenance structure/output binding, **not** retained build-input
   availability, transform/policy qualification, current authority or promotion.
@@ -131,8 +136,10 @@ server, mock hub and registry claims are not yet implemented.
   its own ceiling of the same value, including conservative tar overhead. Disk
   reservations prepay rounded file blocks and per-entry directory growth;
   conservative reservations can reject before the physical ceiling is reached.
-  CPU uses three kernel per-process shares (helper, one fsck, one archive), with
-  unused integer remainder; configured totals must be 3..30 seconds. A 1 GiB
+  CPU retains the conservative thirds: helper (including integrity/tar hashing)
+  and conditional metadata fsck each receive one share; the removed archive
+  process's share and integer remainder stay unused. Configured totals must be
+  3..30 seconds. A 1 GiB
   per-process address-space backstop also applies. The parent wall watchdog
   kills the isolated process group on timeout/cancellation, keeps the leader
   unreaped until signalling (no recycled-PGID signalling), and retains cleanup

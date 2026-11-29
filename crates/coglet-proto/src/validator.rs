@@ -7,12 +7,12 @@
 //! `waitid(WNOWAIT)` to retain the leader PID/process group until group kill;
 //! there is no reaping fallback on unsupported platforms. Porting exit detection
 //! alone is insufficient: the helper also requires Linux resource enforcement.
-//! Git never imports the attacker pack: the helper first
-//! expands it with allocation/depth fences, writes precharged loose objects, and
-//! runs read-only Git fsck. The original signed tar identity is reproduced by a
-//! bounded in-helper serializer, not a Git archive subprocess. No working tree
-//! or accepted ref is created. Strict fsck is retained until its independent
-//! object-integrity replacement is qualified; this is not complete Git removal.
+//! The helper expands the attacker pack with allocation/depth fences, then
+//! checks every object's structure and typed references in-process. Potential
+//! protected metadata aliases retain the original precharged loose-object/Git
+//! fsck path. Ordinary names create no loose repository and invoke no Git.
+//! Signed tar identity remains in-helper. No working tree or accepted ref is
+//! created. Strict fsck metadata fallback remains; D is not complete Git removal.
 use crate::{git_metadata::VerifiedRef, quarantine::BundleEnvelope};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,6 +28,7 @@ use std::{
 };
 mod archive;
 mod pack;
+mod strict;
 mod tree;
 
 #[derive(Debug, thiserror::Error)]
@@ -52,8 +53,9 @@ fn resource(message: &str) -> ValidationError {
 /// All bounds are local receiver policy, never remote suggestions. Expanded
 /// bytes charge delta programs AND reconstructed objects, and archive output.
 /// CPU seconds retain the original conservative thirds: the helper (including
-/// archive hashing) and fsck each receive one third; the retired separate
-/// archive process's third and sub-second remainder remain unused.
+/// integrity checking and archive hashing) receives one third; conditional
+/// metadata fsck receives one third; the retired archive process's share and
+/// sub-second remainder remain unused.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -539,7 +541,43 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
         return Err(invalid("bundle header"));
     }
     let objects = pack::decode(&raw[header.len()..], job.limits)?;
+    // Independent integrity pass precedes policy/expanded-path processing and
+    // visits every decoded object, including unreachable ones.
+    let needs_legacy_metadata_fsck = strict::check(&objects)?;
     let files = tree::check(&objects, job)?;
+    if needs_legacy_metadata_fsck {
+        legacy_metadata_fsck(directory, job, &objects, &mut disk)?;
+    }
+    // Preserve the original signed archive identity; do not replace it with a
+    // filesystem/tree digest. Serialization runs under the helper's existing
+    // CPU/address-space/wall fences and streams into its bounded hash sink.
+    archive::verify(&objects, job)?;
+    // Conditional metadata fsck retains the original disk ledger, fsyncs and
+    // inherited lease. Ordinary validation writes no output to disk.
+    // Export only after every check succeeded; tree::check already charged each
+    // path and blob against `expanded_bytes`.
+    let mut frames = Vec::new();
+    for (path, id) in files {
+        let bytes = &objects
+            .get(&id)
+            .ok_or_else(|| invalid("missing object"))?
+            .bytes;
+        frames.extend_from_slice(&(path.len() as u32).to_be_bytes());
+        frames.extend_from_slice(path.as_bytes());
+        frames.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
+        frames.extend_from_slice(bytes);
+    }
+    Ok(frames)
+}
+
+/// Exact historical loose-object/fsck path, retained for ambiguous metadata names.
+/// No Git config/alias parser is approximated here; D remains open.
+fn legacy_metadata_fsck(
+    directory: &Path,
+    job: &Job,
+    objects: &pack::Objects,
+    disk: &mut Disk,
+) -> Result<()> {
     let repo = directory.join("repo");
     disk.directory(&repo)?;
     disk.directory(&repo.join("objects"))?;
@@ -587,10 +625,6 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
             invalid("strict fsck")
         });
     }
-    // Preserve the original signed archive identity; do not replace it with a
-    // filesystem/tree digest. Serialization runs under the helper's existing
-    // CPU/address-space/wall fences and streams into its bounded hash sink.
-    archive::verify(&objects, job)?;
     // Persist all newly created directory entries before handing private custody
     // back to the parent. These are known paths, not an untrusted recursive walk.
     for prefix in dirs {
@@ -600,20 +634,7 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
     fs::File::open(repo.join("refs"))?.sync_all()?;
     fs::File::open(&repo)?.sync_all()?;
     fs::File::open(directory)?.sync_all()?;
-    // Export only after every check succeeded; tree::check already charged each
-    // path and blob against `expanded_bytes`.
-    let mut frames = Vec::new();
-    for (path, id) in files {
-        let bytes = &objects
-            .get(&id)
-            .ok_or_else(|| invalid("missing object"))?
-            .bytes;
-        frames.extend_from_slice(&(path.len() as u32).to_be_bytes());
-        frames.extend_from_slice(path.as_bytes());
-        frames.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
-        frames.extend_from_slice(bytes);
-    }
-    Ok(frames)
+    Ok(())
 }
 fn git(repo: &Path, cpu: u64) -> Command {
     let mut command = limited_command(Path::new("/usr/bin/git"), cpu);

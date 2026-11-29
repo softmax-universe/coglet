@@ -75,6 +75,152 @@ fn fixture() -> (Vec<u8>, VerifiedRef) {
         signed(tip.trim(), &archive),
     )
 }
+// Write exact raw objects: git add/mktree intentionally refuse some fsck fixtures.
+fn metadata_alias_fixture(name: &str, payload: &[u8]) -> (Vec<u8>, VerifiedRef, bool) {
+    use flate2::{Compression, write::ZlibEncoder};
+    use sha1::Sha1;
+    use std::io::Write;
+    let source = Root::new();
+    source.git(&["init", "--initial-branch=logs"]);
+    let write_object = |kind: &str, bytes: &[u8]| {
+        let mut raw = format!("{kind} {}\0", bytes.len()).into_bytes();
+        raw.extend_from_slice(bytes);
+        let id = hex::encode(Sha1::digest(&raw));
+        let dir = source.0.join(".git/objects").join(&id[..2]);
+        fs::create_dir_all(&dir).unwrap();
+        let mut zip = ZlibEncoder::new(Vec::new(), Compression::fast());
+        zip.write_all(&raw).unwrap();
+        fs::write(dir.join(&id[2..]), zip.finish().unwrap()).unwrap();
+        id
+    };
+    let blob = write_object("blob", payload);
+    let mut tree = format!("100644 {name}\0").into_bytes();
+    tree.extend(hex::decode(blob).unwrap());
+    let logs = write_object("tree", &tree);
+    let mut tree = b"40000 logs\0".to_vec();
+    tree.extend(hex::decode(logs).unwrap());
+    let root = write_object("tree", &tree);
+    let tip = write_object("commit", format!("tree {root}\nauthor Test <test@example.invalid> 1 +0000\ncommitter Test <test@example.invalid> 1 +0000\n\nfixture\n").as_bytes());
+    source.git(&["update-ref", "refs/heads/logs", &tip]);
+    let fsck = Command::new("/usr/bin/git")
+        .current_dir(&source.0)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args([
+            "fsck",
+            "--full",
+            "--strict",
+            "--no-reflogs",
+            "--no-dangling",
+            &tip,
+        ])
+        .output()
+        .unwrap();
+    let archive = source.git(&["archive", "--format=tar", &tip]);
+    source.git(&["bundle", "create", "transfer.bundle", "refs/heads/logs"]);
+    (
+        fs::read(source.0.join("transfer.bundle")).unwrap(),
+        signed(&tip, &archive),
+        fsck.status.success(),
+    )
+}
+
+#[tokio::test]
+async fn d5c2b_metadata_fallback_healthy_aliases_match_git() {
+    for name in [
+        "gitmod~1",
+        "gi7d29~1",
+        "~1234567",
+        ".g\u{200c}itmodules",
+        "ordinary~file",
+    ] {
+        let (bytes, metadata, git_ok) = metadata_alias_fixture(name, b"# harmless\n");
+        assert!(
+            git_ok,
+            "healthy alias {name:?} must pass the real Git oracle"
+        );
+        let result = validate_bytes(&bytes, &metadata, Limits::default()).await;
+        assert!(result.is_ok(), "healthy alias {name:?}: {result:?}");
+    }
+}
+
+#[tokio::test]
+async fn d5c2b_metadata_fallback_malicious_aliases_match_git() {
+    for name in ["~1234567", "gitmod~1", "gi7eba~1", ".g\u{200c}itmodules"] {
+        let (bytes, metadata, git_ok) =
+            metadata_alias_fixture(name, b"[submodule \"x\"]\npath = -bad\nurl = safe\n");
+        assert!(
+            !git_ok,
+            "malicious alias {name:?} must fail the real Git oracle"
+        );
+        let error = validate_bytes(&bytes, &metadata, Limits::default())
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().ends_with("strict fsck"),
+            "{name:?}: {error}"
+        );
+    }
+    let (bytes, metadata, git_ok) = metadata_alias_fixture(".g\u{200c}it", b"# harmless\n");
+    assert!(!git_ok);
+    let error = validate_bytes(&bytes, &metadata, Limits::default())
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().ends_with("strict fsck"),
+        "HFS .git: {error}"
+    );
+}
+
+#[tokio::test]
+async fn d5c2b_metadata_fallback_disk_ledger_and_ordinary_no_repository() {
+    let tight = Limits {
+        disk_bytes: 32768,
+        ..Limits::default()
+    };
+    let (bytes, metadata, git_ok) = metadata_alias_fixture("gitmod~1", b"# harmless\n");
+    assert!(git_ok);
+    let error = validate_bytes(&bytes, &metadata, tight).await.unwrap_err();
+    assert!(matches!(
+        error,
+        coglet_proto::validator::ValidationError::Resource(_)
+    ));
+    assert!(error.to_string().ends_with("disk"), "{error}");
+
+    let (bytes, metadata) = fixture();
+    let root = Root::new();
+    let mut sink = BundleSink::create(&root.0, bytes.len() as u64)
+        .await
+        .unwrap();
+    sink.append(&bytes).await.unwrap();
+    let envelope = sink
+        .check_envelope(&metadata, &hex::encode(Sha256::digest(&bytes)), 100000)
+        .await
+        .unwrap();
+    let validator = Validator::new(env!("CARGO_BIN_EXE_coglet-git-validator"));
+    let verified = envelope.validate(&validator, tight).await.unwrap();
+    let directories: Vec<_> = fs::read_dir(&root.0)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(directories.len(), 1);
+    let mut names: Vec<_> = fs::read_dir(&directories[0])
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            std::ffi::OsString::from("bundle"),
+            std::ffi::OsString::from("lease")
+        ]
+    );
+    drop(verified);
+}
+
 #[tokio::test]
 async fn validator_accepts_real_delta_bundle() {
     let source = Root::new();
@@ -282,7 +428,7 @@ async fn validator_enforces_expanded_object_and_disk_fences() {
         ),
         (
             Limits {
-                disk_bytes: 32768,
+                disk_bytes: 8192,
                 ..Limits::default()
             },
             "disk",
