@@ -24,7 +24,7 @@ use coglet_proto::{
     git_metadata::{RefKind, VerifiedRef},
     quarantine::BundleSink,
     transfer::DurableSink,
-    transport::{GitStream, OperationHandler, RequestContext, TransportError},
+    transport::{OperationHandler, RequestContext, TransportError},
     validator::{Limits, ValidationError, Validator, VerifiedContents},
 };
 use iroh::EndpointId;
@@ -41,9 +41,6 @@ pub use manage_control::ManageLimits;
 #[path = "manage_control_tests.rs"]
 mod manage_control_tests;
 
-#[path = "receiver_fetch.rs"]
-mod receiver_fetch;
-pub use receiver_fetch::PublishedSnapshot;
 #[path = "receiver_actions.rs"]
 mod receiver_actions;
 use serde::Deserialize;
@@ -89,9 +86,6 @@ pub struct DeviceConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetPin {
-    /// Explicit publications only; empty by default. Keys are exact Git refs.
-    #[serde(default)]
-    pub fetch_snapshots: BTreeMap<String, PublishedSnapshot>,
     #[serde(default)]
     pub manage: ManageLimits,
     pub grant_generation: u64,
@@ -142,7 +136,7 @@ impl Drop for Inner {
     }
 }
 
-/// Session handler for `hub.git.push` / install / start / stop / status.
+/// Session handler for filesystem patches, log tails and lifecycle controls.
 #[derive(Clone)]
 pub struct DeviceHandler {
     inner: Arc<Inner>,
@@ -861,7 +855,7 @@ impl DeviceHandler {
             "hub.install" | "hub.start" | "hub.stop" | "hub.status" | "hub.receipt"
             | "hub.inbox" | "hub.cancel" | "manage.read" | "manage.write" | "manage.pause"
             | "manage.step" | "hub.actions" => {}
-            "hub.git.push" | "hub.git.fetch" | "hub.events" | "hub.health" | "hub.enroll" => {
+            "hub.events" | "hub.health" | "hub.enroll" => {
                 return fail(&request, "permission_denied");
             }
             _ => return fail(&request, "invalid_argument"),
@@ -1330,201 +1324,26 @@ impl OperationHandler for DeviceHandler {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(self.handle_lifecycle(context, request))
     }
-
-    fn handle_git<'a>(
-        &'a self,
-        context: RequestContext,
-        request: Value,
-        mut stream: GitStream<'a>,
-    ) -> Pin<Box<dyn Future<Output = std::result::Result<Value, TransportError>> + Send + 'a>> {
-        Box::pin(async move {
-            if request["method"] == "hub.git.fetch" {
-                return self.fetch_snapshot(context, request, stream).await;
-            }
-            if request["method"] != "hub.git.push" {
-                return Ok(fail(&request, "permission_denied"));
-            }
-            if let Err(code) = self.pinned_peer(&context) {
-                return Ok(fail(&request, code));
-            }
-            let Some(coglet) = request["target"].as_str().map(str::to_owned) else {
-                return Ok(fail(&request, "invalid_argument"));
-            };
-            let Ok(pin) = self.pin(&coglet) else {
-                return Ok(fail(&request, "permission_denied"));
-            };
-            let metadata = match VerifiedRef::verify(
-                &request["params"]["update"],
-                RefKind::Hub,
-                &self.inner.config.hub.to_string(),
-                &coglet,
-            ) {
-                Ok(metadata) => metadata,
-                Err(_) => return Ok(fail(&request, "permission_denied")),
-            };
-            let operation = match PushOperation::new(context.peer, &request) {
-                Ok(operation) => operation,
-                Err(error) => return Ok(fail(&request, store_code(&error))),
-            };
-            let handler = self.clone();
-            let pre = metadata.clone();
-            let op = operation.clone();
-            let generation = pin.grant_generation;
-            let request_for_pre = request.clone();
-            let coglet_for_pre = coglet.clone();
-            let precheck = tokio::task::spawn_blocking(move || {
-                let scope = DeviceHandler::scope(&request_for_pre);
-                let acceptance = Acceptance {
-                    hub: handler.inner.config.hub,
-                    coglet: coglet_for_pre,
-                    kind: RefKind::Hub,
-                    mode: Mode::Authoritative,
-                    peer: handler.inner.config.hub,
-                    scope: &scope,
-                    grant_generation: generation,
-                    delegation_generation: None,
-                };
-                handler
-                    .inner
-                    .store
-                    .precheck_push(&pre, &acceptance, &op, handler.clock_fn())
-                    .map_err(store_text)
-            })
-            .await
-            .map_err(transport)?;
-            if let Err(error) = precheck {
-                return Ok(fail(&request, wire(&error)));
-            }
-            let sink = stream
-                .receive_push(&metadata, &self.inner.config.quarantine)
-                .await?;
-            let envelope = sink
-                .check_envelope(
-                    &metadata,
-                    request["params"]["sha256"].as_str().unwrap_or_default(),
-                    Limits::default().objects,
-                )
-                .await
-                .map_err(transport)?;
-            let bundle = envelope
-                .validate(&Validator::new(&self.inner.validator), Limits::default())
-                .await
-                .map_err(|e| transport(validation_text(e)))?;
-            let handler = self.clone();
-            let request_for_accept = request.clone();
-            let target = coglet.clone();
-            let receipt = tokio::task::spawn_blocking(move || {
-                let scope = DeviceHandler::scope(&request_for_accept);
-                let acceptance = Acceptance {
-                    hub: handler.inner.config.hub,
-                    coglet,
-                    kind: RefKind::Hub,
-                    mode: Mode::Authoritative,
-                    peer: handler.inner.config.hub,
-                    scope: &scope,
-                    grant_generation: generation,
-                    delegation_generation: None,
-                };
-                handler
-                    .inner
-                    .store
-                    .accept_push_guarded(
-                        bundle,
-                        &acceptance,
-                        &operation,
-                        handler.clock_fn(),
-                        || {
-                            if let Some(setup) = handler
-                                .original_setup(&acceptance.coglet)
-                                .map_err(|_| StoreError::Storage)?
-                            {
-                                let service = handler
-                                    .open_service(&acceptance.coglet, &setup)
-                                    .map_err(|_| StoreError::Storage)?;
-                                let mut locked = service.lock().map_err(|_| StoreError::Storage)?;
-                                if locked.managed_push_conflicts(
-                                    request_for_accept["correlation_id"].as_str().unwrap(),
-                                    &handler
-                                        .operation_intent(&request_for_accept)
-                                        .map_err(|_| StoreError::Storage)?,
-                                    &receipt_scope(&request_for_accept),
-                                ) {
-                                    return Err(StoreError::Conflict);
-                                }
-                                locked
-                                    .fence_new_code(
-                                        request_for_accept["correlation_id"].as_str().unwrap(),
-                                    )
-                                    .map_err(|_| StoreError::Storage)?;
-                            }
-                            Ok(())
-                        },
-                    )
-                    .map_err(store_text)
-            })
-            .await
-            .map_err(transport)?;
-            let receipt = match receipt {
-                Ok(receipt) => receipt,
-                Err(error) => {
-                    let handler = self.clone();
-                    let coglet = target.clone();
-                    // A failed SQL admission may have left a conservative WAL
-                    // fence. Clear it only against SQL custody, never blindly.
-                    tokio::task::spawn_blocking(move || handler.sync_code_fence(&coglet))
-                        .await
-                        .map_err(transport)?
-                        .map_err(transport)?;
-                    return Ok(fail(&request, wire(&error)));
-                }
-            };
-            let driver = self.clone();
-            let id = request["correlation_id"]
-                .as_str()
-                .ok_or_else(|| transport("invalid_argument"))?
-                .to_owned();
-            // Dropping the requester/waiter does not cancel durable work.
-            if let Err(error) =
-                tokio::spawn(async move { driver.finish_initial_pushes(&target, Some(&id)).await })
-                    .await
-                    .map_err(transport)?
-            {
-                // Admission is durable even when boundary authority is absent.
-                eprintln!("cogletd initial-push remains queued: {error}");
-            }
-            let handler = self.clone();
-            let lookup = request.clone();
-            let terminal = tokio::task::spawn_blocking(move || {
-                let target = lookup["target"].as_str().ok_or("invalid_argument")?;
-                // Keep the initial-deploy path's admission response unchanged.
-                if handler.original_setup(target)?.is_none() {
-                    return Ok::<_, String>(None);
-                }
-                handler
-                    .inner
-                    .store
-                    .push_receipt_for_scope(
-                        handler.inner.config.hub,
-                        target,
-                        lookup["correlation_id"]
-                            .as_str()
-                            .ok_or("invalid_argument")?,
-                        &Self::scope(&lookup),
-                        generation,
-                        handler.clock_fn(),
-                    )
-                    .map_err(store_text)
-            })
-            .await
-            .map_err(transport)?;
-            Ok(reply(&request, terminal.ok().flatten().unwrap_or(receipt)))
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::wire;
+
+    #[test]
+    fn target_pin_refuses_removed_publication_configuration() {
+        let current = serde_json::json!({"grant_generation":1,"delegation_generation":2});
+        assert!(serde_json::from_value::<super::TargetPin>(current.clone()).is_ok());
+        let mut retired = current;
+        retired["fetch_snapshots"] = serde_json::json!({});
+        let error = serde_json::from_value::<super::TargetPin>(retired).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("unknown field `fetch_snapshots`"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn wire_maps_detailed_internal_errors_to_their_code() {

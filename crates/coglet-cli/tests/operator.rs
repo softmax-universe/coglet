@@ -225,7 +225,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
                 grant_generation: 1,
                 delegation_generation: 1,
                 manage: Default::default(),
-                fetch_snapshots: BTreeMap::new(),
+
                 native_schedule: Some(
                     json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536}),
                 ),

@@ -175,7 +175,6 @@ async fn production_manage_preinstall_validates_files_and_retains_exact_receipt(
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
-                fetch_snapshots: BTreeMap::new(),
                 manage: Default::default(),
                 grant_generation: 7,
                 delegation_generation: 9,

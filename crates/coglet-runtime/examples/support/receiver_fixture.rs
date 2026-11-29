@@ -391,7 +391,7 @@ impl Fixture {
             "delegation_generation": DELEGATION_GEN,
             "native_schedule": {"trace_id":"11".repeat(16),"seed":1u64,"runtime_bytes":runtime_bytes,"stack_bytes":65_536u32},
             "manage": {"read_paths":["/data/","@step/"],"write_paths":write_paths(case)},
-            "fetch_snapshots": {},
+
         });
         let mut targets = BTreeMap::new();
         targets.insert(coglet.clone(), serde_json::from_value::<TargetPin>(pin)?);

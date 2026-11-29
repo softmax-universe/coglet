@@ -76,9 +76,9 @@ server, mock hub and registry claims are not yet implemented.
   watermarks before the first credit, enforce deadlines and reset-on-abandon,
   check FIN/trailing frames, validate quarantined Git/archive/provenance, recheck
   authority/watermarks and commit durable refs/receipts before terminal success.
-  Responder-side Session streaming dispatch is available through `handle_git`
-  and `GitStream` (below); guarded initiator transport uses `push_git`/`fetch_git`.
-  Current-authority and durable acceptance integration remains incomplete.
+  Current responder dispatch uses `handle_manage`/`ManageStream`; the initiator
+  APIs are `Session::patch`/`tail_log`. Legacy transfer hooks have been removed.
+  The bundle sink below remains only for retained historical validation custody.
   `quarantine::BundleSink` supplies a private bounded raw bundle file, with
   <=32 KiB writes fsynced off-reactor before returning. The limit is checked
   before writing; I/O failure poisons the file. Drop removes its generated
@@ -324,59 +324,26 @@ intercepted by its original durable operation receipt before calling this API.
 
 ## Streaming responder transport (integration in progress)
 
-`OperationHandler::handle_git` is dispatched for both Git methods without waiting
-for unary request FIN: push needs credit before sending data; fetch needs its
-request direction open for credit. The default rejects with permission_denied
-without invoking the legacy unary handler. Explicit implementations receive a
-restricted `GitStream`, not an escapable raw iroh connection/stream pair.
+`OperationHandler::handle_manage` dispatches current patch and tail streams.
+`ManageStream` retains stream custody and the original deadline through the
+application handler. `Session::patch` sends signed deterministic-CBOR bytes only
+after bounded credit; `Session::tail_log` receives bounded committed log chunks
+and a terminal cursor. Neither transport success nor a signature is authority or
+proof of code application. Receiver owners must retain current grant/delegation,
+original scope, atomic CAS/receipt/audit and executable/provenance admission.
 
-`GitStream::receive_push` binds already-verified metadata to the exact request,
-router peer and target, writes to fsync-backed private `BundleSink`, checks the
-transfer SHA-256 and requires end + FIN before returning raw custody. The handler
-must authorize and precheck CAS **before** calling (the helper issues credit),
-then perform envelope/Git validation and durable acceptance before returning its
-receipt. `send_fetch` pins metadata to the requested ref/target/router, sends
-metadata, reads source bytes only after credit, and requires initiator FIN after
-end before success. The sender must separately authorize snapshot disclosure.
-These helpers are one-shot; a failed/cancelled transfer cannot resume.
-
-The Session holds the shared two-Git admission permit, operation deadline and
-code-1 reset guard over the entire handler future, including validation/commit
-and terminal transmission. Errors can reject without consuming the input; unread
-input is stopped with code 1. A handler cannot return a successful terminal frame
-without completing its streaming helper. This transport gate does not prevent a
-custom handler from violating its own authority/transaction contract; never
-perform mutations before verified input or bypass the durable store checks.
-
-`Session::push_git` keeps the request direction open until credited chunks/end
-finish, then sends FIN and validates the terminal frame/FIN. A valid rejection
-before credit is preserved without reading the source. As with `request`, its
-`Ok(Value)` can be a wire error: inspect `type`; it is not an activation claim.
-The sender trusts its local request/source, reads exactly declared size (not EOF),
-and relies on the receiver for hash/admission verification.
-
-`Session::fetch_git` validates transfer schema, correlation and signed routing
-pins, then awaits `FetchHandler::authorize` before creating quarantine or emitting
-credit. That callback must check current authority and the latest durable
-watermark. Terminal reply/FIN precede `FetchHandler::accept`; acceptance must
-validate actual Git and recheck authority/CAS in durable storage, even for an
-identical statement. `FetchResult::Rejected` distinguishes a remote error from a
-local `Accepted` callback result. Both callbacks retain the shared Git permit and
-original deadline. A detached blocking commit must use a fresh deadline-aware
-trusted clock under the write lock; cancelling its awaiter cannot stop the worker,
-and the Session permit is released at cancellation. Receipt recovery is mandatory
-when commit outcome is ambiguous. `request` explicitly rejects Git methods locally.
-
-`tests/git_session_iroh.rs` exercises 150000-byte push/fetch through actual Session
-initiator and responder APIs over real iroh, push success withheld until FIN,
-missing-FIN timeout, trailing-end rejection with quarantine cleanup and code-1
-reset, and fail-closed legacy dispatch (mutation counter stays zero). It also
-holds two local acceptance callbacks after terminal FIN to prove both Git slots
-remain occupied, checks deadline cancellation removes custody/releases the slot,
-and preserves a pre-credit rejection with an empty source. These are **raw
-transport** tests, not real Git admission. Concrete pre-credit authority/watermark
-checks, durable operation receipts, full validator/store integration and
-end-to-end restart/replay/limit proofs remain.
+The obsolete Git responder hook, initiator APIs and published-snapshot fetch
+configuration have been deleted; current schemas already reject the removed wire.
+The prior transport tests are archived/mapped in `docs/evidence/adr0031-b2/mapping.md`,
+not counted as passing current tests. Current replacement coverage includes
+`manage_stream_iroh`, `manage_session_boundaries`, current scheduler saturation,
+common reference/mock patch+tail conformance and production runtime install,
+receipt/recovery and generation-lifetime targets. See
+`docs/evidence/adr0031-c-lifetime.md` and the core acceptance ledger for exact
+commands, counts and honest handler-versus-daemon/native boundaries. Historical
+signed bundle validation and retained recovery data remain separate, bounded
+compatibility custody pending the remaining deletion gate; no live Git transfer
+API is exposed by Session.
 
 ## Remaining before full protocol acceptance
 
