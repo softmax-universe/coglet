@@ -34,14 +34,13 @@ public struct AppSurfaceProvisioning {
             ["speech.start", "speech.end", "speech.speak_chunk", "expression.set_expression"].contains($0.name)
         }
         // The bundled ADR-0030 catalog is immutable and remains the persistence
-        // identity. Ordinary controls extend the views/focus foundation; settings
-        // and sensitive actions retain their separate qualification boundary.
-        // Reject an explicit unqualified request, never silently drop it or let
-        // manifest/resource presence opt it into production.
+        // identity. The finite qualified operation set does not infer grants:
+        // every manifest operation and resource must still be selected explicitly.
         let foundation: Set<String> = ["softmax.app.state", "softmax.app.controls",
             "softmax.app.view_changed", "softmax.app.focus_changed", "softmax.app.window_changed",
             "softmax.app.navigate", "softmax.app.open_window", "softmax.app.close_window", "softmax.app.set_focus",
-            "softmax.app.invoke", "softmax.app.control_changed"]
+            "softmax.app.invoke", "softmax.app.control_changed",
+            "softmax.app.set_setting", "softmax.app.invoke_sensitive"]
         let available = builtins + (catalog?.operations.filter { foundation.contains($0.name) } ?? [])
         let requested = Set(subscriptions + required)
         guard requested.isSubset(of: Set(available.map(\.name))) else { throw AppSurfaceFailure.unsupported }

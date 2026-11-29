@@ -19,6 +19,7 @@ MARKERS = (
     b'CatalogSignOutFixture', b'CatalogSignOutErrorStore', b'CatalogSignOutInertLink',
     b'--catalog-sign-out-startup-error',
     b'--catalog-presentation-fixture', b'applyCatalogPresentation',
+    b'wireProofSecureCode', b'secure-input-expected.json', b'secure-input-witness.json',
 )
 
 

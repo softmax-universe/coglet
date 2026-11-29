@@ -177,6 +177,9 @@ final class ShellModel: ObservableObject {
     var appSurface: AppSurfaceAdapter?
     #if DEBUG
     var wireProofShortcutPresses = 0
+    // Isolated DEBUG proof only: reads the actual SwiftUI State binding, never
+    // used in adapter snapshots/events or installed in a production launch.
+    var wireProofSecureCode: (() -> String)?
     #endif
     var synchronizeAppSurface: (() -> Void)?
     var hubPairingRoute: String? {
@@ -409,9 +412,10 @@ final class ShellModel: ObservableObject {
     func requestMicrophone() async {
         try? await requestMicrophone(context: nil)
     }
-    /// Same completion-bearing command for user and adapter. Entering an OS
-    /// prompt is irreversible; revocation fences later effects, not that prompt.
+    /// Native user command only until the real OS consent path is qualified.
+    /// Adapter grants never imply macOS consent or permission to synthesize it.
     func requestMicrophone(context: ControlRegistry.EffectContext?) async throws {
+        guard context == nil else { throw ControlRegistryFailure.unsupported }
         guard !testing else { throw ControlRegistryFailure.unavailable }
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             let granted: Bool = try await withCheckedThrowingContinuation { continuation in

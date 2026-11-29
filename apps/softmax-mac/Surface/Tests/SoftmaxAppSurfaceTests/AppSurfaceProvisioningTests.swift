@@ -53,8 +53,8 @@ final class AppSurfaceProvisioningTests: XCTestCase {
         }
     }
 
-    func testFoundationRefusesDeferredOperationsEvenWithExplicitResources() throws {
-        for name in ["softmax.app.set_setting", "softmax.app.invoke_sensitive"] {
+    func testUnknownOperationsStillRefusedEvenWithBothResources() throws {
+        for name in ["softmax.app.unknown", "softmax.app_sensitive", "softmax.app_sensitive.invoke"] {
             for resources in [[], ["softmax.app_control", "softmax.app_sensitive_control"]] {
                 XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config(
                     profile: "surface-0.2", catalog: true,

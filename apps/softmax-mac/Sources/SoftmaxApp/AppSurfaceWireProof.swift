@@ -92,6 +92,9 @@ final class AppSurfaceWireProof {
     private var attached = false
     private var retired = false
     private var pumpGeneration: UInt64 = 0
+    private struct PrivateInputExpectation: Decodable { let name: String; let value: String }
+    private struct PrivateInputWitness: Encodable { let name: String; let matches: Bool }
+    private var lastPrivateInputWitness: String?
     // Strongly retained for the whole proof; nil unless the distinct flag is set.
     // Nothing is read or installed at init: the first native capture seeds it
     // only AFTER the executor validated the private directory.
@@ -187,6 +190,23 @@ final class AppSurfaceWireProof {
             let witness = ["generation": pumpGeneration, "presses": UInt64(model.wireProofShortcutPresses)]
             try JSONEncoder().encode(witness)
                 .write(to: directory.appendingPathComponent("native-pump-witness.json"), options: .atomic)
+            // Test-owned private input, NEVER adapter observations. Compare the
+            // actual SwiftUI binding independently of the registered setter/event.
+            let expected = directory.appendingPathComponent("secure-input-expected.json")
+            if FileManager.default.fileExists(atPath: expected.path), let actual = model.wireProofSecureCode {
+                let attributes = try FileManager.default.attributesOfItem(atPath: expected.path)
+                guard let size = attributes[.size] as? NSNumber, size.intValue <= 8192 else { throw WireProofFailure() }
+                let input = try JSONDecoder().decode(PrivateInputExpectation.self, from: Data(contentsOf: expected))
+                guard input.name.hasPrefix("secure_input_"), input.name.utf8.count <= 32 else { throw WireProofFailure() }
+                if input.name != lastPrivateInputWitness {
+                    let matches = actual() == input.value
+                    try JSONEncoder().encode(PrivateInputWitness(name: input.name, matches: matches))
+                        .write(to: directory.appendingPathComponent("secure-input-witness.json"), options: .atomic)
+                    // A false value is terminal evidence, never refreshed into a
+                    // later true result to hide a setter that failed to apply.
+                    lastPrivateInputWitness = input.name
+                }
+            }
         }
     }
     func detach() {

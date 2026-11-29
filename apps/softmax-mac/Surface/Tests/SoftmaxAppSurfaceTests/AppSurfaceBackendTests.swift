@@ -88,7 +88,8 @@ private actor BackendHarness {
     let incarnation: UInt64
     private let wire: BackendWire
     private let connection: AppSurfaceConnection?
-    init(capture: AppSurfaceCapture, clock: BackendClock, allowed: Set<String>? = nil, withConnection: Bool = false) throws {
+    init(capture: AppSurfaceCapture, clock: BackendClock, allowed: Set<String>? = nil, withConnection: Bool = false,
+         resources: Set<String>? = nil) throws {
         wire = try BackendWire()
         self.clock = clock
         mailbox = AppSurfaceMailbox(clock: { clock.now() }); backend = AppSurfaceBackend(mailbox: mailbox)
@@ -97,7 +98,7 @@ private actor BackendHarness {
         let pin = try String(contentsOf: root.appendingPathComponent("catalog.v1.sha256"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let catalog = try TrustedExtensionCatalog(json: raw, sha256: pin, contractProfile: .surface02)
         let operations = allowed.map { a in catalog.operations.filter { a.contains($0.name) } } ?? catalog.operations.filter { $0.entry != "softmax.app_sensitive" }
-        let grant = EffectiveSurfaceGrant(coglet: owner, operations: Set(operations.map(\.name)), resources: Set(operations.flatMap(\.resources)), expires: 100_000)
+        let grant = EffectiveSurfaceGrant(coglet: owner, operations: Set(operations.map(\.name)), resources: resources ?? Set(operations.flatMap(\.resources)), expires: 100_000)
         session = try SurfaceSession(identity: "surface:" + String(repeating: "a", count: 64), boundCoglets: [owner],
             operations: operations, store: BackendStore(), backend: backend, contractProfile: .surface02,
             trustedCatalog: catalog, initialGrants: [grant], clock: { clock.now() }, correlation: { cid })
@@ -928,6 +929,21 @@ final class AppSurfaceBackendTests: XCTestCase, @unchecked Sendable {
         // Even ordinary invoke can't reach that mounted sensitive callback.
         let refused = try await harness.act("softmax.app.invoke", args: invoke("settings.general.login_enable"), id: String(repeating: "2", count: 32))
         XCTAssertEqual(refused.first?["body"]?["accepted"], .boolean(false))
+        try await harness.close()
+    }
+    func testSensitiveOperationAdvertisedAndGrantedWithoutSensitiveResourceStillRefuses() async throws {
+        let (host, capture) = try await MainActor.run { let h = try Host(); return (h, try h.adapter.capture()) }
+        let harness = try BackendHarness(capture: capture, clock: BackendClock(),
+            allowed: ["softmax.app.invoke", "softmax.app.invoke_sensitive"], resources: ["softmax.app_control"])
+        for (operation, identity) in [("softmax.app.invoke_sensitive", "2"), ("softmax.app.invoke", "3")] {
+            let frames = try await harness.act(operation, args: invoke("settings.general.login_enable"),
+                id: String(repeating: identity, count: 32))
+            XCTAssertEqual(frames.count, 1)
+            XCTAssertEqual(frames.first?["body"]?["accepted"], .boolean(false))
+            XCTAssertEqual(frames.first?["body"]?["error"]?["code"], .text("permission_denied"))
+            XCTAssertTrue(harness.mailbox.queuedCommands().isEmpty)
+        }
+        await MainActor.run { XCTAssertEqual(host.loginCalls, 0) }
         try await harness.close()
     }
     // These exercise the real SDK/socketpair with fake product callbacks only:
