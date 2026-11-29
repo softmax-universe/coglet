@@ -423,6 +423,14 @@ private actor RuntimeExecutor {
             fail(error)
         }
     }
+    /// True while a start/restart/stop is in flight.
+    public var isTransitioning: Bool { busy }
+    /// OS termination: let an in-flight transition finish (the caller bounds
+    /// the wait), then close. `stop()` alone ignores a request made while busy.
+    public func stopForTermination() async {
+        while busy { try? await Task.sleep(for: .milliseconds(10)) }
+        await stop()
+    }
     public func stop() async {
         detachAppSurface() // even while an asynchronous boot still owns `busy`
         guard !busy else { return }; busy = true; defer { busy = false }

@@ -25,8 +25,27 @@ import Foundation
     }
 
     public func request() -> Decision {
-        RuntimeTerminationCoordinator.legacyDecision
+        if pending { return .terminateLater }
+        // Synchronous local off-switches first: speech output and input.
+        host.cancelOutput(); quiesce()
+        if host.state == .stopped && !host.isTransitioning { return .terminateNow }
+        pending = true
+        let stop = Task { @MainActor [host] in await host.stopForTermination() }
+        let timer = Task { @MainActor [weak self, bound] in
+            try? await Task.sleep(for: bound)
+            self?.complete()
+        }
+        Task { @MainActor [weak self] in
+            await stop.value
+            timer.cancel()
+            self?.complete()
+        }
+        return .terminateLater
     }
-    // RED stub: legacy behavior, the runtime is never closed.
-    private static let legacyDecision = Decision.terminateNow
+
+    private func complete() {
+        guard pending else { return }
+        pending = false
+        finish()
+    }
 }

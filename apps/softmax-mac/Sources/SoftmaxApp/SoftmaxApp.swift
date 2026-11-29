@@ -550,6 +550,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.ptt.start()
         }
     }
+    /// Logout, restart, Apple-Event quit and installer quit reach here, not `quit()`.
+    /// Close the runtime surface (ledger) before AppKit proceeds; crash/kill still fail closed.
+    private lazy var runtimeTermination = RuntimeTerminationCoordinator(
+        host: model.runtime,
+        quiesce: { [weak self] in self?.model.ptt.cancel() },
+        finish: { NSApp.reply(toApplicationShouldTerminate: true) })
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) {
         #if DEBUG
         wireProof?.stop()
