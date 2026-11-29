@@ -2,7 +2,10 @@
 
 `coglet_hub::memory_boundary` is built normally, without a feature flag or runtime
 dependency. `Store::open` initializes its metadata in the existing `kernel.db`.
-This is **not full M1b.2 acceptance or a private runtime/export route**.
+The separately documented
+[`coglets/memory/runner`](../../coglets/memory/runner/README.md) now composes this
+production API with RuntimeService for a bounded single-query trusted-local target.
+It is **not full M1b.2 acceptance or a private runtime/export route**.
 
 ## Administrative entrypoint
 
@@ -95,8 +98,11 @@ UID positive control. Default ignored status is not privileged proof.
 
 The existing `scoped-memory-fixture` compiled guest still uses its separate
 **test-only** runner/schema; it has NOT been relabeled as this production API.
-No production runner invokes these APIs around compiled execution yet. Runtime WAL,
-snapshot/custody recovery, authenticated ingress, local-write execution/revisions,
+The normal-build standalone runner now exercises real compiled query execution,
+Store runtime pins, immutable pre-readable union and WAL-reopen refusal for one
+immutable query/corpus per target. Its explicit unsafe trusted-embedding contract
+is not an OS-authenticated receiver. Generic multi-query scheduling, pending-attempt
+reconciliation, authenticated ingress, local-write execution/revisions,
 real read-only sync, malicious guests, provider/cache dispatch and every
 manage/debug/read/status/receipt/error/trace/archive/shadow export remain unwired.
 Neither API returns network-ready private bytes or enables an unsupported export.
