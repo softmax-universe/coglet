@@ -1,53 +1,57 @@
 # ADR-0031 core acceptance ledger
 
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
-Original acceptance unchanged; scoped reviews are NOT whole-card approval.
+Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B OPEN**. Queued-recovery source `1d46e1b` (base `d78f9ef`).
-NEXT: remaining installed validator barriers, proto accepted_refs/git_session,
-full default+native PACKAGE inventories. Attach gated on ADR247 merge (OPEN).
-Historical evidence: ledger history and crate qualification docs.
+Phase **B OPEN**. Current source `b5e8eca` (parent `c64eadb`).
+NEXT: installed daemon pre-effect queued death test (retired validator marker),
+then two retired fetch tests with explicit coverage mapping, then full proto/runtime
+package inventories. Attach waits ADR247 MERGED (currently queued, not landed).
+Portable evidence: `docs/evidence/adr0031-installed-custody-b5e8.md`.
+Historical rows below are retained results, NOT fresh executions.
 
 ## Original requirement → named evidence → remaining gap
 
-Historical rows are not fresh execution. Logs: repo parent; no fullCI clearance.
-
-| Requirement | Named source/evidence | Remaining gap |
+| Requirement | Named source/command/count/exit/evidence | Remaining gap |
 |---|---|---|
-| Common signed CAS/replay/path/cap/install/tail | 2b67606 `manage-preinstall-conformance.py --installed --tail`:50 EACH reference+mock,0skip,exit0 (18+21+11);manage-tail-common.json,OpenSSL/rawiroh,original receipt/tree/gen reopen | Not native/daemon/fullrouter conformance |
-| Mock log producer | 2b67606 log_tests4PASS;fullmock48PASS. SQL files/chunks/highwater transaction,Unicode/split32768/pressure/fault/reopen | Stopped boundary,no guest/rotation |
-| Shared tail | Same11tests:bytes/cursors/credit/cap/highwater/starvation/reopen/grants. MANAGE_TAIL_QUALIFICATION.md | Synthetic Engine→real run_next;not native/rotation |
-| Raw encoded-size refusal | b09f201 `manage_session_boundaries`4PASS:cap+1/u64max typed,no handler/quarantine,malformed reset,exact-capcredit | No actual64MiB upload |
-| Runtime manage/hash/manage_step | d475461 lib158/native191 serialPASS | Full PACKAGE inventories remain red; lib != package |
-| Install/staging/code cuts | e2cd614 `manage_install_iroh`2PASS; earlier native2PASS actual guest/running handler/WAL reopen, original aliases | Mixed historical root/current successor,preinstall terminalization,generation uninstall/key rotation; handler != daemon death |
-| Native policy producer migration | 947ed9e `--lib policy_local::reply_tests`:6PASS; closed disjoint patch/historical admissions,tree64/ref40,original vectors+both validators. See policy-schema-unit-final.log | Shape/consistency is NOT signature authentication; actual producer retains verification |
-| Receipt retry/recovery migration | aa3c2a0+d78 `hub_receipt_{original_push_retry_retains_single_boundary,pending_recovery_selects_current_original_intent,queued_never_applied_without_boundary,survives_restart}`:4PASS EACH default/native; genuine SQL rollback/two WAL cuts, immutable originals+audits. MANAGE_MIGRATION.md | Handler/WAL reopen; installed pre-effect barriers remain |
-| Queued authority/supersession/pagination | Current `hub_receipt_preinstall_`:3PASS EACH default/native (2 migrated); installed_push_cases::installed_push_drains_more_than_one_recovery_batch:1PASS EACH. Actual queued recovery denial after expiry/revoke/pin replacement; original never borrows new pins; newer root yields old OWN conflict audit;131-row recovery:own original applied+130 own failed,immutable originals/audits,no duplicate WAL cut | Recovery,not concurrent verifier revoke;130 backlog rows explicitly test-local,not wire admissions |
-| Real producer rollback/restart | 947ed9e `device_lifecycle attestation_matches_applied_generation_after_restart` native1PASS; signed A→B→A gen3,actual guest/admissions/receipts,SIGKILL/reopen; policy-schema-native-final.log | Not changed-Wasm proof;21-producer run interrupted,not full green |
-| Artifact tamper/loss | f920a68 `start_refuses`2PASS EACH default/native; original-WAL signature corruption/loss,unmodified native control,checksum+refused WAL unchanged | Explicit start after reopen, NOT recover_running/daemon tamper proof |
-| Mock original custody | e2cd6142PASS: actual post-state/pre-SQL mirror failure+revocation+reopen; original terminal once; scoped/bidirectional method-ID collisions | No autonomous mock retry/daemon claim |
-| Filesystem lifecycle fence | e2cd614 `filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors`1PASS,protolib29PASS | Retired ledger optional when absent,malformed present fails closed; delete only after replacement coverage |
-| Queued root daemon death | Current `hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install`:1PASS EACH default/native. Real signed upload,wire QUEUED original,SIGKILL status checked,original SQL/authenticated reconnect,autonomous same-ID applied;immutable bytes/scope/pins/device/audit+staging,no private WAL before install,foreign nondisclosure,no duplicate install | Preinstall only;installed pre-effect death/changedWasm remain |
-| Native tail/death | 33d051f `production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm`:real WASI/hash/compute/stable cursor/later guest without start | Changed-Wasm/tamper/rotation remain |
-| H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins; fullhub134PASS/3ignored,encrypted saga/promotion | Initial deploy only; installed update fails closed; real crossarch gate still E. Interrupted180s then600sPASS is not stability |
-| source_tree/audit/promotion | build21+admission20+installation4:fd/no-follow/audit rollback+capacity | Finite trusted-FS profile; existing promotion owner retains stage3/one store |
-| Alias/grants/cutoff | d475461 delegation4+grant4 original signed bytes before projection,exclusive cutoff/no-clock canonical-only;e2cd614 alias install2;f920a68 direct malformed delegation+valid control default/native | Full common alias corpus open; no historical rewrite/authority extension |
-| CLI packages/enroll/push | 051cd40 CLI16PASS; real run/replay2.0 enrollment,encrypted push/deploy2; unsigned build→prepare5→native5→independent replayPASS | Attach waits ADR247; unsigned local provenance != router H qualification |
-| Store death/races | 2c2e9ed manage_store_recovery5PASS/1ignored helper explicitly executed4SIGKILLcuts; retained request/scope/pins/audit/receipt/winner | Synthetic verifier/data-only Wasm,not cogletd/native/wire; aligned starts != forced lock ordering |
-| Full proto/runtime inventory | f920a68 default519PASS/37FAIL/6ignored. d900312 FULL default device_lifecycle:45tests39PASS/6FAIL/0ignored/0filtered,exit101,191.08s (process7cd287392739). Prior02b native PACKAGE timeout124,completed333PASS/19FAIL/2ignored;attachment220 | Default6:3installed barriers,2retired fetch,installed-vs-staged artifact setup. Fullpackages/native/frozen replay OPEN |
-| Receiver alias subset | c09b5077 frozen runner21PASS/0skip+147rejected evidence mutants; real native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived unchanged; earlier pause/restart anomalies UNKNOWN |
-| Git/hub0 deletion | Earlier router/CLI/gate/trace/mock pattern inventory empty | D original ALL-crates forbidden grep NONEMPTY. Preserve historical bytes/custody and accepted filesystem Git-tree hashing |
-| Locks | 2b67606 eight full locked/offline metadata closuresPASS incl root/factory/HubTransport | Real Unforged sibling absent; never fabricate. Repeat all affected full closures after D |
-| Integration/review/landing | Fresh947ed9e strict native alltargetsClippy/fmt/diffPASS (policy-schema-clippy.log). Independent sa-0-c672f20b scoped APPROVE current five-file delta; independently6unitPASS. Earlier reviews in history | E fullworkspace/nativePACKAGE/applicableClippy/crossarch/exact-final-headCI/whole-card separate-session review/queue/main ancestry NOT complete |
+| Common CAS/replay/path/cap/install/tail | 2b67606 `manage-preinstall-conformance.py --installed --tail`:50 EACH reference+mock,0skip,exit0 (18+21+11),OpenSSL/rawiroh,original receipt/tree/gen reopen; MANAGE_TAIL_QUALIFICATION.md | Not native/daemon/fullrouter |
+| Mock log producer | 2b67606 log_tests4/fullmock48 PASS; atomic SQL files/chunks/highwater/quota,Unicode/split32768/pressure/fault/reopen | Stopped,not guest/rotation |
+| Shared tail | Same11:bytes/cursors/credit/cap/highwater/starvation/reopen/grants; MANAGE_TAIL_QUALIFICATION.md | Synthetic Engine→real run_next;not native/rotation |
+| Encoded-size refusal | b09f201 manage_session_boundaries4PASS:cap+1/u64max typed,no handler/quarantine,malformed reset,exactcapcredit | No actual64MiB upload |
+| Runtime manage/hash/manage_step | d475461 lib158/native191 serialPASS | Full PACKAGE red; lib != package |
+| Install/code cuts | e2cd614 manage_install_iroh2PASS; earlier native2 actual guest/running handler/WAL reopen+aliases | Mixed roots,preinstall terminalization,generation uninstall/rotation;handler != daemon |
+| Native reply schema | 947ed9e policy_local::reply_tests6PASS; disjoint patch/historical shape,pin64/40,original vectors+both validators; policy-schema-unit-final.log | Shape/consistency != signature authentication |
+| Receipt migration | aa3c2a0+d78 `hub_receipt_{original_push_retry_retains_single_boundary,pending_recovery_selects_current_original_intent,queued_never_applied_without_boundary,survives_restart}`4PASS EACH default/native; MANAGE_MIGRATION.md | Handler/WAL,not installed daemon death |
+| Queued root authority/supersession/pagination | 1d46e1b `hub_receipt_preinstall_`3 EACH; installed_push_drains_more_than_one_recovery_batch1 EACH; docs/evidence/adr0031-queued-recovery-1d46.md | Recovery not concurrent verifier revoke;130 backlog rows explicitly test-local |
+| Installed pre-effect recovery | b5e8eca `installed_push_original_id_queued_then_applied`, installed_push_cases::installed_push_stale_authority_fails_closed: part of focused3 EACH default/native,0fail/skip,exit0; current portable evidence. Actual encrypted admission,committed SQL queued,callback panic,NO WAL receipt/cut; retire poisoned owner,fresh recovery applied/failed OWN original,fenceclear,immutable pins/bytes/audit | Handler panic/reopen,NOT wireQUEUED/daemon death;fence field not running-step blocking proof |
+| Installed vs refused artifact | b5e8eca start_and_restart_revalidate_installed_artifact_not_newer_staged_ref: focused3 EACH; invalid Wasm OWN failed/invalid_argument,original signed root/start+native recovery intact,failed delta not root staging,no cut; MANAGE_MIGRATION.md | Not changed-Wasm daemon proof |
+| Real native rollback/restart | 947ed9e attestation_matches_applied_generation_after_restart native1PASS; A→B→A gen3,guest/receipts/SIGKILL; policy-schema-native-final.log | No changed-Wasm;producer inventory interrupted |
+| Artifact tamper/loss | f920a68 start_refuses2 EACH default/native; original-WAL signature/loss,valid checksum+unmodified native control,refusal leaves WAL unchanged | Explicit start != recover_running/daemon tamper |
+| Mock custody | e2cd6142PASS post-state/SQL-mirror fault+revocation/reopen,scoped/bidirectional method-ID collisions | Not autonomous mock/daemon |
+| Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | Absent retired ledger optional,malformed present refused;safe deletion pending |
+| Root daemon queued death | 1d46e1b hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install1 EACH; real signedupload/wireQUEUED/ownedSIGKILL/originalSQL+authenticated reconnect/autonomoussameIDapplied/foreignnondisclosure/exactinstalltreegen | Preinstall only;installed preeffect death still failing |
+| Native tail/death | 33d051f production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm:realWASI/hash/compute/cursor/later guest without start | ChangedWasm/tamper/rotation |
+| H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins/fullhub134PASS3ignored,saga/promotion | Initial deploy only;installedupdate refused;crossarch E.180s interrupted→600sPASS != stability |
+| source_tree/audit/promotion | build21+admission20+installation4PASS:fd/nofollow/auditrollback/capacity | Finite trustedFS;existing promotion owner retains stage3/one store |
+| Alias/grants/cutoff | d475461 delegation4+grant4 original signedbytes before projection/exclusivecutoff/noclock; e2cd614 aliasinstall2;f920a68 direct forgeddelegation+validcontrol EACH | Full common aliases;no historical rewrite |
+| CLI packages/enroll/push | 051cd40 CLI16;realrun/replay2.0/encrypteddeploy2;unsignedbuild→prepare5→native5→independentreplayPASS | Attach waits reviewed ADR247 merge;local provenance != qualifiedH |
+| Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
+| FULL inventory | FRESH b5e8eca FULL default device_lifecycle45:42PASS3FAIL0ignored0filtered,167.59s,exit101,proc08ea3300cea6. Current evidence file. Older f920 defaultpackages519PASS37FAIL6ignored;02b nativePACKAGE watchdog124/incomplete333PASS19FAIL2ignored,attachment220 | Current3:installed daemon obsolete marker ENOENT;2retired fetch. Fullpackages/native/proto still OPEN |
+| Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
+| Git/hub0 deletion | Earlier router/CLI/gate/trace/mock subset empty | D original ALL-crates grep NONEMPTY;preserve historical bytes/custody+FS Git-tree hash |
+| Locks | 2b67606 eight full locked/offline closuresPASS incl factory/HubTransport | Real Unforged sibling absent;never fabricate;repeat after D |
+| Integration/review/landing | FRESH b5e8eca runtime strict alltargetClippy default/native+fmt/diffPASS;independent sa-0-a95b522a exactsource scoped APPROVE (noCargo),prior sa-0-8681f8e7 scoped APPROVE2ec3b07 | E fullworkspace/nativePACKAGE/Clippy/crossarch/exactFINALCI/wholecardreview/queue/mainancestry OPEN |
 
-## Retained failures and order
+## Retained failures and ordering
 
-947ed9e fixed schema refusal; older native anomalies remain UNKNOWN.
-02b package watchdog124 is incomplete. Sweep68e156 d78 hosted failures retained;
-prior apple-check log confirms merged duplicate sha2. No CI clearance.
-
-A finite stopped-mock/common wire profile complete. B still next as above.
-C original queued wire→cogletdSIGKILL→sameIDterminalonce,changedWasm/tamper/mixed
-roots,preinstall terminalization,generation persistence. D custody-safe Git deletion
-and original grepEMPTY+real locks. E full gates,exactFINALhead review,queue/landing.
-Sole writer; no new owners,budget reset,acceptance waiver or gate bypass.
+Focused baseline3FAIL (removed verifier waits2+old installconflict1). Attempted
+clock None produced failed WAL receipts (not recoverable queued effect); replaced
+with explicit postadmission callback panic. Initial repeated --exact refused by
+libtest before tests; final commands use three OR filters, one --.
+Sweep eb0e28 exactc64 apple-check/startup-budget red acknowledged,NOT cleared.
+Prior apple-check merged duplicate sha2 remains actual integration issue.
+ADR247 exactb1cfc33 reviewed+CI green,queue position1/AWAITING_CHECKS;NOT merged.
+A finite stopped-mock/common profile complete. B consumer/package conversion
+still next. C installedqueueddeath/changedWasm/tamper/mixedroots/terminalization/
+generationpersistence. D safeGitdeletion/grepEMPTY/reallocks. E all finalgates.
+Sole writer; no budget reset,scope waiver,new owners,merge or deployment.
