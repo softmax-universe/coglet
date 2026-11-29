@@ -1,0 +1,215 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+   Compiling coglet-cli v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-cli)
+    Finished `test` profile [unoptimized] target(s) in 44.81s
+     Running unittests src/lib.rs (target/debug/build/coglet-cli/b9c8888c26fb849d/out/coglet_cli-b9c8888c26fb849d)
+
+running 2 tests
+test operator::tests::operator_attach_closed_envelope_and_bounds ... ok
+test operator::tests::operator_response_rejects_ambiguous_or_unbound_receipts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/main.rs (target/debug/build/coglet-cli/0f6e581b334dc1ff/out/coglet-0f6e581b334dc1ff)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/build/coglet-cli/82a5a2e6b64a248f/out/cli-82a5a2e6b64a248f)
+
+running 5 tests
+test cli_bad_manifest_reports_actionable_error_before_build ... ok
+test cli_build_run_replay_equal_hash_list_and_inspect ... ok
+test cli_cargo_build_compiles_real_rust_guest_before_packaging ... ok
+test cli_help_identity_and_deploy_fail_closed ... ok
+test sandbox_missing_grants_unknown_events_and_bad_wasm_are_rejected ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+
+     Running tests/enrollment.rs (target/debug/build/coglet-cli/196f8d68fae0ed2b/out/enrollment-196f8d68fae0ed2b)
+
+running 1 test
+test cli_enroll_reference_hub_and_recover_without_reusing_invite ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+     Running tests/manage_package.rs (target/debug/build/coglet-cli/3a78576611572569/out/manage_package-3a78576611572569)
+
+running 3 tests
+test cli_source_tree_validation_precedes_trusted_cargo_build_and_has_no_commit_alias ... ok
+test sandbox_only_synthesizes_current_manage_step_with_own_source_and_empty_payload ... ok
+test unsigned_package_requires_current_closed_source_tree_provenance ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/operator.rs (target/debug/build/coglet-cli/bb5ad0481bca132b/out/operator-bb5ad0481bca132b)
+
+running 5 tests
+test cli_attach_actual_daemon_sigkill_restart_original_results_and_cursor ... ok
+test cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step ... ok
+test cli_attach_tail_checks_historical_runtime_log_paths ... ok
+test cli_reference_router_deploy_push_status_stop_and_idempotent_retry ... ok
+test cli_reference_router_push_is_staging_not_install_or_start ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 45.04s
+
+     Running tests/operator_refusal.rs (target/debug/build/coglet-cli/74a135d1539071c8/out/operator_refusal-74a135d1539071c8)
+
+running 2 tests
+test cli_operator_queued_failed_and_malformed_never_report_success ... ok
+test operator_client_refuses_symlink_and_public_socket_directory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/supervisor.rs (target/debug/build/coglet-cli/18c9056dd42abb08/out/supervisor-18c9056dd42abb08)
+
+running 2 tests
+test child_supervisor_times_out_and_bounds_both_output_streams ... ok
+test file_reader_refuses_fifo_symlink_and_world_readable_secrets ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/debug/build/coglet-hub/8b98bb28608474bc/out/coglet_hub-8b98bb28608474bc)
+
+running 17 tests
+test build::process::tests::git_supervisor_kills_hung_process_with_original_group_custody ... ok
+test build::process::tests::git_supervisor_refuses_overflow_without_unbounded_capture ... ok
+test build::retained_tests::historical_publication_is_not_reinterpreted_or_mutated ... ok
+test build::source::tests::source_walk_bounds_empty_directory_breadth ... ok
+test build::source::tests::source_walk_captures_nested_bytes_and_refuses_symlinks ... ok
+test build::source::tests::source_walk_classifies_opened_fifo_without_waiting_for_writer ... ok
+test build::source::tests::source_walk_fd_custody_survives_directory_replacement ... ok
+test kernel::actions::receipt_tests::cancellation_audit_failure_rolls_back_ticket_reply_and_live_fence ... ok
+test kernel::actions::receipt_tests::queued_failed_cancelled_receipt_finalization_survives_restart ... ok
+test kernel::actions::receipt_tests::queued_receipt_cannot_mask_committed_ticket_end ... ok
+test kernel::saga::format_tests::predecessor_progress_is_not_resubmitted_as_current_protocol ... ok
+test kernel::tests::disconnect_is_not_lost_when_request_admission_is_saturated ... ok
+test kernel::tests::enrollment_selects_current_router_and_refused_offer_keeps_original_invite ... ok
+test kernel::tests::grant_expiring_during_delegation_check_is_denied ... ok
+test operator::private::tests::operator_attach_commit_loses_to_original_commit ... ok
+test operator::private::tests::operator_attach_commit_loses_to_terminal_failure ... ok
+test operator::socket::tests::operator_fail_closed_creds ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.37s
+
+     Running unittests src/main.rs (target/debug/build/coglet-hub/02ad4bbfa23f3ba9/out/coglet_hub-02ad4bbfa23f3ba9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/coglet-hub-build-validator.rs (target/debug/build/coglet-hub/e882dc181b13fd00/out/coglet_hub_build_validator-e882dc181b13fd00)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/binary.rs (target/debug/build/coglet-hub/4b5aa473c53f23e2/out/binary-4b5aa473c53f23e2)
+
+running 3 tests
+test binary_initializes_private_stable_identity ... ok
+test dangling_identity_symlink_is_rejected_without_replacement ... ok
+test operator_state_lock_rejects_hardlink_without_touching_target ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/build.rs (target/debug/build/coglet-hub/af6b7ce58e35b573/out/build-af6b7ce58e35b573)
+
+running 21 tests
+test artifact_and_audit_rollback_together_then_exact_retry_succeeds ... ok
+test artifact_capacity_refuses_new_custody_without_evicting_retained_bytes ... ok
+test current_generation_delegation_requires_manage_patch_method ... ok
+test delegation_revocation_during_validation_is_rechecked_before_router_signing ... ok
+test digest_addressed_build_evidence_roundtrip ... ok
+test encoded_metadata_capacity_refuses_before_retention_and_can_retry ... ok
+test expired_unknown_and_revoked_delegations_never_retain_signed_output ... ok
+test final_publication_authority_is_checked_inside_retention_transaction ... ok
+test key_isolation_source_scripts_and_repository_hooks_cannot_run ... ok
+test pinned_float_simd_and_ambient_import_sources_remain_unqualified ... ok
+test r3::authenticated_transform_publication_admission ... ok
+test r3::r3_authority_races_and_retention_failure_leave_no_signed_artifact ... ok
+test r3::r3_output_gate_failure_and_changed_admission_issuer_refused ... ok
+test r3::rewrite_before_build_commit ... ok
+test r3::unqualified_transform_builder_refused ... ok
+test real_pinned_integer_fixture_compiles_with_exact_provenance ... ok
+test retained_artifact_cannot_be_replaced_with_sql_replace ... ok
+test stale_wrong_or_non_plain_source_trees_are_denied ... ok
+test tampered_pinned_source_and_manifest_are_denied_before_compilation ... ok
+test unqualified_profile_and_wrong_output_gate_pin_are_denied ... ok
+test verified_fixture_is_signed_and_restart_returns_identical_artifact ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 85.69s
+
+     Running tests/build_manifest_versions.rs (target/debug/build/coglet-hub/803ab93cd8d66f2c/out/build_manifest_versions-803ab93cd8d66f2c)
+
+running 1 test
+test builder_rejects_legacy_manifest_even_with_exact_approved_artifact_pins ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/consumption.rs (target/debug/build/coglet-hub/550ba3e8599f43cc/out/consumption-550ba3e8599f43cc)
+
+running 1 test
+test acknowledged_queue_restores_capacity_but_keeps_old_batch_receipts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/durability.rs (target/debug/build/coglet-hub/2c0b735b6f4df604/out/durability-2c0b735b6f4df604)
+
+running 2 tests
+test admission_rolls_back_entire_batch_and_preserves_audit ... ok
+test mapped_requests_are_immutable_across_restart_and_never_retranslated ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests/health.rs (target/debug/build/coglet-hub/9bb42aa29c1a05b1/out/health-9bb42aa29c1a05b1)
+
+running 1 test
+test health_uses_accepted_local_elapsed_time_and_exact_connection_lifetimes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+     Running tests/kernel.rs (target/debug/build/coglet-hub/eb03b41128dc8d36/out/kernel-eb03b41128dc8d36)
+
+running 1 test
+test registered_binding_exact_source_policy_and_revocation_fence_events ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+     Running tests/m1_authority_matrix.rs (target/debug/build/coglet-hub/4127e6d27b3f6665/out/m1_authority_matrix-4127e6d27b3f6665)
+
+running 4 tests
+test relay_expiry_and_revocation_fence_identical_retries ... ok
+test relay_private_owner_only_local_delivery_and_ack ... ok
+test relay_target_without_grant_denied_with_authorized_positive_control ... ok
+test relay_wrong_actor_and_ticket_denied_before_retention ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.43s
+
+     Running tests/m1_synthesis.rs (target/debug/build/coglet-hub/89137a0b4b5db7f3/out/m1_synthesis-89137a0b4b5db7f3)
+
+running 2 tests
+test authorized_terminal_failure_preserves_identity_dedup_and_audit ... ok
+test synthesized_success_without_authority_denied_with_authenticated_positive_and_audit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+
+     Running tests/observation_startup.rs (target/debug/build/coglet-hub/dcb7f96851d3ce13/out/observation_startup-dcb7f96851d3ce13)
+
+running 4 tests
+test observation_startup_absence_retires_persisted_policy_before_socket ... ok
+test observation_startup_config_requires_private_owned_regular_file ... ok
+test observation_startup_invalid_policy_never_exposes_socket ... ok
+test observation_startup_provisions_exact_mapping_after_registration ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+
+     Running tests/operator.rs (target/debug/build/coglet-hub/33ab541462ef986b/out/operator-33ab541462ef986b)
+
+running 6 tests
+test operator_capacity_and_admin_overflow_refuse_before_admission ... ok
+test operator_frame_limits ... ok
+test operator_idempotency_conflict ... 

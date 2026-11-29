@@ -1,0 +1,126 @@
+[
+  {
+    "path": "Cargo.lock",
+    "affected": true,
+    "packages": [
+      "coglet-hub",
+      "coglet-proto",
+      "coglet-types-hub0"
+    ]
+  },
+  {
+    "path": "apps/softmax-mac/HubTransport/Cargo.lock",
+    "affected": true,
+    "packages": [
+      "coglet-hub",
+      "coglet-proto",
+      "coglet-types-hub0"
+    ]
+  },
+  {
+    "path": "apps/softmax-mac/Surface/runtime-probe/Cargo.lock",
+    "affected": true,
+    "packages": [
+      "coglet-proto"
+    ]
+  },
+  {
+    "path": "coglets/counter/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "coglets/echo/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "coglets/face/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "coglets/factory/Cargo.lock",
+    "affected": true,
+    "packages": [
+      "coglet-hub",
+      "coglet-proto",
+      "coglet-types-hub0"
+    ]
+  },
+  {
+    "path": "coglets/gridbot-pilot/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "coglets/speech-echo/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "conformance/iroh-driver/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "crates/coglet-cli/tests/guest/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "sim/native/Cargo.lock",
+    "affected": true,
+    "packages": [
+      "coglet-proto",
+      "coglet-types-hub0"
+    ]
+  },
+  {
+    "path": "spikes/cross-engine-hash/guest/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "spikes/cross-engine-hash/host-wasmtime/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "spikes/wamr-cap/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "spikes/wamr-platforms/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "tests/unforged_proof/bridge/Cargo.lock",
+    "affected": false,
+    "packages": []
+  },
+  {
+    "path": "tests/unforged_proof/driver/Cargo.lock",
+    "affected": false,
+    "packages": [
+      "coglet-types-hub0"
+    ]
+  },
+  {
+    "path": "tests/unforged_proof/prepare/Cargo.lock",
+    "affected": true,
+    "packages": [
+      "coglet-proto",
+      "coglet-types-hub0"
+    ]
+  },
+  {
+    "path": "tools/visualizer/native/Cargo.lock",
+    "affected": false,
+    "packages": [
+      "coglet-types-hub0"
+    ]
+  }
+]
