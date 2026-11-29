@@ -18,9 +18,3 @@
 # card = "t_0123456789abcdef"
 # since = 2026-11-24
 # reason = "ComputeExhausted instead of DeadlineExceeded on a loaded runner (run 45320071426)"
-
-[[python]]
-id = "test_go.GoEmitterTests.test_go_module_tests"
-card = "t_01a2242b6bbed966"
-since = 2026-11-28
-reason = "Go TestSurfaceConformance fixture clock setup step 4 kill receive timed out: required run 46190027942 attempt 1 job 141118481311 failed; same merge-group 222d232cefd55a8aaa4e497f2d890f8970ddf1fc attempt 2 job 141124653702 passed. Root cause under investigation."
