@@ -189,17 +189,10 @@ pub(super) fn check(objects: &Objects, job: &Job) -> Result<Files> {
         if record.len() > 16384 {
             return Err(invalid("provenance size"));
         }
-        let parsed = coglet_types::HubBuildRecord::from_cbor(record)
+        let parsed = crate::historical_artifact::decode_build_record(record)
             .map_err(|_| invalid("provenance schema/canonical encoding"))?;
-        if parsed
-            .to_cbor()
-            .map_err(|_| invalid("provenance encoding"))?
-            != *record
-        {
-            return Err(invalid("provenance canonical encoding"));
-        }
         use sha2::{Digest, Sha256};
-        if parsed.rewritten_sha256 != hex::encode(Sha256::digest(wasm)) {
+        if parsed["rewritten_sha256"] != hex::encode(Sha256::digest(wasm)) {
             return Err(invalid("provenance output digest"));
         }
     }

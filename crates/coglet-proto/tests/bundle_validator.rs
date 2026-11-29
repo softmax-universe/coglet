@@ -404,16 +404,13 @@ fn code_fixture(wasm: &[u8], provenance: Option<&[u8]>) -> (Vec<u8>, VerifiedRef
     finish_fixture(&source, RefKind::Published)
 }
 fn provenance(wasm: &[u8]) -> Vec<u8> {
-    coglet_types::HubBuildRecord {
-        version: "0.1".into(),
-        source_commit: "ab".repeat(20),
-        recipe_sha256: "11".repeat(32),
-        policy_sha256: "22".repeat(32),
-        transform_sha256: "33".repeat(32),
-        original_sha256: hex::encode(Sha256::digest(wasm)),
-        rewritten_sha256: hex::encode(Sha256::digest(wasm)),
-    }
-    .to_cbor()
+    coglet_proto::wire::encode(&serde_json::json!({
+        "version": "0.1", "source_commit": "ab".repeat(20),
+        "recipe_sha256": "11".repeat(32), "policy_sha256": "22".repeat(32),
+        "transform_sha256": "33".repeat(32),
+        "original_sha256": hex::encode(Sha256::digest(wasm)),
+        "rewritten_sha256": hex::encode(Sha256::digest(wasm))
+    }))
     .unwrap()
 }
 #[tokio::test]

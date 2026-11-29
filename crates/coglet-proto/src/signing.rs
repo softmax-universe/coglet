@@ -86,7 +86,7 @@ pub fn verify(
         return Ok(());
     }
     let value = crate::wire::profile(signed).map_err(|_| InvalidSignature)?;
-    coglet_types::validate("hub-signed-ref", &value).map_err(|_| InvalidSignature)?;
+    crate::historical_artifact::validate("hub-signed-ref", &value).map_err(|_| InvalidSignature)?;
     verify_original(signed, purpose, expected_signer)
 }
 

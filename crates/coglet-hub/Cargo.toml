@@ -13,9 +13,7 @@ r3-qualification = []
 
 [dependencies]
 coglet-proto = { path = "../coglet-proto" }
-# ADR-0031: existing implementation remains hub/0 until its separate migration.
-coglet-types = { package = "coglet-types-hub0", path = "../coglet-types-hub0" }
-# Filesystem ABI versions evolve independently from the frozen serving router.
+# All live router validation uses the current generated contract.
 coglet-types-current = { package = "coglet-types", path = "../coglet-types" }
 coglet-engine = { path = "../coglet-engine" }
 coglet-transform = { path = "../coglet-transform" }

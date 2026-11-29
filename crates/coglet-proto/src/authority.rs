@@ -98,16 +98,19 @@ fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }
 fn valid(rule: &str, value: &serde_json::Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| {
-        // Transitional in-process authority for converted manage consumers only.
-        // This does not alter Session negotiation or add old methods to router/2.
-        if rule == "hub-method" && value.as_str().is_some_and(|s| s.starts_with("manage.")) {
-            coglet_router_types::validate(rule, &v).is_ok()
-        } else {
-            coglet_types::validate(rule, &v).is_ok()
-        }
-    })
+    crate::wire::profile(value).is_ok_and(|v| coglet_router_types::validate(rule, &v).is_ok())
 }
+#[cfg(test)]
+#[test]
+fn authority_schema_never_recognizes_retired_methods() {
+    for method in ["manage.patch", "manage.tail_log", "hub.install"] {
+        assert!(valid("hub-method", &serde_json::json!(method)));
+    }
+    for method in [concat!("hub.", "git.push"), "debug.write", "debug.read"] {
+        assert!(!valid("hub-method", &serde_json::json!(method)), "{method}");
+    }
+}
+
 /// Unsigned provisioning uses the current schema, never the historical one.
 /// Canonical names need no clock; aliases require explicit trusted time.
 fn grant_method(method: &str, trusted_unix: Option<u64>) -> Result<&str> {

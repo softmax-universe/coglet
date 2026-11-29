@@ -50,8 +50,8 @@ fn hash(bytes: &[u8]) -> String {
 }
 fn checked(rule: &str, value: &Value) -> Result<()> {
     let bytes = coglet_proto::wire::encode(value).map_err(|_| Error::Invalid)?;
-    let value = coglet_types::decode_profile(&bytes).map_err(|_| Error::Invalid)?;
-    coglet_types::validate(rule, &value).map_err(|_| Error::Invalid)
+    let value = coglet_types_current::decode_profile(&bytes).map_err(|_| Error::Invalid)?;
+    coglet_types_current::validate(rule, &value).map_err(|_| Error::Invalid)
 }
 fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|_| Error::Invalid)

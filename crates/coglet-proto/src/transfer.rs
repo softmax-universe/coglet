@@ -86,7 +86,7 @@ impl Receiver {
 
     fn frame(&self, rule: &str, frame: &Value) -> Result<(), InvalidTransfer> {
         let value = crate::wire::profile(frame).map_err(|_| InvalidTransfer)?;
-        coglet_types::validate(rule, &value).map_err(|_| InvalidTransfer)?;
+        coglet_router_types::validate(rule, &value).map_err(|_| InvalidTransfer)?;
         if frame["correlation_id"] != self.id {
             return Err(InvalidTransfer);
         }
@@ -121,7 +121,7 @@ impl Sender {
 
     pub fn credit(&mut self, frame: &Value) -> Result<(), InvalidTransfer> {
         let value = crate::wire::profile(frame).map_err(|_| InvalidTransfer)?;
-        coglet_types::validate("hub-credit", &value).map_err(|_| InvalidTransfer)?;
+        coglet_router_types::validate("hub-credit", &value).map_err(|_| InvalidTransfer)?;
         let credit = frame["bytes"].as_u64().ok_or(InvalidTransfer)?;
         if self.ended
             || frame["correlation_id"] != self.id

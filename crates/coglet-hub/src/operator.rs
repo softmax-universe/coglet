@@ -160,7 +160,8 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
 
 fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
-        coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+        coglet_types_current::decode_profile(&bytes)
+            .is_ok_and(|v| coglet_types_current::validate(rule, &v).is_ok())
     })
 }
 /// Current (filesystem) wire types: status carries `live_tree` + `generation`.
