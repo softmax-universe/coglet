@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D5b historical/control retirement NEXT**;evidence/adr0031-d5-terminology.md.
-0ed docs/f904Rust;libs172/205,usage1EACH,wire4/5,strictClippyboth PASS;
-build21/saga2+explicitdaemon1/promotion20/transforms/fmt/diffPASS;
-sa-0-22eaf528 exact0ed scopedAPPROVE,NOTwholePR;Dgrep131/19filesNONEMPTY.
-D3b2 FULLdefault411/native566/consumers391/common50EACH retained;private84exact;
-C2/oldUNKNOWN/AppleCI/E OPEN;originalsigned/SQL/WAL/grants/vectors UNCHANGED.
+Phase **D5c obsolete Git helpers NEXT**;evidence/adr0031-d5b-archive.md.
+434f6a1 typedarchive;originalgrepEMPTY;broaderhelpercensusNONEMPTY/Dopen.
+Proto160/0/1ignored;libs173/206;archive6EACH;wire1EACH/nativeproducer1PASS;
+strictClippyboth/embedded/fmt/diff/6closuresPASS;sa-0-1c3d77f8 scopedAPPROVE.
+D3b2 full411/566/common50EACH retained;C2/UNKNOWN/AppleCI/E OPEN.
+No historical bytes/grants rewritten;scoped approval NOT wholecard/CI.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -28,7 +28,7 @@ C2/oldUNKNOWN/AppleCI/E OPEN;originalsigned/SQL/WAL/grants/vectors UNCHANGED.
 | Real native rollback/restart | 528b689 manage_tail_daemon2PASS/69.74s;changedWasm/signedgen6/SIGKILL/nosecondstart/newcodehash+compute+marker/originaljournal+receipts+cursor;scopedAPPROVE;adr0031-c-528b689.md | Mixedroot3f38auth4EACH+WALreopen PASS;not daemon/native execution;adr0031-c-mixed.md |
 | Artifact tamper/loss | 56c8ca7 native restart_revalidation_refuses_tampered_artifact1PASS/SIGKILL/originalWAL/freshchecksum/specificstartuprefusal/nosocket/unchangedrecords+WAL;normalresume1PASS;priorf920start2EACH | Mixedroots3f38auth/refusal/WAL PASS;changedWasm528b689 above |
 | Mock custody | e2cd6142PASS post-state/SQL-mirror fault+revocation/reopen,scoped/bidirectional method-ID collisions | Not autonomous mock/daemon |
-| Lifecycle ledger fence | e2cd614 filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors1PASS,protolib29 | D2readonly+startupfence8094;historybytes retained;D3schema/pinOPEN |
+| Lifecycle ledger fence | e2cd614 collision guard;D2readonly8094;D3b2private84exact;434fretention10PASS | History bytes retained;Dhelpers/E OPEN |
 | Daemon original queued death | c3303e44 installed_push_crash_reconciles_exactly_once + root hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install:2PASS EACH default/native,0fail/skip,exit0,74.39/69.42s;docs/evidence/adr0031-b1-c330.md+rawlogs. Real wireQUEUED/pre-effectSQLfault/SIGKILL/originalWALnocut/authreconnect/autonomoussameID/onecut/exacttreegen/immutableintent | No changed-Wasm/tamper;handler mirror separate |
 | Native tail/death | 33d051f production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm:realWASI/hash/compute/cursor/later guest without start | Rotation not qualified;changedWasm/tamper above |
 | H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins/fullhub134PASS3ignored,saga/promotion | Initial deploy only;installedupdate refused;crossarch E.180s interrupted→600sPASS != stability |
@@ -38,8 +38,8 @@ C2/oldUNKNOWN/AppleCI/E OPEN;originalsigned/SQL/WAL/grants/vectors UNCHANGED.
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
 | FULL inventory | c141native553/0/4ignored46outer+3selectedchildren1PASS/39filtered,exit0;adr0031-b4-c141b1d/.03a25proto138/0/1ignored;default399/0/3ignored;CLIhub185/0/3ignored;common50EACH,exit0 | B4closed;E exactfinal gates OPEN |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
-| Git/hub0 deletion | Earlier router/CLI/gate/trace/mock subset empty | D original ALL-crates grep NONEMPTY;preserve historical bytes/custody+FS Git-tree hash |
-| Locks | 2b67606 eight full locked/offline closuresPASS incl factory/HubTransport | Real Unforged sibling absent;never fabricate;repeat after D |
+| Git/hub0 deletion | 434f originalALLcratesgrepEMPTY;131hits mapped;typedarchive+immutablevectors;actualwire1EACH/SQL10/nativeproducer1PASS | D5c logsGitStore/bundlevalidator/helpercensus NONEMPTY;preserve history+FS hash |
+| Locks | 434f six full locked/offline closuresPASS/20trackedlocks;actual provisioned Unforged | Repeat after remaining D |
 | Integration/review/landing | c330 runtime strict alltargetClippy default/native+fmt/diffPASS;sa-0-3887ed11 exactsource scoped APPROVE;B1rawlogs | E workspace/nativePACKAGE/Clippy/crossarch/exactFINALCI/wholecardreview/queue/mainancestry OPEN |
 
 ## Retained failures and ordering
@@ -50,5 +50,5 @@ Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
 No hosted clearance;3c576CI logs retained b4-56c8ca7/:Python+featurebuild
 reproduced/repaired locally;Mac nativeenroll cancel unresolved.40653/bda41 retained.
 B3tail STOP typedrefusal repaired;B4native/common PASS;ff403terminal PASS;
-C1PASS;C2OPEN;D2readonly8094PASS;paralleldefaultenrollreset UNKNOWN.D3/E open.
+C1PASS;C2OPEN;D2/D3/D4/D5a-bPASS;enrollreset UNKNOWN;D5c/E open.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.

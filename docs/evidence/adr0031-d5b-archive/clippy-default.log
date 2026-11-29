@@ -1,0 +1,6 @@
+    Checking coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Checking coglet-transform v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-transform)
+    Checking coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+    Checking coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Checking coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+    Finished `dev` profile [unoptimized] target(s) in 10.64s

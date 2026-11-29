@@ -1,0 +1,20 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `test` profile [unoptimized] target(s) in 0.54s
+     Running tests/receiver_harness_inputs.rs (target/debug/build/coglet-runtime/9be6118180cc4ff4/out/receiver_harness_inputs-9be6118180cc4ff4)
+
+running 4 tests
+test current_receiver_subset_excludes_archived_export_execution ... ok
+test every_frozen_receiver_case_input_exists_and_parses ... ok
+test fetch_logs_snapshot_is_crate_owned_and_self_consistent ... ok
+test harness_reads_no_spec_tree_file ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/retained_archive.rs (target/debug/build/coglet-runtime/5973da3cc1567387/out/retained_archive-5973da3cc1567387)
+
+running 2 tests
+test archive_method_identity_matches_independent_original_signed_specimen ... ok
+test archived_producer_vectors_and_schema_keep_the_original_bytes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

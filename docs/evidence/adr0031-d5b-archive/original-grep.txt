@@ -1,0 +1,131 @@
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/README.md:193:The Git ref-acceptance and `hub.git.fetch` integration tests were removed with the
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/authority.rs:109:    for method in ["hub.git.push", "debug.write", "debug.read"] {
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/authority/accepted_refs.rs:195:    /// Read-only lookup of an admitted `hub.git.push` receipt bound to its
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/authority/accepted_refs.rs:198:    /// `hub.git.push` scope/grant is expired, revoked or of another generation
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/authority/accepted_refs.rs:220:            "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method='hub.git.push' AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/authority/accepted_refs/retention_tests.rs:68:                "INSERT INTO proto_grants(peer,method,target,expires,generation) VALUES(?1,'hub.git.push',?2,?3,?4)",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/authority/accepted_refs/retention_tests.rs:75:                "INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,?3,'hub.git.push',?4,?5,?6)",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/manage_names.rs:44:            canonical_method("hub.git.push", None).unwrap(),
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/src/manage_names.rs:45:            "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/tests/manage_delegation_aliases.rs:240:    for methods in [vec!["hub.git.push"], vec!["debug.read", "hub.git.fetch"]] {
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/tests/manage_grant_aliases.rs:347:        "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/tests/manage_grant_aliases.rs:348:        "hub.git.fetch",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/tests/manage_grant_aliases.rs:349:        "hub.git.refs",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-proto/tests/manage_stream_iroh.rs:237:    removed["method"] = json!("hub.git.push");
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/receiver-qualification.md:108:`hub.inbox/cancel`, scoped `hub.status`, immutable published `hub.git.fetch`, and
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/code_recovery_tests.rs:242:                    method: "hub.git.push".into(),
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/code_update.rs:121:                    "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/code_update_tests.rs:36:            method: "hub.git.push".into(),
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/hash_upgrade_tests.rs:925:            "scope":{"actor":"original-code-actor","ticket":null,"method":"hub.git.push"}},
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/hash_upgrade_tests.rs:1077:            method: "hub.git.push".into(),
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/managed.rs:187:                    .is_some_and(|s| matches!(s.method.as_str(), "hub.git.push" | "manage.patch"))
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/managed.rs:226:                    .is_some_and(|s| matches!(s.method.as_str(), "hub.git.push" | "manage.patch"))
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/policy_state.rs:188:                "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/policy_state.rs:544:                "scope":{"actor":"original-code-actor","ticket":"original-ticket","method":"hub.git.push"}},
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/policy_state.rs:803:            "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/policy_state.rs:818:            method: "hub.git.push".into(),
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/receipt.rs:83:        if method == "hub.git.push" {
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/receipt.rs:133:                if found.0 != "hub.git.push" {
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/src/receipt.rs:172:            .map(|receipt| ("hub.git.push".to_owned(), receipt)))
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/receiver_harness_inputs.rs:107:        assert_eq!(value["steps"][0]["send"]["method"], "hub.git.fetch");
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:46:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:71:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:140:       "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:164:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:717:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:742:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:812:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:837:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:906:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:931:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1001:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1026:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1096:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1121:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1191:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1216:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1286:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1311:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1381:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1406:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1476:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1501:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1571:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1596:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1666:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1691:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1784:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1809:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1879:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1904:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1974:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:1999:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2069:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2094:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2164:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2189:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2259:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2284:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2354:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2379:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2450:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2475:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2545:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2570:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2640:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2665:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2760:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2830:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2855:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2925:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:2950:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3022:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3047:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3117:       "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3141:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3211:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3272:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:3297:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5133:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5158:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5228:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5253:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5323:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5348:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5418:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5443:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5513:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5538:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5685:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5710:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5780:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5805:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5875:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5900:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5970:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:5995:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6065:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6090:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6160:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6185:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6255:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6280:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6350:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6375:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6445:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6470:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6540:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6565:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6635:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6660:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6730:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6755:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6825:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6850:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6920:       "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:6944:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:7014:       "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:7038:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:7824:       "method": "hub.git.push",
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.json:7849:        "method": "hub.git.push"
+b34398f7d8a14fd2126ab64c438c89b1df15c8a3:crates/coglet-runtime/tests/vectors/policy_local_replies.schema.json:317:            "hub.git.push",
