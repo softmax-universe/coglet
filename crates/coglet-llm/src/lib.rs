@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
+pub mod delivery;
 pub mod http;
 mod policies;
 
@@ -153,6 +154,7 @@ impl Gateway {
         )
         .map_err(db)?;
         policies::init(&conn)?;
+        delivery::init(&conn)?;
         Ok(Self { conn, routes })
     }
 
@@ -368,8 +370,9 @@ impl Gateway {
     }
 
     /// Record exact canonical inbox bytes allocated by the runtime/hub adapter.
-    /// Call only after that adapter assigns authenticated sender, index and seq.
-    /// The external delivery uses this same immutable line as its retry payload.
+    /// Call only after the receiving runtime durably assigns its actual index.
+    /// When delivery intent exists the complete unindexed message must match it;
+    /// the confirmed exact line is retained separately from pre-I/O retry intent.
     pub fn record_inbox(&mut self, coglet: &str, id: &str, line: &[u8]) -> Result<()> {
         let msg: Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
         encode_json("inbox-message", &msg)?;
@@ -397,6 +400,25 @@ impl Gateway {
             || msg["sender"] != msg["event"]["source"]
         {
             return Err("inbox binding mismatch".into());
+        }
+        let intent: Option<Vec<u8>> = tx
+            .query_row(
+                "SELECT message FROM delivery_intents WHERE coglet=? AND id=?",
+                params![coglet, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db)?;
+        if let Some(intent) = intent {
+            let expected: Value = serde_json::from_slice(&intent).map_err(|e| e.to_string())?;
+            let mut actual = msg.clone();
+            actual
+                .as_object_mut()
+                .ok_or("invalid inbox")?
+                .remove("index");
+            if actual != expected {
+                return Err("delivery intent mismatch".into());
+            }
         }
         if let Some(old) = inbox {
             return if old == line {

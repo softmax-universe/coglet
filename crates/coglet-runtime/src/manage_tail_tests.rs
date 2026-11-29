@@ -147,6 +147,7 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec!["/logs/".into()],
                     write_paths: vec![],

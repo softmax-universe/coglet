@@ -91,6 +91,15 @@ pub struct TargetPin {
     pub delegation_generation: u64,
     #[serde(default)]
     pub native_schedule: Option<Value>,
+    /// Trusted-local receipt seam (no hub RPC): after a debug step leaves the
+    /// target at a quiescent boundary, its complete trace archive is written
+    /// here as `<sha256>.trace.json` (private dir, atomic, content-addressed).
+    /// A committed step whose publication crashed or failed is republished from
+    /// durable state on restart or the next request (original-ID retry), with no
+    /// guest step or provider call.
+    /// Absent by default: nothing is exported without operator configuration.
+    #[serde(default)]
+    pub trace_archive: Option<PathBuf>,
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service
@@ -123,6 +132,11 @@ struct Inner {
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
+    /// Per target: the debug step whose trace receipt this process has
+    /// verified/published. Serializes receipt publication; never persisted (a
+    /// restart re-verifies from the durable committed boundary).
+    #[cfg(feature = "native-engine")]
+    trace_published: Mutex<BTreeMap<String, (Value, u64)>>,
 }
 
 // Recovery tasks hold only Weak<Inner> between bounded passes. Wake dormant
@@ -195,6 +209,8 @@ impl DeviceHandler {
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
+                #[cfg(feature = "native-engine")]
+                trace_published: Mutex::new(BTreeMap::new()),
             }),
         };
         // Must precede every recovery task and endpoint/guest admission. No old

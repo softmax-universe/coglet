@@ -19,6 +19,7 @@ members = [
     "crates/coglet-cli",
     "sdk/guest-rust",
     "sdk/fast-loop",
+    "sdk/memory",
     "sdk/surface-rust",
 ]
 

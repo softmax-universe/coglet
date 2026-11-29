@@ -201,6 +201,7 @@ async fn exercise_manage_control(aliases: bool) {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec!["/data/notes/".into()],
                     write_paths: vec!["/data/notes/".into()],
@@ -493,6 +494,7 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec!["/data/notes/".into()],
                     write_paths: vec!["/data/notes/".into()],

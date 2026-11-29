@@ -96,6 +96,7 @@ impl Fixture {
             targets: BTreeMap::from([(
                 target.clone(),
                 TargetPin {
+                    trace_archive: None,
                     manage: ManageLimits::default(),
                     grant_generation: 7,
                     delegation_generation: 9,

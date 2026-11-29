@@ -178,6 +178,7 @@ fn predecessor_receiver_ledgers_reopen_without_rebinding_or_guest_reentry() {
             next.receiver.operations.insert(
                 id.clone(),
                 ReceiverOperation {
+                    completed_trace: None,
                     request: req.clone(),
                     intent: intent.clone(),
                     scope: scope.clone(),

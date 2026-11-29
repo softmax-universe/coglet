@@ -225,7 +225,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
                 grant_generation: 1,
                 delegation_generation: 1,
                 manage: Default::default(),
-
+                trace_archive: None,
                 native_schedule: Some(
                     json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536}),
                 ),
@@ -262,6 +262,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
     let handler = Arc::new(
         DeviceHandler::new(device_config, authority, &validator, Arc::new(|| Some(NOW))).unwrap(),
     );
+
     let source = root.path().join("source");
     std::fs::create_dir(&source).unwrap();
     let manifest=serde_json::to_vec(&json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":2,"wall_time_us":100000,"max_events":16,"host_bytes":65536}})).unwrap();

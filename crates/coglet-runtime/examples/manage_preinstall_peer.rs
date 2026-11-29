@@ -201,6 +201,7 @@ async fn main() -> Result<(), Error> {
                     targets: BTreeMap::from([(
                         target,
                         TargetPin {
+                            trace_archive: None,
                             manage: coglet_runtime::ManageLimits {
                                 read_paths: paths,
                                 ..Default::default()
