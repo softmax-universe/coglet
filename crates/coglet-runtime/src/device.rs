@@ -3,6 +3,8 @@
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
 use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, validate};
+#[path = "code_recovery.rs"]
+mod code_recovery;
 #[path = "initial_push.rs"]
 mod initial_push;
 #[path = "installed_push.rs"]
@@ -455,86 +457,40 @@ impl DeviceHandler {
 
     async fn recover_setup(&self, coglet: &str) -> Result<Option<(Value, Value, Value)>> {
         let handler = self.clone();
-        let coglet_owned = coglet.to_owned();
-        let recovered = tokio::task::spawn_blocking(move || {
-            let Some(root) = handler.original_setup(&coglet_owned)? else {
+        let target = coglet.to_owned();
+        let recovered = tokio::task::spawn_blocking(move || -> Result<_> {
+            let Some(root) = handler.original_setup(&target)? else {
                 return Ok(None);
             };
-            let service = handler.open_service(&coglet_owned, &root)?;
-            let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
-            Ok::<_, String>(Some((
-                locked
-                    .managed_identity()
-                    .cloned()
-                    .ok_or("permission_denied")?,
-                root,
+            let service = handler.open_service(&target, &root)?;
+            let locked = service.lock().map_err(|_| "unavailable")?;
+            Ok(Some((
+                locked.managed_code_history()?,
                 locked
                     .managed_code_ref()
                     .cloned()
-                    .ok_or("permission_denied")?,
+                    .ok_or("missing code reference")?,
             )))
         })
         .await
-        .map_err(|_| "unavailable".to_owned())??;
-        let Some((identity, _root, active)) = recovered else {
+        .map_err(|_| "unavailable")??;
+        let Some((history, active)) = recovered else {
             return Ok(None);
         };
-        if identity.get("initial").is_some_and(Value::is_string) {
-            // Filesystem-patch install: replay the retained signed root and
-            // successor patches, re-run local executable/manifest/provenance
-            // policy and compare with the actual recovered /code. No Git
-            // validator, signed ref or accepted-ref archive is consulted.
-            let handler = self.clone();
-            let coglet_owned = coglet.to_owned();
-            let service = self.share_service(coglet).ok_or("unavailable")?;
-            let identity_owned = identity.clone();
-            let setup = tokio::task::spawn_blocking(move || -> Result<Value> {
-                handler.verify_install_identity(&coglet_owned, &identity_owned)?;
-                let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
-                let files = locked.managed_patch_replay()?;
-                handler
-                    .verify_patch_code(&coglet_owned, &files)
-                    .map_err(|e| e.reason().to_owned())?;
-                let setup = setup_from_files(&files, &coglet_owned)?;
-                locked.managed_verify_code(&setup)?;
-                Ok(setup)
-            })
-            .await
-            .map_err(|_| "unavailable".to_owned())??;
-            return Ok(Some((identity, setup, active)));
-        }
-        let initial = active.clone();
-        let handler = self.clone();
-        let coglet_owned = coglet.to_owned();
-        let loaded = tokio::task::spawn_blocking(move || {
-            let metadata = VerifiedRef::verify(
-                &initial,
-                RefKind::Hub,
-                &handler.inner.config.hub.to_string(),
-                &coglet_owned,
-            )
-            .map_err(|_| "permission_denied".to_owned())?;
-            let bytes = handler
-                .inner
-                .store
-                .installed_bundle(&metadata)
-                .map_err(store_text)?;
-            Ok::<_, String>((metadata, bytes))
-        })
-        .await
-        .map_err(|_| "unavailable".to_owned())??;
-        let verified = self.setup_from_bundle(&loaded.1, &loaded.0, coglet).await?;
+        let setup = self.authenticate_code_history(coglet, &history).await?;
+        let identity = history["identity"].clone();
         let service = self.share_service(coglet).ok_or("unavailable")?;
-        let checked = verified.clone();
-        tokio::task::spawn_blocking(move || {
-            service
-                .lock()
-                .map_err(|_| "unavailable".to_owned())?
-                .managed_verify_code(&checked)
+        let checked = setup.clone();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let locked = service.lock().map_err(|_| "unavailable")?;
+            if locked.managed_code_history()? != history {
+                return Err("installed code changed during recovery validation".into());
+            }
+            locked.managed_verify_code(&checked)
         })
         .await
-        .map_err(|_| "unavailable".to_owned())??;
-        Ok(Some((identity, verified, active)))
+        .map_err(|_| "unavailable")??;
+        Ok(Some((identity, setup, active)))
     }
 
     fn apply_install(

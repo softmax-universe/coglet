@@ -337,51 +337,17 @@ impl RuntimeService {
             .or_else(|| self.managed_identity()?.get("initial"))
     }
 
-    /// Independent replay of the installed code from signed filesystem patches:
-    /// the retained root patch and every retained successor, each re-verified
-    /// against its actual predecessor. No Git validator, signed ref or archive is
-    /// involved. Returns /code-relative files (hex) of the exact expected tree.
+    /// Immutable code history snapshot. Device recovery authenticates every
+    /// retained artifact off-lock, then compares this exact basis before use.
+    /// Private files are deliberately not part of the artifact projection.
     #[cfg(feature = "device")]
-    pub(crate) fn managed_patch_replay(&self) -> Result<BTreeMap<String, String>> {
-        use coglet_proto::manage_patch::{Patch, code_tree_hash};
-        let identity = self.managed_identity().ok_or("not installed")?;
-        if !patch_identity(identity) {
-            return Err("not a filesystem patch install".into());
-        }
-        let router = identity["router"].as_str().ok_or("missing router")?;
-        let target = identity["target"].as_str().ok_or("missing target")?;
-        let root = Patch::from_value(identity["patch"].clone()).map_err(|e| e.to_string())?;
-        let mut files = root
-            .prepare(router, target, &BTreeMap::new(), None, 0, |_| Ok(()))
-            .map_err(|e| e.to_string())?
-            .files()
-            .clone();
-        if Some(&json!(code_tree_hash(&files).map_err(|e| e.to_string())?))
-            != identity.get("initial")
-        {
-            return Err("root patch differs from install identity".into());
-        }
-        for revision in self
-            .state
-            .completed_segments
-            .iter()
-            .filter_map(|s| s.code_revision.as_ref())
-        {
-            let patch = revision
-                .patch
-                .clone()
-                .ok_or("mixed code revision formats")?;
-            if revision.router.as_deref() != Some(router) {
-                return Err("successor router differs".into());
-            }
-            let tree = code_tree_hash(&files).map_err(|e| e.to_string())?;
-            files = Patch::from_value(patch)
-                .and_then(|p| p.prepare(router, target, &files, Some(&tree), 0, |_| Ok(())))
-                .map_err(|e| e.to_string())?
-                .files()
-                .clone();
-        }
-        Ok(files)
+    pub(crate) fn managed_code_history(&self) -> Result<Value> {
+        Ok(json!({
+            "identity": self.managed_identity().ok_or("not installed")?,
+            "root": self.managed_setup(),
+            "revisions": self.state.completed_segments.iter()
+                .filter_map(|s| s.code_revision.as_ref()).collect::<Vec<_>>(),
+        }))
     }
 
     #[cfg(feature = "device")]
