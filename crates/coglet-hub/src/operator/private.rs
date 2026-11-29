@@ -320,12 +320,21 @@ impl Store {
     /// service MUST reauthorize and compare original pins before calling this.
     pub fn attach_retrieve(&self, uid: u32, request: &Request) -> Result<Value> {
         let mut response = saved_in(&self.db, uid, request)?;
-        if response["receipt"]["state"] != "applied" {
-            return Ok(response);
-        }
         let id = request.value()["operation_id"]
             .as_str()
             .ok_or(Error::Invalid)?;
+        let purged: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM operator_private WHERE uid=?1 AND id=?2 AND state='purged')",
+            params![uid,id], |r| r.get(0),
+        )?;
+        // Retirement is sticky independently of queued/applied/failed receipt
+        // state. Reprovisioning may never turn this tombstone into retrieval.
+        if purged {
+            return Err(Error::Denied);
+        }
+        if response["receipt"]["state"] != "applied" {
+            return Ok(response);
+        }
         let payload: Option<Option<String>> = self
             .db
             .query_row(

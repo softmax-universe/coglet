@@ -254,6 +254,32 @@ fn operator_attach_mapping_digest_is_exact_and_unrelated_mapping_independent() {
     assert_ne!(p.mapping_digest(&p.mappings[0]), original);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_purged_queued_original_stays_denied_after_reprovision() {
+    let r = rig(std_policy, true).await;
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER refuse_private_commit BEFORE UPDATE ON operator_private WHEN NEW.state='committed' BEGIN SELECT RAISE(ABORT,'test commit failure'); END;").unwrap();
+    let req = read(37, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let first = call(&r.root, &req).await;
+    assert_eq!(first["receipt"]["state"], "queued");
+    db.execute_batch("DROP TRIGGER refuse_private_commit")
+        .unwrap();
+    r.kernel.retire_observation_policy(r.uid).await.unwrap();
+    r.service.provision_observation().await.unwrap();
+    let retried = call(&r.root, &req).await;
+    assert_eq!(retried["error"]["code"], "permission_denied", "{retried}");
+    assert!(retried["receipt"].is_null() && retried["result"].is_null());
+    assert_eq!(r.fixture.reads.load(Ordering::SeqCst), 1);
+    let saved: String = db
+        .query_row("SELECT response FROM operator_operations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).unwrap()["receipt"],
+        first["receipt"],
+        "pre-disclosure denial never rewrites retained receipt"
+    );
+}
+
 fn parsed(v: &Value) -> coglet_hub::operator::Request {
     coglet_hub::operator::Request::parse(&serde_json::to_vec(v).unwrap()).unwrap()
 }
