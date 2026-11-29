@@ -171,7 +171,8 @@ func TestSurfaceConformance(t *testing.T) {
 	} else {
 		t.Log(string(out))
 	}
-	stalled := exec.Command("python3", "check_fixture_clock.py", binary)
+	// Observe real setup clock provisioning and run both unchanged suffix controls.
+	stalled := exec.Command("python3", "check_fixture_clock_setup.py", binary)
 	if out, e := stalled.CombinedOutput(); e != nil {
 		t.Fatalf("fixture scheduler-stall regression: %s %v", out, e)
 	} else {

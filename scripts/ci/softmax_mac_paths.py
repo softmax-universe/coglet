@@ -11,10 +11,12 @@ PREFIXES = (
     "apps/softmax-mac/",
     "surfaces/face-mac/",
     "sdk/surface-swift/",
+    "sdk/surface-python/",  # executable behavioral mock in the common app wire proof
     "crates/coglet-runtime/include/",
     "coglets/speech-echo/",
 )
 FILES = {
+    "crates/coglet-mock/examples/app_surface_peer.rs",
     "crates/coglet-runtime/src/ffi.rs",
     "crates/coglet-runtime/src/surface.rs",
     "crates/coglet-runtime/src/lib.rs",

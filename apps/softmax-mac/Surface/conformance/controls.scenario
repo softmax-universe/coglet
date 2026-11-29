@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "softmax_app_controls_common_wire",
+  "steps": [
+    {"kind":"act","operation":"softmax.app.open_window","args":{"window":"settings"}},
+    {"kind":"state","window":{"window":"settings","open":true,"route":"general"}},
+    {"kind":"change_control","window":"settings","control":"settings.general.appearance","verb":"select","values":[{"kind":"selection","value":"Light"},{"kind":"selection","value":"Dark"}]},
+    {"kind":"retry_last_action"},
+    {"kind":"change_control","window":"settings","control":"settings.search","verb":"type_text","values":[{"kind":"text","value":"ordinary control proof"},{"kind":"text","value":"second proof"}]},
+    {"kind":"retry_last_action"},
+    {"kind":"act","operation":"softmax.app.invoke","args":{"window":"settings","control":"settings.tab.audio","verb":"press"},"event":{"kind":"softmax.app.view_changed","payload":{"window":"settings","route":"audio"}}},
+    {"kind":"state","window":{"window":"settings","open":true,"route":"audio"}},
+    {"kind":"retry_last_action"},
+    {"kind":"change_control","window":"settings","control":"settings.audio.sound_cues","verb":"toggle","values":[{"kind":"boolean","value":false},{"kind":"boolean","value":true}]},
+    {"kind":"retry_last_action"},
+    {"kind":"act","operation":"softmax.app.close_window","args":{"window":"settings"}},
+    {"kind":"state","window":{"window":"settings","open":false,"route":null}}
+  ]
+}
