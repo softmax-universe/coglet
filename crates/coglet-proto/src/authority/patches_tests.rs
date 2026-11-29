@@ -6,6 +6,121 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 
+mod cancellation;
+
+fn cancel_request(op: &PatchOperation, id: u8) -> serde_json::Value {
+    let mut request = op.request().clone();
+    request["method"] = json!("hub.cancel");
+    request["correlation_id"] = json!(format!("{id:02x}").repeat(16));
+    request["params"] = json!({"operation_id":op.request()["correlation_id"]});
+    request
+}
+
+#[test]
+fn preinstall_cancel_retains_original_intent_and_atomic_receipt() {
+    let f = Fixture::new(std::path::Path::new(":memory:"));
+    let (op, patch) = f.operation(91, 1);
+    f.store
+        .admit(&op, &patch, &f.pins(), || Some(10), || Ok(()))
+        .unwrap();
+    let cancel = cancel_request(&op, 92);
+    let result = f
+        .store
+        .cancel_preinstall(
+            f.pins().hub,
+            &cancel,
+            &f.pins(),
+            || Some(10),
+            || Ok(true),
+            || Ok(()),
+            || Ok(()),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        result,
+        json!({"operation_id":op.request()["correlation_id"],"state":"cancelled","step":null,"error":null})
+    );
+    assert_eq!(f.store.receipt(&op, || Some(10)).unwrap().unwrap(), result);
+    assert_eq!(
+        f.store
+            .cancel_preinstall(
+                f.pins().hub,
+                &cancel,
+                &f.pins(),
+                || Some(10),
+                || panic!("retry checked absence"),
+                || panic!("retry fence"),
+                || Ok(())
+            )
+            .unwrap()
+            .unwrap(),
+        result
+    );
+    let mut changed = cancel.clone();
+    changed["params"]["operation_id"] = json!("af".repeat(16));
+    assert!(matches!(
+        f.store.cancel_preinstall(
+            f.pins().hub,
+            &changed,
+            &f.pins(),
+            || Some(10),
+            || Ok(true),
+            || Ok(()),
+            || Ok(())
+        ),
+        Err(super::patches::StoreError::Conflict)
+    ));
+    assert!(f.store.staged(&f.pins().hub, &f.coglet).unwrap().is_none());
+    assert!(
+        f.store
+            .pending(f.pins().hub, &f.coglet, 0)
+            .unwrap()
+            .is_empty()
+    );
+    // Completion cannot resurrect a cancelled original.
+    assert_eq!(
+        f.store
+            .complete_preinstall(
+                &op,
+                &f.pins(),
+                || Some(10),
+                || panic!("cancelled absence"),
+                |_| panic!("cancelled verifier")
+            )
+            .unwrap(),
+        result
+    );
+    let state = f.authority.0.lock().unwrap();
+    let saved: (String, Vec<u8>) = state
+        .db
+        .query_row(
+            "SELECT request,patch FROM proto_patch_operations",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved.0).unwrap(),
+        *op.request()
+    );
+    assert_eq!(saved.1, crate::wire::encode(patch.value()).unwrap());
+    for (table, expected) in [
+        ("proto_patch_cancellations", 1),
+        ("proto_patch_audit", 1),
+        ("proto_patch_watermarks", 0),
+    ] {
+        assert_eq!(
+            state
+                .db
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            expected
+        );
+    }
+}
+
 #[test]
 fn preinstall_requires_absence_before_policy_and_never_terminalizes_installed_work() {
     let f = Fixture::new(std::path::Path::new(":memory:"));
@@ -311,15 +426,19 @@ impl Fixture {
             expires: 1000,
             generation: 7,
         };
+        let cancel = Grant {
+            method: "hub.cancel".into(),
+            ..grant.clone()
+        };
         let invite = authority
             .issue_invite(
                 peer,
                 Duration::from_secs(30),
-                vec![grant.clone(), install.clone()],
+                vec![grant.clone(), install.clone(), cancel.clone()],
             )
             .unwrap();
         authority.enroll(peer, Some(&invite)).unwrap();
-        for g in [&grant, &install] {
+        for g in [&grant, &install, &cancel] {
             authority
                 .provision_scope(
                     peer,
@@ -331,7 +450,7 @@ impl Fixture {
                 )
                 .unwrap();
         }
-        let statement = json!({"purpose":"delegation","hub":peer.to_string(),"device":device.to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["hub.install","manage.patch"]});
+        let statement = json!({"purpose":"delegation","hub":peer.to_string(),"device":device.to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["hub.cancel","hub.install","manage.patch"]});
         let signature = key.sign(&crate::signing::preimage("delegation", &statement).unwrap());
         let signed = json!({"statement":statement,"signer":hex::encode(key.verifying_key().as_bytes()),"signature":hex::encode(signature.to_bytes())});
         authority

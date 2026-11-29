@@ -12,7 +12,11 @@ fn filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors(
     let id = "02".repeat(16);
     let target = format!("coglet:{hub}");
     assert!(!operation_collision(&db, hub, &id, &target).unwrap());
-    for table in ["proto_patch_operations", "proto_git_operations"] {
+    for table in [
+        "proto_patch_operations",
+        "proto_git_operations",
+        "proto_patch_cancellations",
+    ] {
         db.execute_batch(&format!(
             "CREATE TABLE {table}(peer TEXT,operation_id TEXT,target TEXT)"
         ))
@@ -37,13 +41,17 @@ fn filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors(
 // New filesystem-only peers need not create the retired Git ledger. Preserve
 // collision fencing for every ledger actually present in the SAME transaction;
 // missing optional tables are distinct from storage/schema/query failures.
-fn operation_collision(
+pub(super) fn operation_collision(
     db: &Connection,
     hub: EndpointId,
     id: &str,
     target: &str,
 ) -> std::result::Result<bool, String> {
-    for table in ["proto_patch_operations", "proto_git_operations"] {
+    for table in [
+        "proto_patch_operations",
+        "proto_git_operations",
+        "proto_patch_cancellations",
+    ] {
         let exists: bool = db
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",

@@ -450,7 +450,7 @@ impl AcceptedRefStore {
         let now = authorize(&tx, metadata, kind, context, &trusted_clock)?;
         if let Some(op) = operation {
             let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
+                "SELECT EXISTS(SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3 UNION ALL SELECT 1 FROM proto_patch_cancellations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
                 params![op.peer.to_string(), op.id, op.target], |r| r.get(0),
             )?;
             if collision {

@@ -137,6 +137,14 @@ impl DeviceHandler {
                 }
             }
         }
+        if let Some(receipt) = self
+            .inner
+            .patches
+            .cancellation_receipt_for_scope(self.inner.config.hub, coglet, operation_id, scope)
+            .map_err(manage_patch_receiver::store_text)?
+        {
+            return Ok(Some(("hub.cancel".into(), receipt)));
+        }
         match self.inner.patches.receipt_for_scope(
             self.inner.config.hub,
             coglet,

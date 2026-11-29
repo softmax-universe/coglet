@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+mod cancellation;
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("conflict")]
@@ -157,9 +159,9 @@ impl PatchStore {
             }
             return Ok(row.receipt);
         }
-        // Transitional old ledger is fenced too until Git consumers are removed.
-        let has_old: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='proto_git_operations')",[],|r|r.get(0))?;
-        if has_old && tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",params![op.peer.to_string(),op.id,op.target],|r|r.get::<_,bool>(0))? {
+        if super::runtime_boundary::operation_collision(&tx, op.peer, &op.id, &op.target)
+            .map_err(|_| StoreError::Storage)?
+        {
             return Err(StoreError::Conflict);
         }
         fence().map_err(|error| match error.as_str() {
@@ -634,12 +636,22 @@ fn authorize(
     pins: &PatchPins,
     clock: &impl Fn() -> Option<u64>,
 ) -> Result<u64> {
+    authorize_method(db, op, pins, "manage.patch", clock)
+}
+
+fn authorize_method(
+    db: &Connection,
+    op: &PatchOperation,
+    pins: &PatchPins,
+    method: &str,
+    clock: &impl Fn() -> Option<u64>,
+) -> Result<u64> {
     let deny = || StoreError::Authority(AuthorityError::PermissionDenied);
     let now = clock().ok_or_else(deny)?;
     if op.peer != pins.hub {
         return Err(deny());
     }
-    let row: Option<(String,String,String,String)> = db.query_row("SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method='manage.patch' AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",params![op.peer.to_string(),op.scope.actor,op.scope.ticket.as_deref().unwrap_or_default(),op.target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+    let row: Option<(String,String,String,String)> = db.query_row("SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?5 AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",params![op.peer.to_string(),op.scope.actor,op.scope.ticket.as_deref().unwrap_or_default(),op.target,method],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
     if !row.is_some_and(|(ge, gg, se, sg)| {
         ge.parse::<u64>().is_ok_and(|e| now < e)
             && se.parse::<u64>().is_ok_and(|e| now < e)
@@ -654,13 +666,24 @@ fn authorize(
         != pins.delegation_generation
         || !signed["statement"]["methods"]
             .as_array()
-            .is_some_and(|m| m.iter().any(|m| m == "manage.patch"))
+            .is_some_and(|m| m.iter().any(|m| m == method))
     {
         return Err(deny());
     }
     Ok(now)
 }
 pub(super) const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS proto_patch_cancellations(
+ peer TEXT NOT NULL,operation_id TEXT NOT NULL,target TEXT NOT NULL,digest TEXT NOT NULL,
+ request TEXT NOT NULL,receipt TEXT NOT NULL,device TEXT NOT NULL,grant_generation TEXT NOT NULL,
+ delegation_generation TEXT NOT NULL,completed_at TEXT NOT NULL,PRIMARY KEY(peer,operation_id,target));
+CREATE TRIGGER IF NOT EXISTS proto_patch_cancel_no_update BEFORE UPDATE ON proto_patch_cancellations
+ BEGIN SELECT RAISE(ABORT,'immutable patch cancellation'); END;
+CREATE TRIGGER IF NOT EXISTS proto_patch_cancel_no_delete BEFORE DELETE ON proto_patch_cancellations
+ BEGIN SELECT RAISE(ABORT,'retained patch cancellation'); END;
+CREATE TRIGGER IF NOT EXISTS proto_patch_cancel_no_replace BEFORE INSERT ON proto_patch_cancellations
+ WHEN EXISTS(SELECT 1 FROM proto_patch_cancellations WHERE peer=NEW.peer AND operation_id=NEW.operation_id AND target=NEW.target)
+ BEGIN SELECT RAISE(ABORT,'retained patch cancellation'); END;
 CREATE TABLE IF NOT EXISTS proto_patch_operations(
  peer TEXT NOT NULL,operation_id TEXT NOT NULL,target TEXT NOT NULL,digest TEXT NOT NULL,
  request TEXT NOT NULL,patch BLOB NOT NULL,grant_generation TEXT NOT NULL,

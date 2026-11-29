@@ -153,6 +153,52 @@ impl DeviceHandler {
         let handler = self.clone();
         tokio::task::spawn_blocking(move || {
             let method = request["method"].as_str().ok_or("invalid_argument")?;
+            if method == "hub.cancel" {
+                let pins = coglet_proto::authority::patches::PatchPins {
+                    hub: handler.inner.config.hub,
+                    device: handler.inner.config.device,
+                    grant_generation: pin.grant_generation,
+                    delegation_generation: pin.delegation_generation,
+                };
+                let result = handler
+                    .inner
+                    .patches
+                    .cancel_preinstall(
+                        context.peer,
+                        &request,
+                        &pins,
+                        handler.clock_fn(),
+                        || handler.original_setup(&coglet).map(|root| root.is_none()),
+                        || {
+                            let id = request["correlation_id"]
+                                .as_str()
+                                .ok_or("invalid_argument")?;
+                            if let Some(service) = handler.share_service(&coglet) {
+                                let locked = service.lock().map_err(|_| "unavailable")?;
+                                if locked.receiver_contains(id)
+                                    || locked.managed_contains_lifecycle_operation(id)
+                                {
+                                    return Err("conflict".into());
+                                }
+                            }
+                            Ok(())
+                        },
+                        || {
+                            if tokio::time::Instant::now() >= context.deadline {
+                                Err("unavailable".into())
+                            } else {
+                                Ok(())
+                            }
+                        },
+                    )
+                    .map_err(manage_patch_receiver::store_text)?;
+                if let Some(receipt) = result {
+                    return Ok(receipt);
+                }
+                if handler.original_setup(&coglet)?.is_none() {
+                    return Err("not_found".into());
+                }
+            }
             let scope = receiver_scope(&request);
             let grant = Self::grant(method, &coglet, pin.grant_generation);
             handler.inner.authority.runtime_boundary_operation(

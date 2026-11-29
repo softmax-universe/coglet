@@ -703,6 +703,8 @@ macro_rules! timed {
 
 #[path = "support/installed_push_cases.rs"]
 mod installed_push_cases;
+#[path = "support/preinstall_cancel.rs"]
+mod preinstall_cancel;
 
 // ---- tests ---------------------------------------------------------------
 
