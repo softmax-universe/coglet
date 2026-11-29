@@ -90,6 +90,46 @@ Missing/current-time failure, rollback, stale generation, unknown classification
 and a fenced source deny without revealing content or existence. A mutex alone
 cannot enforce this across independent Store connections.
 
+### Trusted dependency custody and local writes
+
+Select conservative **target-wide dependency tracking**, not guest-declared taint.
+The trusted runner durably accumulates the union of every source/owner/scope/
+generation made guest-readable, including the entire mounted corpus, persistent
+state and prior private inputs, in that target's existing Store custody. Append
+this union **before** installing corresponding readable bytes or admitting the
+step; an interrupted install may over-classify and deny, never under-classify.
+On startup, bind runtime snapshot/trace identity to the retained dependency set;
+missing or inconsistent custody denies all private execution/disclosure. The
+runtime WAL and Store are not claimed to be one transaction. Neither guest output,
+abort, record deletion, code cut nor restart can narrow the accumulated set.
+No automatic declassification/GC is selected; a genuinely isolated new target is
+required to start with a narrower readable corpus. A corpus revision or new grant
+cannot erase historical dependencies.
+
+Every query admission and final publication must authorize **that full union**,
+not just the returned records. If one readable dependency is foreign, missing,
+stale, fenced or unauthorized for the purpose, deny the whole query. Candidate
+validation remains necessary but insufficient: this union check prevents a
+modified guest encoding a foreign fact by choosing between two authorized IDs,
+or laundering a summary into an otherwise authorized local record. Provider and
+other export paths use the same independently retained dependency set; guest
+labels can add restrictions but cannot subtract them.
+
+For this first implementation, `memory.write` is **trusted-local administrator
+only**, not an actor-granted remote operation. The operator is authenticated at
+the existing local administrative boundary. Admission binds immutable source,
+owner/scope, target, current source/grant generation, original correlation and
+content digest. The runner assigns provenance from provisioned source bindings
+plus the full target dependency union; neither caller nor guest may choose a
+less restrictive classification. Missing/stale bindings refuse before installing
+bytes. Updates preserve owner/source identity and inherited dependencies, require
+exact expected record revision, and allocate a strictly newer revision. Duplicate
+IDs return the same retained receipt for identical intent; conflicting reuse
+refuses. A revoked/fenced source during a write blocks new admission. An already
+admitted local computation may commit private `/data`, but revocation prevents
+publishing its receipt/content through fresh disclosure checks. Local commit is
+not export permission. No upstream write or owner change is admitted.
+
 ### Admission, computation and final disclosure
 
 1. Authenticate the caller through existing session/local authority. Bind target,
@@ -200,6 +240,14 @@ New obligations, not tests claimed to exist or pass:
   with an independently authorized control.
 - `memory_write_journals_only_own_data`: compiled guest, abort rollback, foreign
   paths/IDs/provenance refused, immutable import and independent replay.
+- `memory_write_requires_local_admin_and_preserves_provenance`: authenticated
+  administrator positive; remote actor, cross-owner/scope, stale generation,
+  revision conflict and revoke-during-write negatives; original-ID retry cannot
+  relabel, renew or disclose a denied write.
+- `memory_query_refuses_authorized_id_and_summary_laundering`: a synthetic guest
+  reads one unauthorized dependency and selects an otherwise authorized ID or
+  writes a local summary; the trusted full-union fence rejects both, including
+  after deletion, code cut and reopen. An isolated authorized control succeeds.
 - `brain_sync_never_pushes`: real sync and guest writes leave independently
   reopened upstream ref/object custody unchanged across restart/fault paths.
 - `memory_fts_profile_is_bounded_and_replays`: exact AND/order semantics,
