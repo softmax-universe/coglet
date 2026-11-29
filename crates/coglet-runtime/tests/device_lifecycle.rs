@@ -3519,6 +3519,10 @@ async fn installed_push_original_id_queued_then_applied() {
         }
         let wal = env.retire_handler().await;
         let (after, cuts) = custody::cuts(&wal);
+        assert_eq!(
+            after["managed"]["code_pending"], false,
+            "autonomous recovery clears the admission fence"
+        );
         assert_eq!(cuts.len(), 1);
         assert_eq!(cuts[0]["operation_id"], original_id);
         assert_eq!(

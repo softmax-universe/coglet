@@ -289,6 +289,10 @@ async fn installed_push_stale_authority_fails_closed() {
             let audit = custody::audit(&env, &request, &bundle, &receipt);
             let wal = env.retire_handler().await;
             let (after, cuts) = custody::cuts(&wal);
+            assert_eq!(
+                after["managed"]["code_pending"], false,
+                "terminal refusal clears admission fence"
+            );
             assert!(cuts.is_empty(), "refused patch never cut code");
             assert_eq!(after["managed"]["live_commit"], initial.tip);
             assert_eq!(after["managed"]["operations"][id]["receipt"], receipt);
