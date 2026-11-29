@@ -2,7 +2,7 @@
 //!
 //! * the actual `cogletd --router-service` binary (WAL, Authority, native WAMR engine),
 //!   enrolled over authenticated iroh with the mock router,
-//! * the compiled `coglets/fast-loop` guest (memory query + one `llm.complete`),
+//! * the immutable Baby Bear product guest fixture (memory query + one `llm.complete`),
 //! * `coglet-llm`'s `Gateway` + `HttpProvider` talking to a real local TCP fake provider,
 //! * ordinary `hub.inbox` delivery of the recorded `llm.reply` line (no new wire method),
 //! * the trusted-local trace receipt, ingested through `coglet-trace` and `Runtime::import_trace`.
@@ -19,10 +19,7 @@ use coglet_llm::{
 use std::{
     io::{Read, Write},
     net::{SocketAddr, TcpListener},
-    sync::{
-        OnceLock,
-        atomic::{AtomicBool, AtomicUsize},
-    },
+    sync::atomic::{AtomicBool, AtomicUsize},
 };
 
 const UTTERANCE: &str = "0123456789abcdef0123456789abcdef";
@@ -41,57 +38,15 @@ const SHADOW_METHODS: [&str; 10] = [
     "debug.step",
 ];
 
-/// The real compiled guest, R3-qualified like the other native guests.
-/// `COGLET_FAST_LOOP_WASM` may name an already built and qualified artifact.
+/// Immutable reviewed product input, not a controller owned by the generic kernel.
+/// Provenance and the reproducible build invocation live beside the fixture.
 fn fast_loop_wasm() -> &'static [u8] {
-    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| {
-        if let Some(path) = std::env::var_os("COGLET_FAST_LOOP_WASM") {
-            return std::fs::read(path).expect("COGLET_FAST_LOOP_WASM");
-        }
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let dest = root.join("target/guests/wasm32-wasip1/release/coglet_fast_loop_guest.wasm");
-        if !dest.is_file() {
-            let status = Command::new("cargo")
-                .args(["rustc", "--manifest-path"])
-                .arg(root.join("coglets/fast-loop/Cargo.toml"))
-                .args([
-                    "--target",
-                    "wasm32-wasip1",
-                    "--release",
-                    "--lib",
-                    "--locked",
-                    "--",
-                    "-C",
-                    "link-arg=--max-memory=16777216",
-                ])
-                .env("CARGO_TARGET_DIR", root.join("target/guests"))
-                .status()
-                .expect("cargo rustc fast-loop guest");
-            assert!(status.success(), "failed to build the fast-loop guest");
-        }
-        let qualify = Command::new("cargo")
-            .args(["run", "--quiet", "--locked", "--manifest-path"])
-            .arg(root.join("Cargo.toml"))
-            .args([
-                "-p",
-                "coglet-runtime",
-                "--features",
-                "native-engine",
-                "--example",
-                "qualify_apple_guest",
-                "--",
-            ])
-            .arg(&dest)
-            .stdout(std::process::Stdio::null())
-            .status()
-            .expect("qualify_guest");
-        assert!(
-            qualify.success(),
-            "failed to apply R3 to the fast-loop guest"
-        );
-        std::fs::read(dest).unwrap()
-    })
+    let bytes = include_bytes!("../fixtures/babybear-shadow.wasm");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(bytes)),
+        "44b7579c7b10df116860d75940cb047b89894445875c7f1deadbfe107e8be1fe"
+    );
+    bytes
 }
 
 /// Real loopback TCP provider. Counts every connection and keeps request bodies
@@ -242,7 +197,7 @@ fn turn(device: &str, speaker_device: &str, utterance: &str, text: &str) -> Valu
     json!({"client_turn_id":"turn-1","utterance":UTTERANCE,"device_id":device,
         "speaker":{"reference":"ref-1","person_id":"person-1","utterance":utterance,
             "device_id":speaker_device},
-        "heard_user":{"text":text,"end_ms":10,"alignment":[]},"heard_reply":null,
+        "heard_user":{"text":text,"end_ms":10,"alignment":[{"end_ms":10,"utf8_end":text.len()}]},"heard_reply":null,
         "timing":{"clock_epoch":UTTERANCE,"mono_start_us":1,"mono_end_us":2,
             "wall_start_ms":3,"wall_end_ms":4}})
 }
