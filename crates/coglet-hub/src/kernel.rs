@@ -452,7 +452,14 @@ impl Kernel {
             // the revocation commit; already sent effects remain explicitly unknown.
             let mut fence = boundary.lock().map_err(|_| Error::Denied)?;
             s.record(json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"requested"}))?;
-            s.authority.revoke_peer(peer)?;
+            s.authority.configure_local(|_| -> Result<()> {
+                let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                Authority::revoke_peer_in(&tx, peer)?;
+                crate::operator::private::attach_purge_authority_in(&tx, &peer.to_string(), None, None)?;
+                audit(&tx, json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"applied"}))?;
+                tx.commit()?;
+                Ok(())
+            })?;
             fence.revoked.insert(peer);
             changed.send_modify(|v| *v = v.wrapping_add(1));
             Ok(())

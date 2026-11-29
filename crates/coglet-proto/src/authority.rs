@@ -450,6 +450,13 @@ impl Authority {
         let tx = state
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::revoke_peer_in(&tx, peer)?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// Shared-store owners may combine private-result retirement with peer
+    /// revocation in one transaction, under configure_local's Authority guard.
+    pub fn revoke_peer_in(tx: &rusqlite::Transaction<'_>, peer: EndpointId) -> Result<()> {
         tx.execute("DELETE FROM proto_peers WHERE peer=?1", [peer.to_string()])?;
         tx.execute("DELETE FROM proto_grants WHERE peer=?1", [peer.to_string()])?;
         tx.execute("DELETE FROM proto_scopes WHERE peer=?1", [peer.to_string()])?;
@@ -462,7 +469,6 @@ impl Authority {
             "UPDATE proto_invites SET used=1 WHERE peer=?1",
             [peer.to_string()],
         )?;
-        tx.commit()?;
         Ok(())
     }
 }

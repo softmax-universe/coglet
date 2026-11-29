@@ -36,7 +36,22 @@ fn apply_configuration(
         Some("grant.provision") => {
             let peer = node(p, "peer")?;
             let g = grant(p)?;
+            let old: Option<(String, String)> = tx.query_row(
+                "SELECT expires,generation FROM proto_grants WHERE peer=?1 AND method=?2 AND target=?3",
+                params![peer.to_string(), g.method, g.target.as_deref().unwrap_or_default()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ).optional()?;
             Authority::configure_grant_in(tx, peer, &g, now)?;
+            if old.is_some_and(|(e, generation)| {
+                e != g.expires.to_string() || generation != g.generation.to_string()
+            }) {
+                crate::operator::private::attach_purge_authority_in(
+                    tx,
+                    &peer.to_string(),
+                    g.target.as_deref(),
+                    Some(&g.method),
+                )?;
+            }
             if g.method == "hub.health" && g.target.is_none() {
                 tx.execute(
                     "INSERT INTO health_grants(peer,generation) VALUES(?1,?2) ON CONFLICT(peer) DO UPDATE SET generation=excluded.generation",
@@ -52,6 +67,12 @@ fn apply_configuration(
                 p["method"].as_str().ok_or(Error::Invalid)?,
                 p["target"].as_str(),
                 p["generation"].as_u64().ok_or(Error::Invalid)?,
+            )?;
+            crate::operator::private::attach_purge_authority_in(
+                tx,
+                &node(p, "peer")?.to_string(),
+                p["target"].as_str(),
+                p["method"].as_str(),
             )?;
             Ok(Value::Null)
         }

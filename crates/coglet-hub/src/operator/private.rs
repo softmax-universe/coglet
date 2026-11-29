@@ -73,7 +73,10 @@ pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
         PRIMARY KEY(uid,id));
         CREATE TABLE IF NOT EXISTS operator_observations(
         uid INTEGER NOT NULL, id TEXT NOT NULL, admission TEXT NOT NULL,
-        PRIMARY KEY(uid,id));",
+        PRIMARY KEY(uid,id));
+        CREATE TABLE IF NOT EXISTS operator_observation_policy(
+        uid INTEGER NOT NULL, device TEXT NOT NULL, target TEXT NOT NULL,
+        digest TEXT NOT NULL, PRIMARY KEY(uid,device,target));",
     )?;
     Ok(())
 }
@@ -339,6 +342,26 @@ impl Store {
         Ok(response)
     }
 
+    /// Lazy authority-loss discovery affects only this original observation.
+    pub fn attach_purge_original(&mut self, uid: u32, request: &Request) -> Result<()> {
+        saved_in(&self.db, uid, request)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "UPDATE operator_private SET payload=NULL,reserved=0,state='purged' \
+             WHERE uid=?1 AND id=?2 AND state IN ('reserved','committed')",
+            params![
+                uid,
+                request.value()["operation_id"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Trusted retirement convenience. Authority-update callers must instead
     /// invoke attach_purge_in inside their SAME authority transaction.
     pub fn attach_purge(&mut self, uid: u32, device: &str, target: Option<&str>) -> Result<u64> {
@@ -358,6 +381,30 @@ impl Store {
         )?;
         u64::try_from(used).map_err(|_| Error::Invalid)
     }
+}
+
+/// Authority mutation seam: purge all affected local UIDs in the SAME SQLite
+/// transaction as peer/grant changes. A method cut does not retire the other
+/// independent observation method. Permanent receipts/intent stay untouched.
+pub fn attach_purge_authority_in(
+    tx: &rusqlite::Transaction<'_>,
+    device: &str,
+    target: Option<&str>,
+    method: Option<&str>,
+) -> Result<u64> {
+    let n = tx.execute(
+        "UPDATE operator_private SET payload=NULL,reserved=0,state='purged' \
+         WHERE device=?1 AND (?2 IS NULL OR target=?2) \
+         AND state IN ('reserved','committed') AND (?3 IS NULL OR EXISTS( \
+           SELECT 1 FROM operator_operations o WHERE o.uid=operator_private.uid \
+           AND o.id=operator_private.id AND json_extract(o.response,'$.op')=?3))",
+        params![device, target, method],
+    )?;
+    crate::audit(
+        tx,
+        json!({"method":"operator.attach_authority_purge","device":device,"target":target,"op":method,"rows":n}),
+    )?;
+    Ok(n as u64)
 }
 
 /// Delete active bytes/reservations atomically with local authority replacement.

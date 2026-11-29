@@ -34,10 +34,335 @@ const NOW: u64 = 1_800_000_000;
 const LOG: &[u8] = b"abcdef";
 const METHODS: [&str; 2] = ["manage.read", "manage.tail_log"];
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_peer_revoke_private_purge_is_atomic_before_any_retry() {
+    let r = rig(std_policy, true).await;
+    let req = read(24, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let original = call(&r.root, &req).await;
+    assert_eq!(original["receipt"]["state"], "applied");
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER refuse_private_purge BEFORE UPDATE ON operator_private WHEN NEW.state='purged' BEGIN SELECT RAISE(ABORT,'test purge failure'); END;").unwrap();
+    assert!(r.kernel.revoke_peer(r.device).await.is_err());
+    let enrolled: i64 = db
+        .query_row("SELECT count(*) FROM proto_peers", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(enrolled, 1, "purge failure rolled back authority deletion");
+    assert_eq!(call(&r.root, &req).await, original);
+    db.execute_batch("DROP TRIGGER refuse_private_purge")
+        .unwrap();
+    r.kernel.revoke_peer(r.device).await.unwrap();
+    let (state, payload, reserved): (String, Option<String>, i64) = db
+        .query_row(
+            "SELECT state,payload,reserved FROM operator_private",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (state.as_str(), payload, reserved),
+        ("purged", None, 0),
+        "no retry needed"
+    );
+    let saved: String = db
+        .query_row("SELECT response FROM operator_operations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).unwrap()["receipt"],
+        original["receipt"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_postread_store_failure_same_epoch_never_resamples() {
+    let r = rig(std_policy, true).await;
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER refuse_private_commit BEFORE UPDATE ON operator_private WHEN NEW.state='committed' BEGIN SELECT RAISE(ABORT,'test commit failure'); END;").unwrap();
+    let req = read(25, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let first = call(&r.root, &req).await;
+    assert_eq!(first["receipt"]["state"], "queued", "{first}");
+    db.execute_batch("DROP TRIGGER refuse_private_commit")
+        .unwrap();
+    let failed = call(&r.root, &req).await;
+    assert_eq!(failed["receipt"]["state"], "failed", "{failed}");
+    assert_eq!(failed["error"]["code"], "unavailable");
+    assert!(failed["result"].is_null());
+    assert_eq!(r.fixture.reads.load(Ordering::SeqCst), 1);
+    let reserved: i64 = db
+        .query_row("SELECT sum(reserved) FROM operator_private", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(reserved, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_concurrent_exact_retry_and_capacity_nondisclosure() {
+    let r = rig(std_policy, true).await;
+    r.fixture.delay_ms.store(500, Ordering::SeqCst);
+    let req = read(26, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let first = {
+        let s = r.service.clone();
+        let req = req.clone();
+        let uid = r.uid;
+        tokio::spawn(async move { local(&s, uid, &req).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while r.fixture.reads.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let denied = call(
+        &r.root,
+        &read(27, r.device, &r.target, "/logs/foreign.jsonl", 1000),
+    )
+    .await;
+    assert_eq!(
+        denied["error"]["code"], "permission_denied",
+        "not a capacity oracle: {denied}"
+    );
+    let retry = local(&r.service, r.uid, &req).await;
+    assert_eq!(retry, first.await.unwrap());
+    assert_eq!(r.fixture.reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_credit_denial_cancels_stream_and_releases_transfer_slot() {
+    let r = rig(std_policy, true).await;
+    let envelope = |id: u8| {
+        json!({"method":"manage.tail_log","target":r.target,
+        "correlation_id":format!("{id:02x}").repeat(16),"timeout_ms":500,
+        "context":{"actor":std_policy(&r.target,r.device,r.uid).actor},"params":{"from_offset":0}})
+    };
+    let callbacks = AtomicUsize::new(0);
+    let denied = r
+        .session
+        .tail_log_authorized(envelope(28), || async {
+            callbacks.fetch_add(1, Ordering::SeqCst);
+            Err(coglet_proto::transport::TransportError(
+                "credit denied".into(),
+            ))
+        })
+        .await;
+    assert!(denied.is_err());
+    assert_eq!(callbacks.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        r.fixture.log_reads.load(Ordering::SeqCst),
+        0,
+        "no bytes authorized"
+    );
+    // Reuse capacity repeatedly: a cancelled stream never keeps a scheduler
+    // permit or credit window alive (two-transfer cap is intentionally unchanged).
+    for id in [29, 30, 31] {
+        let t = r
+            .session
+            .tail_log_authorized(envelope(id), || async {
+                callbacks.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(t.chunks.concat(), LOG);
+        assert_eq!(t.terminal["result"]["next_offset"], 6);
+    }
+    assert_eq!(callbacks.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_grant_revoke_purges_only_affected_method_in_transaction() {
+    let r = rig(std_policy, true).await;
+    let req = read(32, r.device, &r.target, "/logs/a.jsonl", 5000);
+    assert_eq!(call(&r.root, &req).await["receipt"]["state"], "applied");
+    let tailreq = tail(33, r.device, &r.target, 2000);
+    assert_eq!(call(&r.root, &tailreq).await["receipt"]["state"], "applied");
+    let provisioning = serde_json::from_value(
+        json!({"uid":r.uid,"actor":std_policy(&r.target,r.device,r.uid).actor,
+        "operations":["grant.revoke"],"max_window_ms":0,"grants":[{"peer":r.device.to_string(),
+        "method":"manage.read","target":r.target,"max_expires_unix_s":NOW+10000}]}),
+    )
+    .unwrap();
+    let service = Service::new(r.kernel.clone(), r.uid, provisioning).unwrap();
+    let revoke = json!({"version":"local-1","operation_id":"34".repeat(16),"timeout_ms":5000,
+        "op":"grant.revoke","params":{"peer":r.device.to_string(),"method":"manage.read",
+        "target":r.target,"generation":2}});
+    let result = local(&service, r.uid, &revoke).await;
+    assert_eq!(result["receipt"]["state"], "applied", "{result}");
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    let states: Vec<String> = db
+        .prepare("SELECT state FROM operator_private ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        states,
+        ["purged", "committed"],
+        "method scopes stay independent; no retry needed"
+    );
+    assert_eq!(call(&r.root, &tailreq).await["receipt"]["state"], "applied");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_mapping_retirement_purge_rollback_and_old_service_fence() {
+    let r = rig(std_policy, true).await;
+    let req = read(35, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let original = call(&r.root, &req).await;
+    assert_eq!(original["receipt"]["state"], "applied");
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER refuse_retirement BEFORE DELETE ON operator_observation_policy BEGIN SELECT RAISE(ABORT,'test retirement failure'); END;").unwrap();
+    assert!(r.kernel.retire_observation_policy(r.uid).await.is_err());
+    assert_eq!(
+        call(&r.root, &req).await,
+        original,
+        "failed retirement did not purge"
+    );
+    db.execute_batch("DROP TRIGGER refuse_retirement").unwrap();
+    r.kernel.retire_observation_policy(r.uid).await.unwrap();
+    let active: i64 = db
+        .query_row(
+            "SELECT count(*) FROM operator_observation_policy",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let state: String = db
+        .query_row("SELECT state FROM operator_private", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!((active, state.as_str()), (0, "purged"));
+    let fresh = read(36, r.device, &r.target, "/logs/a.jsonl", 5000);
+    assert_eq!(
+        call(&r.root, &fresh).await["error"]["code"],
+        "permission_denied",
+        "old in-memory policy cannot resurrect retired mapping"
+    );
+    assert_eq!(r.fixture.reads.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn operator_attach_mapping_digest_is_exact_and_unrelated_mapping_independent() {
+    let d = SecretKey::generate().public();
+    let target = format!("coglet:{}", SecretKey::generate().public());
+    let mut p = std_policy(&target, d, 7);
+    let original = p.mapping_digest(&p.mappings[0]);
+    let mut other = p.mappings[0].clone();
+    other.target = format!("coglet:{}", SecretKey::generate().public());
+    p.mappings.push(other);
+    assert_eq!(p.mapping_digest(&p.mappings[0]), original);
+    p.mappings[0].read_paths.push("@step/1".into());
+    assert_ne!(p.mapping_digest(&p.mappings[0]), original);
+}
+
+fn parsed(v: &Value) -> coglet_hub::operator::Request {
+    coglet_hub::operator::Request::parse(&serde_json::to_vec(v).unwrap()).unwrap()
+}
+async fn local(service: &Service, uid: u32, value: &Value) -> Value {
+    use coglet_hub::operator::{
+        PeerIdentity,
+        server::{Handler, Reply},
+    };
+    match service
+        .admit(
+            PeerIdentity {
+                uid,
+                gid: None,
+                pid: None,
+            },
+            parsed(value),
+        )
+        .await
+        .unwrap()
+    {
+        Reply::Rejected(v) => v,
+        Reply::Admitted(mut rx) => tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let value = rx.borrow().clone();
+                if value["receipt"]["state"] != "queued" {
+                    return value;
+                }
+                rx.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap(),
+    }
+}
+async fn alternate(r: &Rig, p: ObservationPolicy) -> Service {
+    let s = Service::unprovisioned(r.kernel.clone())
+        .with_observation(r.uid, p)
+        .unwrap();
+    s.attach(r.session.clone()).unwrap();
+    s.provision_observation().await.unwrap();
+    s
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_clock_uncertainty_preserves_original_private_bytes() {
+    let r = rig(std_policy, true).await;
+    let req = read(20, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let first = call(&r.root, &req).await;
+    assert_eq!(first["receipt"]["state"], "applied", "{first}");
+    r.clock.store(0, Ordering::SeqCst);
+    let denied = call(&r.root, &req).await;
+    assert!(denied["result"].is_null(), "{denied}");
+    r.clock.store(NOW, Ordering::SeqCst);
+    assert_eq!(
+        call(&r.root, &req).await,
+        first,
+        "clock recovery returns ORIGINAL"
+    );
+    assert_eq!(r.fixture.reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_unrelated_policy_limits_do_not_retire_original() {
+    let r = rig(std_policy, true).await;
+    let req = read(21, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let first = call(&r.root, &req).await;
+    assert_eq!(first["receipt"]["state"], "applied", "{first}");
+    let mut p = std_policy(&r.target, r.device, r.uid);
+    p.max_workers = 1;
+    p.quota_bytes /= 2;
+    assert_eq!(local(&alternate(&r, p).await, r.uid, &req).await, first);
+    assert_eq!(r.fixture.reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_stale_original_purge_does_not_strand_new_basis() {
+    let r = rig(std_policy, true).await;
+    let old = read(22, r.device, &r.target, "/logs/a.jsonl", 5000);
+    assert_eq!(call(&r.root, &old).await["receipt"]["state"], "applied");
+    let mut p = std_policy(&r.target, r.device, r.uid);
+    p.mappings[0].read_paths.push("/logs/b.jsonl".into());
+    let s = Arc::new(alternate(&r, p).await);
+    r.fixture.delay_ms.store(800, Ordering::SeqCst);
+    let fresh = read(23, r.device, &r.target, "/logs/a.jsonl", 5000);
+    let worker = {
+        let s = s.clone();
+        let req = fresh.clone();
+        let uid = r.uid;
+        tokio::spawn(async move { local(&s, uid, &req).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while r.fixture.reads.load(Ordering::SeqCst) < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let denied = local(&s, r.uid, &old).await;
+    assert_eq!(denied["error"]["code"], "permission_denied", "{denied}");
+    let result = worker.await.unwrap();
+    assert_eq!(result["receipt"]["state"], "applied", "{result}");
+    assert_eq!(local(&s, r.uid, &fresh).await, result);
+}
+
 #[derive(Default)]
 struct Device {
     reads: AtomicUsize,
     tails: AtomicUsize,
+    log_reads: AtomicUsize,
     delay_ms: AtomicU64,
     fail_reads: std::sync::atomic::AtomicBool,
     contexts: std::sync::Mutex<Vec<Value>>,
@@ -75,6 +400,9 @@ impl OperationHandler for Device {
             tokio::time::sleep(Duration::from_millis(self.delay_ms.load(Ordering::SeqCst))).await;
             stream
                 .send_tail_log(c.deadline, &|next, limit| {
+                    if limit > 0 {
+                        self.log_reads.fetch_add(1, Ordering::SeqCst);
+                    }
                     let start = (next as usize).min(LOG.len());
                     let end = (start + limit).min(LOG.len());
                     Ok((LOG.len() as u64, LOG[start..end].to_vec()))
@@ -114,6 +442,8 @@ struct Rig {
     device: EndpointId,
     target: String,
     fixture: Arc<Device>,
+    clock: Arc<AtomicU64>,
+    session: coglet_proto::transport::Session,
     uid: u32,
     _peer: LifecyclePeer,
     _lock: StateLock,
@@ -148,7 +478,17 @@ async fn rig(
         "coglet":target,"generation":1,"expires":NOW+10000,"methods":METHODS});
     let sig = coglet_key.sign(&signing::preimage("delegation", &statement).unwrap());
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(sig.to_bytes())});
-    let kernel = Kernel::open(&root, router.id(), Arc::new(|| Some(NOW))).unwrap();
+    let clock = Arc::new(AtomicU64::new(NOW));
+    let time = clock.clone();
+    let kernel = Kernel::open(
+        &root,
+        router.id(),
+        Arc::new(move || {
+            let n = time.load(Ordering::SeqCst);
+            (n != 0).then_some(n)
+        }),
+    )
+    .unwrap();
     kernel.open_window(Duration::from_secs(60)).await.unwrap();
     let grants: Vec<_> = METHODS
         .iter()
@@ -199,7 +539,7 @@ async fn rig(
         .with_observation(uid, policy(&target, device, uid))
         .unwrap();
     service.provision_observation().await.unwrap();
-    service.attach(session).unwrap();
+    service.attach(session.clone()).unwrap();
     let service = Arc::new(service);
     if workers {
         let s = service.clone();
@@ -220,6 +560,8 @@ async fn rig(
         device,
         target,
         fixture,
+        clock,
+        session,
         uid,
         _peer: peer,
         _lock: lock,
@@ -446,8 +788,26 @@ async fn operator_attach_service_caps_release_and_refused_id_stays_unconsumed() 
 async fn operator_attach_service_restart_terminalizes_unfinished_unavailable() {
     let r = rig(std_policy, true).await;
     r.fixture.delay_ms.store(3000, Ordering::SeqCst);
-    let req = read(13, r.device, &r.target, "/logs/a.jsonl", 100);
-    assert_eq!(call(&r.root, &req).await["receipt"]["state"], "queued");
+    let req = read(13, r.device, &r.target, "/logs/a.jsonl", 10000);
+    // Observe actual committed admission immediately, without spending the
+    // original worker deadline waiting for the socket caller's timeout. The old
+    // test raced its 100ms expiry against opening the second Kernel.
+    let original = r
+        .service
+        .admit(
+            coglet_hub::operator::PeerIdentity {
+                uid: r.uid,
+                gid: None,
+                pid: None,
+            },
+            parsed(&req),
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(original, coglet_hub::operator::server::Reply::Admitted(ref rx)
+        if rx.borrow()["receipt"]["state"] == "queued")
+    );
     // Same durable store, new process epoch (no provable monotonic deadline).
     let kernel2 = Kernel::open(&r.root, r.hub, Arc::new(|| Some(NOW))).unwrap();
     let provisioning = Provisioning {

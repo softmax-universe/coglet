@@ -106,6 +106,7 @@ pub struct Service {
     observers: Arc<Mutex<Observers>>,
     observation: Option<Arc<ObservationPolicy>>,
     slots: Arc<Mutex<observe::Slots>>,
+    observation_admission: tokio::sync::Mutex<()>,
     wake: tokio::sync::Notify,
     execution: tokio::sync::Mutex<()>,
 }
@@ -120,6 +121,7 @@ impl Service {
             observers: Arc::new(Mutex::new(BTreeMap::new())),
             observation: None,
             slots: Arc::default(),
+            observation_admission: tokio::sync::Mutex::new(()),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
         })
@@ -134,6 +136,7 @@ impl Service {
             observers: Arc::new(Mutex::new(BTreeMap::new())),
             observation: None,
             slots: Arc::default(),
+            observation_admission: tokio::sync::Mutex::new(()),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
         }

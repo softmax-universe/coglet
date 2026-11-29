@@ -72,9 +72,13 @@ impl ObservationPolicy {
             .iter()
             .find(|m| m.device == device && m.target == target)
     }
-    /// Digest of this exact protected provisioning; pinned at admission.
-    pub fn digest(&self) -> String {
-        hex::encode(Sha256::digest(serde_json::to_vec(self).unwrap_or_default()))
+    /// Pin only this exact authority mapping, not unrelated mappings or worker
+    /// limits. An unrelated policy edit must not retire a retained observation.
+    pub fn mapping_digest(&self, mapping: &ObservationMapping) -> String {
+        hex::encode(Sha256::digest(
+            serde_json::to_vec(&json!({"uid":self.uid,"actor":self.actor,"mapping":mapping}))
+                .expect("serializable observation mapping"),
+        ))
     }
 }
 
@@ -151,7 +155,12 @@ impl Service {
         let Some(policy) = self.observation.clone().filter(|p| p.uid == peer.uid) else {
             return Ok(rejected(&request, &Error::Denied));
         };
-        let _ = self.kernel.observe_recover(policy.uid).await;
+        // Serialize permanent admission and live-worker publication. An exact
+        // concurrent retry must not race the per-peer slot check.
+        let _admission_guard = self.observation_admission.lock().await;
+        if let Err(e) = self.kernel.observe_recover(policy.uid).await {
+            return Ok(rejected(&request, &e));
+        }
         let id = request.value()["operation_id"]
             .as_str()
             .unwrap_or_default()
@@ -162,15 +171,33 @@ impl Service {
                 // Exact retry: freshly reauthorized, original observation only.
                 return match self
                     .kernel
-                    .observe_disclose(peer, request.clone(), policy)
+                    .observe_disclose(peer, request.clone(), policy.clone())
                     .await
                 {
                     Ok(response) => {
-                        if response["receipt"]["state"] == "queued"
-                            && let Ok(observers) = self.observers.lock()
-                            && let Some(sender) = observers.get(&id)
-                        {
-                            return Ok(Reply::Admitted(sender.subscribe()));
+                        if response["receipt"]["state"] == "queued" {
+                            if let Some(receiver) = self
+                                .observers
+                                .lock()
+                                .ok()
+                                .and_then(|o| o.get(&id).map(|s| s.subscribe()))
+                            {
+                                return Ok(Reply::Admitted(receiver));
+                            }
+                            // No live worker owns this same-epoch original (panic
+                            // or post-read storage failure). Never dispatch again.
+                            let _ = self
+                                .kernel
+                                .observe_fail(peer, request.clone(), err("unavailable", true))
+                                .await;
+                            return match self
+                                .kernel
+                                .observe_disclose(peer, request.clone(), policy)
+                                .await
+                            {
+                                Ok(r) => Ok(done(r)),
+                                Err(e) => Ok(rejected(&request, &e)),
+                            };
                         }
                         Ok(done(response))
                     }
@@ -178,6 +205,13 @@ impl Service {
                 };
             }
             Ok(None) => {}
+        }
+        if let Err(e) = self
+            .kernel
+            .observe_preflight(request.clone(), policy.clone())
+            .await
+        {
+            return Ok(rejected(&request, &e));
         }
         let device = request.value()["params"]["device"]
             .as_str()
@@ -218,11 +252,32 @@ impl Service {
             observers: self.observers.clone(),
             policy,
         };
-        tokio::spawn(ctx.work(peer, request, slot));
+        let observer = WorkerObserver {
+            observers: self.observers.clone(),
+            id: request.value()["operation_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        };
+        tokio::spawn(async move {
+            let _observer = observer;
+            ctx.work(peer, request, slot).await;
+        });
         Ok(Reply::Admitted(receiver))
     }
 }
 
+struct WorkerObserver {
+    observers: Arc<Mutex<Observers>>,
+    id: String,
+}
+impl Drop for WorkerObserver {
+    fn drop(&mut self) {
+        if let Ok(mut observers) = self.observers.lock() {
+            observers.remove(&self.id);
+        }
+    }
+}
 struct Ctx {
     kernel: crate::Kernel,
     sessions: Arc<Mutex<BTreeMap<String, (u64, coglet_proto::transport::Session)>>>,
@@ -251,6 +306,10 @@ impl Ctx {
                     .ok(),
                 Ok(Err(e)) => self.fail(peer, &request, outcome(&e)).await,
                 Err(Error::Invalid) => self.fail(peer, &request, err("unavailable", false)).await,
+                Err(Error::Denied) => {
+                    self.fail(peer, &request, err("permission_denied", false))
+                        .await
+                }
                 // Storage fault after reading: stay queued and fail closed until
                 // the original failure can be durably recorded (recover/retry).
                 Err(_) => None,
@@ -316,6 +375,9 @@ impl Ctx {
             .ok()
             .flatten()
             .ok_or_else(|| err("unavailable", true))?;
+        // Subscribe BEFORE the fresh dispatch authorization to close the missed
+        // notification interval. Credit also has its own fresh callback below.
+        let mut changed = self.kernel.changes();
         let remaining = self.remaining(peer, request).await?;
         // A tail legitimately runs to its downstream deadline. Reserve margin so
         // terminal success + atomic commit beat the LOCAL deadline (local wins).
@@ -342,10 +404,26 @@ impl Ctx {
             "method":v["op"],"target":target,"timeout_ms":downstream_ms,
             "context":{"actor":admission.basis.actor},
             "params":if tail {v["params"]["tail"].clone()} else {v["params"]["read"].clone()}});
-        let mut changed = self.kernel.changes();
         let exchange = async {
             if tail {
-                match session.tail_log(envelope).await {
+                let credit_error = std::sync::Mutex::new(None);
+                let result = session
+                    .tail_log_authorized(envelope, || async {
+                        match self.remaining(peer, request).await {
+                            Ok(_) => Ok(()),
+                            Err(e) => {
+                                *credit_error.lock().expect("credit error") = Some(e);
+                                Err(coglet_proto::transport::TransportError(
+                                    "observation credit denied".into(),
+                                ))
+                            }
+                        }
+                    })
+                    .await;
+                if let Some(e) = credit_error.lock().expect("credit error").take() {
+                    return Err(e);
+                }
+                match result {
                     Ok(t) => {
                         let mut bytes = Vec::new();
                         for chunk in &t.chunks {
@@ -391,6 +469,11 @@ fn outcome(e: &Error) -> Value {
     match e {
         Error::Full => err("deadline_exceeded", false),
         Error::Invalid => err("unavailable", false),
+        Error::Storage(_)
+        | Error::Encoding(_)
+        | Error::Authority(coglet_proto::authority::AuthorityError::Storage) => {
+            err("unavailable", true)
+        }
         _ => err("permission_denied", false),
     }
 }

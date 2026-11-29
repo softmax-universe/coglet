@@ -757,6 +757,21 @@ impl Session {
     /// cumulative from the requested cursor. Keep input open until terminal:
     /// request-side FIN cancels a tail rather than granting implicit credit.
     pub async fn tail_log(&self, request: Value) -> Result<TailLogResult, TransportError> {
+        self.tail_log_authorized(request, || async { Ok(()) }).await
+    }
+
+    /// Router-local authority gate immediately before issuing downstream credit.
+    /// Returning an error drops StreamGuard and releases the transfer permit;
+    /// it never leaves a detached tail or grants any bytes on the failed check.
+    pub async fn tail_log_authorized<F, Fut>(
+        &self,
+        request: Value,
+        authorize_credit: F,
+    ) -> Result<TailLogResult, TransportError>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: std::future::Future<Output = Result<(), TransportError>> + Send,
+    {
         let request = self.canonical_request(request)?;
         validate("hub-request", &request)?;
         if request["method"] != "manage.tail_log" || self.role != Role::Hub {
@@ -782,6 +797,7 @@ impl Session {
             write_frame(&mut streams.send, &request)
                 .await
                 .map_err(error)?;
+            authorize_credit().await?;
             write_frame(
                 &mut streams.send,
                 &json!({"type":"credit","correlation_id":request["correlation_id"],"bytes":65536}),
