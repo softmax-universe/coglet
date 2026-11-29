@@ -3279,6 +3279,9 @@ async fn hub_receipt_queued_never_applied_without_boundary() {
         assert_eq!(result_of(&receipt_of(&mut env, id).await), terminal);
         assert_eq!(custody::audit(&env, &request, &bundle, &terminal), audit);
         applied(&env.install(&bundle.initial, &env.delegation()).await);
+        let status = env.simple("hub.status").await;
+        assert_eq!(status["result"]["live_tree"], bundle.tip);
+        assert_eq!(status["result"]["generation"], 1);
     });
 }
 
