@@ -44,7 +44,7 @@ fn fast_loop_wasm() -> &'static [u8] {
     let bytes = include_bytes!("../fixtures/babybear-shadow.wasm");
     assert_eq!(
         format!("{:x}", Sha256::digest(bytes)),
-        "44b7579c7b10df116860d75940cb047b89894445875c7f1deadbfe107e8be1fe"
+        "5beb78bf43ce713df52050488af89f3ce2fb30d9d225454d4498bf8ca67308e5"
     );
     bytes
 }
