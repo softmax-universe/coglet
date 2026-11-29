@@ -1,12 +1,10 @@
 # M1b.2 acceptance ledger
 
-Owner: t_01a2227414d94696, sole integration writer. All original acceptance remains.
-Updated 2026-11-29T20:50Z. Synthetic only; no paid calls, private imports, service
-installation, ABI0.2 opening, device/chat acts or automatic restore activation.
-Final live pool/vault/deployment owner: t_01a221895475b308. Product schemas/pins:
-M0c t_01a22188d05c86fd. ADR0048 merged b597ee3296142d6e691cf07fb50b64289aad343d;
-this is implementation authority, not privacy qualification. Existing sole hub
-Store/Runtime/trace APIs only; frozen hub0 methods unchanged.
+Owner t_01a2227414d94696: sole writer, original acceptance unchanged. Updated
+2026-11-29T21:30Z. Synthetic only, no private/paid/deploy/ABI0.2 or external acts.
+Live deployment: t_01a221895475b308. Product pins: M0c t_01a22188d05c86fd.
+ADR0048 merged b597ee3296142d6e691cf07fb50b64289aad343d, not privacy qualification.
+Sole Store/Runtime/trace, frozen hub0 unchanged.
 
 ## Source and evidence custody
 
@@ -46,10 +44,12 @@ no catch-up merge or duplicate train/queue intake. No merge claimed for these PR
    `memory_query_rejects_stale_generation_and_derived_export`,
    `memory_query_refuses_authorized_id_and_summary_laundering`,
    `memory_write_requires_local_admin_and_preserves_provenance`.
-   Source: ADR0048 only. Evidence: none implemented. GAP: compiled positive,
-   foreign/missing/stale denials; independent connections, revoke after Pending,
-   restart/blocked-poll/consistent rollback; full-union provider/cache/manage/debug/
-   receipt/status/trace/shadow export fence. Unsupported private routes stay closed.
+   Source078f003: cfg(test) composed Store/Authority/compiled runner; parent24 hub
+   libtests pass; review sa-0-45eb22b0 APPROVE PROTOTYPE ONLY after clock RED repair.
+   Evidence m1b2-scoped-{implementation,independent-review,final-review}.md.
+   GAP: production entrypoint/admin auth/schema, RuntimeService WAL/crash recovery,
+   malicious guest and actual provider/cache/manage/debug/receipt/status/trace/
+   export fences; test-only denial is NOT qualification of those routes.
 3. Local writes only /data, immutable imports, exact revisions, abort rollback:
    guest258 native selector above and `memory_write_journals_only_own_data`
    (composed selector pending). Prior component native proof/replay retained;
