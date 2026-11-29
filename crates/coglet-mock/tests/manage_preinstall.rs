@@ -21,6 +21,8 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::task::JoinHandle;
 
 const NOW: u64 = 1_800_000_000;
+#[path = "manage_preinstall/installed.rs"]
+mod installed;
 struct ServingTask(JoinHandle<()>);
 impl Drop for ServingTask {
     fn drop(&mut self) {
@@ -54,7 +56,7 @@ impl Fixture {
         let target = format!("coglet:{}", key.public());
         let authority = Authority::open(root.path().join("authority.db")).unwrap();
         authority.open_window(Duration::from_secs(30)).unwrap();
-        let grants: Vec<_> = ["manage.patch", "hub.receipt"]
+        let grants: Vec<_> = ["manage.patch", "hub.receipt", "hub.install", "hub.status"]
             .into_iter()
             .map(|method| Grant {
                 method: method.into(),
@@ -84,7 +86,7 @@ impl Fixture {
                     .unwrap();
             }
         }
-        let statement = json!({"purpose":"delegation", "hub":hub.id().to_string(),"device":endpoint.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.receipt","manage.patch"]});
+        let statement = json!({"purpose":"delegation", "hub":hub.id().to_string(),"device":endpoint.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.install","hub.receipt","hub.status","manage.patch"]});
         let signed = json!({"signature":hex::encode(key.sign(&signing::preimage("delegation", &statement).unwrap()).to_bytes()),"signer":key.public().to_string(),"statement":statement});
         authority
             .accept_delegation(hub.id(), endpoint.id(), &target, &signed, || Some(NOW))
@@ -132,6 +134,7 @@ impl Fixture {
         }
     }
     fn files(&self) -> BTreeMap<String, String> {
+        // Capability-free finite executable profile, not a native mock engine.
         let wasm = wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap();
         let record = json!({"version":"2.0","source_tree":"aa".repeat(32),"recipe_sha256":"bb".repeat(32),"policy_sha256":"cc".repeat(32),"transform_sha256":"dd".repeat(32),"original_sha256":hash(&wasm),"rewritten_sha256":hash(&wasm)});
         let manifest = json!({"version":"1.0","id":self.target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":"fixture.interpreter","memory_pages":2,"wall_time_us":2000000,"max_events":16,"host_bytes":65536}});

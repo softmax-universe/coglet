@@ -1,5 +1,5 @@
-//! Test-only raw wire bridge to either actual preinstall receiver. No patch
-//! generation, expected-result lookup or install/native qualification here.
+//! Test-only raw wire bridge to either actual filesystem receiver. No patch
+//! generation, expected-result lookup or native qualification here.
 use coglet_mock::manage::{MockPatchConfig, MockPatchReceiver};
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
@@ -55,7 +55,7 @@ async fn main() -> Result<(), Error> {
     let target = format!("coglet:{}", key.public());
     let authority = Authority::open(root.path().join("authority.db"))?;
     authority.open_window(Duration::from_secs(30))?;
-    let grants: Vec<_> = ["manage.patch", "hub.receipt"]
+    let grants: Vec<_> = ["manage.patch", "hub.receipt", "hub.install", "hub.status"]
         .iter()
         .map(|m| Grant {
             method: (*m).into(),
@@ -76,7 +76,7 @@ async fn main() -> Result<(), Error> {
             grant,
         )?;
     }
-    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.receipt","manage.patch"]});
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":["hub.install","hub.receipt","hub.status","manage.patch"]});
     let signature = hex::encode(
         key.sign(&signing::preimage("delegation", &statement)?)
             .to_bytes(),
@@ -155,7 +155,9 @@ async fn main() -> Result<(), Error> {
         if command == json!({"close":true}) {
             break;
         }
-        if command == json!({"restart":true}) {
+        if command == json!({"identity":true}) {
+            wire::write_frame(&mut output, &json!({"hub":hub.id().to_string(),"device":device.id().to_string(),"target":target})).await?;
+        } else if command == json!({"restart":true}) {
             if stream.is_some() {
                 return Err("retire only between completed operations".into());
             }

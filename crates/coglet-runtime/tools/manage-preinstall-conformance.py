@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Same language-neutral wire cases against reference and mock preinstall peers.
+"""Same language-neutral wire cases against reference and mock filesystem peers.
 
 No Rust implementation imports. CBOR/framing comes from the existing neutral
-harness; OpenSSL signs independently generated inputs. No install, native engine,
-H-build, daemon restart or tail conformance is claimed.
+harness; OpenSSL signs independently generated inputs. --installed adds stopped
+install/live-CAS qualification, not native engine, H-build, daemon death or tail.
 """
 import argparse
 import asyncio
@@ -174,7 +174,7 @@ class Peer:
         return reply
 
 
-async def exercise(binary, kind, inputs):
+async def exercise(binary, kind, inputs, installed=False):
     process = await asyncio.create_subprocess_exec(str(binary), kind, stdin=asyncio.subprocess.PIPE,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     assert process.stdin is not None and process.stderr is not None
@@ -274,6 +274,9 @@ async def exercise(binary, kind, inputs):
         assert reply['result']['state'] == 'failed', reply
         assert reply['result']['error']['code'] == 'conflict', reply
         results.append('watermark-after-handler-sql-reopen')
+        if installed:
+            import manage_installed_cases
+            results.extend(await manage_installed_cases.exercise(peer, inputs, wire, files, retained))
         # Closing is an explicit test control, never a hub method.
         await wire.write_frame(process.stdin, wire.encode({'close': True}))
         process.stdin.close()
@@ -295,8 +298,9 @@ async def run(args):
         with tempfile.TemporaryDirectory(prefix='manage-preinstall-', dir=args.scratch) as directory:
             inputs = Inputs(directory)
             for kind in ['reference', 'mock']:
-                cases = await asyncio.wait_for(exercise(args.binary, kind, inputs), 90)
-                assert len(cases) == 18 and len(set(cases)) == 18
+                cases = await asyncio.wait_for(exercise(args.binary, kind, inputs, args.installed), 90)
+                expected = 39 if args.installed else 18
+                assert len(cases) == expected and len(set(cases)) == expected
                 report['implementations'][kind] = {'passed': len(cases), 'skipped': 0, 'cases': cases}
                 args.output.write_text(json.dumps(report, indent=2)+'\n')
                 print(f'{kind}: {len(cases)} PASS / 0 skips', flush=True)
@@ -315,4 +319,5 @@ if __name__ == '__main__':
     parser.add_argument('--binary', type=pathlib.Path, default=ROOT/'target/debug/examples/manage_preinstall_peer')
     parser.add_argument('--scratch', type=pathlib.Path, required=True)
     parser.add_argument('--output', type=pathlib.Path, required=True)
+    parser.add_argument('--installed', action='store_true', help='also run shared stopped-install/installed-CAS cases; not log/native qualification')
     asyncio.run(run(parser.parse_args()))

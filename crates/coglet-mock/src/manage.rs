@@ -1,12 +1,13 @@
-//! Filesystem-only **preinstall** manage peer, independent of the runtime.
+//! Filesystem-only manage peer, independent of the runtime.
 //!
 //! Uses real encrypted Session framing, Authority and original-operation SQL
-//! custody. This mock owns no installed state and deliberately refuses install,
-//! lifecycle, live status and tail methods. It cannot stand in for a runtime or
+//! custody. This mock owns a stopped installed-state store; it refuses guest
+//! execution, start/stop and tail methods. It cannot stand in for a runtime or
 //! native engine. Its finite executable policy admits only capability-free ABI
 //! 1.0 manifests and engine-independent valid Wasm/provenance; no H-build or guest
-//! instantiation is implied. Keep this Authority exclusive to this preinstall
-//! mock: sharing it with an installed runtime would invalidate the absence proof.
+//! instantiation is implied. Keep this Authority exclusive to this mock: sharing
+//! it with another device implementation would invalidate the absence proof.
+mod state;
 use coglet_proto::{
     authority::{
         Authority, AuthorityError, Grant, Scope,
@@ -32,6 +33,7 @@ pub struct MockPatchConfig {
 pub struct MockPatchReceiver {
     authority: Authority,
     store: PatchStore,
+    state: Arc<state::State>,
     config: MockPatchConfig,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
 }
@@ -47,6 +49,7 @@ impl MockPatchReceiver {
         std::fs::create_dir_all(&config.quarantine).map_err(|_| StoreError::Storage)?;
         let receiver = Self {
             store: PatchStore::new(authority.clone())?,
+            state: Arc::new(state::State::open(&config).map_err(|_| StoreError::Storage)?),
             authority,
             config,
             clock,
@@ -90,15 +93,87 @@ impl MockPatchReceiver {
         pins: &PatchPins,
         target: &str,
     ) -> Result<Value, StoreError> {
+        if self
+            .state
+            .installed(target)
+            .map_err(|_| StoreError::Storage)?
+        {
+            return self.store.reconcile_installed(
+                op,
+                pins,
+                || (self.clock)(),
+                |patch, watermark, gate| {
+                    self.state
+                        .patch(self.config.hub, op.request(), patch, watermark, gate)
+                },
+            );
+        }
         self.store.complete_preinstall(
             op,
             pins,
             || (self.clock)(),
-            // This peer has no install implementation or installed-state store.
-            // A runtime sharing this Authority is explicitly unsupported.
-            || Ok(true),
+            || self.state.installed(target).map(|installed| !installed),
             |files| validate_code(target, files),
         )
+    }
+    fn unary(&self, ctx: &RequestContext, request: &Value) -> Result<Value, &'static str> {
+        let target = request["target"].as_str().ok_or("invalid_argument")?;
+        let pins = self.pins(target).ok_or("permission_denied")?;
+        let scope = request_scope(request)?;
+        let method = request["method"].as_str().ok_or("invalid_argument")?;
+        let grant = Grant {
+            method: method.into(),
+            target: Some(target.into()),
+            expires: 0,
+            generation: pins.grant_generation,
+        };
+        let result = if method == "hub.status" {
+            self.authority.runtime_boundary(
+                pins.hub,
+                pins.device,
+                target,
+                &scope,
+                &grant,
+                pins.delegation_generation,
+                None,
+                || (self.clock)(),
+                |_, gate| {
+                    if tokio::time::Instant::now() >= ctx.deadline {
+                        return Err("deadline_exceeded".into());
+                    }
+                    gate()?;
+                    let result = self.state.status(target)?;
+                    gate()?;
+                    Ok(result)
+                },
+            )
+        } else {
+            self.authority.runtime_boundary_install_patch(
+                pins.hub,
+                pins.device,
+                target,
+                &scope,
+                &grant,
+                pins.delegation_generation,
+                request["params"]["initial"]
+                    .as_str()
+                    .ok_or("invalid_argument")?,
+                request["correlation_id"]
+                    .as_str()
+                    .ok_or("invalid_argument")?,
+                || (self.clock)(),
+                |proof, recheck, patch| {
+                    let gate = || {
+                        if tokio::time::Instant::now() >= ctx.deadline {
+                            return Err("deadline_exceeded".into());
+                        }
+                        recheck()
+                    };
+                    self.state.install(request, proof, patch, &gate)
+                },
+            )
+        };
+        result.map_err(local_code)
     }
     fn receipt(&self, ctx: &RequestContext, request: &Value) -> Result<Value, &'static str> {
         let target = request["target"].as_str().ok_or("invalid_argument")?;
@@ -153,7 +228,45 @@ impl MockPatchReceiver {
         if authorize()? < now {
             return Err("permission_denied");
         }
-        receipt.ok_or("not_found")
+        if let Some(receipt) = receipt {
+            return Ok(receipt);
+        }
+        let saved = self
+            .state
+            .receipt(
+                target,
+                request["params"]["operation_id"]
+                    .as_str()
+                    .ok_or("invalid_argument")?,
+                &scope,
+            )
+            .map_err(local_code)?;
+        let Some((original, receipt)) = saved else {
+            return Err("not_found");
+        };
+        // A reader needs BOTH current receipt and original-method authority.
+        authorize()?;
+        self.authority
+            .runtime_boundary(
+                pins.hub,
+                pins.device,
+                target,
+                &scope,
+                &Grant {
+                    method: original["method"].as_str().ok_or("unavailable")?.into(),
+                    target: Some(target.into()),
+                    expires: 0,
+                    generation: pins.grant_generation,
+                },
+                pins.delegation_generation,
+                None,
+                || (self.clock)(),
+                |_, gate| {
+                    gate()?;
+                    Ok(receipt)
+                },
+            )
+            .map_err(local_code)
     }
 }
 
@@ -170,7 +283,10 @@ impl OperationHandler for MockPatchReceiver {
             if !valid_request(&request) {
                 return fail(&request, "invalid_argument");
             }
-            if request["method"] != "hub.receipt" {
+            if !matches!(
+                request["method"].as_str(),
+                Some("hub.receipt" | "hub.install" | "hub.status")
+            ) {
                 return fail(&request, "unavailable");
             }
             let receiver = self.clone();
@@ -179,7 +295,10 @@ impl OperationHandler for MockPatchReceiver {
                 if tokio::time::Instant::now() >= ctx.deadline {
                     return Err("deadline_exceeded");
                 }
-                receiver.receipt(&ctx, &original)
+                match original["method"].as_str() {
+                    Some("hub.receipt") => receiver.receipt(&ctx, &original),
+                    _ => receiver.unary(&ctx, &original),
+                }
             })
             .await;
             match result {
@@ -231,12 +350,16 @@ impl OperationHandler for MockPatchReceiver {
                         Ok(())
                     }
                 };
+                let fence = || {
+                    live()?;
+                    receiver.state.vacant(op.request())
+                };
                 let admitted = receiver.store.admit_guarded(
                     &op,
                     &patch,
                     &pins,
                     || (receiver.clock)(),
-                    live,
+                    fence,
                     live,
                 )?;
                 // Application authority is independent of the expired RPC after
@@ -254,6 +377,26 @@ impl OperationHandler for MockPatchReceiver {
                 Err(_) => fail(&request, "unavailable"),
             })
         })
+    }
+}
+fn request_scope(request: &Value) -> Result<Scope, &'static str> {
+    Ok(Scope {
+        actor: request["context"]["actor"]
+            .as_str()
+            .ok_or("permission_denied")?
+            .into(),
+        ticket: request["context"]["ticket"].as_str().map(str::to_owned),
+    })
+}
+fn local_code(error: String) -> &'static str {
+    match error.as_str() {
+        "conflict" => "conflict",
+        "permission_denied" => "permission_denied",
+        "invalid_argument" => "invalid_argument",
+        "deadline_exceeded" => "deadline_exceeded",
+        "not_found" => "not_found",
+        _ if error.starts_with("resource_exhausted") => "resource_exhausted",
+        _ => "unavailable",
     }
 }
 fn valid_request(request: &Value) -> bool {

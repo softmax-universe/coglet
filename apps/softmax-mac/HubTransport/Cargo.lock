@@ -404,6 +404,7 @@ dependencies = [
  "coglet-types",
  "hex",
  "iroh",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

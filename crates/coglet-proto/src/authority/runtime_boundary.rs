@@ -5,6 +5,63 @@ use serde_json::Value;
 #[cfg(test)]
 mod tests;
 
+#[test]
+fn filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors() {
+    let db = Connection::open_in_memory().unwrap();
+    let hub = iroh::SecretKey::from_bytes(&[2; 32]).public();
+    let id = "02".repeat(16);
+    let target = format!("coglet:{hub}");
+    assert!(!operation_collision(&db, hub, &id, &target).unwrap());
+    for table in ["proto_patch_operations", "proto_git_operations"] {
+        db.execute_batch(&format!(
+            "CREATE TABLE {table}(peer TEXT,operation_id TEXT,target TEXT)"
+        ))
+        .unwrap();
+        assert!(!operation_collision(&db, hub, &id, &target).unwrap());
+        db.execute(
+            &format!("INSERT INTO {table} VALUES(?1,?2,?3)"),
+            params![hub.to_string(), id, target],
+        )
+        .unwrap();
+        assert!(operation_collision(&db, hub, &id, &target).unwrap());
+        assert!(!operation_collision(&db, hub, &"03".repeat(16), &target).unwrap());
+        db.execute(&format!("DELETE FROM {table}"), []).unwrap();
+    }
+    db.execute_batch(
+        "DROP TABLE proto_git_operations; CREATE TABLE proto_git_operations(broken TEXT)",
+    )
+    .unwrap();
+    assert!(operation_collision(&db, hub, &id, &target).is_err());
+}
+
+// New filesystem-only peers need not create the retired Git ledger. Preserve
+// collision fencing for every ledger actually present in the SAME transaction;
+// missing optional tables are distinct from storage/schema/query failures.
+fn operation_collision(
+    db: &Connection,
+    hub: EndpointId,
+    id: &str,
+    target: &str,
+) -> std::result::Result<bool, String> {
+    for table in ["proto_patch_operations", "proto_git_operations"] {
+        let exists: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )
+            .map_err(|_| "authority storage unavailable")?;
+        if !exists {
+            continue;
+        }
+        let found: bool = db.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE peer=?1 AND operation_id=?2 AND target=?3)"),params![hub.to_string(),id,target],|r|r.get(0)).map_err(|_| "authority storage unavailable")?;
+        if found {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Authority {
     /// Local runtime application guard. The callback must not call Authority or
     /// accepted-ref APIs (the same write lock is held). It receives the current
@@ -241,10 +298,7 @@ impl Authority {
             None => None,
         };
         if let Some(id) = operation_id {
-            let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3 UNION ALL SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
-                params![hub.to_string(), id, coglet], |r| r.get(0),
-            ).map_err(|_| "authority storage unavailable")?;
+            let collision = operation_collision(&tx, hub, id, coglet)?;
             if collision {
                 return Err("conflict".into());
             }
@@ -277,10 +331,7 @@ impl Authority {
                 return Err(denied());
             }
             obligation_expiry = ge.min(se);
-            let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3 UNION ALL SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
-                params![hub.to_string(), id, coglet], |r| r.get(0),
-            ).map_err(|_| "authority storage unavailable")?;
+            let collision = operation_collision(&tx, hub, id, coglet)?;
             if collision {
                 return Err("conflict".into());
             }
