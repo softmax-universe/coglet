@@ -1,0 +1,11 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `test` profile [unoptimized] target(s) in 5.34s
+     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/762385f36201c857/out/device_lifecycle-762385f36201c857)
+
+running 1 test
+test shadow_turn::code_cut_same_step_publishes_distinct_receipts ... shadow-turn invocation: /home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/target/debug/cogletd --router-service /home/ubuntu/.hermes/cache/scratch/.tmpTnb9yr/child/router.json
+REVIEWER same local step=0, archives before restart=2, after restart=2
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 84 filtered out; finished in 81.36s
+

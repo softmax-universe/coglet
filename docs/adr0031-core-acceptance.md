@@ -3,13 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **E current-head inventories NEXT; original acceptance OPEN**.
-027 merged actual4mainconflicts;scopedAPPROVE;traceRestart1/proto189/default421
-PASS;nativePACKAGE interrupted-15,NOT PASS;actual queuedprobe1PASS/39.88s.
-d915 CIrepair:FULLDB85/helper2/loopback3EACHmode/strictClippyboth+helper/fmt
-PASS;exactscoped sa-0-c61f88d5 APPROVE;docs/evidence/adr0031-ci-d915.md.
-DBtest serde bridge repaired;helper0.1→2.0;MacLANcause/Swift UNKNOWN pending
-hosted. C2qualified49d8/Dqualified67df retained;no finalCI/wholecardreview.
+Phase **E fixed-head inventories NEXT; acceptance OPEN**.
+6d8ac60 repairs: signedfullcandidate/badrevision1nativePASS;SDKclose28PASS
+(3newRED→GREEN);historicalURL9PASS;strictaffectedClippy/fmt/diffPASS.
+Separate sa-0-65866bf0 exact6d8 scopedAPPROVE,NOT wholecard;ci-6d8.md.
+bcd native FULLPACKAGE exited101:582PASS/1FAIL/4ignored summary totals,
+includes3childpasses;sole shadowfailure repaired;factory19PASS.
+C2qualified49d8/Dqualified67df retained;AppleENOSPC uncleared.
+Need freshpair(exacthead,NOT027),workspace/native/fullCI/review/queue.
 
 ## Original requirement → named evidence → remaining gap
 
