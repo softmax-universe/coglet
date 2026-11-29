@@ -97,7 +97,7 @@ fn memory_guest_import_query_candidates_only_and_fixed_paths() {
     assert!(
         h.reads
             .iter()
-            .all(|p| [SEED, STATE, "/data/inbox.jsonl"].contains(&p.as_str()))
+            .all(|p| [SEED, STATE, CANDIDATES, "/data/inbox.jsonl"].contains(&p.as_str()))
     );
     assert_eq!(h.writes, vec![STATE, CANDIDATES]);
 }

@@ -11,7 +11,8 @@ pub const CANDIDATES: &str = "/data/memory-candidates.json";
 pub const MAX_INBOX_BYTES: usize = 1024 * 1024;
 pub const MAX_COMMAND_BYTES: usize = 16 * 1024;
 pub const MAX_BATCH: usize = 16;
-pub const MAX_STATE_BYTES: usize = 2 * MAX_INDEX_BYTES + 1024;
+pub const MAX_CANDIDATE_BYTES: usize = 64 * 1024;
+pub const MAX_STATE_BYTES: usize = 2 * MAX_INDEX_BYTES + 2 * MAX_CANDIDATE_BYTES + 1024;
 pub const CONTRACT_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -20,6 +21,7 @@ struct State {
     version: u32,
     next_index: u64,
     index: String,
+    candidates: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,19 +41,23 @@ enum Command {
         expected_revision: Option<u64>,
     },
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Candidate {
     id: String,
     revision: u64,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Reply {
     inbox_id: String,
     candidates: Vec<Candidate>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Output {
     version: u32,
+    next_index: u64,
     replies: Vec<Reply>,
 }
 fn invalid<T>(_: T) -> HostError {
@@ -89,8 +95,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     if events.is_empty() || events.len() > MAX_BATCH {
         return Err(HostError::ResourceExhausted);
     }
-    let (mut state, mut index) = match ctx.read_file(STATE)? {
-        Some(bytes) => {
+    let (mut state, mut index) = match (ctx.read_file(STATE)?, ctx.read_file(CANDIDATES)?) {
+        (Some(bytes), Some(candidates)) => {
             let value = object(&bytes, MAX_STATE_BYTES)?;
             let state: State = serde_json::from_value(value).map_err(invalid)?;
             if state.version != CONTRACT_VERSION
@@ -99,9 +105,29 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 return Err(HostError::InvalidArgument);
             }
             let index = Index::decode(state.index.as_bytes()).map_err(invalid)?;
+            let output: Output = serde_json::from_value(object(&candidates, MAX_CANDIDATE_BYTES)?)
+                .map_err(invalid)?;
+            if output.version != CONTRACT_VERSION
+                || output.next_index != state.next_index
+                || state.candidates.as_bytes() != candidates
+                || serde_json::to_vec(&output).map_err(invalid)? != candidates
+                || output.replies.len() > MAX_BATCH
+                || output.replies.iter().any(|reply| {
+                    reply.inbox_id.len() != 32
+                        || !reply.inbox_id.bytes().all(|b| b.is_ascii_hexdigit())
+                        || reply.candidates.len() > 8
+                        || reply
+                            .candidates
+                            .iter()
+                            .any(|c| c.id.is_empty() || c.id.len() > 128 || c.revision == 0)
+                        || reply.candidates.windows(2).any(|c| c[0].id >= c[1].id)
+                })
+            {
+                return Err(HostError::InvalidArgument);
+            }
             (state, index)
         }
-        None => {
+        (None, None) => {
             let bytes = ctx.read_file(SEED)?.ok_or(HostError::InvalidArgument)?;
             let value = object(&bytes, MAX_INDEX_BYTES)?;
             let records = value["records"]
@@ -120,28 +146,30 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     version: CONTRACT_VERSION,
                     next_index: 0,
                     index: String::new(),
+                    candidates: String::new(),
                 },
                 index,
             )
         }
+        _ => return Err(HostError::InvalidArgument),
     };
     let mut changed = state.index.is_empty();
     let mut replies = Vec::new();
-    let inbox = if events.iter().any(|e| e.kind == "runtime.inbox") {
-        let bytes = ctx
-            .read_file("/data/inbox.jsonl")?
-            .ok_or(HostError::InvalidArgument)?;
+    // The inbox cannot rotate. Validate restore cursor even on manage/duplicate wakes.
+    let inbox = {
+        let bytes = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
         if bytes.len() > MAX_INBOX_BYTES {
             return Err(HostError::ResourceExhausted);
         }
-        if !bytes.ends_with(b"\n") {
+        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
             return Err(HostError::InvalidArgument);
         }
         bytes
-    } else {
-        Vec::new()
     };
     let lines: Vec<&[u8]> = inbox.split(|b| *b == b'\n').collect();
+    if state.next_index > (lines.len() - 1) as u64 {
+        return Err(HostError::InvalidArgument);
+    }
     for event in events {
         if event.kind == "runtime.manage_step" {
             continue;
@@ -221,15 +249,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     if changed {
         state.index = String::from_utf8(index.encode().map_err(invalid)?).map_err(invalid)?;
+        let output = serde_json::to_vec(&Output {
+            version: CONTRACT_VERSION,
+            next_index: state.next_index,
+            replies,
+        })
+        .map_err(invalid)?;
+        if output.len() > MAX_CANDIDATE_BYTES {
+            return Err(HostError::ResourceExhausted);
+        }
+        // One-way exact-byte binding, not a self-referential hash or authority proof.
+        state.candidates = String::from_utf8(output.clone()).map_err(invalid)?;
         let state_bytes = serde_json::to_vec(&state).map_err(invalid)?;
         if state_bytes.len() > MAX_STATE_BYTES {
             return Err(HostError::ResourceExhausted);
         }
-        let output = serde_json::to_vec(&Output {
-            version: CONTRACT_VERSION,
-            replies,
-        })
-        .map_err(invalid)?;
         // Host MUST stage both writes and discard both if either fails.
         ctx.write_file(STATE, &state_bytes)?;
         ctx.write_file(CANDIDATES, &output)?;

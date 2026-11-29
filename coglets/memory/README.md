@@ -26,15 +26,27 @@ step; filesystem error strings are not serialized by this guest.
   Enclosed event kind is `memory.command`, with the payload below. Direct command
   events refuse. Sender strings are checked for envelope consistency, NOT auth.
 * `/data/memory-state.json`: canonical guest-owned state version 1, containing
-  `next_index` and the canonical index encoded as a JSON string. Cursor and index
-  commit together. State restore validates version/canonical form/index bounds.
-* `/data/memory-candidates.json`: version 1, `{version,replies}`. Each query reply
-  has `inbox_id` and bounded `candidates: [{id,revision}]` only. No record text,
-  score or total hit count. This is private **untrusted runner input**, not a
-  caller response. The output is replaced on each newly processed batch, including
-  an empty reply array on a write-only batch. Read only the latest committed
-  output and correlate it to the committed input. Duplicate old wakes are no-ops
-  and do not clear/re-publish old output. Manage-step may initialize an empty state.
+  `next_index`, the canonical index encoded as a JSON string, and `candidates`
+  containing the **exact canonical candidate-file bytes** as a JSON string. This
+  one-way binding is not self-referential and uses no new dependency. Both files
+  must exist together; only both absent permits seed initialization. Old snapshots
+  without the binding refuse; no implicit migration is provided.
+* `/data/memory-candidates.json`: closed canonical version 1 object
+  `{version,next_index,replies}`. Its cursor must equal the state's cursor. Each
+  query reply has `inbox_id` and bounded `candidates: [{id,revision}]` only. No
+  record text, score or total hit count. On **every wake**, including duplicates
+  and manage-step, missing/corrupt/noncanonical/stale candidates or an impossible
+  state cursor beyond the retained inbox row count refuse before writes. Closed
+  nested schemas, reply/result counts, ID lengths/order and revisions are checked.
+  This remains private **untrusted runner input**, never a permission or receipt.
+  Newly processed batches replace output (empty replies on write-only batches).
+  Healthy duplicate/manage wakes preserve the exact pair without republishing.
+
+**Recovery limit:** if BOTH files disappear after prior commits, this component
+cannot distinguish that snapshot from first initialization. It does not detect
+whole-pair loss or consistent rollback/tampering. Detecting those cases requires
+independent sole-Store runner custody; this component does not qualify it. Do not
+infer authority or private-data safety from pair consistency or successful replay.
 
 No command accepts a path, target, network address, repository or export request.
 Only the two fixed guest-owned `/data` files are written; `/code`, inbox and
@@ -68,7 +80,9 @@ replace durable runner correlation/content-digest receipt handling.
 ## Bounds / lookup semantics
 
 Guest v1: batch 16 wakes, inbox 1,048,576 bytes, one canonical inbox row 16,384
-bytes, seed 1,048,576 bytes, state 2,098,176 bytes. Full inbox reads allocate through
+bytes, seed 1,048,576 bytes, candidates 65,536 bytes, state at most
+`2 * MAX_INDEX_BYTES + 2 * MAX_CANDIDATE_BYTES + 1024` bytes (including the
+JSON-escaped exact candidate binding). Full reads allocate through
 the host before the component checks length; the runtime's host-byte and memory
 budgets must bound admission. The ordinary inbox cannot rotate: at the ceiling,
 new work refuses; runner retention/migration is not implemented here.
@@ -116,6 +130,18 @@ repeatable native-code execution, and local-seed/corrupt-state rejection.
 `host/tests/native.rs::compiled_memory_guest_journals_local_write_abort_and_independent_replay`
 adds actual compiled WASI execution, nonzero metered compute, ordinary runtime
 journal commit/abort semantics and independent compiled program replay.
+
+Repair regressions: `tests/review_edges.rs` selected with `review_` contains ten
+new/ported tests (seven included original tests are filtered out). The four
+original failing review probes now require refusal. Additional cases exercise
+healthy duplicates/manage initialization, closed candidate schemas, exact pair
+binding, candidate size limits, cursor plausibility on manage-step, ordering and
+batch limits. `host/tests/native_review.rs` adds
+`compiled_memory_guest_refuses_incomplete_pairs_and_impossible_cursor_with_independent_replay`:
+three ordinary compiled records plus six restored-snapshot manage records (one
+healthy, five missing/corrupt/stale/cursor negatives), every record independently
+re-executed through `Runtime::replay`. These are synthetic snapshot injections,
+not an assertion that runtime atomic writes tear or a WAL crash/reopen proof.
 
 **Not qualified:** authenticated runner/admin receiver; full Store dependency
 unions/admission/publication/revocation; private exports/provider disclosure;
