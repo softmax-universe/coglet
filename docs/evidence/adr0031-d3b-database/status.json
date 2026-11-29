@@ -1,0 +1,258 @@
+[
+  {
+    "name": "db",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-db",
+      "--no-fail-fast"
+    ],
+    "start": "2026-11-29T14:59:13.518223+00:00",
+    "end": "2026-11-29T14:59:29.652440+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 84,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "b37dd5f2b207ec8f525d65702f09d7704f0effd9be88ccdf2f6d1e308cf89c63"
+  },
+  {
+    "name": "runtime-default",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--lib"
+    ],
+    "start": "2026-11-29T14:59:29.654718+00:00",
+    "end": "2026-11-29T15:00:18.539452+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 167,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "f42a2dff6ae560f21ea97692e63e5a07adbb211310e8c6548be52b797d24cb83"
+  },
+  {
+    "name": "runtime-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--lib",
+      "--features",
+      "native-engine"
+    ],
+    "start": "2026-11-29T15:00:18.541307+00:00",
+    "end": "2026-11-29T15:01:09.380027+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 200,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "79c8d6a5724c9bf8cf976c8fa3592cd2b45394319bd27d284d687d3dd2c6ffd2"
+  },
+  {
+    "name": "runtime-db",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--test",
+      "database_archive",
+      "--test",
+      "database_service",
+      "--test",
+      "state_hash",
+      "--no-fail-fast"
+    ],
+    "start": "2026-11-29T15:01:09.381894+00:00",
+    "end": "2026-11-29T15:01:10.346946+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "1f9d647597112ebbbdb2715132f717ec2011af6368efdd8134ac503257f110ec"
+  },
+  {
+    "name": "runtime-db-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--test",
+      "database_archive",
+      "--test",
+      "database_service",
+      "--test",
+      "state_hash",
+      "--no-fail-fast"
+    ],
+    "start": "2026-11-29T15:01:10.348570+00:00",
+    "end": "2026-11-29T15:01:30.251318+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 42,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "a78fec6d1dd89db20c543d1a4b6a766ebbb9d26e936d458294ddd40eb4275d98"
+  },
+  {
+    "name": "clippy",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-db",
+      "-p",
+      "coglet-runtime",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T15:01:30.253080+00:00",
+    "end": "2026-11-29T15:01:36.177964+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "5baedc770e9c5de73cb0006a14f41bafe94c6b95fb3ef1ec0d73c0b64d047062"
+  },
+  {
+    "name": "clippy-native",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T15:01:36.179744+00:00",
+    "end": "2026-11-29T15:01:44.835729+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "cc1008197f79d3fffda0be84efc8119a06fe02cc5f973af0bdffc503037ebee7"
+  },
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "start": "2026-11-29T15:01:44.837509+00:00",
+    "end": "2026-11-29T15:01:46.567405+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "diff",
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "start": "2026-11-29T15:01:46.574403+00:00",
+    "end": "2026-11-29T15:01:46.580683+00:00",
+    "exit": 0,
+    "sha": "2549b812e090f8be5d222b5fc6f1fe6c459a0a94",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

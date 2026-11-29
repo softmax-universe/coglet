@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D3b runtime/DB schema NEXT**;evidence/adr0031-d3a-schema.md.
-e0edf532 D3a proto/router currenttypes;private14rule artifactclosure;proto158/0/1ignored,
-libs167/200;consumers233/0/3ignored;common50EACH;strictClippybothPASS;
-scopedsa-0-f1e6b865.6f069201 sixFULLlockedoffline closures;20lockscensus.
-Dgrep158lines/34files NONEMPTY;C2/oldUNKNOWN/AppleCI/E OPEN.
-D2readonly8094/earlier native553/daemon/C1/mixed/changedWasm retained.
+Phase **D3b2 runtime/driver pin NEXT**;evidence/adr0031-d3b-database.md.
+2549b812 DBprivate43ruleclosure,pin;DB84PASS;libs167/200;DBtargets9/51;
+strictClippyboth/fmt/diffPASS;6FULLlockedoffline closures/20lockcensus;
+scopedsa-0-51d0c870 APPROVE,NOTwholePR.D3a e0 proto158/1ignored,
+consumers233/3ignored;common50EACH retained.Dgrep158/34 NONEMPTY.
+C2/oldUNKNOWN/AppleCI/E OPEN;D2/earliernative553/daemon/C1/mixed retained.
 
 ## Original requirement → named evidence → remaining gap
 

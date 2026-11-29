@@ -1,0 +1,191 @@
+[
+  {
+    "path": "Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:58:27.280648+00:00",
+        "end": "2026-11-29T14:58:27.773867+00:00",
+        "exit": 0,
+        "stderr": "",
+        "stdout_sha256": "8a908aec54ab473ce3d91cd879c43c43e9f547334ada4cdcf4a3f5981ab7b215",
+        "packages": 502,
+        "nodes": 502
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:58:27.804413+00:00",
+        "end": "2026-11-29T14:58:28.091426+00:00",
+        "exit": 0,
+        "stderr": "",
+        "stdout_sha256": "8a908aec54ab473ce3d91cd879c43c43e9f547334ada4cdcf4a3f5981ab7b215",
+        "packages": 502,
+        "nodes": 502
+      }
+    ]
+  },
+  {
+    "path": "coglets/factory/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/coglets/factory/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:58:28.162144+00:00",
+        "end": "2026-11-29T14:58:28.353373+00:00",
+        "exit": 101,
+        "stderr": "error: failed to download `crc32fast v1.5.6`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified\n",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  {
+    "path": "sim/native/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/sim/native/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:58:28.376462+00:00",
+        "end": "2026-11-29T14:58:28.547191+00:00",
+        "exit": 101,
+        "stderr": "error: failed to download `hyper v1.13.0`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified\n",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  {
+    "path": "tests/unforged_proof/driver/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tests/unforged_proof/driver/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:58:28.576870+00:00",
+        "end": "2026-11-29T14:58:28.708713+00:00",
+        "exit": 0,
+        "stderr": "",
+        "stdout_sha256": "bc0f09dfda0c776f0056e3f19cec938362616ba7a19668d2265e0affdea73923",
+        "packages": 98,
+        "nodes": 98
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tests/unforged_proof/driver/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:58:28.716997+00:00",
+        "end": "2026-11-29T14:58:28.829541+00:00",
+        "exit": 0,
+        "stderr": "",
+        "stdout_sha256": "bc0f09dfda0c776f0056e3f19cec938362616ba7a19668d2265e0affdea73923",
+        "packages": 98,
+        "nodes": 98
+      }
+    ]
+  },
+  {
+    "path": "tests/unforged_proof/prepare/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tests/unforged_proof/prepare/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:58:28.850163+00:00",
+        "end": "2026-11-29T14:58:29.016167+00:00",
+        "exit": 101,
+        "stderr": "error: failed to download `chrono v0.4.44`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified\n",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  {
+    "path": "tools/visualizer/native/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tools/visualizer/native/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:58:29.020704+00:00",
+        "end": "2026-11-29T14:58:29.146898+00:00",
+        "exit": 0,
+        "stderr": "",
+        "stdout_sha256": "ded8cc3c83b22610eb5addf94efd45d56b7509ef5516e8bd3c913d04c914e847",
+        "packages": 91,
+        "nodes": 91
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tools/visualizer/native/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:58:29.159838+00:00",
+        "end": "2026-11-29T14:58:29.270057+00:00",
+        "exit": 0,
+        "stderr": "",
+        "stdout_sha256": "ded8cc3c83b22610eb5addf94efd45d56b7509ef5516e8bd3c913d04c914e847",
+        "packages": 91,
+        "nodes": 91
+      }
+    ]
+  }
+]
