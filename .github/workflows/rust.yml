@@ -32,6 +32,8 @@ jobs:
           fetch-depth: 0
       - name: Workflow/source compatibility regression
         run: python3 scripts/ci/test_rust_source.py -v
+      - name: Attempt-scoped artifact custody regression
+        run: python3 scripts/ci/test_rust_artifacts.py -v
       - name: Select and report immutable qualification source
         id: select
         env:
@@ -64,9 +66,12 @@ jobs:
           rustup show active-toolchain
           python3 crates/coglet-transform/tests/check_runner.py
           python3 crates/coglet-transform/check.py --native-leg
+      # v4 artifact names are immutable within a run. Keep every upload/download
+      # attempt-scoped: full reruns preserve prior evidence; failed-only reruns
+      # cannot reuse earlier producer legs as current-attempt qualification.
       - uses: actions/upload-artifact@v4
         with:
-          name: transform-native-${{ matrix.arch }}-${{ inputs.bundle-mode || 'normal' }}
+          name: transform-native-${{ matrix.arch }}-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transform-proof
           if-no-files-found: error
   transform-publication:
@@ -111,13 +116,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: needs.source.outputs.r3-required == 'true'
         with:
-          name: r3-publication-${{ inputs.bundle-mode || 'normal' }}
+          name: r3-publication-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-publication
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: needs.source.outputs.r3-required == 'true'
         with:
-          name: r3-runtime-x86_64-${{ inputs.bundle-mode || 'normal' }}
+          name: r3-runtime-x86_64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-x86_64
           if-no-files-found: error
       # Failure evidence only: name deliberately avoids the r3-runtime-* aggregation
@@ -125,7 +130,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && needs.source.outputs.r3-required == 'true'
         with:
-          name: r3-diagnostics-x86_64-${{ inputs.bundle-mode || 'normal' }}
+          name: r3-diagnostics-x86_64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-x86_64-diagnostics
           if-no-files-found: warn
   transform-runtime-arm:
@@ -151,7 +156,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: needs.source.outputs.r3-required == 'true'
         with:
-          name: r3-publication-${{ inputs.bundle-mode || 'normal' }}
+          name: r3-publication-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-publication
       - name: Execute identical admitted archive on native aarch64 (zero skips)
         if: needs.source.outputs.r3-required == 'true'
@@ -165,13 +170,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: needs.source.outputs.r3-required == 'true'
         with:
-          name: r3-runtime-aarch64-${{ inputs.bundle-mode || 'normal' }}
+          name: r3-runtime-aarch64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-aarch64
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always() && needs.source.outputs.r3-required == 'true'
         with:
-          name: r3-diagnostics-aarch64-${{ inputs.bundle-mode || 'normal' }}
+          name: r3-diagnostics-aarch64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-aarch64-diagnostics
           if-no-files-found: warn
   factory:
@@ -227,7 +232,7 @@ jobs:
       - run: cargo build --workspace --locked
       - uses: actions/download-artifact@v4
         with:
-          pattern: transform-native-*-${{ inputs.bundle-mode || 'normal' }}
+          pattern: transform-native-*-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/transform-native-pair
       - name: R3 native cross-architecture aggregation (required)
         run: |
@@ -236,7 +241,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: needs.source.outputs.r3-required == 'true'
         with:
-          pattern: r3-runtime-*-${{ inputs.bundle-mode || 'normal' }}
+          pattern: r3-runtime-*-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-pair
       - name: R3 publication runtime raw-state cross-architecture aggregation (required)
         if: needs.source.outputs.r3-required == 'true'
@@ -274,7 +279,7 @@ jobs:
           python3 sdk/guest-rust/tests/check_reports.py
       - uses: actions/upload-artifact@v4
         with:
-          name: reference-coglets-wasm-${{ inputs.bundle-mode || 'normal' }}
+          name: reference-coglets-wasm-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: target/guests/wasm32-wasip1/release/coglet_*.wasm
           if-no-files-found: error
       - name: M1 compiled echo, Rust mock, real hub enrollment and offline replay
@@ -286,7 +291,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator-native-diagnostics-${{ inputs.bundle-mode || 'normal' }}
+          name: simulator-native-diagnostics-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: |
             target/sandbox/native-junit.xml
             target/sandbox/pytest/**/daemon.log
@@ -297,7 +302,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: visualizer-native-proof-${{ inputs.bundle-mode || 'normal' }}
+          name: visualizer-native-proof-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: tools/visualizer/proof/native/
           if-no-files-found: error
       - name: Production runtime selected-profile peer qualification
@@ -313,7 +318,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: needs.source.outputs.profile-required == 'true' && always()
         with:
-          name: runtime-surface02-${{ inputs.bundle-mode || 'normal' }}
+          name: runtime-surface02-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: target/runtime-surface02.xml
           if-no-files-found: error
       - name: Check daemon version
