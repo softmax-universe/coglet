@@ -2365,8 +2365,27 @@ async fn original_push_daemon_crash(installed_target: bool) {
         let mut env = Env::new(seed, options.clone()).await.unwrap();
         let device_key = key(seed, 4);
         let device = device_key.public();
-        let root = env.root.join("receipt-child");
-        std::fs::create_dir(&root).unwrap();
+        // Retain real failed daemon fixtures, not only the parent assertion.
+        // Declared before ChildGuard so children are reaped before preservation.
+        struct DaemonEvidence(Option<tempfile::TempDir>);
+        impl Drop for DaemonEvidence {
+            fn drop(&mut self) {
+                if std::thread::panicking() {
+                    let path = self.0.take().unwrap().keep();
+                    eprintln!(
+                        "failed manage-patch daemon fixture retained: {}",
+                        path.display()
+                    );
+                    for name in ["child.log", "restart.log"] {
+                        if let Ok(log) = std::fs::read_to_string(path.join(name)) {
+                            eprintln!("{name}:\n{log}");
+                        }
+                    }
+                }
+            }
+        }
+        let evidence = DaemonEvidence(Some(tempfile::tempdir().unwrap()));
+        let root = evidence.0.as_ref().unwrap().path().to_path_buf();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -2448,35 +2467,14 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 "native_schedule":if NATIVE { json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8_388_608,"stack_bytes":65_536}) } else { Value::Null }}},
             "kill_switch":env.root.join("kill.json"),"hub_addr":addr,"invite":invite});
         std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        let wrapper = root.join("validator-barrier");
-        let first = root.join("first-validation");
-        let entered = root.join("boundary-validation");
-        let release = root.join("release-boundary");
-        // The installed pre-effect case below still uses its legacy barrier
-        // until separately migrated. Preinstall uses a real SQL completion
-        // interruption; no validator subprocess participates in its admission.
-        if installed_target {
-            std::fs::write(&wrapper, format!(
-                "#!/bin/sh\nif [ -f '{}' ]; then\n : > '{}'\n while [ ! -f '{}' ]; do /bin/sleep 0.01; done\nelse\n : > '{}'\nfi\nexec '{}' \"$@\"\n",
-                first.display(), entered.display(), release.display(), first.display(), validator_path().display()
-            )).unwrap();
-            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-            config["validator_path"] = json!(wrapper);
-            std::fs::write(&config_path, serde_json::to_vec(&config).unwrap()).unwrap();
-        }
         let log = root.join("child.log");
         let mut child = ChildGuard::spawn(&config_path, &log);
         env.session = child_session(&env.hub, device, &mut child, &log).await;
         assert_eq!(state(&env.simple("hub.status").await).0, "stopped");
-        let bundle = if installed_target {
-            std::fs::write(&release, b"initial verification may complete").unwrap();
-            let initial = env.bundle(1, None, &[]);
-            env.push(&initial).await;
+        let initial = installed_target.then(|| env.bundle(1, None, &[]));
+        let bundle = if let Some(initial) = &initial {
+            env.push(initial).await;
             applied(&env.install(&initial.initial, &delegation).await);
-            std::fs::remove_file(&release).unwrap();
-            std::fs::remove_file(&first).unwrap();
-            std::fs::remove_file(&entered).unwrap();
             env.bundle(2, Some(&initial.tip), &[("revision", b"two")])
         } else {
             env.bundle(1, None, &[])
@@ -2486,7 +2484,33 @@ async fn original_push_daemon_crash(installed_target: bool) {
             json!({"size":bundle.bytes.len(),"sha256":hex::encode(Sha256::digest(&bundle.bytes))}),
         );
         let db = rusqlite::Connection::open(&authority_path).unwrap();
-        if !installed_target {
+        if installed_target {
+            // Test-local SQLite read failure BEFORE reconcile_installed invokes
+            // the runtime callback. Keep every real watermark row intact under
+            // another name; no signed request or receipt is rewritten. Unlike
+            // an audit/terminal-UPDATE fault, this cannot leave an applied WAL
+            // effect hidden behind a queued SQL mirror.
+            db.execute_batch(
+                "BEGIN IMMEDIATE;
+                 ALTER TABLE proto_patch_watermarks RENAME TO test_saved_patch_watermarks;
+                 CREATE VIEW proto_patch_watermarks AS
+                   SELECT hub,target,abs(-9223372036854775808) AS generation
+                   FROM test_saved_patch_watermarks
+                   UNION ALL
+                   SELECT hub,target,abs(-9223372036854775808) AS generation
+                   FROM proto_patch_staging;
+                 COMMIT;",
+            )
+            .unwrap();
+            let fault = db
+                .query_row(
+                    "SELECT generation FROM proto_patch_watermarks WHERE hub=?1 AND target=?2",
+                    rusqlite::params![env.hub.id().to_string(), env.coglet],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap_err();
+            assert!(fault.to_string().contains("integer overflow"), "{fault}");
+        } else {
             db.execute_batch("CREATE TRIGGER test_hold_patch_audit BEFORE INSERT ON proto_patch_audit BEGIN SELECT RAISE(ABORT,'test daemon completion interruption'); END;").unwrap();
         }
         let push_id = push_request["correlation_id"].as_str().unwrap().to_owned();
@@ -2497,17 +2521,9 @@ async fn original_push_daemon_crash(installed_target: bool) {
             tokio::spawn(
                 async move { session.patch(streamed_request, &mut bytes.as_slice()).await },
             );
-        if installed_target {
-            tokio::time::timeout(Duration::from_secs(15), async {
-                while !entered.exists() {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .expect("second validation did not start after admission");
-        } else {
-            let reply = (&mut push).await.unwrap().unwrap();
-            assert_eq!(error_code(&reply), "unavailable", "{reply}");
+        let reply = (&mut push).await.unwrap().unwrap();
+        assert_eq!(error_code(&reply), "unavailable", "{reply}");
+        if !installed_target {
             assert_eq!(
                 db.query_row("SELECT count(*) FROM proto_patch_staging", [], |r| r
                     .get::<_, i64>(0))
@@ -2537,9 +2553,39 @@ async fn original_push_daemon_crash(installed_target: bool) {
         let queued = result_of(&receipt_of(&mut env, &push_id).await);
         assert_eq!(queued["state"], "queued");
         assert_eq!(queued["step"], Value::Null);
+        if let Some(initial) = &initial {
+            let status = env.simple("hub.status").await;
+            assert_eq!(status["result"]["live_tree"], initial.tip);
+            assert_eq!(status["result"]["generation"], 1);
+        }
         child.kill_and_wait();
-        if installed_target {
-            let _ = push.await;
+        if let Some(initial) = &initial {
+            let wal = root
+                .join("wal")
+                .join(coglet_runtime::digest(env.coglet.as_bytes()))
+                .join("state.wal");
+            let store = coglet_runtime::DurableStore::open(&wal).unwrap();
+            let saved = store.state().unwrap();
+            assert_eq!(saved["managed"]["code_pending"], true);
+            assert!(saved["managed"]["operations"].get(&push_id).is_none());
+            assert!(
+                saved["completed_segments"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|s| s["code_revision"].is_null())
+            );
+            assert_eq!(saved["managed"]["live_commit"], initial.tip);
+            assert_eq!(saved["managed"]["identity"]["patch"]["generation"], 1);
+            assert_eq!(
+                db.query_row(
+                    "SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
+                    [&push_id],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap(),
+                0
+            );
         }
         assert_eq!(
             patch_receipt_custody::original_at(
@@ -2568,20 +2614,18 @@ async fn original_push_daemon_crash(installed_target: bool) {
             denied(&env.install(&bundle.initial, &delegation).await);
         }
         if installed_target {
-            // Force the exact WAL -> SQL-mirror crash window without a daemon
-            // fault switch. The WAL may confirm the effect but SQL stays queued.
-            rusqlite::Connection::open(&authority_path)
-                .unwrap()
-                .execute_batch(
-                    "CREATE TRIGGER test_hold_terminal BEFORE UPDATE ON proto_patch_operations
-                 WHEN json_extract(NEW.receipt,'$.state')='applied'
-                 BEGIN SELECT RAISE(ABORT,'test mirror interruption'); END;",
-                )
-                .unwrap();
+            // Fresh authenticated daemon still reports the ORIGINAL queued ID.
+            // Release the test-only read failure; no patch retransmission or
+            // new lifecycle operation drives autonomous recovery.
+            db.execute_batch(
+                "BEGIN IMMEDIATE;
+                 DROP VIEW proto_patch_watermarks;
+                 ALTER TABLE test_saved_patch_watermarks RENAME TO proto_patch_watermarks;
+                 COMMIT;",
+            )
+            .unwrap();
         }
-        if installed_target {
-            std::fs::write(&release, b"release").unwrap();
-        } else {
+        if !installed_target {
             assert_eq!(
                 patch_receipt_custody::original_at(
                     &env,
@@ -2600,34 +2644,6 @@ async fn original_push_daemon_crash(installed_target: bool) {
             );
             db.execute_batch("DROP TRIGGER test_hold_patch_audit")
                 .unwrap();
-        }
-        if installed_target {
-            tokio::time::timeout(Duration::from_secs(15), async {
-                loop {
-                    if env.simple("hub.status").await["result"]["live_tree"] == bundle.tip {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .expect("runtime WAL completion before SQL mirror");
-            assert_eq!(result_of(&receipt_of(&mut env, &push_id).await), queued);
-            restarted.kill_and_wait();
-            for _ in 0..2000 {
-                if env.hub.session(device).await.is_none() {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-            assert!(env.hub.session(device).await.is_none());
-            rusqlite::Connection::open(&authority_path)
-                .unwrap()
-                .execute_batch("DROP TRIGGER test_hold_terminal")
-                .unwrap();
-            let mirror_log = root.join("mirror-restart.log");
-            restarted = ChildGuard::spawn(&config_path, &mirror_log);
-            env.session = child_session(&env.hub, device, &mut restarted, &mirror_log).await;
         }
         let terminal = tokio::time::timeout(Duration::from_secs(15), async {
             loop {
@@ -2651,6 +2667,9 @@ async fn original_push_daemon_crash(installed_target: bool) {
                 Value::Null
             }
         );
+        if installed_target {
+            assert_eq!(env.simple("hub.status").await["result"]["generation"], 2);
+        }
         let db = rusqlite::Connection::open(&authority_path).unwrap();
         assert_eq!(
             patch_receipt_custody::original_at(
@@ -2737,15 +2756,32 @@ async fn original_push_daemon_crash(installed_target: bool) {
             restarted.kill_and_wait();
             let saved = coglet_runtime::DurableStore::open(&wal).unwrap();
             let state = saved.state().unwrap();
+            let cuts: Vec<_> = state["completed_segments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| !s["code_revision"].is_null())
+                .map(|s| &s["code_revision"])
+                .collect();
+            assert_eq!(cuts.len(), 1);
+            let cut = cuts[0];
+            assert_eq!(cut["operation_id"], push_id);
+            assert_eq!(cut["intent"], original["digest"]);
             assert_eq!(
-                state["completed_segments"]
-                    .as_array()
+                cut["patch"],
+                coglet_proto::manage_patch::Patch::decode(&bundle.bytes)
                     .unwrap()
-                    .iter()
-                    .filter(|s| !s["code_revision"].is_null())
-                    .count(),
-                1
+                    .value()
+                    .clone()
             );
+            assert!(cut["signed_ref"].is_null());
+            assert_eq!(cut["router"], env.hub.id().to_string());
+            assert_eq!(cut["target"], env.coglet);
+            assert_eq!(
+                cut["scope"],
+                json!({"actor":env.actor,"ticket":env.ticket,"method":"manage.patch"})
+            );
+            assert_eq!(state["managed"]["code_pending"], false);
             assert_eq!(
                 state["managed"]["operations"][&push_id]["receipt"],
                 terminal
