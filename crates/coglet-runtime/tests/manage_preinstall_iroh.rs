@@ -90,16 +90,35 @@ async fn production_manage_preinstall_validates_files_and_retains_exact_receipt(
     let coglet_key = SecretKey::from_bytes(&[3; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let hub = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(device_key)
         .bind()
         .await
         .unwrap();
+    // As in manage_install_iroh, qualify local encrypted protocol behavior
+    // independently of unsigned-binary LAN UDP admission on the Mac runner.
+    for endpoint in [&hub, &device] {
+        let addr = endpoint.addr();
+        let ips: Vec<_> = addr.ip_addrs().collect();
+        assert!(
+            !ips.is_empty(),
+            "fixture must advertise a reachable address"
+        );
+        assert!(ips.iter().all(|addr| addr.ip().is_loopback()), "{addr:?}");
+    }
     let listening = hub.clone();
     let accepted = tokio::spawn(async move { listening.accept().await.unwrap().await.unwrap() });
     let connection = device.connect(hub.addr(), ALPN).await.unwrap();

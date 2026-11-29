@@ -29,7 +29,42 @@ mod tests {
         (raw, value)
     }
     fn encoded(value: &serde_json::Value) -> Vec<u8> {
-        coglet_types::encode_profile(&Value::serialized(value).unwrap()).unwrap()
+        // serde_json/arbitrary_precision serializes numbers as a private struct,
+        // which generic Serde-to-CBOR bridges turn into maps, not integers.
+        // Build the intended test input explicitly so negative controls cannot
+        // pass merely because unrelated numeric fields were already corrupted.
+        fn cbor(value: &serde_json::Value) -> Value {
+            match value {
+                serde_json::Value::Null => Value::Null,
+                serde_json::Value::Bool(v) => Value::Bool(*v),
+                serde_json::Value::String(v) => Value::Text(v.clone()),
+                serde_json::Value::Number(v) => {
+                    if let Some(v) = v.as_u64() {
+                        Value::Integer(v.into())
+                    } else {
+                        Value::Integer(v.as_i64().expect("profile integer").into())
+                    }
+                }
+                serde_json::Value::Array(v) => Value::Array(v.iter().map(cbor).collect()),
+                serde_json::Value::Object(v) => Value::Map(
+                    v.iter()
+                        .map(|(k, v)| (Value::Text(k.clone()), cbor(v)))
+                        .collect(),
+                ),
+            }
+        }
+        coglet_types::encode_profile(&cbor(value)).unwrap()
+    }
+
+    #[test]
+    fn retained_record_test_inputs_preserve_integer_bytes_and_golden_identity() {
+        let (raw, value) = golden();
+        assert_eq!(encoded(&value), raw);
+        // Independent major-0/major-1 byte oracle, including the uint64 ceiling.
+        assert_eq!(
+            hex::encode(encoded(&json!([0, -1, u64::MAX]))),
+            "8300201bffffffffffffffff"
+        );
     }
 
     #[test]

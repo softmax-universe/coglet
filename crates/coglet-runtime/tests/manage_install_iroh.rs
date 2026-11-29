@@ -151,16 +151,35 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
     let coglet_key = SecretKey::from_bytes(&[3; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let hub = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
     let device = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(device_key)
         .bind()
         .await
         .unwrap();
+    // Both encrypted peers are local fixtures. Do not depend on unsigned test
+    // binaries receiving LAN UDP through macOS application-firewall policy.
+    for endpoint in [&hub, &device] {
+        let addr = endpoint.addr();
+        let ips: Vec<_> = addr.ip_addrs().collect();
+        assert!(
+            !ips.is_empty(),
+            "fixture must advertise a reachable address"
+        );
+        assert!(ips.iter().all(|addr| addr.ip().is_loopback()), "{addr:?}");
+    }
     let listening = hub.clone();
     let accepted = tokio::spawn(async move { listening.accept().await.unwrap().await.unwrap() });
     let connection = device.connect(hub.addr(), ALPN).await.unwrap();

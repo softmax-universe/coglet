@@ -27,10 +27,10 @@ pub async fn connect(
             .request(json!({
                 "method":"hub.enroll", "target":null, "timeout_ms":10000,
                 "correlation_id": SecretKey::generate().public().to_string()[..32],
-                "params":{"offer":{"versions":["0.1"]},"invite":invite}
+                "params":{"offer":{"versions":["2.0"]},"invite":invite}
             }))
             .await?;
-        if reply["result"]["selection"]["version"] != "0.1" {
+        if reply["result"]["selection"]["version"] != "2.0" {
             c.close(1u32.into(), b"enrollment refused");
             return Err("enrollment refused".into());
         }
