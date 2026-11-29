@@ -31,15 +31,17 @@ impl RuntimeService {
     /// the durable fact the receipt publisher recovers from after a crash or
     /// write failure; it is read-only and independent of any process state.
     #[cfg(feature = "native-engine")]
-    pub(crate) fn receipt_step(&self) -> Option<u64> {
+    pub(crate) fn receipt_step(&self) -> Option<(Value, u64)> {
+        let trace = self.state.runtime.trace_id.clone()?;
         let last = Self::last_step(&self.state);
         (!self.state.runtime.records.is_empty()
             && self.state.receiver.operations.values().any(|op| {
                 op.scope.method == "debug.step"
+                    && op.completed_trace.as_ref() == Some(&trace)
                     && op.receipt["state"] == "applied"
                     && op.receipt["step"].as_u64() == Some(last)
             }))
-        .then_some(last)
+        .then_some((trace, last))
     }
 
     pub(in crate::execution) fn receiver_retired_wakes(state: &ServiceState) -> &[Value] {
@@ -122,6 +124,11 @@ impl RuntimeService {
             (!failed).then_some(step),
             failed.then_some("unavailable"),
         );
+        saved.completed_trace = if failed {
+            None
+        } else {
+            next.runtime.trace_id.clone()
+        };
         saved.response = Some(json!({"step":step,"receipt":saved.receipt}));
         next.receiver.audit.push(json!({"operation_id":id,"actor":saved.scope.actor,"ticket":saved.scope.ticket,
             "method":"debug.step","target":saved.request["target"],"step":step,"before_hash":before.frozen_hub0_hash()?,

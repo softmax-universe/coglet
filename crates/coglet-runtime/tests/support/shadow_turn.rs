@@ -807,3 +807,50 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
 // Trace-receipt commit/publication recovery (separate file; shares this fixture).
 #[path = "shadow_trace_recovery.rs"]
 mod trace_recovery;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn code_cut_same_step_publishes_distinct_receipts() {
+    tokio::time::timeout(Duration::from_secs(420), async {
+        let mut shadow = Shadow::start(0x65).await;
+        let stranger=shadow.env.other_actor.clone();
+        shadow.deliver(turn_message(&stranger, 2, turn(DEVICE,DEVICE,UTTERANCE,"[probe] hello"))).await;
+        let first=shadow.step().await;
+        let deadline=tokio::time::Instant::now()+Duration::from_secs(30);
+        while receipts(&shadow.traces).is_empty() && tokio::time::Instant::now()<deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let files=receipts(&shadow.traces);
+        assert_eq!(files.len(),1);
+        let status=shadow.env.simple("hub.status").await;
+        let old=state(&status).1.as_str().unwrap().to_owned();
+        let bundle=shadow.env.bundle(2,Some(&old),&[]);
+        let pushed=shadow.env.push(&bundle).await;
+        let id=operation_id(&pushed);
+        let mut done=false;
+        for _ in 0..600 {
+            let receipt=receipt_of(&mut shadow.env,&id).await;
+            if receipt["result"]["state"] != "queued" {
+                assert_eq!(receipt["result"]["state"],"applied","{receipt}");
+                done=true; break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(done,"replacement code never applied");
+        let second=shadow.step().await;
+        assert_eq!(first,second,"trace-local step resets across code cut");
+        let deadline=tokio::time::Instant::now()+Duration::from_secs(30);
+        while receipts(&shadow.traces).len()<2 && tokio::time::Instant::now()<deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let before_restart=receipts(&shadow.traces).len();
+        shadow.restart().await;
+        let deadline=tokio::time::Instant::now()+Duration::from_secs(40);
+        while receipts(&shadow.traces).len()<2 && tokio::time::Instant::now()<deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let after_restart=receipts(&shadow.traces).len();
+        eprintln!("REVIEWER same local step={first}, archives before restart={before_restart}, after restart={after_restart}");
+        assert_eq!(after_restart,2,"restart control must recover successor receipt");
+        assert_eq!(before_restart,2,"successor receipt suppressed by predecessor step-only cache");
+    }).await.unwrap();
+}

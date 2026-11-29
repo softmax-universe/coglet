@@ -127,7 +127,7 @@ struct Inner {
     /// verified/published. Serializes receipt publication; never persisted (a
     /// restart re-verifies from the durable committed boundary).
     #[cfg(feature = "native-engine")]
-    trace_published: Mutex<BTreeMap<String, u64>>,
+    trace_published: Mutex<BTreeMap<String, (Value, u64)>>,
 }
 
 /// Session handler for `hub.git.push` / install / start / stop / status.
