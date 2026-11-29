@@ -31,5 +31,4 @@ hex = "0.4"
 [dev-dependencies]
 sha2 = "0.10"
 serde_json = { version = "1", features = ["arbitrary_precision"] }
-sha2 = "0.10"
 wat = "1"
