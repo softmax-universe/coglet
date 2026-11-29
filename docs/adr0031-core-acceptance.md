@@ -3,14 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **B3 startup+actual CLI/runtime reviewed; daemon/CLI restart NEXT**.
-B1c330/B2closed; A common50EACH/mock48 retained. No store setup redo.
-042157da startup4/CLIoperator4PASS; fullCLI+hub184/0/3ignored/0filtered,
-47summaries,strict alltargetClippy/fmt/diffPASS; sa-0-0a582d5b scopedAPPROVE.
-Evidence docs/evidence/adr0031-attach-042157da.md+rawlogs.
-Prior servicea625 scopedreview/fullhub161 retained, not rerun attribution.
-NEXT B3 daemon/CLI restart cursor+forced cancellation; then B4/C/D/E.
-ADR247 merged64804bba. Older rows retained evidence, not fresh executions.
+Phase **B3 daemon/CLI restart+cancel reviewed; B4 native inventory NEXT**.
+03a25d6 fullCLI+hub185/0/3ignored/0filtered47summaries;strictClippy/fmt/diffPASS.
+Independent sa-0-7cd13d02 scopedAPPROVE; NOT whole-card.
+Fullproto138/0/1ignored35summaries;default runtime399/0/3ignored45summaries
++selected child1PASS/21filtered. Native PACKAGE in progress,not green.
+Evidence docs/evidence/adr0031-attach-03a25d6.md+rawlogs.
+B1/B2/A retained;no setup redo. NEXT recover native terminal,then B4/C/D/E.
+ADR247 merged64804bba. Older rows retained evidence,not fresh executions.
 
 ## Original requirement → named evidence → remaining gap
 
@@ -36,9 +36,9 @@ ADR247 merged64804bba. Older rows retained evidence, not fresh executions.
 | H→signed patch→encrypted deploy | 15f4d3a+e2cd614 both transformbins/fullhub134PASS3ignored,saga/promotion | Initial deploy only;installedupdate refused;crossarch E.180s interrupted→600sPASS != stability |
 | source_tree/audit/promotion | build21+admission20+installation4PASS:fd/nofollow/auditrollback/capacity | Finite trustedFS;existing promotion owner retains stage3/one store |
 | Alias/grants/cutoff | d475461 delegation4+grant4 original signedbytes before projection/exclusivecutoff/noclock; e2cd614 aliasinstall2;f920a68 direct forgeddelegation+validcontrol EACH | Full common aliases;no historical rewrite |
-| CLI packages/enroll/push/attach | 042157da fullCLI+hub184PASS3ignored47summaries;startup4/CLIoperator4,nativeWASI/realread+tail/originalretry/historicalpathdenial/noimplicitstep;docs/evidence/adr0031-attach-042157da.md | B3daemon/CLIrestart+forcedcancel OPEN;local provenance != qualifiedH |
+| CLI packages/enroll/push/attach | 03a25d6 fullCLI+hub185/0/3ignored47summaries;actualcogletd SIGKILL/authreconnect/originalread+tail/cursor/exactWALunchanged/noimplicitstep;admissionretire+precreditcancel/twopermitbarrier;suffixonlyafterexplicitstep;scopedAPPROVE;attach-03a25d6.md | Not whole-card;local provenance != qualifiedH |
 | Store death/races | 2c2e9ed manage_store_recovery5PASS+1ignored helper explicitly4SIGKILLcuts;originalscope/audit/receipt/winner | Synthetic verifier/data-onlyWasm,not cogletd;alignedstart != forcedlocking |
-| FULL inventory | a625hub161PASS/0FAIL/3ignored/0filtered,37summaries,exit0; rawlog+evidence. Retained B2 lifecycle43/0,retiredfetch archived. Older f920 packages519/37/6;02bnativePACKAGE124/incomplete333/19/2,attachment220 | B4fresh FULLproto/runtime default+native OPEN |
+| FULL inventory | 03a25proto138/0/1ignored35summaries;default runtime399/0/3ignored45summaries+child1PASS/21filtered;CLI+hub185/0/3ignored47summaries;all exit0. Older nativePACKAGE124 retained | B4serialnative in progress;commonregression OPEN |
 | Frozen receiver subset | c09b5077 runner21PASS0skip+147mutants;native stepzero/hash/compute/originalWAL,input3/helper6 | Four retired fetch inputs archived;older pause/restart UNKNOWN |
 | Git/hub0 deletion | Earlier router/CLI/gate/trace/mock subset empty | D original ALL-crates grep NONEMPTY;preserve historical bytes/custody+FS Git-tree hash |
 | Locks | 2b67606 eight full locked/offline closuresPASS incl factory/HubTransport | Real Unforged sibling absent;never fabricate;repeat after D |
@@ -49,8 +49,8 @@ ADR247 merged64804bba. Older rows retained evidence, not fresh executions.
 Retained failures: b5e8 clockNone terminalized (not queued); explicit callback
 panic qualified handler only. B2 mapped+removed retired fetch/proto consumers.
 Initial47259 localhub5FAIL before BOTH transformbins rebuilt; final full143/0/3.
-No hosted clearance; exact40653 CI logs: docs/evidence/adr0031-ci-40653/;
-consumerdebug_step mismatch,Apple timeout,Swift/iOS ENOSPC,featurebuild101.
-B3daemon/CLIrestart+forcedcancel OPEN; B4 fullinventories; C changedWasm/tamper/mixedroots/
+No hosted clearance;exactbda41 CI logs retained attach-03a25d6/:visualizerdebug_step
+mismatch,Mac nativeenroll cancel,featurebuild101/rust aggregate.40653 logs retained.
+B3tail STOP typedrefusal repaired RED→GREEN;B4native/common;C changedWasm/tamper/mixedroots/
 terminalization/generation; D Git/grep/locks; E finalgates/wholecardreview/queue.
 Sole writer; no budget reset,scope waiver,new owners,merge or deployment.

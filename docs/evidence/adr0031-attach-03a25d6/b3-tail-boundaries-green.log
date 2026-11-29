@@ -1,0 +1,13 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `test` profile [unoptimized] target(s) in 3.43s
+     Running tests/manage_session_boundaries.rs (target/debug/build/coglet-proto/4913e67027c2b47c/out/manage_session_boundaries-4913e67027c2b47c)
+
+running 5 tests
+test streaming_management_denial_never_calls_unary_handler_or_polls_source ... ok
+test tail_retains_early_typed_refusal_when_credit_is_stopped ... ok
+test raw_patch_oversize_is_typed_before_handler_and_other_bad_fields_still_reset ... ok
+test signed_patch_dispatch_requires_fin_and_rejects_missing_fin_or_trailing_frames ... ok
+test signed_patch_post_fin_handler_holds_shared_slots_and_deadline_releases_them ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.13s
+
