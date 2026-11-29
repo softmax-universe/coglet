@@ -1184,7 +1184,7 @@ fn native_setup(guest: &[u8], subs: &[&str], required: &[&str], outputs: &[&str]
             .unwrap(),
     )
     .unwrap();
-    let mut prov: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut prov: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();

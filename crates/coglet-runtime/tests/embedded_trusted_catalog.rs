@@ -721,7 +721,7 @@ fn native_event_guest() {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &prov_raw)
+    let mut provenance: Value = coglet_types::decode_profile(&prov_raw)
         .unwrap()
         .deserialized()
         .unwrap();

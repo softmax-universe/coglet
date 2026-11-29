@@ -86,7 +86,7 @@ fn native_pump_reconciles_retained_actions_but_does_not_dispatch_new_intents_whi
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();

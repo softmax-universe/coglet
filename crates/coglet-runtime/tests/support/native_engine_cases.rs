@@ -19,7 +19,7 @@ pub fn with_wasm(mut setup: Value, wasm: &[u8]) -> Value {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();
