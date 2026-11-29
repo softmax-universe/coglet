@@ -378,7 +378,6 @@ fn d5c2b_module_config_warning_callback_and_url_match_git() {
         b"url=HTTPS:///fine",
         b"url=http::https:///evil",
         b"url=git://host%0abar/x",
-        b"url=https://host/a%0a:z",
         b"url=https://host/a:z%0a",
         b"url=https://user%0a:pw@host",
         b"url=https://host?%0a",
@@ -389,6 +388,40 @@ fn d5c2b_module_config_warning_callback_and_url_match_git() {
         let (actual, expected) = metadata_oracle("gitmod~1", &payload, false);
         assert_eq!(actual, expected, "module config {payload:?}");
     }
+}
+
+#[test]
+fn d5c2b_historical_url_profile_is_not_redefined_by_host_git() {
+    let payload = b"[submodule \"x\"]\nurl=https://host/a%0a:z";
+    let (historical, host) = metadata_oracle("gitmod~1", payload, false);
+    // Retained archives use the pinned 2.43 profile unconditionally. Git 2.44
+    // changed URL normalization: the colon no longer hides this encoded LF.
+    assert!(
+        historical,
+        "the historical parser must retain its pinned profile"
+    );
+    let version = std::process::Command::new("/usr/bin/git")
+        .env_clear()
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    let text = String::from_utf8(version.stdout).unwrap();
+    let release = text
+        .strip_prefix("git version ")
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let mut parts = release.split('.');
+    assert_eq!(parts.next(), Some("2"), "unqualified Git oracle: {text}");
+    let minor: u32 = parts.next().unwrap().parse().unwrap();
+    let expected_host = match minor {
+        43 => true,
+        44..=56 => false,
+        _ => panic!("unqualified Git oracle version: {text}; qualify its URL profile explicitly"),
+    };
+    assert_eq!(host, expected_host, "host oracle {text}");
 }
 
 #[test]

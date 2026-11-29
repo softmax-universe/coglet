@@ -823,7 +823,43 @@ async fn code_cut_same_step_publishes_distinct_receipts() {
         assert_eq!(files.len(),1);
         let status=shadow.env.simple("hub.status").await;
         let old=state(&status).1.as_str().unwrap().to_owned();
-        let bundle=shadow.env.bundle(2,Some(&old),&[]);
+        let mut bundle=shadow.env.bundle(2,Some(&old),&[]);
+        // A patch retains unspecified files. This replacement tree deliberately
+        // removes the predecessor's config/corpus; bind those deletes into the
+        // original signed patch rather than claiming the three-file tree while
+        // leaving two extra files installed.
+        let mut patch = coglet_proto::wire::decode(&bundle.bytes).unwrap();
+        let changes = patch["files"].as_array_mut().unwrap();
+        changes.extend([json!({"path":"config.json"}), json!({"path":"memory/seed.jsonl"})]);
+        changes.sort_by(|a,b| a["path"].as_str().cmp(&b["path"].as_str()));
+        let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone()).unwrap()
+            .preimage(&shadow.env.hub.id().to_string(), &shadow.env.coglet).unwrap();
+        patch["signature"] = json!(hex::encode(shadow.env.hub_key.sign(&preimage).to_bytes()));
+        bundle.bytes = coglet_proto::wire::encode(&patch).unwrap();
+        // A valid signature cannot authorize a false result-tree claim. Keep
+        // this refusal control next to the corrected full-candidate positive.
+        let mut bad = patch.clone();
+        bad["revision"] = json!("ff".repeat(32));
+        let preimage = coglet_proto::manage_patch::Patch::from_value(bad.clone()).unwrap()
+            .preimage(&shadow.env.hub.id().to_string(), &shadow.env.coglet).unwrap();
+        bad["signature"] = json!(hex::encode(shadow.env.hub_key.sign(&preimage).to_bytes()));
+        let bad = PatchFixture { bytes: coglet_proto::wire::encode(&bad).unwrap(),
+            initial: json!("ff".repeat(32)), tip: "ff".repeat(32) };
+        let refused = shadow.env.push(&bad).await;
+        let bad_id = operation_id(&refused);
+        let mut failed = false;
+        for _ in 0..600 {
+            let receipt = receipt_of(&mut shadow.env, &bad_id).await;
+            if receipt["result"]["state"] != "queued" {
+                assert_eq!(receipt["result"]["state"], "failed", "{receipt}");
+                assert_eq!(receipt["result"]["error"]["code"], "invalid_argument", "{receipt}");
+                failed = true; break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(failed, "false-revision patch did not terminalize");
+        assert_eq!(state(&shadow.env.simple("hub.status").await).1, json!(old));
+        assert_eq!(receipts(&shadow.traces).len(), 1, "refused patch published an archive");
         let pushed=shadow.env.push(&bundle).await;
         let id=operation_id(&pushed);
         let mut done=false;
