@@ -65,21 +65,22 @@ fn seed_scope_receipt(expires: u64, generation: u64, mode: &str) -> ScopeReceipt
         state
             .db
             .execute(
-                "INSERT INTO proto_grants(peer,method,target,expires,generation) VALUES(?1,'hub.git.push',?2,?3,?4)",
-                params![peer.to_string(), target, expires.to_string(), generation.to_string()],
+                "INSERT INTO proto_grants(peer,method,target,expires,generation) VALUES(?1,?5,?2,?3,?4)",
+                params![peer.to_string(), target, expires.to_string(), generation.to_string(), RetiredMethod::CodePush.as_str()],
             )
             .unwrap();
         state
             .db
             .execute(
-                "INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,?3,'hub.git.push',?4,?5,?6)",
+                "INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,?3,?7,?4,?5,?6)",
                 params![
                     peer.to_string(),
                     scope.actor,
                     scope.ticket.as_deref().unwrap_or_default(),
                     target,
                     expires.to_string(),
-                    generation.to_string()
+                    generation.to_string(),
+                    RetiredMethod::CodePush.as_str()
                 ],
             )
             .unwrap();
@@ -429,6 +430,119 @@ fn push_receipt_for_scope_cross_connection_revoke_cannot_interleave_authorized_r
 }
 
 // Local retained SQL probes, not old-wire admission or daemon execution.
+#[test]
+fn retained_receipt_never_borrows_patch_authority_or_foreign_identity() {
+    let fixture = seed_scope_receipt(20, 1, "authoritative");
+    let read = |peer, target: &str, id: &str, scope: &Scope| {
+        fixture
+            .store
+            .push_receipt_for_scope(peer, target, id, scope, 1, || Some(1))
+            .unwrap()
+    };
+    assert_eq!(
+        read(
+            fixture.peer,
+            &fixture.target,
+            &fixture.operation_id,
+            &fixture.scope
+        ),
+        Some(fixture.receipt.clone())
+    );
+    let mut foreign = fixture.scope.clone();
+    foreign.actor = "foreign".into();
+    assert!(
+        read(
+            fixture.peer,
+            &fixture.target,
+            &fixture.operation_id,
+            &foreign
+        )
+        .is_none()
+    );
+    foreign = fixture.scope.clone();
+    foreign.ticket = None;
+    assert!(
+        read(
+            fixture.peer,
+            &fixture.target,
+            &fixture.operation_id,
+            &foreign
+        )
+        .is_none()
+    );
+    assert!(
+        read(
+            SecretKey::generate().public(),
+            &fixture.target,
+            &fixture.operation_id,
+            &fixture.scope
+        )
+        .is_none()
+    );
+    assert!(
+        read(
+            fixture.peer,
+            "other-target",
+            &fixture.operation_id,
+            &fixture.scope
+        )
+        .is_none()
+    );
+    let db = Connection::open(&fixture.path).unwrap();
+    let before: String = db
+        .query_row("SELECT receipt FROM proto_git_operations", [], |r| r.get(0))
+        .unwrap();
+    db.execute("UPDATE proto_grants SET method='manage.patch'", [])
+        .unwrap();
+    db.execute("UPDATE proto_scopes SET method='manage.patch'", [])
+        .unwrap();
+    assert!(
+        read(
+            fixture.peer,
+            &fixture.target,
+            &fixture.operation_id,
+            &fixture.scope
+        )
+        .is_none()
+    );
+    let after: String = db
+        .query_row("SELECT receipt FROM proto_git_operations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after);
+    // Only the trusted fixture restores archived rows; production provisioning
+    // never accepts the archived method.
+    db.execute(
+        "UPDATE proto_grants SET method=?1",
+        [RetiredMethod::CodePush.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE proto_scopes SET method=?1",
+        [RetiredMethod::CodePush.as_str()],
+    )
+    .unwrap();
+    let samples = std::cell::Cell::new(0);
+    assert!(
+        fixture
+            .store
+            .push_receipt_for_scope(
+                fixture.peer,
+                &fixture.target,
+                &fixture.operation_id,
+                &fixture.scope,
+                1,
+                || {
+                    let n = samples.get();
+                    samples.set(n + 1);
+                    Some(if n == 0 { 2 } else { 1 })
+                }
+            )
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(samples.get(), 2);
+}
+
 #[test]
 fn retired_queue_gate_waits_for_original_sql_writer_before_reading_terminal() {
     static BUSY: AtomicBool = AtomicBool::new(false);

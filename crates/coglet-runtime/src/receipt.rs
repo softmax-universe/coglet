@@ -13,6 +13,7 @@
 //! * Reading a receipt never executes, retries or mutates an operation.
 use super::*;
 use crate::execution::ReceiptScope;
+use crate::retired_method::RetiredMethod;
 
 /// Original scope of an admitted lifecycle request, stored with its receipt.
 pub(super) fn receipt_scope(request: &Value) -> ReceiptScope {
@@ -80,7 +81,7 @@ impl DeviceHandler {
         else {
             return Err("not_found".into());
         };
-        if method == "hub.git.push" {
+        if RetiredMethod::parse(&method) == Some(RetiredMethod::CodePush) {
             // The ref-store lookup already applied the push scope/grant under one
             // database snapshot; push is not a delegation-gated runtime method.
             return deadline_gate(context, &|| Ok(0)).map(|_| receipt);
@@ -130,7 +131,7 @@ impl DeviceHandler {
             {
                 // Git receipts need the ref-store's exact original push grant
                 // snapshot, including after its WAL completion was reconciled.
-                if found.0 != "hub.git.push" {
+                if RetiredMethod::parse(&found.0) != Some(RetiredMethod::CodePush) {
                     return Ok(Some(found));
                 }
             }
@@ -169,6 +170,6 @@ impl DeviceHandler {
                 self.clock_fn(),
             )
             .map_err(store_text)?
-            .map(|receipt| ("hub.git.push".to_owned(), receipt)))
+            .map(|receipt| (RetiredMethod::CodePush.as_str().to_owned(), receipt)))
     }
 }

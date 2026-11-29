@@ -30,6 +30,8 @@ mod output_lease;
 mod phase_evidence;
 #[cfg(feature = "device")]
 mod policy_local;
+#[path = "../../../archive/hub0/retired_method.rs"]
+mod retired_method;
 mod router;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;

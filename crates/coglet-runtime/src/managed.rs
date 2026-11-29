@@ -182,10 +182,11 @@ impl ManagedState {
         }
         if commit != &self.live_commit
             || self.operations.iter().any(|(id, op)| {
-                op.scope
-                    .as_ref()
-                    .is_some_and(|s| matches!(s.method.as_str(), "hub.git.push" | "manage.patch"))
-                    && op.receipt["state"] == "applied"
+                op.scope.as_ref().is_some_and(|s| {
+                    s.method == "manage.patch"
+                        || crate::retired_method::RetiredMethod::parse(&s.method)
+                            == Some(crate::retired_method::RetiredMethod::CodePush)
+                }) && op.receipt["state"] == "applied"
                     && !ids.contains(id)
             })
         {
@@ -221,10 +222,11 @@ impl ManagedState {
             .or_else(|| self.identity.pointer("/update/statement/new"));
         if pin != Some(&self.live_commit)
             && !self.operations.values().any(|op| {
-                op.scope
-                    .as_ref()
-                    .is_some_and(|s| matches!(s.method.as_str(), "hub.git.push" | "manage.patch"))
-                    && op.receipt["state"] == "applied"
+                op.scope.as_ref().is_some_and(|s| {
+                    s.method == "manage.patch"
+                        || crate::retired_method::RetiredMethod::parse(&s.method)
+                            == Some(crate::retired_method::RetiredMethod::CodePush)
+                }) && op.receipt["state"] == "applied"
             })
         {
             return Err("recovered managed live commit differs from install identity".into());

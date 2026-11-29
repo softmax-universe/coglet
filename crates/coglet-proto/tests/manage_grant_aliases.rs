@@ -344,9 +344,9 @@ fn alias_provisioning_requires_time_and_rejects_removed_methods_and_collisions_a
         }
     }
     for method in [
-        "hub.git.push",
-        "hub.git.fetch",
-        "hub.git.refs",
+        coglet_proto::retired_method::RetiredMethod::CodePush.as_str(),
+        coglet_proto::retired_method::RetiredMethod::Fetch.as_str(),
+        coglet_proto::retired_method::RetiredMethod::Refs.as_str(),
         "manage.unknown",
         "manage.*",
     ] {

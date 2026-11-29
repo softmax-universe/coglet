@@ -106,7 +106,11 @@ fn authority_schema_never_recognizes_retired_methods() {
     for method in ["manage.patch", "manage.tail_log", "hub.install"] {
         assert!(valid("hub-method", &serde_json::json!(method)));
     }
-    for method in ["hub.git.push", "debug.write", "debug.read"] {
+    for method in [
+        crate::retired_method::RetiredMethod::CodePush.as_str(),
+        "debug.write",
+        "debug.read",
+    ] {
         assert!(!valid("hub-method", &serde_json::json!(method)), "{method}");
     }
 }

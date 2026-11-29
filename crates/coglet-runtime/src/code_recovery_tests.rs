@@ -239,7 +239,9 @@ impl Fixture {
                 scope: ReceiptScope {
                     actor: "local".into(),
                     ticket: None,
-                    method: "hub.git.push".into(),
+                    method: crate::retired_method::RetiredMethod::CodePush
+                        .as_str()
+                        .into(),
                 },
             };
             locked

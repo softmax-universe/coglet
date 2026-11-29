@@ -41,8 +41,12 @@ mod tests {
             assert_eq!(canonical_method(new, None).unwrap(), new);
         }
         assert_eq!(
-            canonical_method("hub.git.push", None).unwrap(),
-            "hub.git.push"
+            canonical_method(
+                crate::retired_method::RetiredMethod::CodePush.as_str(),
+                None
+            )
+            .unwrap(),
+            crate::retired_method::RetiredMethod::CodePush.as_str()
         );
     }
 }

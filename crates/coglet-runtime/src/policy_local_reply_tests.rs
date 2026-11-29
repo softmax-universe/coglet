@@ -1,6 +1,6 @@
 //! ADR-0033 local producer REPLY shapes. Validates the closed JSON Schema
-//! `tests/vectors/policy_local_replies.schema.json` and the shared positive/negative
-//! vectors in `tests/vectors/policy_local_replies.json` with a deliberately small,
+//! `../../../archive/hub0/local-producer/policy_local_replies.schema.json` and the shared positive/negative
+//! vectors in `../../../archive/hub0/local-producer/policy_local_replies.json` with a deliberately small,
 //! strict validator (an unsupported keyword panics, so the schema cannot drift into
 //! constructs this test silently ignores). The same files are consumed by the
 //! black-box harness and the production consumer.
@@ -9,8 +9,10 @@ use super::*;
 #[path = "../tests/support/policy_attestation.rs"]
 mod attestation;
 
-const SCHEMA: &str = include_str!("../tests/vectors/policy_local_replies.schema.json");
-const REPLIES: &str = include_str!("../tests/vectors/policy_local_replies.json");
+const SCHEMA: &str =
+    include_str!("../../../archive/hub0/local-producer/policy_local_replies.schema.json");
+const REPLIES: &str =
+    include_str!("../../../archive/hub0/local-producer/policy_local_replies.json");
 
 // ---- minimal JSON Schema (draft 2020-12 subset used by the file) --------------
 

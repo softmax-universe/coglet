@@ -33,7 +33,9 @@ fn revision(setup: &Value, n: u64) -> CodeRevision {
         scope: ReceiptScope {
             actor: "hub:test".into(),
             ticket: None,
-            method: "hub.git.push".into(),
+            method: crate::retired_method::RetiredMethod::CodePush
+                .as_str()
+                .into(),
         },
     }
 }

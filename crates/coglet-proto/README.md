@@ -190,7 +190,7 @@ cargo test --locked -p coglet-proto --doc
 
 ## Archived Git ref/fetch acceptance (ADR-0031)
 
-The Git ref-acceptance and `hub.git.fetch` integration tests were removed with the
+The retired Git ref-acceptance and published-export integration tests were removed with the
 Git wire; row-by-row dispositions are in `docs/evidence/adr0031-b2/mapping.md`.
 Current patch authority, replay, race and recovery coverage is `manage_patch`,
 `manage_store_recovery` and `authority::patches_tests`.

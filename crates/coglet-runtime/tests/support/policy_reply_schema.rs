@@ -4,7 +4,7 @@
 // unsupported keyword panics instead of being ignored.
 mod reply_schema {
     use serde_json::{Value, json};
-    pub const SCHEMA: &str = include_str!("../vectors/policy_local_replies.schema.json");
+    pub const SCHEMA: &str = include_str!("../../../../archive/hub0/local-producer/policy_local_replies.schema.json");
 /// `^` atoms `$` where an atom is a literal or `[class]`, optionally `{n}`/`{n,m}`.
 fn pattern_matches(pattern: &str, text: &str) -> bool {
     // Exact generated manage patterns; the general subset below stays strict.

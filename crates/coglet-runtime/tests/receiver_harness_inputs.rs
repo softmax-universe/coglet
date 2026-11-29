@@ -104,7 +104,10 @@ fn every_frozen_receiver_case_input_exists_and_parses() {
             &repo_root().join(format!("conformance/hub/{case}.json")),
         ))
         .unwrap();
-        assert_eq!(value["steps"][0]["send"]["method"], "hub.git.fetch");
+        assert_eq!(
+            value["steps"][0]["send"]["method"],
+            coglet_proto::retired_method::RetiredMethod::Fetch.as_str()
+        );
     }
     let fixture_cases = quoted_block(
         &read(&crate_dir().join("examples/support/receiver_fixture.rs")),

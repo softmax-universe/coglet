@@ -237,7 +237,13 @@ fn rewriting_signed_aliases_before_verification_cannot_borrow_the_original_signa
 
 #[test]
 fn current_delegations_reject_removed_methods_and_keep_canonical_names_after_cutoff() {
-    for methods in [vec!["hub.git.push"], vec!["debug.read", "hub.git.fetch"]] {
+    for methods in [
+        vec![coglet_proto::retired_method::RetiredMethod::CodePush.as_str()],
+        vec![
+            "debug.read",
+            coglet_proto::retired_method::RetiredMethod::Fetch.as_str(),
+        ],
+    ] {
         let authority = Authority::open(":memory:").unwrap();
         let key = SecretKey::generate();
         let hub = SecretKey::generate();

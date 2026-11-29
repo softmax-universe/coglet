@@ -6,6 +6,7 @@ use super::{Authority, AuthorityError, Scope, valid};
 #[cfg(test)]
 mod retention_tests;
 use crate::git_metadata::VerifiedRef;
+use crate::retired_method::RetiredMethod;
 use iroh::EndpointId;
 #[cfg(test)]
 use rusqlite::Connection;
@@ -192,10 +193,10 @@ impl AcceptedRefStore {
         Ok(())
     }
 
-    /// Read-only lookup of an admitted `hub.git.push` receipt bound to its
+    /// Read-only lookup of an admitted archived code-push receipt bound to its
     /// original actor/ticket/target. A different scope, an unknown ID, an
     /// observation-mode row, an ended ticket or a caller whose current
-    /// `hub.git.push` scope/grant is expired, revoked or of another generation
+    /// original-method scope/grant is expired, revoked or of another generation
     /// are all `None`: callers must not distinguish them. Conveys no authority.
     /// Missing trusted time is also `None`. BEGIN IMMEDIATE serializes this
     /// snapshot with other connections' commits. The clock is sampled after that
@@ -217,8 +218,8 @@ impl AcceptedRefStore {
             return Ok(None);
         };
         let live: Option<(String, String, String, String)> = tx.query_row(
-            "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method='hub.git.push' AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
-            params![peer.to_string(), scope.actor, scope.ticket.as_deref().unwrap_or_default(), target],
+            "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?5 AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
+            params![peer.to_string(), scope.actor, scope.ticket.as_deref().unwrap_or_default(), target, RetiredMethod::CodePush.as_str()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         ).optional()?;
         let Some((grant_expiry, scope_expiry)) = live

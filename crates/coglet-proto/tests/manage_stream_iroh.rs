@@ -234,7 +234,7 @@ async fn manage_patch_session_stages_signed_bytes_and_retries_original_receipt()
 
     // Removed Git methods and old-version enrollment cannot enter handlers.
     let mut removed = request.clone();
-    removed["method"] = json!("hub.git.push");
+    removed["method"] = json!(coglet_proto::retired_method::RetiredMethod::CodePush.as_str());
     assert!(hub_session.request(removed).await.is_err());
     let old = json!({"correlation_id":"06".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["0.1"]}},"timeout_ms":5000});
     assert_eq!(

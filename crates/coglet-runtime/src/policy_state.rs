@@ -185,7 +185,7 @@ impl ManagedState {
             if patch_install {
                 "manage.patch"
             } else {
-                "hub.git.push"
+                crate::retired_method::RetiredMethod::CodePush.as_str()
             },
         )?;
         check_context(
@@ -541,7 +541,7 @@ mod tests {
         };
         let identity = json!({"initial":signed,"policy_admission":{"router":router,
             "code":{"signed_ref":signed,"operation_id":"1".repeat(32),"intent":"c".repeat(64),
-                "scope":{"actor":"original-code-actor","ticket":"original-ticket","method":"hub.git.push"}},
+                "scope":{"actor":"original-code-actor","ticket":"original-ticket","method":crate::retired_method::RetiredMethod::CodePush.as_str()}},
             "install":{"operation_id":"2".repeat(32),"intent":"d".repeat(64),"scope":scope}}});
         let dir = tempfile::tempdir().unwrap();
         let mut service = RuntimeService::open(&dir.path().join("policy.wal"), &setup, 8).unwrap();
@@ -800,7 +800,7 @@ mod tests {
         assert!(applied["code"]["signed_ref"].is_null());
         assert_eq!(
             applied["initial"]["code"]["scope"]["method"],
-            "hub.git.push"
+            crate::retired_method::RetiredMethod::CodePush.as_str()
         );
         drop(service);
         let reopened = RuntimeService::open(&dir.path().join("policy.wal"), &setup, 8).unwrap();
@@ -815,7 +815,9 @@ mod tests {
         let scope = ReceiptScope {
             actor: "original".into(),
             ticket: None,
-            method: "hub.git.push".into(),
+            method: crate::retired_method::RetiredMethod::CodePush
+                .as_str()
+                .into(),
         };
         let admission = Admission {
             patch: None,

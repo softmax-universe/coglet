@@ -17,6 +17,8 @@
 mod patch_receipt_custody;
 #[path = "support/device_receiver.rs"]
 mod receiver_tests;
+#[path = "support/retired_receipt.rs"]
+mod retired_receipt;
 #[path = "support/wal_readiness.rs"]
 mod wal_readiness;
 #[path = "support/wal_snapshot.rs"]

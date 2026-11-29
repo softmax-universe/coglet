@@ -80,7 +80,7 @@ Nonces may not repeat on a connection.
 
 ## Reply
 
-Normative schema: `tests/vectors/policy_local_replies.schema.json` (JSON Schema
+Normative schema: `../../archive/hub0/local-producer/policy_local_replies.schema.json` (JSON Schema
 2020-12; every object closed: unknown, missing, duplicate-key, mistyped, float,
 negative or out-of-range members are refused). Replies are one JSON line, at most
 65536 bytes. A consumer validates the whole line against the schema AND the
@@ -231,8 +231,8 @@ Vectors (all shared by producer, consumer and the black-box harness):
 
 - `tests/vectors/policy_local_frames.json` — request frames; its
   `reserved_endpoint` list gives the `<socket>.revoke` outcome of each frame.
-- `tests/vectors/policy_local_replies.schema.json` — closed reply schema.
-- `tests/vectors/policy_local_replies.json` — reply vectors: each pairs the exact
+- `../../archive/hub0/local-producer/policy_local_replies.schema.json` — closed reply schema.
+- `../../archive/hub0/local-producer/policy_local_replies.json` — reply vectors: each pairs the exact
   `request` frame with a `reply`; positives for all five operations and every
   failure code, `layer:"schema"` negatives (must fail the schema) and
   `layer:"semantic"` negatives (schema-valid, must fail the semantic checks),

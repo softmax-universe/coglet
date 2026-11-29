@@ -922,7 +922,7 @@ fn policy_identity(setup: &Value) -> (Value, ReceiptScope) {
     };
     let identity = json!({"initial":signed,"policy_admission":{"router":router,
         "code":{"signed_ref":signed,"operation_id":"1".repeat(32),"intent":"c".repeat(64),
-            "scope":{"actor":"original-code-actor","ticket":null,"method":"hub.git.push"}},
+            "scope":{"actor":"original-code-actor","ticket":null,"method":crate::retired_method::RetiredMethod::CodePush.as_str()}},
         "install":{"operation_id":"2".repeat(32),"intent":"d".repeat(64),"scope":scope}}});
     (identity, scope)
 }
@@ -1074,7 +1074,9 @@ fn old_policy_code_revision_wal(path: &Path) -> (Value, CodeRevision) {
         scope: ReceiptScope {
             actor: "revision-actor".into(),
             ticket: None,
-            method: "hub.git.push".into(),
+            method: crate::retired_method::RetiredMethod::CodePush
+                .as_str()
+                .into(),
         },
     };
     let mut service = RuntimeService::open(path, &setup, 8).unwrap();

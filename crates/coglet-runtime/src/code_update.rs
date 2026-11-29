@@ -118,7 +118,7 @@ impl CodeRevision {
                 != if self.patch.is_some() {
                     "manage.patch"
                 } else {
-                    "hub.git.push"
+                    crate::retired_method::RetiredMethod::CodePush.as_str()
                 }
             || self.generation().is_err()
         {

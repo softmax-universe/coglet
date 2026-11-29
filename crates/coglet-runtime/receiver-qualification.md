@@ -105,7 +105,7 @@ CLI, deletion of Git control paths, or whole-workspace/CI acceptance.
 ## Historical evidence (predecessor implementation)
 
 The runtime serves the frozen device-side `debug.read/write/pause/step`,
-`hub.inbox/cancel`, scoped `hub.status`, immutable published `hub.git.fetch`, and
+`hub.inbox/cancel`, scoped `hub.status`, archived immutable published-export inputs, and
 expired `hub.actions` admission through the production authenticated
 `DeviceHandler`. The reference peer uses a device-dialed encrypted iroh session;
 stdio only bridges bytes between the language-neutral harness and that session.
