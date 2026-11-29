@@ -344,6 +344,8 @@ private actor RuntimeExecutor {
     var automaticallyPolls = true
     // Deterministic cancellation at the submission/actor handoff boundary.
     var beforeTranscriptHandoff: (() -> Void)?
+    // Controlled native regression barrier; nil in production.
+    var beforeBootHandoff: (() async -> Void)?
     private var busy = false
     private var appAdapter: AppSurfaceAdapter?
     private var refreshApp: (() throws -> Void)?
@@ -395,6 +397,7 @@ private actor RuntimeExecutor {
             // the control owner refuses app-required startup without a capture.
             let capture: AppSurfaceCapture?
             do { try refreshApp?(); capture = try appAdapter?.capture() } catch { capture = nil }
+            await beforeBootHandoff?()
             coglets = try await executor.start(localReset: localReset, generation: generation, appMailbox: mailbox, appCapture: capture)
             if let source = await executor.appSource(generation: generation), let mailbox {
                 appIncarnation = source.incarnation

@@ -22,7 +22,8 @@ final class RuntimeTerminationTests: XCTestCase {
     private func runningMarker(_ ledger: URL) throws -> Bool {
         guard case .map(let entries) = try CBORCodec.decodeProfile(Array(Data(contentsOf: ledger))),
               case .boolean(let value)? = entries.first(where: { $0.key == "running" })?.value else {
-            throw XCTSkip("no running marker")
+            XCTFail("durable ledger must contain a running marker")
+            throw CocoaError(.fileReadCorruptFile)
         }
         return value
     }
@@ -108,6 +109,59 @@ final class RuntimeTerminationTests: XCTestCase {
         XCTAssertEqual(coordinator.request(), .terminateLater)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(finished, 1)
+        await host.stop()
+    }
+
+    @MainActor func testTerminationIsLatchedAgainstLaterStartAndRestart() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-term-latch-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (dir, ledger) = try provision(root)
+        let host = RuntimeHost(directory: dir)
+        host.automaticallyPolls = false
+        await host.start()
+        var finished = 0
+        let coordinator = RuntimeTerminationCoordinator(host: host, quiesce: {}, finish: { finished += 1 })
+        XCTAssertEqual(coordinator.request(), .terminateLater)
+        for _ in 0..<500 where finished == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(finished, 1)
+        let closed = try Data(contentsOf: ledger)
+        XCTAssertEqual(coordinator.request(), .terminateNow, "completed request cannot start a second attempt")
+        await host.start()
+        await host.restart()
+        XCTAssertEqual(host.state, .stopped, "no admission after termination latch")
+        XCTAssertEqual(try Data(contentsOf: ledger), closed, "termination must not perform operator reset")
+        await host.stop()
+    }
+
+    @MainActor func testTimeoutWhileBootIsBlockedHasNoSecondReplyOrAdmission() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-term-barrier-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (dir, _) = try provision(root)
+        let host = RuntimeHost(directory: dir)
+        host.automaticallyPolls = false
+        var release: CheckedContinuation<Void, Never>?
+        host.beforeBootHandoff = { await withCheckedContinuation { release = $0 } }
+        let boot = Task { @MainActor in await host.start() }
+        for _ in 0..<500 where release == nil { try await Task.sleep(for: .milliseconds(10)) }
+        guard let unblock = release else { XCTFail("boot never reached controlled barrier"); return }
+        var finished = 0
+        let coordinator = RuntimeTerminationCoordinator(host: host, bound: .zero, quiesce: {}, finish: { finished += 1 })
+        XCTAssertTrue(host.isTransitioning)
+        XCTAssertEqual(coordinator.request(), .terminateLater)
+        for _ in 0..<500 where finished == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(finished, 1, "timeout replies while boot remains outstanding")
+        XCTAssertTrue(host.isTransitioning)
+        XCTAssertEqual(coordinator.request(), .terminateNow, "no new attempt after timeout")
+        unblock.resume()
+        await boot.value
+        host.beforeBootHandoff = nil
+        for _ in 0..<500 where host.isTransitioning { try await Task.sleep(for: .milliseconds(10)) }
+        await host.stop()
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(finished, 1, "late completion must not reply a second time")
+        XCTAssertEqual(host.state, .stopped)
+        await host.start()
+        XCTAssertEqual(host.state, .stopped, "startup must remain fenced after bound expires")
         await host.stop()
     }
 }
