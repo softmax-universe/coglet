@@ -2862,7 +2862,6 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
             // Retire that owner before changing authority, then exercise the
             // production startup drain against the original admitted request.
             env.retire_handler().await;
-            custody::release_completion(&env);
             let authority = Authority::open(env.root.join("authority.sqlite")).unwrap();
             let renewed = Env::delegation_for(
                 &env.coglet_key,
@@ -2888,6 +2887,10 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     )
                     .unwrap(),
             }
+            // Keep publication faulted until authority is invalid: retiring
+            // an uninstalled handler does not join an already-upgraded weak
+            // background owner. No old pass can apply in this transition.
+            custody::release_completion(&env);
             custody::reopen_after_patch_attempt(&mut env).await;
             let db = custody::db(&env);
             for table in [
