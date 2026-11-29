@@ -11,7 +11,7 @@ archive, not a product rollout. The Baby Bear Mac client host is not wired here.
 (`coglet_runtime_configure/start/stop`, `coglet_surface_open/send/recv/close`),
 packages one macOS slice as `CogletRuntime.xcframework` and link-smokes each
 architecture against the SDK. `COGLET_XCFRAMEWORK_OUTPUT` chooses the output;
-`COGLET_RUNTIME_TEST_HOOKS` stays unset (the workflow pins it to `0`) so
+`COGLET_RUNTIME_TEST_HOOKS` defaults to 0 (the workflow pins it to `0`) so
 fault-injection exports are never compiled in. The release workflow also sets
 `MACOSX_DEPLOYMENT_TARGET=14.0` for the build environment. The manifest's
 `minimum_macos` is therefore **declared, not observed**: no Mach-O load-command

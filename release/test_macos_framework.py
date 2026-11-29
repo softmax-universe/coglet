@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import plistlib
 import struct
@@ -61,13 +62,16 @@ class DistributionTests(unittest.TestCase):
         with self.assertRaises(ValueError, msg=label):
             self.seal(name=label.replace(" ", "-"))
 
-    def reseal(self, directory, mutate_members=None, mutate_manifest=None, extra=()):
+    def reseal(self, directory, mutate_members=None, mutate_manifest=None, extra=(), drop=(), rename=None):
         """Rewrite ZIP, manifest and SHA256SUMS consistently so only verify's own checks can object."""
         manifest_path = directory / "macos-runtime.json"
         manifest = json.loads(manifest_path.read_text())
         archive = directory / manifest["archive"]["name"]
         with zipfile.ZipFile(archive) as z:
-            members = [(i, z.read(i)) for i in z.infolist()]
+            members = [(i, z.read(i)) for i in z.infolist() if not i.filename.endswith(tuple(drop))]
+        if rename:
+            archive = archive.rename(directory / rename)
+            manifest["archive"]["name"] = rename
         with zipfile.ZipFile(archive, "w") as z:
             for item, data in members:
                 z.writestr(item, mutate_members(item, data) if mutate_members else data)
@@ -129,9 +133,12 @@ class DistributionTests(unittest.TestCase):
             "forbidden-symbol": dict(mutate_members=swap_lib, mutate_manifest=relist_lib),
             "platforms": dict(mutate_manifest=lambda m: m.update(platforms=["arm64"])),
             "minimum": dict(mutate_manifest=lambda m: m.update(minimum_macos="15.0")),
-            "archive-name": dict(mutate_manifest=lambda m: m["archive"].update(name="other.zip")),
+            "missing-member": dict(drop=("module.modulemap",)),
+            "archive-name": dict(rename="other.zip"),
+            "archive-digest-stale": dict(mutate_manifest=lambda m: m["archive"].update(sha256="0" * 64)),
+            "uppercase-sha": dict(mutate_manifest=lambda m: m.update(source_sha="A" * 40)),
+            "consistent-bad-tag": dict(rename="CogletRuntime-v0.0.0-rc1.macos.xcframework.zip", mutate_manifest=lambda m: m.update(tag="v0.0.0-rc1")),
             "duplicate-file": dict(mutate_manifest=lambda m: m["files"].append(dict(m["files"][0]))),
-            "bad-tag": dict(mutate_manifest=lambda m: m.update(tag="v0.0.0")),
         }
         for label, options in cases.items():
             with self.subTest(label):
@@ -174,6 +181,7 @@ class DistributionTests(unittest.TestCase):
             "arm64-only": fat(ARM64),
             "x86-only": fat(X86_64),
             "empty-fat": fat(),
+            "wrong-magic": b"\xca\xfe\xba\xba" + fat(ARM64, X86_64)[4:],
             "truncated-header": b"\xca\xfe\xba\xbe\x00\x00\x00\x02" + b"\0" * 8,
             "extra-arch": fat(ARM64, X86_64, 7),
         }.items():
@@ -187,14 +195,28 @@ class DistributionTests(unittest.TestCase):
         header.unlink()
         self.refuse_seal("missing modulemap")
         header.write_text("fixture module")
+        (header.parent / "coglet_runtime.h").unlink()
+        self.refuse_seal("missing header")
+        (header.parent / "coglet_runtime.h").write_text("fixture header")
         (self.framework / "stray").symlink_to(self.root)
         self.refuse_seal("symlink")
+        (self.framework / "stray").unlink()
+        os.mkfifo(self.framework / "pipe")
+        self.refuse_seal("fifo")
 
     def test_framework_directory_must_be_the_real_named_directory(self):
         link = self.root / "CogletRuntime.xcframework.link"
         link.symlink_to(self.framework)
         with self.assertRaises(ValueError):
             self.module().seal(link, self.root / "a", TAG, "a" * 40, "r", "x")
+        real = self.root / "real"
+        real.mkdir()
+        self.framework.rename(real / "payload")
+        self.framework.symlink_to(real / "payload")
+        with self.assertRaises(ValueError):
+            self.module().seal(self.framework, self.root / "same-name", TAG, "a" * 40, "r", "x")
+        self.framework.unlink()
+        (real / "payload").rename(self.framework)
         renamed = self.root / "Other.xcframework"
         self.framework.rename(renamed)
         with self.assertRaises(ValueError):
@@ -212,8 +234,13 @@ class DistributionTests(unittest.TestCase):
         for tag in ("v0.0.0-rc1", "ios-runtime-v0.0.0-rc1", "macos-runtime-v0.0.0-rc0"):
             with self.assertRaises(ValueError, msg=tag):
                 self.module().seal(self.framework, self.root / tag, tag, "a" * 40, "r", "x")
-        with self.assertRaises(ValueError):
-            self.module().seal(self.framework, self.root / "sha", TAG, "A" * 40, "r", "x")
+        for sha_text in ("A" * 40, "a" * 7, "a" * 41, "a" * 39 + "g"):
+            with self.assertRaises(ValueError, msg=sha_text):
+                self.module().seal(self.framework, self.root / "sha", TAG, sha_text, "r", "x")
+        for tag in ("macos-runtime-1.0.0", "macos-runtime-v1.0", "macos-runtime-v1.0.0-rc", "xmacos-runtime-v1.0.0", "macos-runtime-v1.0.0-rc1x"):
+            with self.assertRaises(ValueError, msg=tag):
+                self.module().identity(tag, "a" * 40)
+        self.module().identity("macos-runtime-v12.3.4", "a" * 40)
 
 
 if __name__ == "__main__":
