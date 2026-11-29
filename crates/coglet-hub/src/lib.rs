@@ -6,6 +6,8 @@ use std::{path::Path, time::Duration};
 pub mod build;
 pub mod kernel;
 pub mod operator;
+#[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
+mod scoped_memory;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
 
 #[derive(Debug, thiserror::Error)]

@@ -6,6 +6,62 @@ use serde_json::Value;
 mod tests;
 
 impl Authority {
+    /// Intersect enrollment, exact actor scope and current signed delegation in
+    /// the caller's existing sole-Store IMMEDIATE transaction. This does not
+    /// authenticate an administrator or authorize a private audience. The caller
+    /// must retain the writer fence through its effect and resample trusted time
+    /// immediately before publication. No Authority mutex is acquired, avoiding
+    /// inversion with an independently waiting Authority writer.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authorize_runtime_in(
+        tx: &rusqlite::Transaction<'_>,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        grant: &Grant,
+        delegation_generation: u64,
+        now: Option<u64>,
+    ) -> Result<()> {
+        let deny = AuthorityError::PermissionDenied;
+        let now = now.ok_or(AuthorityError::PermissionDenied)?;
+        if tx.is_autocommit()
+            || grant.target.as_deref() != Some(coglet)
+            || !scope.valid()
+            || !valid("hub-method", &serde_json::json!(grant.method))
+        {
+            return Err(deny);
+        }
+        let row: Option<(String, String, String, String)> = tx.query_row(
+            "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?4 AND s.target=?5 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
+            params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,coglet],
+            |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+        ).optional()?;
+        if !row.is_some_and(|(ge, gg, se, sg)| {
+            ge.parse::<u64>().is_ok_and(|expiry| now < expiry)
+                && se.parse::<u64>().is_ok_and(|expiry| now < expiry)
+                && gg.parse::<u64>() == Ok(grant.generation)
+                && sg.parse::<u64>() == Ok(grant.generation)
+        }) {
+            return Err(deny);
+        }
+        let raw: Option<String> = tx.query_row(
+            "SELECT signed FROM proto_delegations WHERE hub=?1 AND coglet=?2 AND purpose='delegation' AND active=1 AND device=?3",
+            params![hub.to_string(),coglet,device.to_string()], |r| r.get(0),
+        ).optional()?;
+        let signed: Value = serde_json::from_str(&raw.ok_or(AuthorityError::PermissionDenied)?)
+            .map_err(|_| AuthorityError::Storage)?;
+        if delegation::verified(hub, device, coglet, &signed, || Some(now))?
+            != delegation_generation
+            || !signed["statement"]["methods"]
+                .as_array()
+                .is_some_and(|methods| methods.iter().any(|m| m == &grant.method))
+        {
+            return Err(deny);
+        }
+        Ok(())
+    }
+
     /// Local runtime application guard. The callback must not call Authority or
     /// accepted-ref APIs (the same write lock is held). It receives the current
     /// operator-provisioned delegation, not a proof chosen by the remote caller.
