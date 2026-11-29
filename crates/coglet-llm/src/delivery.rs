@@ -13,7 +13,10 @@ pub fn committed_requests(record: &Value) -> Vec<Value> {
     if record["status"] != "committed" {
         return Vec::new();
     }
-    record["llm_requests"].as_array().cloned().unwrap_or_default()
+    record["llm_requests"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// One immutable `llm.reply` delivery.

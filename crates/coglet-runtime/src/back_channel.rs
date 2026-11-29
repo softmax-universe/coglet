@@ -160,10 +160,7 @@ impl DeviceHandler {
     ) -> Result<()> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
-        let trace = service
-            .lock()
-            .map_err(|_| "unavailable")?
-            .receipt_trace()?;
+        let trace = service.lock().map_err(|_| "unavailable")?.receipt_trace()?;
         let Some(trace) = trace else {
             return Ok(());
         };

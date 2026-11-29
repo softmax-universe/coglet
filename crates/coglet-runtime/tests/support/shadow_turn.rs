@@ -86,7 +86,10 @@ fn fast_loop_wasm() -> &'static [u8] {
             .stdout(std::process::Stdio::null())
             .status()
             .expect("qualify_guest");
-        assert!(qualify.success(), "failed to apply R3 to the fast-loop guest");
+        assert!(
+            qualify.success(),
+            "failed to apply R3 to the fast-loop guest"
+        );
         std::fs::read(dest).unwrap()
     })
 }
@@ -136,7 +139,10 @@ impl Fake {
                         let headers = String::from_utf8_lossy(&raw[..pos]).to_lowercase();
                         let len: usize = headers
                             .lines()
-                            .find_map(|l| l.strip_prefix("content-length: ").map(|v| v.parse().unwrap()))
+                            .find_map(|l| {
+                                l.strip_prefix("content-length: ")
+                                    .map(|v| v.parse().unwrap())
+                            })
                             .unwrap();
                         if raw.len() >= pos + 4 + len {
                             break serde_json::from_slice::<Value>(&raw[pos + 4..pos + 4 + len])
@@ -493,7 +499,8 @@ impl Shadow {
     async fn step(&mut self) -> u64 {
         let reply = self.env.simple("debug.step").await;
         assert_eq!(
-            reply["result"]["receipt"]["state"], "applied",
+            reply["result"]["receipt"]["state"],
+            "applied",
             "{reply}\n{}",
             self.child_log()
         );
@@ -551,7 +558,11 @@ impl Shadow {
                     &request,
                 )
                 .unwrap();
-            assert!(gateway.dispatch_next(|call| provider.complete(call)).unwrap());
+            assert!(
+                gateway
+                    .dispatch_next(|call| provider.complete(call))
+                    .unwrap()
+            );
             let index = self
                 .read("/data/inbox.jsonl")
                 .await
@@ -748,7 +759,11 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
         let reply = shadow
             .deliver_as(
                 &stranger,
-                turn_message(&stranger, 1, turn(DEVICE, DEVICE, UTTERANCE, "[probe] hello")),
+                turn_message(
+                    &stranger,
+                    1,
+                    turn(DEVICE, DEVICE, UTTERANCE, "[probe] hello"),
+                ),
             )
             .await;
         denied(&reply);
@@ -763,23 +778,33 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
         let cases = [
             (
                 "foreign sender",
-                turn_message(&stranger, 2, turn(DEVICE, DEVICE, UTTERANCE, "[probe] hello")),
+                turn_message(
+                    &stranger,
+                    2,
+                    turn(DEVICE, DEVICE, UTTERANCE, "[probe] hello"),
+                ),
             ),
             (
                 "unpermitted device",
-                turn_message(&router, 3, turn("other-device", "other-device", UTTERANCE, "[probe] hello")),
+                turn_message(
+                    &router,
+                    3,
+                    turn("other-device", "other-device", UTTERANCE, "[probe] hello"),
+                ),
             ),
             (
                 "speaker bound to another device",
-                turn_message(&router, 4, turn(DEVICE, "other-device", UTTERANCE, "[probe] hello")),
+                turn_message(
+                    &router,
+                    4,
+                    turn(DEVICE, "other-device", UTTERANCE, "[probe] hello"),
+                ),
             ),
         ];
         for (name, message) in cases {
             shadow.deliver(message).await;
             let step = shadow.step().await;
-            let made = shadow
-                .drive_outbox(step, &mut gateway, &mut provider)
-                .await;
+            let made = shadow.drive_outbox(step, &mut gateway, &mut provider).await;
             assert!(made.is_empty(), "{name}: nothing handed to the outbox");
             let state = shadow.shadow_state().await;
             assert_eq!(state["plan"], Value::Null, "{name}");
