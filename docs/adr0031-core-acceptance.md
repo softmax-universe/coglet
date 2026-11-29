@@ -3,12 +3,12 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **D transport NEXT**; evidence/adr0031-c-lifetime.md.
-4f89f41 C2 supported renewal/re-enroll/devicechange+originalSQL/WAL;
-store2PASS,wire1EACH default/native,fullproto149/0/1ignored,Clippy bothPASS.
-Scopedexact4f89APPROVE sa-0-84aaefe3;unsupporteduninstall/rotation OPEN.
+Phase **D2 historical custody NEXT**; evidence/adr0031-d1-transport.md.
+1243eac deletes old transport/fetchconfig;proto149/0/1ignored,libs166/199,
+consumers233/0/3ignored,common50EACH,Clippy bothPASS;scopedsa-0-7665db5c.
+4f89 C2 supportedrenewals/store2+wire1EACH PASS;unsupportedrotation OPEN.
 C1cancel3a5518+mixed3f38+528bchangedWasm+ff403terminal+B4c141553 retained.
-D/E OPEN;no merge/deploy;old pause/restartUNKNOWN+AppleCI retained.
+Dgrep166lines/36files NONEMPTY;E/oldUNKNOWN/AppleCI OPEN;no merge/deploy.
 
 ## Original requirement → named evidence → remaining gap
 
