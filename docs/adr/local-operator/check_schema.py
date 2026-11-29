@@ -92,4 +92,40 @@ for field in ["live_tree", "generation"]:
 bad = copy.deepcopy(status)
 bad["result"]["live_commit"] = bad["result"].pop("live_tree")
 check(bad, False)
+for op, key, val in [("manage.read", "read", {"path": "/logs/out.jsonl", "offset": 0, "limit": 16}), ("manage.tail_log", "tail", {"from_offset": 7})]:
+    request = {"version": "local-2", "operation_id": ID, "op": op, "timeout_ms": 1000, "params": {"device": NODE, "target": TARGET, key: val}}
+    check(request, True)
+    for field, replacement in [("actor", TARGET), ("op", "manage.patch"), ("version", "local-1"), ("timeout_ms", 0)]:
+        bad = copy.deepcopy(request)
+        bad[field] = replacement
+        check(bad, False)
+    for extra in ["actor", "ticket", "delegation_id"]:
+        bad = copy.deepcopy(request)
+        bad["params"][extra] = "x"
+        check(bad, False)
+    bad = copy.deepcopy(request)
+    bad["params"][key]["unknown"] = 1
+    check(bad, False)
+    swapped = copy.deepcopy(request)
+    swapped["params"] = {"device": NODE, "target": TARGET, ("tail" if key == "read" else "read"): val}
+    check(swapped, False)
+read_result = {"step": 1, "snapshot_hash": "f" * 64, "text": "hi", "next_offset": 2, "eof": True}
+tail_result = {"hex": "6869", "next_offset": 9}
+applied = {"operation_id": ID, "state": "applied", "step": 1, "error": None}
+for op, good, wrong in [("manage.read", read_result, tail_result), ("manage.tail_log", tail_result, read_result)]:
+    response = {"version": "local-2", "operation_id": ID, "op": op, "receipt": applied, "result": good, "error": None}
+    check(response, True)
+    for bad_result in [wrong, None, {**good, "extra": 1}]:
+        bad = copy.deepcopy(response)
+        bad["result"] = bad_result
+        check(bad, False)
+    queued = copy.deepcopy(response)
+    queued["receipt"] = {"operation_id": ID, "state": "queued", "step": None, "error": None}
+    queued["result"] = None
+    check(queued, True)
+    queued["result"] = good
+    check(queued, False)
+    check({"version": "local-2", "operation_id": ID, "op": op, "receipt": None, "result": None, "error": error}, True)
+for bad_hex in ["6869".upper() + "AB", "686", "6869\n"]:
+    check({"version": "local-2", "operation_id": ID, "op": "manage.tail_log", "receipt": applied, "result": {"hex": bad_hex, "next_offset": 9}, "error": None}, False)
 print(f"ADR-0018 schema (ADR-0031/0035 identities): {count['valid']} valid and {count['invalid']} invalid controls passed")
