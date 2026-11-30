@@ -813,7 +813,11 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 await h.sleepMS(300)
             }
             done(0, "complete")
-        } catch { done(2, "error: \(error)") }
+        } catch {
+            // Keep any acceptances from the aborted trial visible in the abort log.
+            for item in RouteSetterRecoveries.drain() { appendLine(o.out + "/route-setter-recoveries.txt", item) }
+            done(2, "error: \(error)")
+        }
     }
 }
 #else

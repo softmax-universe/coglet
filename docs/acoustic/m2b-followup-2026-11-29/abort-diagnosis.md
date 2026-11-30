@@ -390,17 +390,23 @@ confirmation and the instrumented confirmation) each aborted on the same
 `kAudioHardwareIllegalOperationError` (`'nope'`, 1852797029) from
 `kAudioOutputUnitProperty_CurrentDevice`. A session writes the output device
 about once per trial (twice for stimulus trials), so the failure is rare per
-call. It still aborted all five held-out seed-203 attempts; only the two
+call, but over a full session it is close to certain: it aborted all five
+held-out seed-203 attempts; only the two
 in-sample sessions (seeds 201 and 202) completed. The only fully instrumented
 failure read back `requested=79 current=79`: after the write reported failure,
-the AUHAL was on the requested LG route. Neither five-whys nor the soundless
+the AUHAL was on the requested LG route. The system default output on the
+mini is the Mac mini Speakers (device 73), not the LG (79), so the read-back
+means the write had taken effect, not that the unit merely stayed on a
+default. This rests on one instrumented failure. Neither five-whys nor the soundless
 lifecycle diagnostics found a task-owned cause. More failure-only
 instrumentation would only buy another signing round and another identical
 abort.
 
 Commit `6e41a45` therefore changes behavior narrowly:
 
-- Only status `'nope'` is accepted, and only when an independent
+- Only status `'nope'` on the *output* unit is accepted (all observed
+  failures were output selection; input stays fail-closed,
+  `illegalOperationOnInputIsNotAcceptedEvenWhenRouteMatches`), and only when an independent
   `CurrentDevice` read returns `noErr`, the exact size, and the *requested*
   device ID. There is no retry and no alternate device. Any other status, a
   failed or malformed read, or a different current device still throws, with
@@ -410,11 +416,16 @@ Commit `6e41a45` therefore changes behavior narrowly:
 - Every acceptance is recorded rather than hidden. The harness writes it to
   the trial row as `route_setter_recoveries`, or to `session.json` as
   `calibration_route_setter_recoveries` when it happens during calibration.
-  Reviewers can count acceptances, and a run that depends on them shows it.
+  If a trial aborts, pending acceptances go to `route-setter-recoveries.txt`.
+  `analyze.py check` prints `info route_setter_recoveries=N`; the count is
+  informational and does not gate. The acceptance also applies to the
+  production Face duplex path, where it is bounded (256 entries) but not
+  logged.
 - An accepted route still has to work. `engine.start()` must succeed, and the
-  frozen v3 gate still requires audible tones and measured latencies for every
-  trial. If the graph behind an accepted setter were broken, the trial would
-  fail as missing data instead of passing.
+  frozen v3 gate requires complete per-trial latency data and audible tones
+  (`completeness_failures`, `tone_present_at_barge`) and an exact trial
+  inventory. A trial on a broken graph should therefore fail the gate as
+  missing data rather than pass.
 - Failures are now labelled by owner (`stimulus engine:` or `duplex host:`).
   A remaining failure of a different kind will name the engine that raised it.
 

@@ -87,6 +87,12 @@ def session_inventory_failures(directory):
         return [f'invalid session inventory: {e}']
 
 
+def route_setter_recoveries(runs, sessions):
+    """Count verified-route CoreAudio setter acceptances recorded by the harness."""
+    return (sum(len(r.get('route_setter_recoveries', [])) for r in runs)
+            + sum(len(x.get('calibration_route_setter_recoveries', [])) for x in sessions))
+
+
 def pct(values, p):
     s = sorted(values)
     if not s:
@@ -383,6 +389,9 @@ def main(argv):
             print('FAIL: speaker->microphone coupling check failed in session'); return 1
         fails, notes = check(thresholds, runs)
         for n in notes: print('ok  ', n)
+        # Informational, not gated: verified-route setter acceptances (see abort-diagnosis.md).
+        accepted = route_setter_recoveries(runs, sessions)
+        print(f'info route_setter_recoveries={accepted}')
         for f in fails: print('FAIL', f)
         print('PASS' if not fails else 'FAIL'); return 1 if fails else 0
     out = None

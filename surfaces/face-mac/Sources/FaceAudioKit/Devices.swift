@@ -145,10 +145,11 @@ public enum AudioDevices {
         // that status, only when an independent read confirms the requested ID,
         // and record it so every accepted occurrence stays visible in the run log.
         // No retry, no alternate device: any other status or route still throws.
-        if status == kAudioHardwareIllegalOperationError, readStatus == noErr, bytes == expected,
+        // Output only: the observed failure is on the output unit; input is unproven.
+        if !input, status == kAudioHardwareIllegalOperationError, readStatus == noErr, bytes == expected,
            current == requested {
             RouteSetterRecoveries.record(
-                "\(input ? "set input device" : "set output device") [\(uid)]: OSStatus \(status) "
+                "set output device [\(uid)]: OSStatus \(status) "
                 + "route_verified requested=\(requested) current=\(current) running=\(running)")
             return
         }

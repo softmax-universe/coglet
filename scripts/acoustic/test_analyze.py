@@ -145,6 +145,15 @@ class GateTests(unittest.TestCase):
         thresholds.pop('gap_control')
         self.assertTrue(analyze.check(thresholds, self.runs)[0])
 
+    def test_route_setter_recoveries_are_counted_not_gated(self):
+        runs = copy.deepcopy(self.runs)
+        runs[0]['route_setter_recoveries'] = ['a', 'b']
+        sessions = [{'calibration_route_setter_recoveries': ['c']}, {}]
+        self.assertEqual(analyze.route_setter_recoveries(runs, sessions), 3)
+        self.assertEqual(analyze.route_setter_recoveries(self.runs, [{}]), 0)
+        fails, _ = analyze.check(self.thresholds, runs)
+        self.assertEqual(fails, analyze.check(self.thresholds, self.runs)[0])
+
     def test_historical_v1_thresholds_still_check_without_duck(self):
         old = copy.deepcopy(self.thresholds)
         old['version'] = 1

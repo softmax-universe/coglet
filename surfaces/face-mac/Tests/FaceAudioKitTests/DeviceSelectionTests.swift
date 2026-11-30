@@ -175,3 +175,14 @@ private final class DeviceProperties {
     } catch { Issue.record("wrong error: \(error)") }
     #expect(!RouteSetterRecoveries.snapshot().contains { $0.contains("[target-uid-other]") })
 }
+@Test func illegalOperationOnInputIsNotAcceptedEvenWhenRouteMatches() {
+    do {
+        try AudioDevices.setDevice(94, uid: "target-uid-input", input: true, running: false,
+            write: { _, _ in 1852797029 }, read: { id, bytes in id = 94; bytes = 4; return noErr })
+        Issue.record("input setter failure must throw")
+    } catch let error as DeviceSelectionError {
+        #expect(error.status == 1852797029)
+        #expect(error.operation == "set input device")
+    } catch { Issue.record("wrong error: \(error)") }
+    #expect(!RouteSetterRecoveries.snapshot().contains { $0.contains("[target-uid-input]") })
+}
