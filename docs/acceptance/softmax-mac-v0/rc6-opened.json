@@ -1,0 +1,5 @@
+{
+  "pid": "55750",
+  "path": "/Applications/Softmax.app/Contents/MacOS/Softmax",
+  "ax": "AXMenuBar||||pos=Optional(<AXValue 0x7506c0c1b0> {value = x:2787.000000 y:3.000000 type = kAXValueCGPointType})\n AXMenuBarItem|Softmax, Hub disconnected, Router offline|||pos=Optional(<AXValue 0x7506c0c210> {value = x:2787.000000 y:3.000000 type = kAXValueCGPointType})\n"
+}

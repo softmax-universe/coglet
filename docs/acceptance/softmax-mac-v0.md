@@ -25,15 +25,19 @@ TCC bypass or control of the unrelated Mindister app was used.
 
 | Check | Current evidence and bounds |
 |---|---|
-| Signed install / Gatekeeper | **PASS, RC7 via installed Sparkle successor.** Safari-downloaded quarantined RC6 was installed with native Finder Copy/Paste, followed by Apple's first-open confirmation. Actual Sparkle RC6 → RC7 replacement produced the exact `/Applications/Softmax.app/Contents/MacOS/Softmax` process, strict deep signature success and `spctl` acceptance as Notarized Developer ID. This is the reviewer's combined install/update route, not a separate browser download of RC7. [Install](softmax-mac-v0/rc7-previous-install.json), [successor verification](softmax-mac-v0/rc7-sparkle-installed.json). |
+| Signed install / Gatekeeper | **PASS, RC7 via installed Sparkle successor.** Safari-downloaded quarantined RC6 was installed with native Finder Copy/Paste, followed by Apple's first-open confirmation. Actual Sparkle RC6 → RC7 replacement produced build251 and a new PID, with strict deep signature success and `spctl` acceptance as Notarized Developer ID. The [final native readback](softmax-mac-v0/rc7-final-native-readback.json) records the exact `/Applications/Softmax.app/Contents/MacOS/Softmax` executable. This is the reviewer's combined install/update route, not a separate browser download of RC7. [Install](softmax-mac-v0/rc7-previous-install.json), [successor verification](softmax-mac-v0/rc7-sparkle-installed.json). |
 | Microphone / Input Monitoring | **PASS, retained RC7 grants.** The post-update native Privacy panel explicitly reported both granted. No new consent/reset was needed. [Readback](softmax-mac-v0/rc7-update-recovery.json). |
 | Menu in light/dark | **PASS, RC7 spot-check requested by review.** Actual light-gray and black backgrounds verified. Light: Needs attention, Listening, Thinking, Speaking. Dark: Needs attention, Listening, Thinking. Dark Speaking was not sampled; Ready/offline/update full-matrix coverage below remains historical. [Light samples](softmax-mac-v0/rc7-light-icons.json), [dark samples](softmax-mac-v0/rc7-dark-icons.json), [restoration](softmax-mac-v0/rc7-menu-restoration.json). |
-| Acoustic PTT → Face reply → barge-in | **PASS, RC7 bounded acoustic measurement.** Independent physical LG output → USB microphone, AEC retained; native HUD peak `0.814605712890625`, Listening/Thinking/Speaking. Original checksum-valid WAL known-test checks recorded speech containing hello. Matched longer-phrase controls committed 29-character speech actions: natural reply energy occupied recorder bins 11.75–13.5 s; interrupted reply 11.75–12.0 s, returning to baseline by 12.25 s. Actual Right Option press during Speaking changed the native Face to Listening. This is physical output/truncation evidence, not subjective intelligibility or sub-frame latency. [Hello timeline](softmax-mac-v0/rc7-natural-result.json), [known-test checks](softmax-mac-v0/rc7-sanitized-checks.json), [natural control](softmax-mac-v0/rc7-long-natural-result.json), [natural waveform](softmax-mac-v0/rc7-long-natural-metrics.log), [barge timeline](softmax-mac-v0/rc7-long-barge-result.json), [barge waveform](softmax-mac-v0/rc7-long-barge-metrics.log). |
+| Acoustic PTT → Face reply → barge-in | **PASS, RC7 bounded acoustic measurement.** Independent physical LG output → USB microphone, AEC retained; native HUD peak `0.814605712890625`, Listening/Thinking/Speaking. Original checksum-valid WAL known-test checks recorded speech containing hello. Matched longer-phrase controls committed 29-character speech actions: natural reply energy occupied recorder bins 11.75–13.5 s; interrupted reply 11.75–12.0 s, returning to baseline by 12.25 s. An injected native Right Option event during Speaking changed the native Face to Listening. This is physical output/truncation evidence, not subjective intelligibility or sub-frame latency. [Hello timeline](softmax-mac-v0/rc7-natural-result.json), [known-test checks](softmax-mac-v0/rc7-sanitized-checks.json), [natural control](softmax-mac-v0/rc7-long-natural-result.json), [natural waveform](softmax-mac-v0/rc7-long-natural-metrics.log), [barge timeline](softmax-mac-v0/rc7-long-barge-result.json), [barge waveform](softmax-mac-v0/rc7-long-barge-metrics.log). |
 | Dev hub enrollment / offline / recovery | **PASS, RC7.** Native enrollment against task dev router; endpoint-only pause → menu Router offline → resume → Router connected. The settings label briefly remained connected while the menu correctly reported offline; no claim of atomic UI updates. Finite endpoint exited 0, shared network untouched. [Timeline](softmax-mac-v0/rc7-hub-result.json). |
 | Installed Sparkle previous → latest | **PASS for replacement, with explicit runtime reconciliation.** Actual RC6/build201 offer/download/Install and Relaunch to latest RC7/build251; production signature validation retained. Original absent `SUFeedURL` restored while quit. The old candidate's termination left an unclean-surface refusal, and authorized UI Restart runtime restored running; not a seamless runtime-handoff claim. [Details](#rc6--rc7-installed-update-and-reconciliation). |
 | Launch at login / actual relogin | **PASS, existing RC7 proof retained.** See [post-fix login](#post-fix-login). No new logout/login or reboot was performed. |
 
 ### RC7 menu spot-check crops
+
+Reduce Transparency was temporarily **on** for these samples, producing actual
+light-gray/black menu backgrounds. Original Dark appearance and Reduce
+Transparency **off** were restored, as the restoration record shows.
 
 | State | Light | Dark |
 |---|---|---|
@@ -47,12 +51,15 @@ TCC bypass or control of the unrelated Mindister app was used.
 At 09:32–09:40 UTC, native Finder **Copy “Softmax” → Paste Item → Replace**
 installed the Safari-quarantined RC6/build201 DMG. The first-open dialog said
 Apple checked the download and found no malicious software. A signature probe
-ran before Finder finished copying and returned invalid-format; the independent
-post-copy strict verification succeeded before launch. That transient diagnostic
+ran before Finder finished copying and returned invalid-format. A separate
+post-copy strict verification succeeded before launch in the worker's tool
+transcript, but that output was not archived. The archived current-candidate
+signature pass is the post-update RC7 verification. The transient diagnostic
 is preserved in the install record, not represented as a signature pass.
 
-RC6 PID `55750` was confirmed at the exact `/Applications` executable, then quit
-normally. Only `SUFeedURL` was temporarily set to the immutable RC7 appcast.
+RC6 PID `55750` was confirmed at the exact `/Applications` executable in
+[this readback](softmax-mac-v0/rc6-opened.json), then quit normally. Only
+`SUFeedURL` was temporarily set to the immutable RC7 appcast.
 Reopened RC6 PID `57047` showed the real RC7 offer, downloaded it and reached
 Ready to Install. **Install and Relaunch** produced RC7/build251 PID `58248`;
 strict codesign and Gatekeeper succeeded. The AX action observer lost its expected
@@ -68,18 +75,23 @@ for explicit local reconciliation**. RC6 predates the ordinary-termination repai
 in RC7; this observation is consistent with that already-owned failure, not proof
 that every update shuts down cleanly. Preserve [the pre-recovery error](softmax-mac-v0/rc7-runtime-error.out).
 The app was quit normally to restore `SUFeedURL` to absent, then reopened as PID
-`60914`. The explicitly authorized **Restart runtime** UI action reconciled local
-surface state. An early settings sample still said stopped; the subsequent native
-menu readback said **Local runtime: running**, and both grants remained present.
-No configuration, WAL or ledger file was manually reset. Stable feed/key remained
-unchanged. [Restoration/recovery evidence](softmax-mac-v0/rc7-update-recovery.json).
+`60914`. After the explicitly authorized **Restart runtime** UI action, the
+initial settings sample still said stopped with the unclean message, while the
+menu readback said **Local runtime: running**; that record has no per-field
+timestamps. Both grants remained present. A separate timestamped follow-up at
+09:46:50–09:46:51 UTC confirmed **Runtime: running** in Settings and
+**Local runtime: running** in the menu. The menu remained Hub disconnected /
+Router offline because the finite dev router had already stopped. No
+configuration, WAL or ledger file was manually reset. Stable feed/key were not
+modified by the operator. [Initial recovery evidence](softmax-mac-v0/rc7-update-recovery.json),
+[final executable and UI readback](softmax-mac-v0/rc7-final-native-readback.json).
 
 The first short-hello interruption trial was inconclusive and is not used as
 barge-in proof; the matched longer natural/interrupted controls supersede it.
 Post-utterance Needs attention states remain visible in the timelines; these
 records prove the bounded interactions, not absence of all later UI warnings.
 
-## Historical results (candidate-scoped; superseded by RC7 follow-up above)
+## Historical results (candidate-scoped; superseded where rerun above)
 
 | Check | Result and candidate | Evidence |
 |---|---|---|

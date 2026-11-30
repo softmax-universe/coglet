@@ -12,7 +12,7 @@
     [
       "Install",
       "PASS-RC7-via-Sparkle",
-      "Safari-quarantined RC6 native Finder install and Apple first-open confirmation; actual Sparkle successor RC7/build251 exact /Applications executable, strict codesign and spctl accepted. Initial codesign observation raced Finder copy; independent recheck passed before RC6 launch."
+      "Safari-quarantined RC6 native Finder install and Apple first-open confirmation; actual Sparkle successor RC7/build251 exact /Applications executable, strict codesign and spctl accepted. Initial codesign observation raced Finder copy; independent recheck passed before RC6 launch in the worker transcript but was not archived. Archived strict verification is the post-update RC7 pass; final-native-readback separately records exact executable and both runtime UI surfaces running."
     ],
     [
       "Onboarding",
