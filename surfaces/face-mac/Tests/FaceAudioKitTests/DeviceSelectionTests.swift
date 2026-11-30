@@ -153,3 +153,25 @@ private final class DeviceProperties {
         } catch { Issue.record("wrong error: \(error)") }
     }
 }
+@Test func illegalOperationWithVerifiedRequestedRouteIsAcceptedAndRecorded() throws {
+    var writes = 0, reads = 0
+    try AudioDevices.setDevice(79, uid: "target-uid-nope", input: false, running: false,
+        write: { _, _ in writes += 1; return 1852797029 },
+        read: { id, bytes in reads += 1; id = 79; bytes = 4; return noErr })
+    #expect(writes == 1 && reads == 1)
+    // Tests run in parallel; match this test's unique UID rather than counts;
+    // snapshot() avoids racing another test's drain.
+    let recorded = RouteSetterRecoveries.snapshot().filter { $0.contains("[target-uid-nope]") }
+    #expect(recorded == ["set output device [target-uid-nope]: OSStatus 1852797029 route_verified requested=79 current=79 running=false"])
+}
+@Test func otherSetterStatusIsNotAcceptedEvenWhenRouteMatches() {
+    do {
+        try AudioDevices.setDevice(79, uid: "target-uid-other", input: false, running: false,
+            write: { _, _ in -10851 }, read: { id, bytes in id = 79; bytes = 4; return noErr })
+        Issue.record("non-'nope' setter failure must throw")
+    } catch let error as DeviceSelectionError {
+        #expect(error.status == -10851)
+        #expect(error.description.contains("requested=79 current=79"))
+    } catch { Issue.record("wrong error: \(error)") }
+    #expect(!RouteSetterRecoveries.snapshot().contains { $0.contains("[target-uid-other]") })
+}

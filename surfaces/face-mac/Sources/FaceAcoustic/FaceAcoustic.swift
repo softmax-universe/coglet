@@ -273,7 +273,9 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
     var tb = mach_timebase_info_data_t()
     init(outputUID: String?) throws {
         mach_timebase_info(&tb)
-        try AudioDevices.select(outputUID, input: false, engine: engine)
+        // Label the owner so a failure distinguishes stimulus from duplex setup.
+        do { try AudioDevices.select(outputUID, input: false, engine: engine) }
+        catch { throw Fail(description: "stimulus engine: \(error)") }
         engine.attach(player); engine.connect(player, to: engine.mainMixerNode, format: format)
         engine.prepare(); try engine.start()
     }
@@ -324,7 +326,8 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         try host.receive(SurfaceWire.encode(.message("hello_reply", .record([("selection", .record([("version", .text("0.1"))])),
             ("correlation_id", hello["body"]!["correlation_id"]!)])), from: .runtime))
         _ = host.drain()
-        try host.activateDuplex(localConsent: true)
+        do { try host.activateDuplex(localConsent: true) }
+        catch { throw Fail(description: "duplex host: \(error)") }
         return (host, backend, rec)
     }
     func speakWire(host: FaceSurfaceHost, id: String, stream: String) throws -> [UInt8] {
@@ -746,6 +749,12 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         let o = parse()
         try? FileManager.default.createDirectory(atPath: o.out, withIntermediateDirectories: true)
         let runsPath = o.out + "/runs.jsonl", sessionPath = o.out + "/session.json"
+        // Attach any verified-route setter acceptances observed during this trial.
+        func tagged(_ r: [String: Any]) -> [String: Any] {
+            let recovered = RouteSetterRecoveries.drain()
+            guard !recovered.isEmpty else { return r }
+            var r = r; r["route_setter_recoveries"] = recovered; return r
+        }
         func done(_ code: Int32, _ msg: String) -> Never {
             appendLine(o.out + "/log.txt", msg); print(msg); exit(code)
         }
@@ -763,7 +772,8 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 "host": ProcessInfo.processInfo.hostName, "os": ProcessInfo.processInfo.operatingSystemVersionString,
                 "offsets_ms": o.offsets, "started": ISO8601DateFormatter().string(from: Date()),
                 "tool": "face-acoustic", "seed": o.seed,
-                "input_uid": o.inputUID as Any, "output_uid": o.outputUID as Any]
+                "input_uid": o.inputUID as Any, "output_uid": o.outputUID as Any,
+                "calibration_route_setter_recoveries": RouteSetterRecoveries.drain()]
             let snr = h.cal["snr_min_db"] as? Double ?? 0
             session["acoustic_coupling_ok"] = snr >= 12
             try JSONSerialization.data(withJSONObject: session, options: [.sortedKeys, .prettyPrinted]).write(to: URL(fileURLWithPath: sessionPath))
@@ -773,7 +783,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
             for i in 0..<o.ringdown {
                 for frequency in wordFreqs {
                     let r = try await h.ringdownRun(frequency: frequency, index: i)
-                    appendLine(runsPath, jsonLine(r)); print("direct-flush diagnostic \(frequency) Hz: \(r["flush_to_acoustic_stop_ms"] ?? "missing") ms")
+                    appendLine(runsPath, jsonLine(tagged(r))); print("direct-flush diagnostic \(frequency) Hz: \(r["flush_to_acoustic_stop_ms"] ?? "missing") ms")
                     await h.sleepMS(300)
                 }
             }
@@ -781,7 +791,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 for off in o.offsets {
                     let jitter = off == 100 ? 0 : Int(h.rng.next() % 41) - 20
                     let r = try await h.timelineRun(name: "barge-in-stop", offset: off + jitter, index: idx, kind: "barge")
-                    appendLine(runsPath, jsonLine(r)); idx += 1
+                    appendLine(runsPath, jsonLine(tagged(r))); idx += 1
                     print("barge rep=\(rep) off=\(off + jitter) conformant=\(r["conformant"] ?? "?") ack=\(r["barge_to_acoustic_stop_ms"] ?? "-")")
                     await h.sleepMS(300)
                 }
@@ -789,17 +799,17 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
             for i in 0..<o.duck {
                 // Finish is not injected: the real 3 s PCM must render fully.
                 let r = try await h.timelineRun(name: "over-talk-duck", offset: 100, index: i, kind: "duck")
-                appendLine(runsPath, jsonLine(r)); print("duck \(i) conformant=\(r["conformant"] ?? "?")")
+                appendLine(runsPath, jsonLine(tagged(r))); print("duck \(i) conformant=\(r["conformant"] ?? "?")")
                 await h.sleepMS(300)
             }
             for i in 0..<o.capture {
                 let r = try await h.timelineRun(name: "late-partial-and-stale-revision", offset: 0, index: i, kind: "capture")
-                appendLine(runsPath, jsonLine(r)); print("capture \(i) conformant=\(r["conformant"] ?? "?")")
+                appendLine(runsPath, jsonLine(tagged(r))); print("capture \(i) conformant=\(r["conformant"] ?? "?")")
                 await h.sleepMS(300)
             }
             for i in 0..<o.stimulus {
                 let r = try await h.stimulusRun(index: i)
-                appendLine(runsPath, jsonLine(r)); print("stimulus \(i) \(r["stimulus_scheduled_to_capture_ms"] ?? "missed")")
+                appendLine(runsPath, jsonLine(tagged(r))); print("stimulus \(i) \(r["stimulus_scheduled_to_capture_ms"] ?? "missed")")
                 await h.sleepMS(300)
             }
             done(0, "complete")

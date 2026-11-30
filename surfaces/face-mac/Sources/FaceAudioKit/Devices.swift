@@ -20,6 +20,24 @@ struct DeviceSelectionError: Error, CustomStringConvertible {
     }
 }
 
+/// Setter failures accepted only after the requested route was read back.
+/// The acoustic harness drains this into each trial row so none are hidden.
+public enum RouteSetterRecoveries {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var items: [String] = []
+    // Bounded: production Face never drains, so keep only the newest entries.
+    static func record(_ item: String) {
+        lock.lock(); items.append(item)
+        if items.count > 256 { items.removeFirst(items.count - 256) }
+        lock.unlock()
+    }
+    static func snapshot() -> [String] { lock.lock(); defer { lock.unlock() }; return items }
+    public static func drain() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let out = items; items = []; return out
+    }
+}
+
 public enum AudioDevices {
     private static func address(_ selector: AudioObjectPropertySelector,
                                 scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal)
@@ -122,6 +140,18 @@ public enum AudioDevices {
         var current = AudioDeviceID(kAudioObjectUnknown)
         var bytes = expected
         let readStatus = read(&current, &bytes)
+        // CoreAudio can report kAudioHardwareIllegalOperationError ('nope') even
+        // though the AUHAL is left on exactly the requested device. Accept only
+        // that status, only when an independent read confirms the requested ID,
+        // and record it so every accepted occurrence stays visible in the run log.
+        // No retry, no alternate device: any other status or route still throws.
+        if status == kAudioHardwareIllegalOperationError, readStatus == noErr, bytes == expected,
+           current == requested {
+            RouteSetterRecoveries.record(
+                "\(input ? "set input device" : "set output device") [\(uid)]: OSStatus \(status) "
+                + "route_verified requested=\(requested) current=\(current) running=\(running)")
+            return
+        }
         let value = readStatus == noErr && bytes == expected && current != kAudioObjectUnknown
             ? String(current) : "unknown"
         throw DeviceSelectionError(operation: input ? "set input device" : "set output device",
