@@ -243,15 +243,19 @@ async fn enroll_real_kernel() {
         Role::Device,
     )
     .unwrap();
-    let enroll = |invite: Option<&str>| {
+    let enroll = |version: &str, invite: Option<&str>| {
         json!({"method":"hub.enroll","target":null,"correlation_id":"22".repeat(16),
-        "timeout_ms":1000,"params":{"offer":{"versions":["0.1"]},"invite":invite}})
+        "timeout_ms":1000,"params":{"offer":{"versions":[version]},"invite":invite}})
     };
+    // Retired wire versions never authorize current filesystem hash semantics,
+    // even with a genuine invite. Refusal must leave that invite usable.
+    let retired = session.request(enroll("0.1", Some(&invite))).await.unwrap();
+    assert_eq!(retired["error"]["code"], "unsupported_version", "{retired}");
     assert_eq!(
-        session.request(enroll(None)).await.unwrap()["type"],
-        "error"
+        session.request(enroll("2.0", None)).await.unwrap()["error"]["code"],
+        "unauthenticated"
     );
-    let response = session.request(enroll(Some(&invite))).await.unwrap();
+    let response = session.request(enroll("2.0", Some(&invite))).await.unwrap();
     assert_eq!(response["type"], "reply", "{response}");
     assert_eq!(response["result"]["device"], device.id().to_string());
     assert_eq!(response["result"]["hub"], hub.id().to_string());
