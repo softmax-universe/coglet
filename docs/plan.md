@@ -50,7 +50,7 @@ Build the coglet framework as cleanly factored pieces in the right repos:
 | Java adapter SDK | Lives in mindister: single consumer (game adapter). Decided by David 2026-11-24. |
 | Softmax app adapter | The Softmax app (`apps/softmax-mac/`) exposes an adapter so coglets can see and control all app state. ADR-0030, David 2026-11-24. |
 | Coglet storage | A plain filesystem (`/code`, `/data`, `/logs`), no Git repository inside a coglet. Coglets process events, accept patches and let their manager tail their logs. Git comes later as a Gitlet. ADR-0031, David 2026-11-25. |
-| Manage port | The interface a coglet's manager uses is the **manage port** (`manage.*`), everywhere. It replaces the debug port, the `debug.*` methods and the name "back channel". ADR-0031, David 2026-11-25. |
+| Manage port | The interface a coglet's manager uses is the **manage port** (`manage.*`), everywhere. It replaces the old debug-named methods, port and prose name (see the ADR-0031 rename table). ADR-0031, David 2026-11-25. |
 | Mac test host | Real-Mac proofs run on the Mac mini, not the MacBook Pro. David 2026-11-24. |
 | Ticket & patch ownership | The **Optimizer** files Factory tickets (`ticket.submit`) and applies/rolls back `manage.patch`es; the **Router** handles real-time fast-loop routing/presence and forwards `feature.request`s. David 2026-12-01. |
 | ADR-0020 wire/crate rename | Stages 2.1–2.6 (flag-day wire/crate rename of `hub`/`surface`) are dropped/deferred; use `router`/`adapter` in prose and new APIs without churning existing wire/crate identifiers. David 2026-12-01. |

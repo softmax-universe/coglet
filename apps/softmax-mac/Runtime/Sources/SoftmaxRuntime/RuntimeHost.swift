@@ -940,7 +940,7 @@ private actor RuntimeExecutor {
         tracePump("cleanup begin active=\(active) generation=\(String(describing: generation)) helper=\(String(describing: helper?.pid))")
         #endif
         backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []; providerWork = [:]
-        // Fence native effects first, then persist settled BACK CHANNEL receipts
+        // Fence native effects first, then persist settled MANAGE PORT receipts
         // while the ADAPTER session is connected. close() cancels pending actions.
         // SDK completion failures kill the session; teardown must still finish.
         if let session {
