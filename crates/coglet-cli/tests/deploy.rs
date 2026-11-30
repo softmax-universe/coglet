@@ -315,6 +315,9 @@ fn retention_never_counts_unverified_archives_and_rejects_bad_keep() {
     // A run killed before verification: archive directory without a marker.
     let stale = b.out.join("archive-20000101T000000Z");
     fs::create_dir(&stale).unwrap();
+    // Older quarantined archives from interrupted runs have no digest file at all.
+    fs::create_dir(b.out.join("failed-19980101T000000Z")).unwrap();
+    fs::create_dir(b.out.join("failed-19990101T000000Z")).unwrap();
     fs::write(b.out.join("archive-20000101T000000Z.sha256"), "x").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(backup_run(&b, "1").status.success());
@@ -324,6 +327,16 @@ fn retention_never_counts_unverified_archives_and_rejects_bad_keep() {
         "{names:?}"
     );
     assert!(!names.contains(&"archive-20000101T000000Z".to_owned()));
+    // KEEP=1 applies to digest-less quarantined directories too.
+    assert_eq!(
+        names.iter().filter(|n| n.starts_with("failed-")).count(),
+        2,
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n.starts_with("failed-199")),
+        "{names:?}"
+    );
     // The newest verified set is intact; the earlier verified one was pruned to KEEP=1.
     assert_eq!(names.iter().filter(|n| n.ends_with(".verified")).count(), 1);
     assert!(

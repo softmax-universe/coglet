@@ -99,5 +99,20 @@ prune() {
     done
 }
 prune 'archive-*.verified' .verified
-prune 'failed-*.sha256' .sha256
+# Quarantined archives are pruned by directory: an interrupted run has no digest.
+prune_dirs() {
+    total=0
+    for m in "$ROOT"/failed-*; do
+        [ -d "$m" ] && total=$((total + 1))
+    done
+    drop=$((total - KEEP))
+    seen=0
+    for m in "$ROOT"/failed-*; do
+        [ -d "$m" ] || continue
+        seen=$((seen + 1))
+        [ "$seen" -le "$drop" ] || break
+        rm -rf -- "$m" "$m.sha256"
+    done
+}
+prune_dirs
 echo "cogletd-backup: verified $archive"
