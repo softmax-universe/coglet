@@ -105,6 +105,7 @@ Store connections; native lifetimes serialized before constructing deadlines):
 | `compiled_query_inconsistent_runtime_snapshot_denies_reopen` | Both guest files removed in a real durable state frame, reopen denied |
 | `compiled_query_pending_complete_audit_failure_fences_reopen` | Real compiled commit followed by injected Store completion-audit failure; pending survives independent reopen; immutable trigger controls |
 | `compiled_query_begin_audit_failure_has_no_runtime_mutation` | Atomic begin/audit rollback, byte-identical WAL; remove fault then authorized compiled positive |
+| `memory_query_refuses_authorized_id_and_summary_laundering` | **ID-selection half only.** Compiled guest reads a second, non-matching granted dependency and returns only the otherwise authorized ID; after an independent revoke of the hidden dependency the same completed query, reopen and a successor corpus with the hidden record deleted (new operation ID/query, fresh WAL) all refuse with zero further publication audits and no new intent row. Attribution control: re-granting only the hidden dependency lets the successor pass union/admission (one new intent row) before one-runtime-per-target custody refuses. An isolated target that never read the dependency succeeds. The local-summary half requires the trusted-local write path, which is not implemented here |
 
 No historical RED is invented: implementation preceded these new integration
 tests; their first executed six-test run was green. Later additions also passed.

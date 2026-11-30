@@ -241,6 +241,123 @@ impl Fixture {
         rusqlite::Connection::open(self.root.path().join("kernel.db")).unwrap()
     }
 }
+fn count(db: &rusqlite::Connection, sql: &str) -> i64 {
+    db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+const MATERIALIZED: &str = "SELECT count(*) FROM audit WHERE json_extract(record,'$.method')='memory.publication.materialize'";
+const INTENTS: &str = "SELECT count(*) FROM scoped_memory_intents";
+const DEPENDENCY_APPENDS: &str =
+    "SELECT count(*) FROM audit WHERE json_extract(record,'$.method')='memory.dependencies.append'";
+
+/// ADR-0048 laundering obligation (ID selection; the local-summary half needs the
+/// trusted-local write path). The compiled guest reads a second, non-matching
+/// dependency and returns ONLY an otherwise authorized ID. Once that hidden
+/// dependency loses authority, the retained target-wide union denies the query,
+/// reopen, and a "deleted"/code-cut successor corpus on a fresh WAL. An isolated
+/// target that never read the dependency succeeds.
+#[test]
+fn memory_query_refuses_authorized_id_and_summary_laundering() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut f = Fixture::new();
+    let hidden_source = SourceBinding {
+        source: "hidden-source".into(),
+        owner: "hidden-owner".into(),
+        ..f.source.clone()
+    };
+    let hidden_access = AccessGrant {
+        source: hidden_source.clone(),
+        ..f.access.clone()
+    };
+    f.store().memory_bind_source(&hidden_source).unwrap();
+    f.store()
+        .memory_provision_grant(&hidden_access, Some(10))
+        .unwrap();
+    let mut hidden = f.records[0].clone();
+    hidden.id = "hidden-dependency".into();
+    hidden.text = "synthetic unrelated fact".into();
+    hidden.provenance.source_id = hidden_source.source.clone();
+    hidden.provenance.owner_principal = hidden_source.owner.clone();
+    f.records.push(hidden);
+
+    let mut r = f.create().unwrap();
+    let selected = r.query(&f.admin(), &f.w, || Some(12)).unwrap();
+    // The guest selects only the authorized ID; the hidden record is never a candidate.
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].id, "authorized");
+    assert_eq!(count(&f.db(), MATERIALIZED), 1);
+
+    f.store()
+        .memory_revoke_grant(&hidden_access, 2, Some(13))
+        .unwrap();
+    // Same authorized ID, same completed step: the full-union fence denies.
+    assert!(r.query(&f.admin(), &f.w, || Some(14)).is_err());
+    drop(r);
+    assert!(f.reopen_at(15).is_err(), "reopen must not resurrect");
+    assert_eq!(
+        count(&f.db(), MATERIALIZED),
+        1,
+        "zero disclosure after loss"
+    );
+
+    // Deletion / code cut: a successor corpus WITHOUT the hidden record, a new
+    // operation ID and query configuration, on a fresh WAL. Dependency history
+    // cannot narrow, so admission refuses before any intent or byte install.
+    let successor = || -> anyhow::Result<Runner> {
+        let plan = QueryPlan::prepare(
+            &f.admin(),
+            &f.template,
+            &Index::build(1, vec![f.records[0].clone()]).unwrap(),
+            &"cd".repeat(16),
+            90,
+            "moon",
+            4,
+            &digest(&f.wasm),
+        )
+        .unwrap();
+        Runner::create(
+            &f.admin(),
+            f.store(),
+            &f.root.path().join("successor.wal"),
+            &f.w,
+            plan,
+            || Some(16),
+        )
+    };
+    let (intents, appends) = (count(&f.db(), INTENTS), count(&f.db(), DEPENDENCY_APPENDS));
+    assert!(successor().is_err());
+    assert!(!f.root.path().join("successor.wal").exists());
+    assert_eq!(
+        count(&f.db(), INTENTS),
+        intents,
+        "denied at the union fence"
+    );
+    assert_eq!(count(&f.db(), DEPENDENCY_APPENDS), appends);
+    // Attribution control: re-granting ONLY the hidden dependency lets the same
+    // successor pass the union/admission stage (a new intent row is admitted);
+    // the one-runtime-per-target custody then still refuses a second runtime.
+    let mut regrant = hidden_access.clone();
+    regrant.generation = 3;
+    f.store()
+        .memory_provision_grant(&regrant, Some(16))
+        .unwrap();
+    assert!(successor().is_err());
+    assert_eq!(
+        count(&f.db(), INTENTS),
+        intents + 1,
+        "union was the only fence"
+    );
+    assert_eq!(count(&f.db(), MATERIALIZED), 1);
+
+    // Isolated authorized control: a target that never read the hidden source.
+    let control = Fixture::new();
+    let mut r = control.create().unwrap();
+    assert_eq!(
+        r.query(&control.admin(), &control.w, || Some(12))
+            .unwrap()
+            .len(),
+        1
+    );
+}
 #[test]
 fn compiled_query_authorized_reopens_retries_and_independently_replays() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
