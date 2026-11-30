@@ -18,6 +18,14 @@ bounded-compute and async-plan mechanics.
   sender is accepted, then `parse_plan` validates it. Failure, rejection, timeout
   and a host-refused request back off and never cost a tick its action. Late,
   duplicate, foreign and unrelated inbox messages are counted and ignored.
+- **Lifecycle custody.** Optional, default no-op `Controller::plan_request_outcome`
+  receives the exact observation after every host attempt (`Some(request_id)` for
+  acceptance, `None` for refusal). `Controller::plan_terminal_outcome` receives the
+  original pending ID before removal and a `PlanTerminalOutcome`: `Succeeded(&plan)`,
+  `Rejected`, `Failed`, or `TimedOut`. Callbacks run at each transition, including
+  multiple transitions in one wake; ignored or invalid replies emit none. These
+  are source-only hooks, not new state fields or wire messages. As with the other
+  controller methods, callback implementations must be deterministic.
 - **State.** One JSON file under `/data` (tick, plan, pending request, inbox
   cursor, stats; serialized in field declaration order). Replay of the recorded batches and inbox bytes reproduces every
   effect and every state byte. Inbox lines are validated against the ABI schemas

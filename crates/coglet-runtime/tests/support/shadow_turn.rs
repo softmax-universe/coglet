@@ -44,7 +44,7 @@ fn fast_loop_wasm() -> &'static [u8] {
     let bytes = include_bytes!("../fixtures/babybear-shadow.wasm");
     assert_eq!(
         format!("{:x}", Sha256::digest(bytes)),
-        "44b7579c7b10df116860d75940cb047b89894445875c7f1deadbfe107e8be1fe"
+        "5beb78bf43ce713df52050488af89f3ce2fb30d9d225454d4498bf8ca67308e5"
     );
     bytes
 }
@@ -501,6 +501,18 @@ impl Shadow {
         gateway: &mut Gateway,
         provider: &mut impl Provider,
     ) -> Vec<Delivery> {
+        self.drive_outbox_mode(step, gateway, provider, true).await
+    }
+
+    /// The ten-turn path keeps one daemon alive; the original walking skeleton
+    /// additionally exercises lost delivery confirmation across a process restart.
+    async fn drive_outbox_mode(
+        &mut self,
+        step: u64,
+        gateway: &mut Gateway,
+        provider: &mut impl Provider,
+        restart_before_confirmation: bool,
+    ) -> Vec<Delivery> {
         let record = self.record(step).await;
         let mut made = Vec::new();
         for request in delivery::committed_requests(&record) {
@@ -525,14 +537,14 @@ impl Shadow {
                     request["id"].as_str().unwrap(),
                     &self.router,
                     &format!("{:032x}", 0x7000 + self.replies),
-                    1000 + self.replies,
+                    1000 * self.replies,
                     1,
                 )
                 .unwrap();
             // An unrelated authorized append races the durable intent. The receiver,
             // never the gateway, chooses the reply index.
             let intervening = json!({"id":format!("{:032x}",0x9000+self.replies),
-                "sender":self.router,"event":{"source":self.router,"seq":500+self.replies,
+                "sender":self.router,"event":{"source":self.router,"seq":500+1000*(self.replies-1),
                 "logical_time":1,"kind":"probe.unrelated","payload":{},"correlation_id":"d".repeat(32)}});
             self.deliver(intervening).await;
             assert!(
@@ -543,7 +555,9 @@ impl Shadow {
             self.deliver(delivery.message.clone()).await;
             // Lose the confirmer after receiver COMMIT, then recover with the same
             // message ID. Runtime dedup preserves the line across daemon restart.
-            self.restart().await;
+            if restart_before_confirmation {
+                self.restart().await;
+            }
             self.deliver(delivery.message.clone()).await;
             let inbox = self.read("/data/inbox.jsonl").await.unwrap();
             let matches: Vec<_> = inbox
@@ -805,6 +819,8 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
 }
 
 // Trace-receipt commit/publication recovery (separate file; shares this fixture).
+#[path = "shadow_replay.rs"]
+mod replay;
 #[path = "shadow_trace_recovery.rs"]
 mod trace_recovery;
 

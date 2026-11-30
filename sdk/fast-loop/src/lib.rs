@@ -67,6 +67,20 @@ pub struct Command {
     pub args: Map<String, Value>,
 }
 
+/// Terminal result of an accepted slow-path request, not a host refusal.
+/// This is a source-only callback value; it is not serialized into loop state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanTerminalOutcome<'a, P> {
+    /// The reply passed validation and supplied this plan.
+    Succeeded(&'a P),
+    /// The reply succeeded but `parse_plan` rejected its output.
+    Rejected,
+    /// The awaited reply reported a non-success status.
+    Failed,
+    /// The pending request exceeded the configured tick timeout.
+    TimedOut,
+}
+
 /// Product-specific policy plugged into the loop. All methods must be deterministic
 /// functions of their arguments.
 pub trait Controller {
@@ -96,6 +110,21 @@ pub trait Controller {
     fn wants_plan(&self, obs: &Self::Obs, plan: Option<&Self::Plan>) -> bool;
     /// Slow-path prompt input for `llm.complete`. Must be bounded and O(1)-ish.
     fn plan_request(&self, obs: &Self::Obs) -> Map<String, Value>;
+    /// Called once after each host request attempt, with its exact observation.
+    /// `Some(id)` means the host accepted that request; `None` means it refused
+    /// and staged nothing. Not called for ticks that do not attempt a request.
+    /// Multiple attempts in one wake each receive their own callback.
+    fn plan_request_outcome(&self, _obs: &Self::Obs, _request_id: Option<&str>) {}
+    /// Called once when an accepted pending request succeeds, is rejected by
+    /// `parse_plan`, fails, or times out, before removing its original pending ID.
+    /// Foreign, duplicate, late and invalid replies do not trigger this callback.
+    /// The plan reference is valid only for the duration of the callback.
+    fn plan_terminal_outcome(
+        &self,
+        _request_id: &str,
+        _outcome: PlanTerminalOutcome<'_, Self::Plan>,
+    ) {
+    }
     /// Correlation ID for the `llm.complete` request staged for `obs`. `None` (default)
     /// uses a fresh deterministic ID; a product that must tie the slow path back to the
     /// observation's own correlation returns that ID (`event_correlation`).
@@ -369,12 +398,14 @@ impl<C: Controller> FastLoop<C> {
             && event["source"] == row["sender"]
             && awaited.is_some()
             && payload["request_id"].as_str() == awaited;
-        if !is_reply {
+        let Some(awaited) = awaited.filter(|_| is_reply) else {
             state.stats.ignored += 1;
             return;
-        }
-        state.pending = None;
+        };
         if payload["status"] != "succeeded" {
+            self.controller
+                .plan_terminal_outcome(awaited, PlanTerminalOutcome::Failed);
+            state.pending = None;
             state.stats.plan_failures += 1;
             state.next_plan_tick = state
                 .tick
@@ -384,11 +415,17 @@ impl<C: Controller> FastLoop<C> {
         }
         match self.controller.parse_plan(&payload["output"]) {
             Some(plan) => {
+                self.controller
+                    .plan_terminal_outcome(awaited, PlanTerminalOutcome::Succeeded(&plan));
+                state.pending = None;
                 state.plan = Some(plan);
                 state.plan_tick = state.tick;
                 state.stats.plans_applied += 1;
             }
             None => {
+                self.controller
+                    .plan_terminal_outcome(awaited, PlanTerminalOutcome::Rejected);
+                state.pending = None;
                 state.stats.plans_rejected += 1;
                 state.next_plan_tick = state
                     .tick
@@ -428,6 +465,8 @@ impl<C: Controller> FastLoop<C> {
         if let Some(p) = &state.pending
             && state.tick.saturating_sub(p.issued_tick) > cfg.plan_timeout_ticks
         {
+            self.controller
+                .plan_terminal_outcome(&p.request_id, PlanTerminalOutcome::TimedOut);
             state.pending = None;
             state.stats.plan_timeouts += 1;
             state.next_plan_tick = state.tick.saturating_add(cfg.backoff_ticks);
@@ -492,10 +531,13 @@ impl<C: Controller> FastLoop<C> {
             };
             // A refused request stages nothing; it must not cost the tick its action.
             if ctx.llm(&request).is_err() {
+                self.controller.plan_request_outcome(&obs, None);
                 state.stats.plan_refused += 1;
                 state.next_plan_tick = state.tick.saturating_add(cfg.backoff_ticks);
                 return Ok(());
             }
+            self.controller
+                .plan_request_outcome(&obs, Some(&request_id));
             state.pending = Some(Pending {
                 request_id,
                 issued_tick: state.tick,
