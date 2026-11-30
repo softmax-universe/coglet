@@ -1,9 +1,9 @@
 use coglet_hub::{
     Store,
-    memory_boundary::{AccessGrant, Purpose, SourceBinding, Witness},
+    memory_boundary::{AccessGrant, LocalWrite, Purpose, Record, SourceBinding, Witness},
 };
 use coglet_memory::index::{Index, IndexedRecord, Origin, Provenance};
-use coglet_memory_runner::{QueryPlan, Runner, TrustedLocal};
+use coglet_memory_runner::{LocalWriteInput, QueryPlan, Runner, TrustedLocal};
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -357,6 +357,57 @@ fn memory_query_refuses_authorized_id_and_summary_laundering() {
             .len(),
         1
     );
+    drop(r);
+
+    // Local-summary half: a trusted-local summary written into a target whose
+    // union includes the hidden dependency is returned only while that union
+    // stays authorized. Writing it under the administrator's own local source
+    // does not launder it: revoking the hidden dependency denies the summary
+    // query, its reopen, and publication.
+    let mut s = Fixture::new();
+    s.store()
+        .memory_bind_source(&SourceBinding {
+            target: s.w.target.clone(),
+            ..hidden_source.clone()
+        })
+        .unwrap();
+    let hidden_access = AccessGrant {
+        source: SourceBinding {
+            target: s.w.target.clone(),
+            ..hidden_source.clone()
+        },
+        ..s.access.clone()
+    };
+    s.store()
+        .memory_provision_grant(&hidden_access, Some(10))
+        .unwrap();
+    let mut hidden = s.records[0].clone();
+    hidden.id = "hidden-dependency".into();
+    hidden.text = "synthetic unrelated fact".into();
+    hidden.provenance.source_id = hidden_source.source.clone();
+    hidden.provenance.owner_principal = hidden_source.owner.clone();
+    s.records.push(hidden);
+    let (ls, _) = s.local_source();
+    let summary = vec![local(
+        "55",
+        "summary",
+        "synthetic blue moon summary of unrelated fact",
+        1,
+        None,
+        &ls,
+    )];
+    let mut r = s.create_with(summary.clone()).unwrap();
+    let got = r.query(&s.admin(), &s.w, || Some(12)).unwrap();
+    assert!(got.iter().any(|x| x.id == "summary"));
+    assert!(got.iter().all(|x| x.id != "hidden-dependency"));
+    let published = count(&s.db(), MATERIALIZED);
+    s.store()
+        .memory_revoke_grant(&hidden_access, 2, Some(13))
+        .unwrap();
+    assert!(r.query(&s.admin(), &s.w, || Some(14)).is_err());
+    drop(r);
+    assert!(s.reopen_with(summary, 15).is_err());
+    assert_eq!(count(&s.db(), MATERIALIZED), published);
 }
 #[test]
 fn compiled_query_authorized_reopens_retries_and_independently_replays() {
@@ -665,4 +716,380 @@ fn compiled_query_inconsistent_runtime_snapshot_denies_reopen() {
     wal.commit(&saved, None).unwrap();
     drop(wal);
     assert!(f.reopen().is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Trusted-local write path (M1b.2 slice A). Synthetic fixtures only.
+// ---------------------------------------------------------------------------
+const WRITES: &str = "SELECT count(*) FROM scoped_memory_writes";
+const WRITE_AUDITS: &str =
+    "SELECT count(*) FROM audit WHERE json_extract(record,'$.method')='memory.write.admit'";
+impl Fixture {
+    /// Provisioned LOCAL source for administrator notes, plus its actor grant.
+    fn local_source(&self) -> (SourceBinding, AccessGrant) {
+        let source = SourceBinding {
+            source: "local-notes".into(),
+            ..self.source.clone()
+        };
+        let access = AccessGrant {
+            source: source.clone(),
+            ..self.access.clone()
+        };
+        self.store().memory_bind_source(&source).unwrap();
+        self.store()
+            .memory_provision_grant(&access, Some(10))
+            .unwrap();
+        (source, access)
+    }
+    fn write_plan(&self, writes: Vec<LocalWriteInput>) -> anyhow::Result<QueryPlan> {
+        QueryPlan::prepare_with_writes(
+            &self.admin(),
+            &self.template,
+            &Index::build(1, self.records.clone()).unwrap(),
+            &"ab".repeat(16),
+            90,
+            "blue moon",
+            8,
+            &digest(&self.wasm),
+            writes,
+        )
+    }
+    fn create_with(&self, writes: Vec<LocalWriteInput>) -> anyhow::Result<Runner> {
+        Runner::create(
+            &self.admin(),
+            self.store(),
+            &self.wal(),
+            &self.w,
+            self.write_plan(writes)?,
+            || Some(11),
+        )
+    }
+    fn reopen_with(&self, writes: Vec<LocalWriteInput>, t: u64) -> anyhow::Result<Runner> {
+        Runner::reopen(
+            &self.admin(),
+            self.store(),
+            &self.wal(),
+            &self.w,
+            self.write_plan(writes)?,
+            move || Some(t),
+        )
+    }
+}
+fn local(
+    op: &str,
+    id: &str,
+    text: &str,
+    revision: u64,
+    expected: Option<u64>,
+    s: &SourceBinding,
+) -> LocalWriteInput {
+    LocalWriteInput {
+        id: op.repeat(16),
+        record: IndexedRecord {
+            id: id.into(),
+            text: text.into(),
+            revision,
+            provenance: Provenance {
+                origin: Origin::Local,
+                source_id: s.source.clone(),
+                source_generation: s.generation,
+                owner_principal: s.owner.clone(),
+                scope: s.scope.clone(),
+            },
+        },
+        expected_revision: expected,
+    }
+}
+fn store_write(w: &LocalWriteInput, s: &SourceBinding) -> LocalWrite {
+    LocalWrite {
+        id: w.id.clone(),
+        record: Record {
+            id: w.record.id.clone(),
+            revision: w.record.revision,
+            source: s.clone(),
+            text_digest: digest(w.record.text.as_bytes()),
+        },
+        expected_revision: w.expected_revision,
+    }
+}
+
+/// Local administrator writes are executed by the compiled guest only after
+/// Store admits them against the exact provisioned binding, current grant and
+/// revision CAS. Caller provenance strings are compared, never adopted; the
+/// original operation ID cannot be relabelled; imported records stay immutable.
+#[test]
+fn memory_write_requires_local_admin_and_preserves_provenance() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    // Negative modes, each refused before any WAL byte or write row exists.
+    for mode in [
+        "ungranted-local-source",
+        "relabelled-owner",
+        "relabelled-scope",
+        "stale-generation",
+        "unbound-source",
+        "imported-origin",
+        "imported-id-overwrite",
+        "revoked-before-create",
+    ] {
+        let f = Fixture::new();
+        let local_source = if mode == "ungranted-local-source" {
+            let s = SourceBinding {
+                source: "local-notes".into(),
+                ..f.source.clone()
+            };
+            f.store().memory_bind_source(&s).unwrap();
+            s
+        } else {
+            f.local_source().0
+        };
+        let mut w = local(
+            "11",
+            "note",
+            "synthetic blue moon note",
+            1,
+            None,
+            &local_source,
+        );
+        match mode {
+            "relabelled-owner" => w.record.provenance.owner_principal = "other-owner".into(),
+            "relabelled-scope" => w.record.provenance.scope = "other-scope".into(),
+            "stale-generation" => w.record.provenance.source_generation = 2,
+            "unbound-source" => w.record.provenance.source_id = "never-bound".into(),
+            "imported-origin" => w.record.provenance.origin = Origin::Imported,
+            "imported-id-overwrite" => w.record.id = "authorized".into(),
+            "revoked-before-create" => {
+                let access = AccessGrant {
+                    source: local_source.clone(),
+                    ..f.access.clone()
+                };
+                f.store().memory_revoke_grant(&access, 2, Some(10)).unwrap();
+            }
+            _ => {}
+        }
+        assert!(f.create_with(vec![w]).is_err(), "{mode}");
+        assert!(!f.wal().exists(), "{mode}: no runtime bytes");
+        assert_eq!(count(&f.db(), WRITES), 0, "{mode}: no write admitted");
+        assert_eq!(
+            count(&f.db(), "SELECT count(*) FROM scoped_memory_runtime"),
+            0,
+            "{mode}"
+        );
+    }
+
+    // Positive: the administrator's note is executed by the compiled guest and
+    // returned with its retained provisioned provenance.
+    let f = Fixture::new();
+    let (ls, access) = f.local_source();
+    let w1 = local("11", "note", "synthetic blue moon note", 1, None, &ls);
+    let mut r = f.create_with(vec![w1.clone()]).unwrap();
+    let result = r.query(&f.admin(), &f.w, || Some(12)).unwrap();
+    let ids: Vec<_> = result.iter().map(|r| (r.id.as_str(), r.revision)).collect();
+    assert_eq!(ids, vec![("authorized", 1), ("note", 1)]);
+    assert_eq!(result[1].text, "synthetic blue moon note");
+    let db = f.db();
+    assert_eq!(count(&db, WRITES), 1);
+    let binding: String = db
+        .query_row(
+            "SELECT body FROM scoped_memory_record_bindings WHERE key='note'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(binding, serde_json::to_string(&ls).unwrap());
+    drop(db);
+
+    // Original-ID retry: identical re-authorizes with no new row; any changed
+    // field (text digest, revision CAS, provenance) under the same ID is refused.
+    let original = store_write(&w1, &ls);
+    f.store()
+        .memory_write_admit(&f.w, &original, Some(13))
+        .unwrap();
+    assert_eq!(count(&f.db(), WRITES), 1);
+    let mut relabel = original.clone();
+    relabel.record.text_digest = digest(b"synthetic different text");
+    assert!(
+        f.store()
+            .memory_write_admit(&f.w, &relabel, Some(13))
+            .is_err()
+    );
+    let mut resource = original.clone();
+    resource.record.source = f.source.clone();
+    assert!(
+        f.store()
+            .memory_write_admit(&f.w, &resource, Some(13))
+            .is_err()
+    );
+    // A new operation after runtime custody exists is refused (no late bytes).
+    let w2 = store_write(
+        &local("22", "note", "synthetic update", 2, Some(1), &ls),
+        &ls,
+    );
+    assert!(f.store().memory_write_admit(&f.w, &w2, Some(13)).is_err());
+    // Imported record IDs keep their imported provenance binding (here also
+    // fenced by runtime custody; the pre-custody binding check is below).
+    let mut steal = store_write(&local("33", "authorized", "x", 2, Some(1), &ls), &ls);
+    steal.record.revision = 2;
+    assert!(
+        f.store()
+            .memory_write_admit(&f.w, &steal, Some(13))
+            .is_err()
+    );
+    assert_eq!(count(&f.db(), WRITES), 1);
+
+    // Restart retains the exact result; revocation of the local source denies.
+    drop(r);
+    let mut r = f.reopen_with(vec![w1.clone()], 14).unwrap();
+    assert_eq!(r.query(&f.admin(), &f.w, || Some(15)).unwrap(), result);
+    f.store().memory_revoke_grant(&access, 2, Some(16)).unwrap();
+    let published = count(&f.db(), MATERIALIZED);
+    assert!(r.query(&f.admin(), &f.w, || Some(17)).is_err());
+    drop(r);
+    assert!(f.reopen_with(vec![w1], 18).is_err());
+    assert_eq!(count(&f.db(), MATERIALIZED), published);
+
+    // Revision CAS at Store, independent of the index: wrong expectation and
+    // skipped revisions are refused on a fresh target.
+    let g = Fixture::new();
+    let (gs, _) = g.local_source();
+    for (rev, exp) in [(2, Some(1)), (1, Some(1)), (2, None)] {
+        let bad = store_write(&local("44", "fresh", "x", rev, exp, &gs), &gs);
+        assert!(
+            g.store().memory_write_admit(&g.w, &bad, Some(11)).is_err(),
+            "{rev}/{exp:?}"
+        );
+    }
+    assert_eq!(count(&g.db(), WRITES), 0);
+
+    // Immutable provenance per record ID, BEFORE any runtime custody exists (so
+    // the custody fence cannot mask it): an imported ID cannot be rewritten as
+    // a local record, and a local ID cannot move to another provisioned source,
+    // even with a correct revision CAS. Positive controls admit exactly once.
+    let h = Fixture::new();
+    let (hs, _) = h.local_source();
+    let imported = Record {
+        id: "authorized".into(),
+        revision: 1,
+        source: h.source.clone(),
+        text_digest: digest(h.records[0].text.as_bytes()),
+    };
+    h.store()
+        .memory_append_dependencies(
+            &h.w,
+            &Purpose::Query,
+            std::slice::from_ref(&h.source),
+            Some(11),
+        )
+        .unwrap();
+    h.store()
+        .memory_retain_record(&h.w, &Purpose::Query, &imported, Some(11))
+        .unwrap();
+    let steal = store_write(&local("33", "authorized", "x", 2, Some(1), &hs), &hs);
+    assert!(
+        h.store()
+            .memory_write_admit(&h.w, &steal, Some(11))
+            .is_err()
+    );
+    let first = store_write(&local("66", "moved", "x", 1, None, &hs), &hs);
+    h.store()
+        .memory_write_admit(&h.w, &first, Some(11))
+        .unwrap();
+    let mut moved = store_write(&local("77", "moved", "y", 2, Some(1), &hs), &hs);
+    moved.record.source = h.source.clone();
+    assert!(
+        h.store()
+            .memory_write_admit(&h.w, &moved, Some(11))
+            .is_err()
+    );
+    let next = store_write(&local("77", "moved", "y", 2, Some(1), &hs), &hs);
+    h.store().memory_write_admit(&h.w, &next, Some(11)).unwrap();
+    assert_eq!(count(&h.db(), WRITES), 2);
+}
+
+/// The compiled guest journals only its own memory files; admitted writes roll
+/// back atomically with their audit; an update keeps the original immutable
+/// import and the independent replay reproduces the committed output.
+#[test]
+fn memory_write_journals_only_own_data() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let (ls, _) = f.local_source();
+    let writes = vec![
+        local("11", "note", "synthetic blue moon draft", 1, None, &ls),
+        local("22", "note", "synthetic blue moon final", 2, Some(1), &ls),
+    ];
+    // Audit failure on the second write rolls back that write entirely and
+    // installs no runtime bytes; the first admitted write stays immutable.
+    let op2 = "22".repeat(16);
+    f.db().execute_batch(&format!("CREATE TRIGGER fail_write BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.method')='memory.write.admit' AND json_extract(NEW.record,'$.operation_id')='{op2}' BEGIN SELECT RAISE(ABORT,'injected write audit failure'); END")).unwrap();
+    assert!(f.create_with(writes.clone()).is_err());
+    assert!(!f.wal().exists());
+    let db = f.db();
+    assert_eq!(count(&db, WRITES), 1);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM scoped_memory_records WHERE json_extract(body,'$.id')='note'"
+        ),
+        1,
+        "revision 2 rolled back with its audit"
+    );
+    db.execute_batch("DROP TRIGGER fail_write").unwrap();
+    drop(db);
+    // Identical original-ID retry after repair succeeds.
+    let mut r = f.create_with(writes.clone()).unwrap();
+    let result = r.query(&f.admin(), &f.w, || Some(12)).unwrap();
+    let got: Vec<_> = result
+        .iter()
+        .map(|r| (r.id.as_str(), r.revision, r.text.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("authorized", 1, "synthetic blue moon"),
+            ("note", 2, "synthetic blue moon final")
+        ]
+    );
+    assert_eq!(count(&f.db(), WRITES), 2);
+    // Audits: first admission, identical retry, second admission. The injected
+    // failure's audit rolled back with its write.
+    assert_eq!(count(&f.db(), WRITE_AUDITS), 3);
+    drop(r);
+
+    let wal = DurableStore::open(&f.wal()).unwrap();
+    let records = wal.records().to_vec();
+    let saved = wal.state().unwrap();
+    let setup = saved["runtime"]["initial_setup"].clone();
+    drop(wal);
+    assert_eq!(records.len(), 1, "one step executes every admitted command");
+    assert_eq!(records[0]["status"], "committed");
+    assert!(records[0]["calls"].as_array().unwrap().is_empty());
+    let output = records[0]["output_files"].as_object().unwrap();
+    let initial = setup["initial_files"].as_object().unwrap();
+    let mut changed: Vec<&str> = output
+        .iter()
+        .filter(|(path, bytes)| initial.get(*path) != Some(*bytes))
+        .map(|(path, _)| path.as_str())
+        .collect();
+    changed.sort();
+    assert_eq!(
+        changed,
+        vec!["/data/memory-candidates.json", "/data/memory-state.json"],
+        "guest journals only its own data files"
+    );
+    // Code, build provenance, imported seed and inbox are byte-identical.
+    assert!(
+        initial
+            .iter()
+            .all(|(path, bytes)| output.get(path) == Some(bytes))
+    );
+    let mut replay = Runtime::from_fixture(&setup).unwrap();
+    let mut engine = NativeEngine::new(
+        f.wasm.clone(),
+        &setup["manifest"]["budgets"],
+        32000000,
+        262144,
+    )
+    .unwrap();
+    let hashes = replay.replay(&records, &mut engine).unwrap();
+    assert_eq!(hashes, vec![records[0]["output_hash"].clone()]);
 }
