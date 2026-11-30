@@ -382,3 +382,42 @@ These are text metadata/decimated measurements, not retained room PCM. Frozen
 thresholds, fixtures, native sources and the signed bundle remain unchanged.
 Full frozen confirmation, occupancy diagnosis, independent final exact-head
 review, required CI and queue merge remain incomplete.
+
+## Verified-route acceptance of the setter status (supersedes the "do not swallow" note above)
+
+Five full-session attempts (three original seed-203 runs, the repaired
+confirmation and the instrumented confirmation) each aborted on the same
+`kAudioHardwareIllegalOperationError` (`'nope'`, 1852797029) from
+`kAudioOutputUnitProperty_CurrentDevice`. A session writes the output device
+about once per trial (twice for stimulus trials), so the failure is rare per
+call. It still aborted all five held-out seed-203 attempts; only the two
+in-sample sessions (seeds 201 and 202) completed. The only fully instrumented
+failure read back `requested=79 current=79`: after the write reported failure,
+the AUHAL was on the requested LG route. Neither five-whys nor the soundless
+lifecycle diagnostics found a task-owned cause. More failure-only
+instrumentation would only buy another signing round and another identical
+abort.
+
+Commit `6e41a45` therefore changes behavior narrowly:
+
+- Only status `'nope'` is accepted, and only when an independent
+  `CurrentDevice` read returns `noErr`, the exact size, and the *requested*
+  device ID. There is no retry and no alternate device. Any other status, a
+  failed or malformed read, or a different current device still throws, with
+  the existing diagnostic (`otherSetterStatusIsNotAcceptedEvenWhenRouteMatches`,
+  `deviceSetterFailurePreservesStatusAndInspectsActualRoute`,
+  `diagnosticReadFailureOrMalformedValueCannotMaskSetterFailure`).
+- Every acceptance is recorded rather than hidden. The harness writes it to
+  the trial row as `route_setter_recoveries`, or to `session.json` as
+  `calibration_route_setter_recoveries` when it happens during calibration.
+  Reviewers can count acceptances, and a run that depends on them shows it.
+- An accepted route still has to work. `engine.start()` must succeed, and the
+  frozen v3 gate still requires audible tones and measured latencies for every
+  trial. If the graph behind an accepted setter were broken, the trial would
+  fail as missing data instead of passing.
+- Failures are now labelled by owner (`stimulus engine:` or `duplex host:`).
+  A remaining failure of a different kind will name the engine that raised it.
+
+Frozen v3 thresholds, fixtures, counts and the retained failed attempts are
+unchanged. This commit does not claim to explain why CoreAudio reports
+`'nope'` while applying the route.
