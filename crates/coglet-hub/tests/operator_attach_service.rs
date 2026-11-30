@@ -701,6 +701,7 @@ async fn rig_with_waiter(
     let provisioning = Provisioning {
         uid,
         actor: format!("hub:{}", SecretKey::generate().public()),
+        memory_sources: vec![],
         operations: vec![],
         max_window_ms: 0,
         grants: vec![],
@@ -998,6 +999,7 @@ async fn operator_attach_service_restart_terminalizes_unfinished_unavailable() {
     let provisioning = Provisioning {
         uid: r.uid,
         actor: format!("hub:{}", SecretKey::generate().public()),
+        memory_sources: vec![],
         operations: vec![],
         max_window_ms: 0,
         grants: vec![],

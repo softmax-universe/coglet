@@ -278,6 +278,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
         Provisioning {
             uid,
             actor,
+            memory_sources: vec![],
             operations: vec![
                 "deploy".into(),
                 "push".into(),

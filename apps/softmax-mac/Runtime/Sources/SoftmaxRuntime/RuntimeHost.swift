@@ -330,6 +330,7 @@ private actor RuntimeExecutor {
     public let directory: URL
     /// Capture BEFORE asynchronous recognition; lifecycle changes fence old input.
     public private(set) var generation: UInt64 = 0
+    public private(set) var isTerminating = false
     public var onAction: ((RuntimeAction) -> Void)?
     public var onStopOutput: (() -> Void)? {
         get { outputStop.callback }
@@ -344,6 +345,9 @@ private actor RuntimeExecutor {
     var automaticallyPolls = true
     // Deterministic cancellation at the submission/actor handoff boundary.
     var beforeTranscriptHandoff: (() -> Void)?
+    // Controlled native regression barrier; nil in production.
+    var beforeBootHandoff: (() async -> Void)?
+    var afterBootHandoff: (() async -> Void)?
     private var busy = false
     private var appAdapter: AppSurfaceAdapter?
     private var refreshApp: (() throws -> Void)?
@@ -354,6 +358,7 @@ private actor RuntimeExecutor {
     /// stream, never lends an old callback the successor's observation token.
     public func installAppSurface(_ adapter: AppSurfaceAdapter, refresh: @escaping () throws -> Void,
         events: @escaping (AppSurfaceEventHandler?) -> Void) {
+        guard !isTerminating else { return }
         detachAppSurface()
         appAdapter = adapter; refreshApp = refresh; setAppEvents = events
     }
@@ -361,6 +366,7 @@ private actor RuntimeExecutor {
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
     }
     private func refreshAppSurface() throws {
+        guard !isTerminating else { return }
         guard let appMailbox, let appIncarnation, let appAdapter else { return }
         for ticket in appMailbox.queuedCommands() { appMailbox.execute(ticket, adapter: appAdapter) }
         // Commands may synchronously mutate the actual UI. Refresh before the
@@ -376,18 +382,20 @@ private actor RuntimeExecutor {
     }
     public func start() async { await boot(localReset: false) }
     public func restart() async {
-        guard !busy else { return }
+        guard !busy, !isTerminating else { return }
         busy = true; generation &+= 1; state = .stopped
         detachAppSurface()
         cancelOutput()
         polling?.cancel(); polling = nil
         try? await executor.stop()
         busy = false
+        guard !isTerminating else { return }
         await boot(localReset: true)
     }
     private func boot(localReset: Bool) async {
-        guard !busy else { return }; busy = true; defer { busy = false }
+        guard !busy, !isTerminating else { return }; busy = true; defer { busy = false }
         generation &+= 1
+        let expected = generation
         do {
             let mailbox = appAdapter.map { _ in AppSurfaceMailbox() }
             appMailbox = mailbox
@@ -395,8 +403,15 @@ private actor RuntimeExecutor {
             // the control owner refuses app-required startup without a capture.
             let capture: AppSurfaceCapture?
             do { try refreshApp?(); capture = try appAdapter?.capture() } catch { capture = nil }
-            coglets = try await executor.start(localReset: localReset, generation: generation, appMailbox: mailbox, appCapture: capture)
-            if let source = await executor.appSource(generation: generation), let mailbox {
+            await beforeBootHandoff?()
+            guard !isTerminating, generation == expected else { return }
+            let installed = try await executor.start(localReset: localReset, generation: expected, appMailbox: mailbox, appCapture: capture)
+            await afterBootHandoff?()
+            guard !isTerminating, generation == expected else { return }
+            coglets = installed
+            let source = await executor.appSource(generation: expected)
+            guard !isTerminating, generation == expected else { return }
+            if let source, let mailbox {
                 appIncarnation = source.incarnation
                 // The synchronous native subscription captures this incarnation's
                 // mailbox only. Encoding/copy failure permanently fences it.
@@ -405,7 +420,8 @@ private actor RuntimeExecutor {
                     catch { mailbox.retire() }
                 })
                 try refreshAppSurface()
-                try await executor.finishAppStartup(generation: generation)
+                try await executor.finishAppStartup(generation: expected)
+                guard !isTerminating, generation == expected else { return }
             } else { appMailbox = nil }
             state = .running; errorMessage = nil
             if automaticallyPolls {
@@ -420,8 +436,29 @@ private actor RuntimeExecutor {
         } catch {
             detachAppSurface()
             try? await executor.stop()
+            guard !isTerminating, generation == expected else { return }
             fail(error)
         }
+    }
+    /// True while a start/restart/stop is in flight.
+    public var isTransitioning: Bool { busy }
+    /// Synchronous irreversible input/output and app-stream fence. This must
+    /// precede callbacks and awaits, including when boot currently owns busy.
+    public func beginTermination() {
+        guard !isTerminating else { return }
+        isTerminating = true; generation &+= 1
+        output.terminate()
+        detachAppSurface()
+        polling?.cancel(); polling = nil
+    }
+    /// OS termination: let an in-flight transition finish (the caller bounds
+    /// the wait), then close. `stop()` alone ignores a request made while busy.
+    public func stopForTermination() async {
+        beginTermination()
+        while busy {
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+        }
+        await stop()
     }
     public func stop() async {
         detachAppSurface() // even while an asynchronous boot still owns `busy`
@@ -433,7 +470,7 @@ private actor RuntimeExecutor {
         catch { fail(error) }
     }
     public func submitTranscript(_ text: String, generation expected: UInt64) async {
-        guard state == .running, !busy, generation == expected else { return }
+        guard !isTerminating, state == .running, !busy, generation == expected else { return }
         let outputEpoch = output.epoch
         beforeTranscriptHandoff?()
         do {
@@ -443,7 +480,7 @@ private actor RuntimeExecutor {
         } catch { if generation == expected { detachAppSurface(); try? await executor.stop(); fail(error) } }
     }
     public func poll() async {
-        guard state == .running, !busy else { return }
+        guard !isTerminating, state == .running, !busy else { return }
         let expected = generation
         do {
             try refreshAppSurface()
@@ -452,6 +489,7 @@ private actor RuntimeExecutor {
         } catch { if generation == expected { detachAppSurface(); try? await executor.stop(); fail(error) } }
     }
     private func deliver(_ received: [RuntimeAction]) {
+        guard !isTerminating else { return }
         for action in received where output.isLive(action) {
             guard DispatchTime.now().uptimeNanoseconds / 1000 < action.deadline else {
                 complete(action, error: "deadline_exceeded"); continue

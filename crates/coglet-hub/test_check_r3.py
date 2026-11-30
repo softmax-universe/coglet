@@ -143,11 +143,12 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             self.assertIn("if-no-files-found: warn",s);self.assertNotIn("if-no-files-found: error",s)
     def test_names_are_excluded_by_existing_aggregator_wildcard(self):
         [pattern]=re.findall(r"pattern: (r3-runtime-\*-.*)",self.text)
-        glob=pattern.replace("${{ inputs.bundle-mode || 'normal' }}","normal")
-        self.assertEqual(glob,"r3-runtime-*-normal")
+        glob=pattern.replace("${{ inputs.bundle-mode || 'normal' }}","normal").replace("${{ github.run_attempt }}","2")
+        self.assertEqual(glob,"r3-runtime-*-normal-attempt-2")
         for arch in ("x86_64","aarch64"):
-            self.assertFalse(fnmatch.fnmatchcase(f"r3-diagnostics-{arch}-normal",glob))
-            self.assertTrue(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal",glob))
+            self.assertFalse(fnmatch.fnmatchcase(f"r3-diagnostics-{arch}-normal-attempt-2",glob))
+            self.assertTrue(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-2",glob))
+            self.assertFalse(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-1",glob))
     def test_existing_success_uploads_unchanged_and_required(self):
         for name in ("r3-publication-","r3-runtime-x86_64-","r3-runtime-aarch64-"):
             [s]=[s for s in re.split(r"\n      - ",self.text) if f"name: {name}${{{{" in s and "upload-artifact" in s]

@@ -287,6 +287,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let p = Provisioning {
         uid,
         actor,
+        memory_sources: vec![],
         operations: vec![
             "grant.revoke".into(),
             "deploy".into(),

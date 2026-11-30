@@ -1,5 +1,14 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## ADR-0048 production metadata slice (not private execution qualification)
+
+[memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store
+source/grant/dependency/intent/record/publication APIs and authenticated existing
+AF_UNIX operator configuration. Exact per-source startup ceilings and operation
+opt-ins are mandatory. No runtime dependency, private data, new frozen hub method,
+owner transfer or private export route is enabled. The separate compiled-guest
+fixture remains test-only; full M1b.2 execution/export/custody gates remain open.
+
 Hand-edited kernel built from frozen `spec-v0` and current `coglet-proto` APIs.
 No product, mindister or legacy/v0 implementation was copied.
 

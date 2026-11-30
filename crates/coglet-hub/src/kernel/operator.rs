@@ -33,6 +33,19 @@ fn apply_configuration(
     let r = request.value();
     let p = &r["params"];
     match r["op"].as_str() {
+        Some("memory.source.bind") => {
+            crate::memory_boundary::bind_in(tx, &serde_json::from_value(p.clone())?)?;
+            Ok(Value::Null)
+        }
+        Some("memory.grant.provision" | "memory.grant.revoke") => {
+            crate::memory_boundary::grant_in(
+                tx,
+                &serde_json::from_value(p.clone())?,
+                r["op"] == "memory.grant.revoke",
+                now,
+            )?;
+            Ok(Value::Null)
+        }
         Some("grant.provision") => {
             let peer = node(p, "peer")?;
             let g = grant(p)?;

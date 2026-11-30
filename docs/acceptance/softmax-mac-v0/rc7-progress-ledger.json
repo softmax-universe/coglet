@@ -1,0 +1,55 @@
+{
+  "observed_at": "2026-11-30T09:20:25.374649+00:00",
+  "card": "t_01a206030d60a354",
+  "candidate": "RC7/build251",
+  "source": "0367b83e033fc1618462bee03fdb904bafe5fdbf",
+  "columns": [
+    "criterion",
+    "status",
+    "evidence"
+  ],
+  "rows": [
+    [
+      "Install",
+      "OPEN",
+      "RC7 signature/Gatekeeper accepted; RC6 Safari-quarantined DMG prepared; Finder copy not completed"
+    ],
+    [
+      "Onboarding",
+      "PASS-retained",
+      "Prior approved grants retained; real RC7 mic and Right Option exercised"
+    ],
+    [
+      "Menu",
+      "PASS-spotcheck",
+      "RC7 light error/listening/thinking/speaking; dark error/listening/thinking; real contrast verified; original Dark/reduceTransparency0 restored; historical full matrix retained"
+    ],
+    [
+      "Acoustic PTT/reply/barge-in",
+      "PASS",
+      "RC7 physical LG\u2192USB mic, HUD peak0.8146; checksum-valid matching29-character known-hello actions; natural reply energy11.75\u201313.5s versus interrupted11.75\u201312.0s and baseline12.25s; Speaking\u2192Listening"
+    ],
+    [
+      "Hub",
+      "PASS",
+      "RC7 native enrollment, isolated endpoint pause\u2192menu offline\u2192resume\u2192connected; endpoint exited0"
+    ],
+    [
+      "Sparkle previous\u2192latest",
+      "OPEN",
+      "RC7 latest at09:16UTC; RC6 browser DMG accepted; installed update not yet run; feed absent"
+    ],
+    [
+      "Actual login",
+      "PASS-historical-RC7",
+      "Existing post-fix RC7 login proof in PR261; no new login needed"
+    ]
+  ],
+  "remaining": "Finish native RC6 install and Sparkle RC7 update, update/land reviewed report, request whole-card independent review",
+  "limitations": [
+    "Nine historical FaceRuntimeWorkerTests failures remain disclosed",
+    "Short hello barge sample inconclusive; matched long control supersedes",
+    "Spotcheck is not seven-state RC7 matrix",
+    "Raw audio stays only on mini; no intelligibility/sub-frame latency claim"
+  ]
+}

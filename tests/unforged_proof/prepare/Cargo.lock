@@ -410,12 +410,15 @@ dependencies = [
  "clap",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-trace",
  "coglet-types",
  "hex",
  "iroh",
  "libc",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "wasm-encoder",
@@ -502,6 +505,17 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "wasmparser",
+]
+
+[[package]]
+name = "coglet-trace"
+version = "0.1.0"
+dependencies = [
+ "coglet-runtime",
+ "hex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

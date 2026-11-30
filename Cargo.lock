@@ -471,6 +471,7 @@ dependencies = [
  "coglet-hub",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-trace",
  "coglet-types",
  "hex",
  "iroh",
@@ -478,6 +479,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "wasm-encoder 0.245.1",
@@ -620,6 +622,7 @@ name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
  "coglet-engine",
+ "coglet-memory",
  "coglet-mock",
  "coglet-proto",
  "coglet-runtime",
