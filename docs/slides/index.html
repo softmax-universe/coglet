@@ -220,8 +220,8 @@ refs/heads/logs</pre>
   <table class="t">
     <thead><tr><th>Method</th><th>What it does</th><th>Grant</th></tr></thead>
     <tbody>
-      <tr><td><code>debug.read</code></td><td>tail logs, read <code>/data</code>, inspect a step's inputs and outputs, pause, single-step</td><td>per ticket</td></tr>
-      <tr><td><code>debug.write</code></td><td>queued writes to <code>/data</code>, applied between steps, allowed on live games</td><td>per ticket, separate</td></tr>
+      <tr><td><code>manage.read</code></td><td>tail logs, read <code>/data</code>, inspect a step's inputs and outputs, pause, single-step</td><td>per ticket</td></tr>
+      <tr><td><code>manage.write</code></td><td>queued writes to <code>/data</code>, applied between steps, allowed on live games</td><td>per ticket, separate</td></tr>
       <tr><td><code>inbox.append</code></td><td>steering messages, LLM answers, factory notes → <code>/data/inbox.jsonl</code></td><td>hub</td></tr>
     </tbody>
   </table>
@@ -249,7 +249,7 @@ refs/heads/logs</pre>
         <tr><td>Target</td><td>coglet repo + base commit</td></tr>
         <tr><td>Goal</td><td>request + acceptance criteria</td></tr>
         <tr><td>Context</td><td>world slice, transcript, traces</td></tr>
-        <tr><td>Capabilities</td><td>what it may touch; debug grants</td></tr>
+        <tr><td>Capabilities</td><td>what it may touch; manage grants</td></tr>
         <tr><td>Gate</td><td>replay · game fork · human</td></tr>
         <tr><td>Budget</td><td>time and spend caps</td></tr>
       </tbody>

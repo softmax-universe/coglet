@@ -372,7 +372,7 @@
       { cap: 'Logs are JSONL appends under <code>/logs</code>, <b>batch committed</b> (~every 30 s or on rotation) to <code>refs/heads/logs</code>. Never one commit per step; real-time logs use the debug stream.' },
       { cap: 'Logs sync on their own ref, so a log commit never conflicts with a hub code push.', pk: [[dx + 220, 340], [500, 340], [220, 340]] },
       { cap: '<code>refs/published/main</code> is the coglet’s <b>signed published state</b>.', pk: [[dx + 160, 235], [500, 235], [160, 235]], pkc: 'srf-f' },
-      { cap: 'Private state in <code>/data</code> is <b>never synced through git</b>. The hub can only read it through a granted debug stream, and nothing streams unless the hub asks.' }
+      { cap: 'Private state in <code>/data</code> is <b>never synced through git</b>. The hub can only read it through a granted manage stream, and nothing streams unless the hub asks.' }
     ];
     mount(fig, svg, 700);
     stepper(fig, svg, steps, { dwell: 2500 });
@@ -599,12 +599,12 @@
     var streams = [
       ['enroll', 'manifest of granted capabilities', 2, 'ok'],
       ['lifecycle', 'start · stop · status', 3, 'ok'],
-      ['git', 'refs hub / logs / published/main', 3, 'ok'],
+      ['manage.patch · tail_log', 'signed /code patches · /logs', 3, 'ok'],
       ['events ↑ actions ↓', 'surface events, hub actions', 4, 'ok'],
       ['inbox.append', '→ /data/inbox.jsonl, between steps', 5, 'ok'],
       ['health', 'probation signals', 5, 'ok'],
-      ['debug.read', 'tail logs · read /data · inspect step', 6, 'ok'],
-      ['debug.write', 'queued writes to /data', 7, 'bad']
+      ['manage.read', 'tail logs · read /data · inspect step', 6, 'ok'],
+      ['manage.write', 'queued writes to /data', 7, 'bad']
     ];
     streams.forEach(function (s, i) {
       var y = 150 + i * 36;
@@ -620,11 +620,11 @@
       { cap: 'Everything between a device and the hub is <b>one iroh protocol</b>: one ALPN, one handshake, one auth path, one versioned schema. Spec: <a data-spec="hub"></a>.' },
       { cap: 'The coglet’s runtime <b>dials out</b> to the hub, so it works from inside a game and behind NAT. Identity is the <b>iroh node key</b>; the hub checks it against its allowlist.', pk: [[246, 80], [750, 80]], pkc: 'srf-f' },
       { cap: '<b>enroll</b> carries the manifest of capabilities the surface granted. The hub configures itself from it, e.g. where speech-to-text runs. Schema: <a data-spec="manifest"></a>.', pk: [[262, 150], [738, 150]] },
-      { cap: 'Each operation opens <b>its own QUIC stream</b> on the same connection: lifecycle, and the <b>git control plane</b> for refs <code>hub</code>, <code>logs</code>, <code>published/main</code>.', pk: [[[262, 186], [738, 186]], [[738, 222], [262, 222]]], pkc: 'hub-f' },
+      { cap: 'Each operation opens <b>its own QUIC stream</b> on the same connection: lifecycle, and the <b>manage port</b>: signed patches to <code>/code</code> and a tail of <code>/logs</code>.', pk: [[[262, 186], [738, 186]], [[738, 222], [262, 222]]], pkc: 'hub-f' },
       { cap: 'Surface events flow up and actions flow down. The hub routes everything; coglets never talk directly.', pk: [[[262, 258], [738, 258]], [[738, 258], [262, 258]]] },
       { cap: '<b>inbox.append</b>: the hub appends to <code>/data/inbox.jsonl</code> between steps (steering messages, LLM responses, factory notes). <b>health</b> feeds probation.', pk: [[738, 294], [262, 294]], pkc: 'hub-f' },
-      { cap: 'Grants are <b>per method</b>. A ticket granted <b>debug.read</b> may tail logs, read <code>/data</code>, inspect a step, pause and single-step. Nothing streams unless the hub asks.', pk: [[262, 402], [738, 402]] },
-      { cap: '<b>debug.write</b> is a separate grant; without it the stream is refused. With it, writes queue and apply only between steps, and each one lands in an audit log.' }
+      { cap: 'Grants are <b>per method</b>. A ticket granted <b>manage.read</b> may tail logs, read <code>/data</code>, inspect a step, pause and single-step. Nothing streams unless the hub asks.', pk: [[262, 402], [738, 402]] },
+      { cap: '<b>manage.write</b> is a separate grant; without it the stream is refused. With it, writes queue and apply only between steps, and each one lands in an audit log.' }
     ];
     mount(fig, svg, 700);
     stepper(fig, svg, steps, { dwell: 2400 });

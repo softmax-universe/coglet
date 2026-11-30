@@ -2,8 +2,8 @@
 
 > **Superseded in part (2026-11-25).** [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)
 > drops the per-coglet Git repository and Git sync: a coglet is plain files that
-> accept signed patches, and its manager tails its logs. The debug methods, debug
-> stream and debug agent below are now the **manage port** (`manage.*`). Current
+> accept signed patches, and its manager tails its logs. The management
+> methods, stream and agent below are the **manage port** (`manage.*`). Current
 > design: [`docs/cogent-design/`](../cogent-design/README.md).
 
 Design notes from the November 2026 discussion with David. Mindister is the in-progress implementation; caos is inspiration and the eventual substrate.
@@ -264,12 +264,12 @@ Two specs everything plugs into, then the pieces built on them. Any new adapter 
 
 ### On each device
 
-3. **Coglet runtime.** Rust sidecar hosting many coglets: engine interface (WAMR first), event router (subscriptions, batching, timers), copy-on-write filesystem per coglet, policy and budgets, replay journal (events in, actions out), git sync, router link, debug agent (reads and writes applied between steps).
+3. **Coglet runtime.** Rust sidecar hosting many coglets: engine interface (WAMR first), event router (subscriptions, batching, timers), copy-on-write filesystem per coglet, policy and budgets, replay journal (events in, actions out), router link, manage agent (reads and writes applied between steps).
 4. **Adapters.** Native apps built on the SDK: Mac, iOS, Linux and Echo Dot (shared Go library), EO1, Mindustry. Peripherals such as EchoEar and the Z04 badge are capabilities of a host adapter.
 
 ### Router
 
-5. **Router protocol.** One iroh protocol, a stream per operation: enroll, coglet lifecycle, git, events up and actions down, debug, inbox append, health. Per-method grants.
+5. **Router protocol.** One iroh protocol, a stream per operation: enroll, coglet lifecycle, manage (patch, tail log, read, write, pause, step), events up and actions down, inbox append, health. Per-method grants.
 6. **Kernel.** Fixed: identity and enrollment, coglet registry, routing, promotion (propose, promote, rollback, status), policy files, probation, action arbitration, audit log.
 7. **LLM gateway.** Serves the LLM import: model routing, spend ledger, recorded responses for replay.
 8. **Fast loop coglet.** Conversation, routing, filing tickets.
@@ -286,10 +286,10 @@ Two specs everything plugs into, then the pieces built on them. Any new adapter 
 
 One Mac app with two modes.
 
-- **Live:** connects to the real router as a back-channel client. Shows the router, adapters around it, coglets inside each adapter, and links colored by health and latency, with events animating along them.
+- **Live:** connects to the real router as a manage client. Shows the router, adapters around it, coglets inside each adapter, and links colored by health and latency, with events animating along them.
 - **Simulated:** router, runtimes and mock adapters all run on the Mac, fed by recorded traces (a game session, a voice conversation). Supports fault injection: drop a link, kill a runtime.
 - Clicking a coglet shows its live commit, probation state, `/data`, logs and a steppable journal. Factory tickets appear on the coglet they target.
-- Build the live view first; it needs only the router's status and debug streams.
+- Build the live view first; it needs only the router's status and manage streams.
 
 ### Mocks and contract tests
 

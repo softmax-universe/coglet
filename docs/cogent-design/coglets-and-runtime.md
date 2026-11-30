@@ -524,4 +524,4 @@ older names for the same things:
 | router | hub (the `hub.*` protocol; in prose a hub is now a router plus an optimizer) |
 | runtime | device, runtime |
 | message between coglets | not defined yet |
-| manage port | the `debug.*` and `hub.git.*` methods, to become `manage.*` under [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md) |
+| manage port | the `manage.*` methods ([ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)), which replace the old management methods and the Git control plane |
