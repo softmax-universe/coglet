@@ -1,0 +1,51 @@
+[Unit]
+Description=Coglet router service (cogletd, BB shadow executor)
+Documentation=file:///opt/coglet/share/deploy/README.md
+# Host-only pool proxy and secret vault come up first and are never required for
+# the daemon to stay up: it holds no provider key and never calls the pool. The
+# gateway adapter (separate unit, ships with its driver) orders After= this one.
+After=network-online.target hermes-pool-llm.service coglet-vault.service
+Wants=network-online.target hermes-pool-llm.service coglet-vault.service
+# Refuse to start (and never auto-start) without the encrypted state volume.
+RequiresMountsFor=/var/lib/cogletd
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=cogletd
+Group=cogletd
+# Encrypted-storage prerequisite, checked on every start (not only at install).
+ExecStartPre=/opt/coglet/bin/cogletd-preflight.sh
+# Explicit native engine build (cargo build --locked --release -p coglet-runtime
+# --features native-engine --bin cogletd); a featureless binary refuses native
+# scheduling instead of falling back to a mock. Budgets and profile live in the
+# pinned per-target `native_schedule` of the config, never in the environment.
+ExecStart=/opt/coglet/bin/cogletd --router-service /etc/cogletd/router.json
+# Graceful stop: SIGTERM, bounded wait for the WAL to settle, then SIGKILL. The
+# WAL is crash-safe either way; a kill never fabricates a committed step.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=60
+SendSIGKILL=yes
+Restart=on-failure
+RestartSec=5
+UMask=0077
+WorkingDirectory=/var/lib/cogletd
+# No credentials in the unit: provider/AWS access is resolved at dispatch by the
+# host-only gateway adapter, never exported into this process.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/cogletd /var/log/cogletd
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
