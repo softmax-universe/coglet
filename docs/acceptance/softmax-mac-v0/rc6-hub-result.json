@@ -1,0 +1,62 @@
+[
+  {
+    "time": 1795896213.7937338,
+    "kind": "hub_started",
+    "pid": 55974
+  },
+  {
+    "time": 1795896214.702518,
+    "kind": "pair_input",
+    "rc": 0,
+    "result": "set_pairing_value_rc 0"
+  },
+  {
+    "time": 1795896215.378582,
+    "kind": "connect_pressed"
+  },
+  {
+    "time": 1795896215.425319,
+    "kind": "connected",
+    "ax": [
+      "AXStaticText|||Router connected",
+      "AXStaticText|||Acceptance dev router",
+      "AXMenuBarItem|Softmax, Ready, Router connected||"
+    ]
+  },
+  {
+    "time": 1795896215.4591281,
+    "kind": "dev_endpoint_paused",
+    "ax": [
+      "AXStaticText|||Router connected",
+      "AXStaticText|||Acceptance dev router",
+      "AXMenuBarItem|Softmax, Ready, Router connected||"
+    ]
+  },
+  {
+    "time": 1795896250.145998,
+    "kind": "offline",
+    "ax": [
+      "AXStaticText|||Router offline",
+      "AXStaticText|||Acceptance dev router",
+      "AXMenuBarItem|Softmax, Hub disconnected, Router offline||"
+    ]
+  },
+  {
+    "time": 1795896250.146461,
+    "kind": "dev_endpoint_resumed"
+  },
+  {
+    "time": 1795896251.238591,
+    "kind": "reconnected",
+    "ax": [
+      "AXStaticText|||Router connected",
+      "AXStaticText|||Acceptance dev router",
+      "AXMenuBarItem|Softmax, Ready, Router connected||"
+    ]
+  },
+  {
+    "time": 1795896251.247808,
+    "kind": "hub_stopped",
+    "rc": 0
+  }
+]
