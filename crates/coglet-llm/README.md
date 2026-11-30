@@ -213,6 +213,11 @@ and delivers through a host `Receiver`. Source sequence numbers are allocated on
 when a terminal reply becomes a delivery intent, and messages go out per router in
 strictly increasing sequence order: the first unconfirmed message holds back later
 ones, so an uncertain earlier request can never be overtaken and then refused.
+Current authorization is rechecked before a sequence number is allocated (a
+revoked coglet's reply stays unallocated and does not hold the router) and again
+before every delivery (a denial after allocation holds the router). This hold is
+deliberately fail-closed: a permanently conflicting or undeliverable allocated
+message blocks later messages for its router until an operator resolves it.
 Ambiguous outcomes stay `uncertain` across restart and are never resent.
 `tests/driver.rs` runs it over the real TCP pool and fixture AWS vault; the
 receiver's grant source there is a fixture, not a serialized runtime grant.

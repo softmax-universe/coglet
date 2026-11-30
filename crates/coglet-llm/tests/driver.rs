@@ -980,12 +980,198 @@ fn driver_receiver_failure_holds_later_messages_and_retries_same_id() {
     assert_eq!(rx.refused, 0);
     assert_eq!(rig.pool.hits(), 2);
     let state = rig.state(&gateway, 1);
-    match state {
-        Some(RequestState::ConfirmedInbox { .. }) => {}
-        other => panic!("{other:?}"),
-    }
+    let Some(RequestState::ConfirmedInbox { line, .. }) = state else {
+        panic!("{state:?}");
+    };
+    // The gateway recorded exactly the receiver-allocated line, index included.
+    let recorded: Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(recorded["id"], first.as_str());
+    assert_eq!(recorded["index"], 7);
     assert_eq!(rx.inner.lines[0]["id"], first.as_str());
     assert_eq!(rx.inner.lines[0]["index"], 7);
+}
+
+/// Current authorization is rechecked at the delivery boundary. Revoked before a
+/// sequence number is allocated: the reply stays unallocated, other coglets on the
+/// same router proceed, and after re-grant it gets a fresh higher number. Revoked
+/// after allocation: the router is held (no overtaking), nothing is delivered, and
+/// re-grant delivers both in order with the same message IDs and no provider resend.
+#[test]
+fn driver_delivery_rechecks_current_authorization_and_holds_only_allocated() {
+    // Before allocation: coglet A's terminal reply is not allocated while denied.
+    let rig = Rig::new("deliver-auth-pre");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let other = other_coglet();
+    gateway.set_budget(&other, 100_000).unwrap();
+    let mut rx = Strict::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut rx,
+        )
+        .unwrap();
+    gateway
+        .bind_step(
+            &target(&other, &rig.router, 2),
+            &record(&[request(2)]),
+            &mut rx,
+        )
+        .unwrap();
+    // A: admission, pre-claim and in-claim checks pass, then denied at allocation.
+    rx.inner.granted_calls = None;
+    let mut gate = Gate {
+        inner: &mut rx,
+        deny: rig.coglet.clone(),
+        allow: 3,
+    };
+    let report = gateway.pump(1_000, &mut gate, &mut provider).unwrap();
+    let id1 = request(1)["id"].as_str().unwrap().to_owned();
+    let id2 = request(2)["id"].as_str().unwrap().to_owned();
+    assert_eq!(report.denied, [id1.clone()], "{report:?}");
+    assert_eq!(report.confirmed, [id2.clone()], "{report:?}");
+    assert_eq!(rx.inner.lines.len(), 1);
+    let later = rx.inner.lines[0]["event"]["seq"].as_u64().unwrap();
+    // Re-grant: A gets a fresh number above B's and is delivered once.
+    let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.confirmed, [id1.clone()], "{report:?}");
+    assert_eq!(rx.refused, 0);
+    assert!(rx.inner.lines[1]["event"]["seq"].as_u64().unwrap() > later);
+    assert_eq!(rig.pool.hits(), 2);
+
+    // After allocation: the first delivery attempt fails, then A is revoked.
+    let rig = Rig::new("deliver-auth-post");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut rx = Strict {
+        fail_next: 1,
+        ..Strict::default()
+    };
+    for n in 1..=2 {
+        gateway
+            .bind_step(
+                &target(&rig.coglet, &rig.router, n),
+                &record(&[request(n)]),
+                &mut rx,
+            )
+            .unwrap();
+    }
+    let report = gateway.pump(1_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.pending_delivery.len(), 2, "{report:?}");
+    assert_eq!(rx.attempts.len(), 1);
+    rx.inner.denied = true;
+    let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
+    assert!(report.confirmed.is_empty(), "{report:?}");
+    assert_eq!(report.denied, [id1.clone()], "{report:?}");
+    assert_eq!(rx.attempts.len(), 1, "denied: no delivery attempt");
+    assert!(rx.inner.lines.is_empty());
+    rx.inner.denied = false;
+    let report = gateway.pump(3_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.confirmed, [id1.clone(), id2], "{report:?}");
+    assert_eq!(rx.attempts[1], rx.attempts[0], "same message ID after hold");
+    assert_eq!(rx.refused, 0);
+    assert_eq!(rig.pool.hits(), 2);
+}
+
+/// Denies `deny` after `allow` successful checks; other coglets pass through.
+struct Gate<'a> {
+    inner: &'a mut Strict,
+    deny: String,
+    allow: usize,
+}
+impl Receiver for Gate<'_> {
+    fn authorize(&mut self, coglet: &str) -> coglet_llm::Result<()> {
+        if coglet == self.deny {
+            if self.allow == 0 {
+                return Err("revoked".into());
+            }
+            self.allow -= 1;
+        }
+        self.inner.authorize(coglet)
+    }
+    fn deliver(&mut self, message: &Value) -> coglet_llm::Result<()> {
+        self.inner.deliver(message)
+    }
+    fn inbox_line(&mut self, id: &str) -> coglet_llm::Result<Option<Vec<u8>>> {
+        self.inner.inbox_line(id)
+    }
+}
+
+/// The allocated number exceeds every receiver floor bound for the router, not only
+/// the floor captured by the binding being allocated.
+#[test]
+fn driver_sequence_allocation_respects_the_highest_bound_floor() {
+    let rig = Rig::new("floor-max");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut rx = Strict::default();
+    rig.pool
+        .modes
+        .lock()
+        .unwrap()
+        .extend([Mode::Ambiguous, Mode::Success]);
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut rx,
+        )
+        .unwrap();
+    let mut high = target(&rig.coglet, &rig.router, 2);
+    high.seq_floor = 5_000;
+    gateway
+        .bind_step(&high, &record(&[request(2)]), &mut rx)
+        .unwrap();
+    let report = gateway.pump(1_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.confirmed.len(), 1, "{report:?}");
+    reconcile_success(&mut gateway, &rig.coglet, 1);
+    let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.confirmed.len(), 1, "{report:?}");
+    let seqs: Vec<u64> = rx
+        .inner
+        .lines
+        .iter()
+        .map(|l| l["event"]["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(seqs, [5_001, 5_002]);
+    assert_eq!(rx.refused, 0);
+
+    // A later bind with a higher floor also lifts an earlier unallocated binding.
+    let rig = Rig::new("floor-later");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut rx = Strict::default();
+    rig.pool.modes.lock().unwrap().extend([Mode::Ambiguous]);
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut rx,
+        )
+        .unwrap();
+    assert_eq!(
+        gateway
+            .pump(1_000, &mut rx, &mut provider)
+            .unwrap()
+            .uncertain
+            .len(),
+        1
+    );
+    let mut high = target(&rig.coglet, &rig.router, 2);
+    high.seq_floor = 9_000;
+    rig.pool.modes.lock().unwrap().extend([Mode::Ambiguous]);
+    gateway
+        .bind_step(&high, &record(&[request(2)]), &mut rx)
+        .unwrap();
+    reconcile_success(&mut gateway, &rig.coglet, 1);
+    let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(
+        report.confirmed,
+        [request(1)["id"].as_str().unwrap()],
+        "{report:?}"
+    );
+    assert_eq!(rx.inner.lines[0]["event"]["seq"], 9_001);
 }
 
 /// Review F2: uncertain outcomes (provider 5xx and revoke inside the claim) stay

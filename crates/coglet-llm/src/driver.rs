@@ -5,13 +5,20 @@
 //! crash, with no automatic provider resend):
 //!
 //! 1. `bind_step`: committed requests of one step are bound, immutably, to the
-//!    receiving target, trace, step, router sender, stable message ID and sequence.
-//!    Nothing is admitted or sent here.
+//!    receiving target, trace, step, router sender, stable message ID and the
+//!    receiver's sequence floor. Nothing is admitted or sent here.
 //! 2. `pump`: bound requests are admitted through `enqueue_exact_at`, claimed and
 //!    dispatched with the CURRENT ABI-LLM authorization rechecked at both ends,
-//!    then the terminal reply becomes an immutable delivery intent, is appended
-//!    through the receiver's ordinary `hub.inbox` and finally confirmed from the
-//!    exact line the receiver allocated.
+//!    then the terminal reply gets a per-router source sequence number (only after
+//!    current authorization is rechecked), becomes an immutable delivery intent,
+//!    is appended through the receiver's ordinary `hub.inbox` (authorization
+//!    rechecked once more) and finally confirmed from the exact line the receiver
+//!    allocated.
+//!
+//! Per router, delivery is strictly in sequence order and fail-closed: any
+//! allocated message that is not confirmed (receiver failure, hidden line,
+//! conflicting intent, authorization denied after allocation) holds back every
+//! later message for that router until it is confirmed.
 //!
 //! A request whose claim is `uncertain` is only ever reconciled, never resent.
 use crate::{
@@ -29,8 +36,9 @@ use std::collections::HashSet;
 pub trait Receiver {
     /// Current `llm.complete` grant and generation for `coglet`, read at call time.
     /// `Err` (missing, revoked, stale) denies. Called before admission, before the
-    /// durable claim and again inside the claim, so a revoke is never missed by a
-    /// value cached across a blocking wait.
+    /// durable claim, again inside the claim, before a delivery sequence number is
+    /// allocated and before every `deliver`, so a revoke is never missed by a value
+    /// cached across a blocking wait.
     fn authorize(&mut self, coglet: &str) -> Result<()>;
     /// Ordinary `hub.inbox` append of exactly this message. Idempotent by `id`.
     fn deliver(&mut self, message: &Value) -> Result<()>;
@@ -450,6 +458,13 @@ impl Gateway {
                 report.pending_delivery.push(b.id.clone());
                 continue;
             }
+            // Current authorization before a sequence number is consumed: a revoked
+            // coglet's reply stays unallocated (re-grant later allocates a fresh,
+            // higher number) and does not hold other coglets on the same router.
+            if receiver.authorize(&b.coglet).is_err() {
+                report.denied.push(b.id.clone());
+                continue;
+            }
             let seq = match self.allocate(b) {
                 Ok(seq) => seq,
                 Err(_) => {
@@ -517,9 +532,21 @@ impl Gateway {
                 |r| r.get(0),
             )
             .map_err(db)?;
+        // Every floor bound for this router counts, not only this binding's: a later
+        // bind may carry a higher receiver floor than the one captured here.
+        let floor: Option<i64> = tx
+            .query_row(
+                "SELECT MAX(seq_floor) FROM driver_bindings WHERE router=?",
+                [&b.router],
+                |r| r.get(0),
+            )
+            .map_err(db)?;
+        let floor = u64::try_from(floor.unwrap_or(0))
+            .map_err(|_| "sequence")?
+            .max(b.seq_floor);
         let seq = u64::try_from(top.unwrap_or(0))
             .map_err(|_| "sequence")?
-            .max(b.seq_floor)
+            .max(floor)
             .checked_add(1)
             .ok_or("sequence overflow")?;
         tx.execute(
@@ -575,6 +602,13 @@ impl Gateway {
             || m["event"]["seq"] != seq
         {
             report.conflicts.push(b.id.clone());
+            return Step::Held;
+        }
+        // Current authorization again at the delivery boundary. The sequence number
+        // is already consumed, so a denial holds the router rather than letting a
+        // later number overtake it.
+        if receiver.authorize(&b.coglet).is_err() {
+            report.denied.push(b.id.clone());
             return Step::Held;
         }
         if receiver.deliver(&delivery.message).is_err() {
