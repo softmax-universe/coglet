@@ -32,7 +32,7 @@ fn reserved_ancestor_and_descendant_aliases_cannot_wedge_host_boundaries() {
             "rename {path}"
         );
         assert_eq!(
-            tx.debug_write(path, b"bad"),
+            tx.manage_write(path, b"bad"),
             Err(Error::PermissionDenied),
             "debug {path}"
         );

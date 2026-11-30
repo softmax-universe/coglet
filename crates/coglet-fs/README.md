@@ -22,7 +22,7 @@ Clean implementation of `spec/abi.md` filesystem primitives. No legacy code.
   Ancestor/descendant file aliases of reserved paths are also forbidden, so a
   guest cannot block a later host write by creating an implicit directory as a
   file. Other files under `/data/runtime/` remain writable.
-- Trusted boundary methods are distinct: `debug_write`, `host_append_inbox`,
+- Trusted boundary methods are distinct: `manage_write`, `host_append_inbox`,
   `host_replace_heard`, `host_append_log`. The runtime must authenticate/serialize
   boundaries, validate **typed schemas and semantic transitions** (including
   canonical JSONL, inbox index/id dedup, heard monotonicity and origin), record

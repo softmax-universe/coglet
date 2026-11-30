@@ -295,7 +295,7 @@ impl Transaction {
         Ok(())
     }
     /// Boundary-only trusted debug replacement; never permits reserved paths.
-    pub fn debug_write(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
+    pub fn manage_write(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         validate_path(path)?;
         if !path.starts_with("/data/") || matches!(path, INBOX | HEARD) {
             return Err(Error::PermissionDenied);
