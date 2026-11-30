@@ -5,7 +5,7 @@ use coglet_hub::{
     Store,
     memory_boundary::{Intent, Purpose, Record, RuntimePin, SourceBinding, Witness},
 };
-use coglet_memory::index::{Index, IndexedRecord, Origin};
+use coglet_memory::index::{Index, IndexedRecord, MAX_TEXT_BYTES, Origin};
 use coglet_runtime::{NativeEngine, Runtime, RuntimeService, digest};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -85,6 +85,7 @@ impl QueryPlan {
             .collect::<std::result::Result<_, _>>()?;
         let mut dependencies = Vec::new();
         for r in &records {
+            ensure!(r.text.len() <= MAX_TEXT_BYTES, "record text bound");
             ensure!(
                 r.provenance.origin == Origin::Imported,
                 "local seed forbidden"
@@ -177,6 +178,9 @@ impl Runner {
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Self> {
         ensure!(plan.setup["manifest"]["id"] == w.target, "target mismatch");
+        // Side-effect-free precheck: a stray file must not burn the target after
+        // the sequence-0 reserve below. `create_new` stays the race guard.
+        ensure!(!wal.exists(), "runtime path occupied");
         // Only Store authority can admit any source. Full union commits BEFORE WAL.
         store.memory_append_dependencies(w, &Purpose::Query, &plan.dependencies, clock())?;
         store.memory_admit(w, &plan.intent, clock())?;
@@ -292,20 +296,10 @@ impl Runner {
             "runtime custody mismatch"
         );
         let raw=self.service.records().last().ok_or_else(||anyhow!("missing result"))?["output_files"]["/data/memory-candidates.json"].as_str().ok_or_else(||anyhow!("missing result"))?;
-        ensure!(raw.len() <= 131072, "result bound");
-        let output: Candidates = serde_json::from_slice(&hex::decode(raw)?)?;
-        ensure!(
-            output.version == 1 && output.next_index == 1 && output.replies.len() == 1,
-            "invalid result"
-        );
-        let reply = &output.replies[0];
-        ensure!(
-            reply.inbox_id == self.plan.intent.id && reply.candidates.len() <= 8,
-            "invalid result"
-        );
+        let candidates = parse_result(raw, &self.plan.intent.id)?;
         let mut metadata = Vec::new();
         let mut resolved = Vec::new();
-        for c in &reply.candidates {
+        for c in &candidates {
             let r = self
                 .plan
                 .records
@@ -329,12 +323,41 @@ impl Runner {
             .map_err(|_| anyhow!("publication refused"))
     }
 }
+/// Result bounds enforced by this runner (count and text size are ALSO enforced
+/// upstream by `coglet_memory::index`; both layers refuse independently).
+const MAX_RESULTS: usize = 8;
+const MAX_RESULT_HEX: usize = 131072;
+
+fn parse_result(raw: &str, id: &str) -> Result<Vec<Candidate>> {
+    ensure!(raw.len() <= MAX_RESULT_HEX, "result bound");
+    let output: Candidates = serde_json::from_slice(&hex::decode(raw)?)?;
+    ensure!(
+        output.version == 1 && output.next_index == 1 && output.replies.len() == 1,
+        "invalid result"
+    );
+    let reply = output.replies.into_iter().next().unwrap();
+    ensure!(
+        reply.inbox_id == id && reply.candidates.len() <= MAX_RESULTS,
+        "invalid result"
+    );
+    Ok(reply.candidates)
+}
 /// Bounded synchronous trusted-local result, not serializable/network-ready lease.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct LocalRecord {
     pub id: String,
     pub revision: u64,
     pub text: String,
+}
+/// Debug output never includes the private text (only its length).
+impl std::fmt::Debug for LocalRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalRecord")
+            .field("id", &self.id)
+            .field("revision", &self.revision)
+            .field("text_len", &self.text.len())
+            .finish()
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -354,4 +377,47 @@ struct Reply {
 struct Candidate {
     id: String,
     revision: u64,
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn raw(v: Value) -> String {
+        hex::encode(serde_json::to_vec(&v).unwrap())
+    }
+    fn cands(n: usize) -> Vec<Value> {
+        (0..n)
+            .map(|i| json!({"id":format!("r{i}"),"revision":1}))
+            .collect()
+    }
+    fn ok(c: Vec<Value>) -> Value {
+        json!({"version":1,"next_index":1,"replies":[{"inbox_id":"q","candidates":c}]})
+    }
+    #[test]
+    fn result_parser_accepts_bound_and_refuses_everything_else() {
+        assert_eq!(parse_result(&raw(ok(cands(8))), "q").unwrap().len(), 8);
+        assert!(parse_result(&raw(ok(cands(9))), "q").is_err());
+        assert!(parse_result(&raw(ok(cands(1))), "other").is_err());
+        let mut unknown = ok(cands(1));
+        unknown["replies"][0]["candidates"][0]["text"] = json!("smuggled");
+        assert!(parse_result(&raw(unknown), "q").is_err());
+        let mut extra = ok(cands(1));
+        extra["replies"][0]["extra"] = json!(1);
+        assert!(parse_result(&raw(extra), "q").is_err());
+        let mut two = ok(cands(1));
+        let first = two["replies"][0].clone();
+        two["replies"].as_array_mut().unwrap().push(first);
+        assert!(parse_result(&raw(two), "q").is_err());
+        assert!(parse_result(&"a".repeat(MAX_RESULT_HEX + 2), "q").is_err());
+        assert!(parse_result("zz", "q").is_err());
+    }
+    #[test]
+    fn local_record_debug_never_prints_text() {
+        let r = LocalRecord {
+            id: "x".into(),
+            revision: 1,
+            text: "PRIVATE-CANARY".into(),
+        };
+        let s = format!("{r:?}");
+        assert!(!s.contains("PRIVATE-CANARY") && s.contains("text_len"));
+    }
 }

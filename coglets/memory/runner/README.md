@@ -59,8 +59,11 @@ rollback, deadline, expired/replaced/revoked grants and foreign audience refuse.
    current authority again. Resolve exact IDs/revisions against admitted records;
    pass exact source/text-digest metadata to existing `memory_materialize`. Text
    cloning happens only inside its writer-fenced callback, with fresh full-union
-   checks before/after and committed audit before return. Max eight 2,048-byte texts;
-   candidate JSON is bounded to 65,536 bytes. Returned `LocalRecord` is **local-only**,
+   checks before/after and committed audit before return. At most eight texts of at
+   most 2,048 bytes: the count is refused by both `Index::query` and this runner's result
+   parser (unit-tested), the per-text size by the imported `Index` and `QueryPlan::prepare`;
+   candidate JSON is bounded to 65,536 bytes. `LocalRecord`'s `Debug` never prints text.
+   Returned `LocalRecord` is **local-only**,
    not a network/provider lease.
 
 The four custody rows are append-only with UPDATE/DELETE/REPLACE refusal triggers,
@@ -78,6 +81,11 @@ memory-file loss or inconsistent runtime state also refuse. WAL and SQLite are
 No raw WAL, trace, logs, state, debug/manage, provider/cache, archive/shadow export or
 network adapter is exposed by Runner. Other independent unrestricted runtime APIs
 are not magically protected; do not mount private targets into those entrypoints.
+`create` refuses an occupied runtime path before any custody is written; the Store's
+custody table is recreated empty by `Store::open` if dropped (out of the stated threat
+model: whole-Store loss/rollback is not resisted, and a missing table plus missing WAL
+could permit re-admission of the identical intent; not exercised). The runner trusts the guest's
+candidate selection among already authorized corpus records (modified guests are out of scope).
 
 ## Actual compiled integration tests
 
@@ -86,11 +94,14 @@ Store connections; native lifetimes serialized before constructing deadlines):
 
 | Named test | Scope |
 |---|---|
-| `compiled_query_authorized_reopens_retries_and_independently_replays` | Exact synthetic text, nonzero native compute, one committed record despite retry/reopen, independent `Runtime::replay` with fresh NativeEngine and exact filesystem hash |
+| `compiled_query_authorized_reopens_retries_and_independently_replays` | Exact synthetic text, nonzero native compute, one committed record despite retry/reopen, independent `Runtime::replay` with fresh NativeEngine; replayed **output hash** equals the committed record's output hash (final filesystem hash is not separately compared) |
 | `compiled_query_refuses_foreign_missing_and_stale_before_wal_creation` | Hidden nonmatching foreign dependency denies whole query; truly unprovisioned scope grant and stale source generation; no WAL created |
 | `compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse` | Independent revoke/replacement after install, absent/rollback clock; zero runtime records before denial; restart retains stale-pin refusal |
 | `compiled_query_revoke_expiry_and_foreign_audience_refuse_after_real_step_and_restart` | Committed compiled positive then foreign audience, expiry, independent revoke, reopen refusal; unchanged runtime WAL |
-| `compiled_query_consistent_runtime_rollback_and_missing_custody_deny` | Restore complete initial WAL; independent RuntimeService control opens, Store runner refuses; catastrophic missing custody cannot adopt runtime |
+| `compiled_query_consistent_runtime_rollback_and_missing_custody_deny` | Authentic completed WAL reopens at clock 20 (positive control); restoring the complete initial WAL (independent RuntimeService control opens) is then refused at clock 21, above every committed clock, with exactly `runtime custody mismatch` (mutation-checked: removing the pin comparison fails this test); a dropped custody table denies reopen, and `create` is refused only because the runtime file already exists (`create_new`), not by Store custody |
+| `compiled_query_store_denies_before_runtime_bytes_are_opened` | Positive reopen, then independent revoke and a garbage WAL: reopen is denied by the Store (not a runtime error) and the WAL bytes are untouched |
+| `compiled_query_authority_loss_at_every_clock_boundary_fails_closed` | Authority lost at each of the six clock samples in `query` (four revocations outside, two expired deadlines inside `memory_materialize`): error, expected WAL record count and custody sequence, no publication audit row |
+| `compiled_query_stray_runtime_file_does_not_burn_target_and_bounds_hold` | A pre-existing runtime path is refused before the sequence-0 reserve, leaving no custody; same target then works; planning refuses limit 9 and a 2,049-byte record (2,048 accepted) |
 | `compiled_query_inconsistent_runtime_snapshot_denies_reopen` | Both guest files removed in a real durable state frame, reopen denied |
 | `compiled_query_pending_complete_audit_failure_fences_reopen` | Real compiled commit followed by injected Store completion-audit failure; pending survives independent reopen; immutable trigger controls |
 | `compiled_query_begin_audit_failure_has_no_runtime_mutation` | Atomic begin/audit rollback, byte-identical WAL; remove fault then authorized compiled positive |
