@@ -1,7 +1,7 @@
 //! ADR-0047 `local-2` service: protected observation policy, bounded worker
 //! slots, finite worker with deadline/credit rechecks, and disclosure gates.
 //! Store primitives do not authorize; every decision goes through `Kernel`.
-use super::{Observers, Service, common_error};
+use super::{ObservationObservers, Service, common_error};
 use crate::operator::{PeerIdentity, Request, server::Reply};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -124,11 +124,32 @@ fn rejected(request: &Request, error: &Error) -> Reply {
         "op":request.value()["op"],"receipt":null,"result":null,"error":common_error(error)}),
     )
 }
-fn done(response: Value) -> Reply {
-    Reply::Admitted(tokio::sync::watch::channel(response).1)
-}
-
 impl Service {
+    /// This future is deliberately lazy: no private bytes are retrieved until
+    /// this individual socket has finished waiting and is about to reply.
+    fn observation_reply(
+        &self,
+        peer: PeerIdentity,
+        request: Request,
+        policy: Arc<ObservationPolicy>,
+        ready: tokio::sync::watch::Receiver<bool>,
+    ) -> Reply {
+        let kernel = self.kernel.clone();
+        Reply::Observation {
+            ready,
+            disclose: Box::pin(async move {
+                Ok(
+                    match kernel.observe_disclose(peer, request.clone(), policy).await {
+                        Ok(response) => response,
+                        Err(e) => {
+                            json!({"version":"local-2","operation_id":request.value()["operation_id"],
+                        "op":request.value()["op"],"receipt":null,"result":null,"error":common_error(&e)})
+                        }
+                    },
+                )
+            }),
+        }
+    }
     /// Enable local-2 observations. Without this, attach is denied.
     pub fn with_observation(mut self, service_uid: u32, policy: ObservationPolicy) -> Result<Self> {
         policy.validate(service_uid)?;
@@ -177,12 +198,12 @@ impl Service {
                     Ok(response) => {
                         if response["receipt"]["state"] == "queued" {
                             if let Some(receiver) = self
-                                .observers
+                                .observation_observers
                                 .lock()
                                 .ok()
                                 .and_then(|o| o.get(&id).map(|s| s.subscribe()))
                             {
-                                return Ok(Reply::Admitted(receiver));
+                                return Ok(self.observation_reply(peer, request, policy, receiver));
                             }
                             // No live worker owns this same-epoch original (panic
                             // or post-read storage failure). Never dispatch again.
@@ -192,14 +213,24 @@ impl Service {
                                 .await;
                             return match self
                                 .kernel
-                                .observe_disclose(peer, request.clone(), policy)
+                                .observe_disclose(peer, request.clone(), policy.clone())
                                 .await
                             {
-                                Ok(r) => Ok(done(r)),
+                                Ok(_) => Ok(self.observation_reply(
+                                    peer,
+                                    request,
+                                    policy,
+                                    tokio::sync::watch::channel(true).1,
+                                )),
                                 Err(e) => Ok(rejected(&request, &e)),
                             };
                         }
-                        Ok(done(response))
+                        Ok(self.observation_reply(
+                            peer,
+                            request,
+                            policy,
+                            tokio::sync::watch::channel(true).1,
+                        ))
                     }
                     Err(e) => Ok(rejected(&request, &e)),
                 };
@@ -233,47 +264,53 @@ impl Service {
         };
         let receiver = {
             let mut observers = self
-                .observers
+                .observation_observers
                 .lock()
                 .map_err(|_| io::Error::other("observer lock"))?;
             if let Some(sender) = observers.get(&id) {
-                return Ok(Reply::Admitted(sender.subscribe()));
+                return Ok(self.observation_reply(peer, request, policy, sender.subscribe()));
             }
             if response["receipt"]["state"] != "queued" {
-                return Ok(done(response));
+                return Ok(self.observation_reply(
+                    peer,
+                    request,
+                    policy,
+                    tokio::sync::watch::channel(true).1,
+                ));
             }
-            let (sender, receiver) = tokio::sync::watch::channel(response);
+            let (sender, receiver) = tokio::sync::watch::channel(false);
             observers.insert(id, sender);
             receiver
         };
         let ctx = Ctx {
             kernel: self.kernel.clone(),
             sessions: self.sessions.clone(),
-            observers: self.observers.clone(),
-            policy,
+            observation_observers: self.observation_observers.clone(),
+            policy: policy.clone(),
         };
         let observer = WorkerObserver {
-            observers: self.observers.clone(),
+            observation_observers: self.observation_observers.clone(),
             id: request.value()["operation_id"]
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
         };
+        let reply = self.observation_reply(peer, request.clone(), policy, receiver);
         tokio::spawn(async move {
             let _observer = observer;
             ctx.work(peer, request, slot).await;
         });
-        Ok(Reply::Admitted(receiver))
+        Ok(reply)
     }
 }
 
 struct WorkerObserver {
-    observers: Arc<Mutex<Observers>>,
+    observation_observers: Arc<Mutex<ObservationObservers>>,
     id: String,
 }
 impl Drop for WorkerObserver {
     fn drop(&mut self) {
-        if let Ok(mut observers) = self.observers.lock() {
+        if let Ok(mut observers) = self.observation_observers.lock() {
             observers.remove(&self.id);
         }
     }
@@ -281,7 +318,7 @@ impl Drop for WorkerObserver {
 struct Ctx {
     kernel: crate::Kernel,
     sessions: Arc<Mutex<BTreeMap<String, (u64, coglet_proto::transport::Session)>>>,
-    observers: Arc<Mutex<Observers>>,
+    observation_observers: Arc<Mutex<ObservationObservers>>,
     policy: Arc<ObservationPolicy>,
 }
 impl Ctx {
@@ -298,12 +335,9 @@ impl Ctx {
                 .observe_commit(peer, request.clone(), self.policy.clone(), result)
                 .await
             {
-                // Reauthorize immediately before the one local disclosure.
-                Ok(Ok(_)) => self
-                    .kernel
-                    .observe_disclose(peer, request.clone(), self.policy.clone())
-                    .await
-                    .ok(),
+                // Private bytes stay in protected storage. Notify readiness;
+                // each waiter separately authorizes its eventual disclosure.
+                Ok(Ok(_)) => Some(()),
                 Ok(Err(e)) => self.fail(peer, &request, outcome(&e)).await,
                 Err(Error::Invalid) => self.fail(peer, &request, err("unavailable", false)).await,
                 Err(Error::Denied) => {
@@ -316,23 +350,24 @@ impl Ctx {
             },
             Err(error) => self.fail(peer, &request, error).await,
         };
-        if let Ok(mut observers) = self.observers.lock() {
-            if let Some(response) = response
+        if let Ok(mut observers) = self.observation_observers.lock() {
+            if response.is_some()
                 && let Some(sender) = observers.get(&id)
             {
-                sender.send_replace(response);
+                sender.send_replace(true);
             }
             observers.remove(&id);
         }
     }
-    async fn fail(&self, peer: PeerIdentity, request: &Request, error: Value) -> Option<Value> {
+    async fn fail(&self, peer: PeerIdentity, request: &Request, error: Value) -> Option<()> {
         match self.kernel.observe_fail(peer, request.clone(), error).await {
-            Ok(r) => Some(r),
+            Ok(_) => Some(()),
             Err(Error::Invalid) => self
                 .kernel
                 .observe_fail(peer, request.clone(), err("unavailable", true))
                 .await
-                .ok(),
+                .ok()
+                .map(|_| ()),
             Err(_) => None,
         }
     }

@@ -14,6 +14,53 @@ pub enum Reply {
     /// Initial value MUST be a committed queued/terminal response. The service
     /// owns execution and recovery independently of this observation channel.
     Admitted(watch::Receiver<Value>),
+    /// local-2 shares readiness ONLY. Each socket owns a lazy, original-scope
+    /// disclosure gate, evaluated after waiting, never a cached private Value.
+    Observation {
+        ready: watch::Receiver<bool>,
+        disclose: Pin<Box<dyn Future<Output = io::Result<Value>> + Send>>,
+    },
+}
+impl Reply {
+    pub async fn response(self, deadline: Instant) -> io::Result<Value> {
+        match self {
+            Self::Rejected(error) => Ok(error),
+            Self::Admitted(mut updates) => {
+                let wait = async {
+                    loop {
+                        if updates
+                            .borrow()
+                            .get("receipt")
+                            .and_then(|v| v.get("state"))
+                            .and_then(Value::as_str)
+                            != Some("queued")
+                        {
+                            break;
+                        }
+                        if updates.changed().await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                let _ = tokio::time::timeout_at(deadline, wait).await;
+                Ok(updates.borrow().clone())
+            }
+            Self::Observation {
+                mut ready,
+                disclose,
+            } => {
+                let wait = async {
+                    while !*ready.borrow_and_update() {
+                        if ready.changed().await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                let _ = tokio::time::timeout_at(deadline, wait).await;
+                disclose.await
+            }
+        }
+    }
 }
 pub trait Handler: Send + Sync + 'static {
     /// Authenticate explicit UID→actor provisioning and local policy before
@@ -37,29 +84,11 @@ async fn connection(
     let deadline = Instant::now() + Duration::from_millis(budget);
     // Do not cancel admission at the wait deadline: a transaction may already
     // have committed. The bounded service returns its durable observation first.
-    let response = match handler.admit(peer, request).await? {
-        Reply::Rejected(error) => error,
-        Reply::Admitted(mut updates) => {
-            let wait = async {
-                loop {
-                    if updates
-                        .borrow()
-                        .get("receipt")
-                        .and_then(|v| v.get("state"))
-                        .and_then(Value::as_str)
-                        != Some("queued")
-                    {
-                        break;
-                    }
-                    if updates.changed().await.is_err() {
-                        break;
-                    }
-                }
-            };
-            let _ = tokio::time::timeout_at(deadline, wait).await;
-            updates.borrow().clone()
-        }
-    };
+    let response = handler
+        .admit(peer, request)
+        .await?
+        .response(deadline)
+        .await?;
     write_response(&mut stream, &response).await
 }
 /// Every accepted client gets at most one parser/waiter. Saturated connections

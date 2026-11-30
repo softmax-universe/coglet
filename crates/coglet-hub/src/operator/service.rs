@@ -18,6 +18,7 @@ use std::{
 mod observe;
 pub use observe::{ObservationMapping, ObservationPolicy};
 type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
+type ObservationObservers = BTreeMap<String, tokio::sync::watch::Sender<bool>>;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +105,7 @@ pub struct Service {
     executor: Option<Executor>,
     sessions: Arc<Mutex<BTreeMap<String, (u64, Session)>>>,
     observers: Arc<Mutex<Observers>>,
+    observation_observers: Arc<Mutex<ObservationObservers>>,
     observation: Option<Arc<ObservationPolicy>>,
     slots: Arc<Mutex<observe::Slots>>,
     observation_admission: tokio::sync::Mutex<()>,
@@ -119,6 +121,7 @@ impl Service {
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             observers: Arc::new(Mutex::new(BTreeMap::new())),
+            observation_observers: Arc::default(),
             observation: None,
             slots: Arc::default(),
             observation_admission: tokio::sync::Mutex::new(()),
@@ -134,6 +137,7 @@ impl Service {
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             observers: Arc::new(Mutex::new(BTreeMap::new())),
+            observation_observers: Arc::default(),
             observation: None,
             slots: Arc::default(),
             observation_admission: tokio::sync::Mutex::new(()),

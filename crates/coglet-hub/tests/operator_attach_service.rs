@@ -284,11 +284,8 @@ fn parsed(v: &Value) -> coglet_hub::operator::Request {
     coglet_hub::operator::Request::parse(&serde_json::to_vec(v).unwrap()).unwrap()
 }
 async fn local(service: &Service, uid: u32, value: &Value) -> Value {
-    use coglet_hub::operator::{
-        PeerIdentity,
-        server::{Handler, Reply},
-    };
-    match service
+    use coglet_hub::operator::{PeerIdentity, server::Handler};
+    service
         .admit(
             PeerIdentity {
                 uid,
@@ -299,20 +296,9 @@ async fn local(service: &Service, uid: u32, value: &Value) -> Value {
         )
         .await
         .unwrap()
-    {
-        Reply::Rejected(v) => v,
-        Reply::Admitted(mut rx) => tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                let value = rx.borrow().clone();
-                if value["receipt"]["state"] != "queued" {
-                    return value;
-                }
-                rx.changed().await.unwrap();
-            }
-        })
+        .response(tokio::time::Instant::now() + Duration::from_secs(10))
         .await
-        .unwrap(),
-    }
+        .unwrap()
 }
 async fn alternate(r: &Rig, p: ObservationPolicy) -> Service {
     let s = Service::unprovisioned(r.kernel.clone())
@@ -384,6 +370,147 @@ async fn operator_attach_stale_original_purge_does_not_strand_new_basis() {
     assert_eq!(local(&s, r.uid, &fresh).await, result);
 }
 
+/// Test-only delivery barrier AFTER genuine Service admission, BEFORE the
+/// socket driver consumes its waiter. No production clock or fault seam.
+#[derive(Default)]
+struct DelayedWaiter {
+    calls: AtomicUsize,
+    admitted: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+struct HeldHandler {
+    service: Arc<Service>,
+    gate: Arc<DelayedWaiter>,
+}
+impl server::Handler for HeldHandler {
+    fn admit(
+        &self,
+        peer: coglet_hub::operator::PeerIdentity,
+        request: coglet_hub::operator::Request,
+    ) -> Pin<Box<dyn std::future::Future<Output = std::io::Result<server::Reply>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let reply = server::Handler::admit(self.service.as_ref(), peer, request).await?;
+            if self.gate.calls.fetch_add(1, Ordering::SeqCst) == 1 {
+                self.gate.admitted.notify_one();
+                self.gate.release.notified().await;
+            }
+            Ok(reply)
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_delayed_exact_retry_rechecks_disclosure_after_retirement() {
+    delayed_disclosure(false, true, "retire").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_delayed_terminal_retry_rechecks_disclosure_after_retirement() {
+    delayed_disclosure(false, false, "retire").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_delayed_tail_retry_rechecks_disclosure_after_retirement() {
+    delayed_disclosure(true, true, "retire").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_delayed_retry_clock_uncertainty_preserves_original() {
+    delayed_disclosure(false, true, "clock").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_delayed_retry_expiry_purges_original() {
+    delayed_disclosure(false, true, "expiry").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_attach_delayed_retry_healthy_returns_original() {
+    delayed_disclosure(false, true, "healthy").await;
+}
+
+async fn delayed_disclosure(is_tail: bool, queued: bool, change: &str) {
+    let gate = Arc::new(DelayedWaiter::default());
+    let r = rig_with_waiter(std_policy, true, Some(gate.clone())).await;
+    r.fixture.hold_read.store(queued, Ordering::SeqCst);
+    let req = if is_tail {
+        tail(40, r.device, &r.target, 5000)
+    } else {
+        read(40, r.device, &r.target, "/logs/a.jsonl", 5000)
+    };
+    let first = {
+        let (root, req) = (r.root.clone(), req.clone());
+        tokio::spawn(async move { call(&root, &req).await })
+    };
+    let mut first = Some(first);
+    let mut original = None;
+    if queued {
+        tokio::time::timeout(Duration::from_secs(5), r.fixture.read_entered.notified())
+            .await
+            .unwrap();
+    } else {
+        original = Some(first.take().unwrap().await.unwrap());
+    }
+    let retry = {
+        let (root, req) = (r.root.clone(), req.clone());
+        tokio::spawn(async move { call(&root, &req).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), gate.admitted.notified())
+        .await
+        .unwrap();
+    // The retry is admitted (subscribed) but its socket has not consumed yet.
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    if queued {
+        let row: String = db
+            .query_row("SELECT response FROM operator_operations", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&row).unwrap()["receipt"]["state"],
+            "queued"
+        );
+        r.fixture.read_release.notify_one();
+        original = Some(first.take().unwrap().await.unwrap());
+    }
+    let original = original.unwrap();
+    assert_eq!(original["receipt"]["state"], "applied", "{original}");
+    let before = r.fixture.reads.load(Ordering::SeqCst) + r.fixture.tails.load(Ordering::SeqCst);
+    match change {
+        "retire" => r.kernel.retire_observation_policy(r.uid).await.unwrap(),
+        "clock" => r.clock.store(0, Ordering::SeqCst),
+        "expiry" => r.clock.store(NOW + 20000, Ordering::SeqCst),
+        _ => {}
+    }
+    gate.release.notify_one();
+    let delayed = retry.await.unwrap();
+    match change {
+        "retire" | "expiry" => {
+            assert_eq!(delayed["error"]["code"], "permission_denied", "{delayed}");
+            assert!(
+                delayed["receipt"].is_null() && delayed["result"].is_null(),
+                "{delayed}"
+            );
+            let (state, payload): (String, Option<String>) = db
+                .query_row("SELECT state,payload FROM operator_private", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!((state.as_str(), payload), ("purged", None));
+        }
+        "clock" => {
+            assert!(delayed["result"].is_null(), "{delayed}");
+            r.clock.store(NOW, Ordering::SeqCst);
+            assert_eq!(call(&r.root, &req).await, original, "ORIGINAL on recovery");
+        }
+        _ => assert_eq!(delayed, original),
+    }
+    assert_eq!(
+        r.fixture.reads.load(Ordering::SeqCst) + r.fixture.tails.load(Ordering::SeqCst),
+        before,
+        "no resample"
+    );
+}
+
 #[derive(Default)]
 struct Device {
     reads: AtomicUsize,
@@ -391,6 +518,9 @@ struct Device {
     log_reads: AtomicUsize,
     delay_ms: AtomicU64,
     fail_reads: std::sync::atomic::AtomicBool,
+    hold_read: std::sync::atomic::AtomicBool,
+    read_entered: tokio::sync::Notify,
+    read_release: tokio::sync::Notify,
     contexts: std::sync::Mutex<Vec<Value>>,
 }
 impl OperationHandler for Device {
@@ -403,6 +533,10 @@ impl OperationHandler for Device {
             if r["method"] == "manage.read" && !self.fail_reads.load(Ordering::SeqCst) {
                 let n = self.reads.fetch_add(1, Ordering::SeqCst);
                 self.contexts.lock().unwrap().push(r.clone());
+                if self.hold_read.load(Ordering::SeqCst) {
+                    self.read_entered.notify_one();
+                    self.read_release.notified().await;
+                }
                 tokio::time::sleep(Duration::from_millis(self.delay_ms.load(Ordering::SeqCst)))
                     .await;
                 // A distinct sample per call proves retries never resample.
@@ -423,6 +557,10 @@ impl OperationHandler for Device {
         Box::pin(async move {
             self.tails.fetch_add(1, Ordering::SeqCst);
             self.contexts.lock().unwrap().push(r.clone());
+            if self.hold_read.load(Ordering::SeqCst) {
+                self.read_entered.notify_one();
+                self.read_release.notified().await;
+            }
             tokio::time::sleep(Duration::from_millis(self.delay_ms.load(Ordering::SeqCst))).await;
             stream
                 .send_tail_log(c.deadline, &|next, limit| {
@@ -480,6 +618,13 @@ struct Rig {
 async fn rig(
     policy: impl FnOnce(&str, EndpointId, u32) -> ObservationPolicy,
     workers: bool,
+) -> Rig {
+    rig_with_waiter(policy, workers, None).await
+}
+async fn rig_with_waiter(
+    policy: impl FnOnce(&str, EndpointId, u32) -> ObservationPolicy,
+    workers: bool,
+    gate: Option<Arc<DelayedWaiter>>,
 ) -> Rig {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
@@ -573,7 +718,13 @@ async fn rig(
     }
     let lock = StateLock::acquire(&root).unwrap();
     let socket = OperatorSocket::bind_locked(&lock).await.unwrap();
-    let s = service.clone();
+    let s: Arc<dyn server::Handler> = match gate {
+        Some(gate) => Arc::new(HeldHandler {
+            service: service.clone(),
+            gate,
+        }),
+        None => service.clone(),
+    };
     tasks.push(tokio::spawn(async move {
         let _ = server::serve(socket, s, 8, std::future::pending()).await;
     }));
@@ -831,8 +982,16 @@ async fn operator_attach_service_restart_terminalizes_unfinished_unavailable() {
         .await
         .unwrap();
     assert!(
-        matches!(original, coglet_hub::operator::server::Reply::Admitted(ref rx)
-        if rx.borrow()["receipt"]["state"] == "queued")
+        matches!(original, coglet_hub::operator::server::Reply::Observation { ref ready, .. }
+        if !*ready.borrow())
+    );
+    let db = rusqlite::Connection::open(r.root.join("kernel.db")).unwrap();
+    let stored: String = db
+        .query_row("SELECT response FROM operator_operations", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap()["receipt"]["state"],
+        "queued"
     );
     // Same durable store, new process epoch (no provable monotonic deadline).
     let kernel2 = Kernel::open(&r.root, r.hub, Arc::new(|| Some(NOW))).unwrap();
@@ -851,10 +1010,7 @@ async fn operator_attach_service_restart_terminalizes_unfinished_unavailable() {
     let s = restarted.clone();
     let task = tokio::spawn(async move { s.run().await });
     tokio::time::sleep(Duration::from_millis(500)).await;
-    use coglet_hub::operator::{
-        PeerIdentity, Request,
-        server::{Handler, Reply},
-    };
+    use coglet_hub::operator::{PeerIdentity, Request, server::Handler};
     let mut retry = req.clone();
     retry["timeout_ms"] = json!(1000);
     let parsed = Request::parse(&serde_json::to_vec(&retry).unwrap()).unwrap();
@@ -869,10 +1025,10 @@ async fn operator_attach_service_restart_terminalizes_unfinished_unavailable() {
         )
         .await
         .unwrap();
-    let Reply::Admitted(rx) = reply else {
-        panic!("admitted original expected")
-    };
-    let v = rx.borrow().clone();
+    let v = reply
+        .response(tokio::time::Instant::now() + Duration::from_secs(1))
+        .await
+        .unwrap();
     assert_eq!(v["receipt"]["state"], "failed", "{v}");
     assert_eq!(v["error"]["code"], "unavailable");
     assert_eq!(v["result"], Value::Null);
