@@ -73,6 +73,45 @@ private final class DeviceProperties {
     #expect(throws: (any Error).self) { try p.resolve() }
     #expect(p.reads == 1 && p.scopes.count == 1)
 }
+@Test func defaultInputValidationReadsWithoutSelectingDevice() throws {
+    var reads = 0
+    try AudioDevices.requireDefaultInput(94, uid: "expected-input", read: { object, a, qualifierSize, qualifier, bytes, data in
+        reads += 1
+        #expect(object == kAudioObjectSystemObject)
+        #expect(a.mSelector == kAudioHardwarePropertyDefaultInputDevice)
+        #expect(a.mScope == kAudioObjectPropertyScopeGlobal)
+        #expect(a.mElement == kAudioObjectPropertyElementMain)
+        #expect(qualifierSize == 0 && qualifier == nil && bytes == 4)
+        data.assumingMemoryBound(to: AudioDeviceID.self).pointee = 94
+        return noErr
+    })
+    #expect(reads == 1)
+}
+@Test func defaultInputValidationRejectsChangedUnknownAndMalformedRoute() {
+    let invalid: [(AudioDeviceID, UInt32)] = [(73, 4), (0, 4), (94, 0)]
+    for (id, size) in invalid {
+        #expect(throws: (any Error).self) {
+            try AudioDevices.requireDefaultInput(94, uid: "expected-input", read: { _, _, _, _, bytes, data in
+                bytes = size; data.assumingMemoryBound(to: AudioDeviceID.self).pointee = id
+                return noErr
+            })
+        }
+    }
+}
+@Test func defaultInputValidationPreservesReadErrorWithoutRetry() {
+    var reads = 0
+    do {
+        try AudioDevices.requireDefaultInput(94, uid: "expected-input", read: { _, _, _, _, _, _ in
+            reads += 1; return -50
+        })
+        Issue.record("failed default read must throw")
+    } catch let error as DeviceSelectionError {
+        #expect(error.status == -50)
+        #expect(error.operation == "read default input device")
+        #expect(error.uid == "expected-input")
+    } catch { Issue.record("wrong error: \(error)") }
+    #expect(reads == 1)
+}
 @Test func deviceSetterSuccessDoesNotReadDiagnosticOrRetry() throws {
     var writes = 0
     try AudioDevices.setDevice(79, uid: "target-uid", input: false, running: false,

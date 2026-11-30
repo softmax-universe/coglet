@@ -88,6 +88,24 @@ public enum AudioDevices {
         guard streamBytes > 0 else { throw FaceAudioError.deviceUnavailable(uid) }
         return id
     }
+    // Read-only guard for diagnostics using the system-default input path.
+    // A matching physical UID does not make explicit input selection equivalent:
+    // materializing inputNode first can change AVAudioEngine's shared I/O unit.
+    public static func requireDefaultInput(_ uid: String) throws {
+        try requireDefaultInput(resolve(uid, input: true), uid: uid)
+    }
+    static func requireDefaultInput(_ expected: AudioDeviceID, uid: String,
+                                   read: PropertyRead = { AudioObjectGetPropertyData($0, &$1, $2, $3, &$4, $5) }) throws {
+        var a = address(kAudioHardwarePropertyDefaultInputDevice)
+        var current = AudioDeviceID(kAudioObjectUnknown)
+        var bytes = UInt32(MemoryLayout<AudioDeviceID>.size)
+        try checkSelection(read(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &bytes, &current),
+                           operation: "read default input device", uid: uid)
+        guard bytes == UInt32(MemoryLayout<AudioDeviceID>.size), current != kAudioObjectUnknown,
+              current == expected else {
+            throw FaceAudioError.deviceUnavailable("default input differs from expected UID: \(uid)")
+        }
+    }
     private static func checkSelection(_ status: OSStatus, operation: String, uid: String) throws {
         if status != noErr {
             throw DeviceSelectionError(operation: operation, uid: uid, status: status)

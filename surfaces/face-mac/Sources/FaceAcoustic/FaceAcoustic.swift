@@ -680,17 +680,19 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 var values: [String: String] = [:]
                 while !args.isEmpty {
                     let key = args.removeFirst()
-                    guard ["--cycles", "--input-uid", "--output-uid", "--out"].contains(key),
+                    guard ["--cycles", "--input-uid", "--default-input-uid", "--output-uid", "--out"].contains(key),
                           values[key] == nil, !args.isEmpty else {
                         throw Fail(description: "invalid or duplicate lifecycle diagnostic option")
                     }
                     values[key] = args.removeFirst()
                 }
-                guard let countText = values["--cycles"], let count = Int(countText), (1...200).contains(count),
-                      let input = values["--input-uid"], !input.isEmpty,
+                let defaultInput = values["--default-input-uid"]
+                guard (values["--input-uid"] != nil) != (defaultInput != nil),
+                      let countText = values["--cycles"], let count = Int(countText), (1...200).contains(count),
+                      let input = values["--input-uid"] ?? defaultInput, !input.isEmpty,
                       let output = values["--output-uid"], !output.isEmpty,
                       let out = values["--out"], !out.isEmpty else {
-                    throw Fail(description: "lifecycle diagnostic requires cycles 1...200, explicit input/output UIDs and out")
+                    throw Fail(description: "lifecycle diagnostic requires cycles 1...200, exactly one input-uid/default-input-uid, output-uid and out")
                 }
                 guard MicrophonePermission.status == .authorized else {
                     throw Fail(description: "lifecycle diagnostic requires existing microphone authorization")
@@ -702,13 +704,17 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 }
                 try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
                 let log = out + "/lifecycle.jsonl"
-                appendLine(log, jsonLine(["status": "diagnostic-start", "cycles": count, "input_uid": input, "output_uid": output, "aec": false]))
+                appendLine(log, jsonLine(["status": "diagnostic-start", "cycles": count, "input_uid": input, "input_selection": defaultInput == nil ? "explicit" : "validated-system-default", "output_uid": output, "aec": false]))
                 for index in 0..<count {
-                    let kit = FaceAudioKit(configuration: .init(inputUID: input, outputUID: output, echoCancellation: false))
+                    // Match the measured harness's nil-input path without changing
+                    // defaults or accepting a different physical microphone.
+                    let kit = FaceAudioKit(configuration: .init(inputUID: defaultInput == nil ? input : nil, outputUID: output, echoCancellation: false))
                     let began = nowNS()
                     appendLine(log, jsonLine(["index": index, "status": "begin"]))
                     do {
+                        if defaultInput != nil { try AudioDevices.requireDefaultInput(input) }
                         try kit.startCapture()
+                        if defaultInput != nil { try AudioDevices.requireDefaultInput(input) }
                         let generation = kit.graphGeneration
                         var capturedFrames = 0
                         for _ in 0..<25 {
@@ -719,6 +725,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                             }
                         }
                         guard capturedFrames > 0 else { throw Fail(description: "lifecycle produced no capture frames") }
+                        if defaultInput != nil { try AudioDevices.requireDefaultInput(input) }
                         kit.stopCapture()
                         appendLine(log, jsonLine(["index": index, "status": "stopped", "captured_frames": capturedFrames, "duration_ms": msBetween(began, nowNS())]))
                     } catch {

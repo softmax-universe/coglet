@@ -200,3 +200,85 @@ change, owner-terminal job, global daemon restart or additional acoustic attempt
 occurred. The existing sole signing operator must reconcile native authentication
 for the new binary before further hardware work; do not duplicate microphone
 consent or substitute a signer.
+
+## First actual lifecycle diagnostic and input-path discriminator
+
+On 2026-11-30 the operator's original-identity signing receipt was reconciled.
+`lifecycle-signed-d319109/FaceAcoustic.app` passes strict identifier/leaf
+verification (CDHash `6688b1c16bd9d380bb20d358ac87cfe44194e820`). A fresh
+LaunchServices permission-only preflight returned microphone status 3. The
+physical route remained mono USB input at 48 kHz and LG stereo output at 48 kHz;
+macOS remained 27.2.1. Existing installed Softmax processes were left running.
+
+The first actual soundless diagnostic requested 100 cycles, under an external
+180-second watchdog. **It failed at index 0 before starting I/O**, recording
+only `diagnostic-start`, `begin` and `failed`; no successful terminal marker:
+
+```
+CoreAudio set output device [1E6DE476-0000-0000-0A1D-0104B5502278]:
+OSStatus -10851 (requested=79 current=unknown getter_status=0 getter_bytes=4 running=false)
+```
+
+This is not the historical intermittent status 1852797029. It exposed a
+configuration mismatch: retained measured sessions used `input_uid: null`,
+whereas the first lifecycle mode required an explicit input UID. Selecting the
+same physical microphone explicitly is not equivalent to retaining its default
+initialization path. Independent source inspection identified that distinction.
+
+A separate one-pass, **unstarted, no-capture/no-playback** native discriminator
+created a fresh AVAudioEngine for each of three modes:
+
+| Initialization before explicit LG output selection | Input setter | Shared input/output AudioUnit | Output before | Output setter | Output after |
+|---|---:|---|---:|---:|---:|
+| No early input-node access (default-input path) | not called | not inspected | 73 | 0 | 79 |
+| Materialize input node only | not called | yes | 142 | -10851 | 0 |
+| Materialize input node and set explicit USB input | 0 | yes | 94 | -10851 | 0 |
+
+All property getters returned status 0 and size 4. Default devices were not
+changed. These results distinguish **early input-node materialization** from the
+additional explicit-input write for this immediate failure. They do not explain
+or repair the earlier intermittent failure after many completed acoustic trials.
+The private logs are `lifecycle-run72201/lifecycle.jsonl` and
+`input-order-run72201.{swift,jsonl,stderr}` in the mini's task workspace. No room
+PCM was retained or published.
+
+### Corrected diagnostic, not a production route repair
+
+The exclusive mode now accepts exactly one of `--input-uid` and
+`--default-input-uid`. The latter requires the expected physical UID, checks the
+system default read-only before/after start and after capture, and passes **nil**
+inputUID to the unchanged production graph. Explicit output selection, AEC off,
+silence, capture discard, generation checks, fatal errors and fresh output
+requirements remain. No fallback from explicit selection is introduced. Keep
+using an external watchdog; default checks are snapshots, not an atomic route
+reservation. This diagnostic still cannot establish acoustic acceptance.
+
+Three default-route validation tests were exercised RED first (missing
+`requireDefaultInput` compiler diagnostics), then GREEN. The full named
+resolver/setter/default-route filter ran **12 tests, all passed**. Five native
+invalid-CLI probes (neither input option, both, empty/duplicate default UID,
+zero cycles) each exited 2 without creating the output directory. A separate
+source-only review approved this delta; it is not final PR/acoustic approval.
+The native release build passed in 273.26 seconds. Local and mini hashes match:
+
+- FaceAcoustic.swift: `5ec2d1dc40ce9d8c17bb970c3ddff630551c97a0179084b5a35dd92b17d1d996`
+- Devices.swift: `4bf1a92163173cbceca6377dc01916fc851758cbe2036038f01c5efb36f8ccb1`
+- DeviceSelectionTests.swift: `b104f87f8a069053aa25316738b6c89fcd08dbd40e184c0e3279e97a714a6ad5`
+- New unsigned executable: `4d9792a8a10b429c43673a9667a563d11f7051f6770c0c0339c27b7967850a69`
+
+One original-identity signing attempt of the **distinct corrected candidate**
+`default-input-v1/FaceAcoustic.app` failed `errSecInternalComponent`. Native logs
+at local 00:40:23 show `SecKeyCreateSignature -25308 / CSSMERR_CSP_NO_USER_INTERACTION`.
+It remains linker-ad-hoc and **must not be launched**. The prior signed
+`lifecycle-signed-d319109` bundle still passes strict original-identity verification.
+No owner-terminal invocation, microphone request, credential/ACL/TCC change,
+daemon restart, or acoustic rerun was made. Existing sole signing-operator custody
+is preserved; any native reauthentication is for this new artifact, not a replay
+of the completed signing or consent jobs.
+
+After original-identity packaging and fresh permission/device/custody readback,
+the next discriminator is one default-input cycle, then a bounded default-input
+lifecycle diagnostic if successful, always with fresh directories and watchdogs.
+Only evidence-backed correction plus pilot and a complete frozen seed-203
+confirmation can clear the historical abort and first-word occupancy findings.
+All frozen thresholds, fixtures and retained failed attempts remain unchanged.
