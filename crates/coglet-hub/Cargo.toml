@@ -10,6 +10,8 @@ default = []
 test-controls = ["coglet-proto/test-controls"]
 # Required CI explicitly selects live GitHub provisioning and native replay proofs.
 r3-qualification = []
+# Synthetic Store + compiled memory runner qualification; no production endpoint.
+scoped-memory-fixture = []
 
 [dependencies]
 coglet-proto = { path = "../coglet-proto" }
@@ -35,6 +37,7 @@ iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-multi-thread", "time", "sync", "signal"] }
 
 [dev-dependencies]
+coglet-memory = { path = "../../sdk/memory" }
 coglet-transform = { path = "../coglet-transform", features = ["test-fixtures"] }
 coglet-mock = { path = "../coglet-mock" }
 coglet-runtime = { path = "../coglet-runtime", features = ["native-engine"] }
