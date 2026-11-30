@@ -2,9 +2,8 @@ name: Softmax Mac
 on:
   push:
     branches: [main, feat/softmax-mac-shell, feat/softmax-embedded-runtime]
-    paths: ['apps/softmax-mac/**', 'surfaces/face-mac/**', 'sdk/surface-swift/**', 'crates/coglet-proto/**', 'sdk/surface-rust/**', 'crates/coglet-mock/**', 'crates/coglet-runtime/**', 'crates/coglet-engine-wamr/**', 'coglets/speech-echo/**', 'scripts/build-runtime-xcframework.sh', '.github/workflows/softmax-mac.yml']
   pull_request:
-    paths: ['apps/softmax-mac/**', 'surfaces/face-mac/**', 'sdk/surface-swift/**', 'crates/coglet-proto/**', 'sdk/surface-rust/**', 'crates/coglet-mock/**', 'crates/coglet-runtime/**', 'crates/coglet-engine-wamr/**', 'coglets/speech-echo/**', 'scripts/build-runtime-xcframework.sh', '.github/workflows/softmax-mac.yml']
+  merge_group:
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,13 +11,70 @@ concurrency:
   group: softmax-mac-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 45
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test Mac path selection
+        run: python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac_paths.py' -v
+      - name: Select native build (always on main and in the merge queue)
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          build=true
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
+          fi
+          echo "macos=$build" >> "$GITHUB_OUTPUT"
+  # Stable required status: a legitimate Rust-only skip succeeds, but a failed
+  # classifier or native build must never look like a successful skip.
+  softmax-mac-gate:
+    if: always()
+    needs: [changes, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require path selection and selected native build
+        env:
+          PATHS_RESULT: ${{ needs.changes.result }}
+          BUILD_SELECTED: ${{ needs.changes.outputs.macos }}
+          BUILD_RESULT: ${{ needs.macos.result }}
+        run: |
+          test "$PATHS_RESULT" = success
+          if [[ "$BUILD_SELECTED" == true ]]; then
+            test "$BUILD_RESULT" = success
+          else
+            test "$BUILD_SELECTED" = false
+            test "$BUILD_RESULT" = skipped
+          fi
+  macos:
+    needs: changes
+    # A skipped job reports success without reserving a macOS runner. Classifier
+    # failures fail the workflow; non-PR events always build the merged tree.
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Product app catalog differential and native registry tests
+        env:
+          BUNDLE_GEMFILE: ${{ github.workspace }}/spec/tests/Gemfile
+          BUNDLE_PATH: ${{ runner.temp }}/softmax-product-gems
+        run: |
+          bundle install --jobs 2
+          uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python apps/softmax-mac/Surface/generate.py --check
+          uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python apps/softmax-mac/Surface/test_surface.py
+          swift test --package-path apps/softmax-mac/Surface
       - name: Hub account tests (before native runtime build)
-        run: swift test --package-path apps/softmax-mac --filter 'Hub(Connection|Keychain)Tests'
+        run: swift test --package-path apps/softmax-mac --filter 'Hub(Connection|EnrollmentCommand|Keychain)Tests'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin
@@ -35,6 +91,32 @@ jobs:
         run: |
           cargo build --locked --manifest-path apps/softmax-mac/HubTransport/Cargo.toml -j 2
           cargo build --locked -p coglet-mock --example hub -j 2
+          cargo test --locked -p coglet-mock --example app_surface_peer -j 2
+          cargo build --locked -p coglet-mock --example app_surface_peer -j 2
+      - name: Common app wire scenario against behavioral mock
+        env:
+          SOFTMAX_APP_PEER: ${{ github.workspace }}/target/debug/examples/app_surface_peer
+          SOFTMAX_COMMON_EVIDENCE: ${{ runner.temp }}/softmax-common-mock-evidence
+        run: uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python -m unittest discover -s apps/softmax-mac/Surface/conformance -p 'test_*.py' -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-common-mock-wire-evidence
+          path: ${{ runner.temp }}/softmax-common-mock-evidence*
+          if-no-files-found: error
+      - name: Settings and sensitive catalog common-wire conformance
+        env:
+          SOFTMAX_APP_PEER: ${{ github.workspace }}/target/debug/examples/app_surface_peer
+          SOFTMAX_SETTINGS_SAFETY_EVIDENCE: ${{ runner.temp }}/softmax-settings-safety-evidence
+        run: |
+          python3 apps/softmax-mac/scripts/tests/test_settings_safety_policy.py
+          uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python -m unittest discover -s conformance/softmax_app_settings_safety -p 'test_*.py' -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-settings-safety-wire-evidence
+          path: ${{ runner.temp }}/softmax-settings-safety-evidence
+          if-no-files-found: error
       - name: HubConnectionTests against real coglet-mock
         env:
           SOFTMAX_HUB_HELPER: ${{ github.workspace }}/apps/softmax-mac/HubTransport/target/debug/softmax-hub-link
@@ -88,6 +170,37 @@ jobs:
           xcodebuild test -project Softmax.xcodeproj -scheme Softmax
           -destination 'platform=macOS' -derivedDataPath build
           -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Ordinary AppKit termination and actual kill/relaunch (real C ABI, isolated ledger)
+        run: >-
+          uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py
+          --app apps/softmax-mac/build/Build/Products/Debug/Softmax.app
+          --fixture "$RUNNER_TEMP/speech-echo"
+      - name: Release excludes private app wire proof
+        working-directory: apps/softmax-mac
+        run: |
+          xcodebuild build -project Softmax.xcodeproj -scheme Softmax -configuration Release \
+            -destination 'platform=macOS' -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO
+          binary=build-release/Build/Products/Release/Softmax.app/Contents/MacOS/Softmax
+          nm "$binary" > build-release/wire-proof-symbols.txt
+          test -s build-release/wire-proof-symbols.txt
+          if grep -E 'AppSurfaceWireProof|WireProofExecutor|wireProofShortcutPresses' build-release/wire-proof-symbols.txt; then exit 1; fi
+          strings "$binary" > build-release/wire-proof-strings.txt
+          test -s build-release/wire-proof-strings.txt
+          if grep -F -- '--sdk-wire-proof-directory' build-release/wire-proof-strings.txt; then exit 1; fi
+          python3 scripts/tests/test_wire_proof_release.py
+          python3 scripts/audit-wire-proof-release.py \
+            --release build-release/Build/Products/Release/Softmax.app \
+            --debug build/Build/Products/Debug/Softmax.app \
+            --output build-release/ReleaseEvidence/audit
+          ditto -c -k --sequesterRsrc --keepParent \
+            build-release/Build/Products/Release/Softmax.app \
+            build-release/ReleaseEvidence/Softmax-Release.app.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-release-wire-proof-exclusion
+          path: apps/softmax-mac/build-release/ReleaseEvidence
+          if-no-files-found: error
       - name: Export live accessibility screenshots and audit evidence
         if: ${{ !cancelled() }}
         working-directory: apps/softmax-mac
@@ -108,7 +221,8 @@ jobs:
           app=build/Build/Products/Debug/Softmax.app
           helper="$app/Contents/Helpers/softmax-hub-link"
           test -x "$helper"
-          lipo "$helper" -verify_arch arm64 x86_64
+          lipo "$helper" -verify_arch arm64
+          lipo "$helper" -verify_arch x86_64
           bash scripts/sign-dev.sh "$app"
           codesign --verify --strict --verbose=2 "$helper"
           codesign --verify --deep --strict --verbose=2 "$app"

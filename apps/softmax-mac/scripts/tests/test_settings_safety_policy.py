@@ -1,0 +1,52 @@
+"""Source guard only; native wire and SDK tests supply execution qualification."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / 'Sources/SoftmaxApp'
+
+
+class SettingsSafetyPolicy(unittest.TestCase):
+    def test_unqualified_os_commands_remain_refused_not_synthetic_success(self):
+        cases = {
+            'Windows.swift': ['settings.hotkey.input_monitoring',
+                'settings.privacy.microphone_settings', 'settings.privacy.input_monitoring_settings',
+                r'\(idPrefix).login_enable', r'\(idPrefix).login_disable', r'\(idPrefix).login_settings',
+                'onboarding.permissions.request_input_monitoring', 'onboarding.permissions.input_monitoring_settings'],
+            'OrbOverlay.swift': [r'\(idPrefix).microphone_settings'],
+            'Menu.swift': ['menu.quit'],
+            'HubSettings.swift': [r'\(idPrefix).pairing.import_qr'],
+            'RuntimeSettings.swift': ['restartRuntime'],
+        }
+        for file, ids in cases.items():
+            source = (APP / file).read_text()
+            for identity in ids:
+                with self.subTest(file=file, identity=identity):
+                    tail = source.split('id: "' + identity + '"', 1)[1]
+                    declaration = re.split(r'\)\s*\{|\baction:', tail, maxsplit=1)[0]
+                    self.assertIn('sensitive: true', declaration)
+                    self.assertIn('adapterSynchronous: false', declaration)
+
+    def test_sensitive_async_commands_refuse_before_external_effect(self):
+        cases = [('SoftmaxApp.swift', 'func requestMicrophone(context:', 'AVCaptureDevice.requestAccess'),
+                 ('Updates.swift', 'func checkForUpdates(context:', 'availability.command.run'),
+                 ('HubSettings.swift', 'private func connect(context:', 'connection.enrollOnce'),
+                 ('HubSettings.swift', 'userFailure: { failed = true }) { context in', 'connection.signOutOnce')]
+        for file, method, effect in cases:
+            command = (APP / file).read_text().split(method, 1)[1]
+            self.assertLess(command.index('guard context == nil else { throw ControlRegistryFailure.unsupported }'), command.index(effect))
+
+    def test_setting_and_secret_closed_projection_preserved(self):
+        source = (APP / 'SoftmaxApp.swift').read_text().split('private func appSnapshot()', 1)[1]
+        self.assertNotIn('dictionaryRepresentation', source)
+        self.assertNotIn('loadKey', source)
+        self.assertNotIn('errorMessage', source)
+        for key in ['appearance', 'text_size', 'floating_orb', 'talk_mode', 'sound_cues', 'launch_at_login', 'hotkey']:
+            self.assertIn('("' + key + '"', source)
+        hub = (APP / 'HubSettings.swift').read_text()
+        self.assertIn('role: secure ? "secure_field" : "text_field", label: label, sensitive: true, secure: secure', hub)
+
+
+if __name__ == '__main__':
+    unittest.main()

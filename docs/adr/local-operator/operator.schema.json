@@ -15,7 +15,20 @@
     "receipt": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-mutation-receipt"},
     "status": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-status"},
     "local-ref": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}(?![\\s\\S])"},
-    "op": {"enum": ["deploy", "push", "stop", "status", "grant.provision", "grant.revoke", "enrollment.window", "enrollment.invite"]},
+    "op": {"enum": ["deploy", "push", "stop", "status", "grant.provision", "grant.revoke", "enrollment.window", "enrollment.invite", "memory.source.bind", "memory.grant.provision", "memory.grant.revoke"]},
+    "memory-ref": {"type":"string", "pattern":"^[A-Za-z0-9._:-]{1,128}(?![\\s\\S])"},
+    "memory-purpose": {"oneOf":[
+      {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"query"}}},
+      {"type":"object","additionalProperties":false,"required":["kind","provider"],"properties":{"kind":{"const":"provider-disclosure"},"provider":{"$ref":"#/$defs/memory-ref"}}}
+    ]},
+    "memory-source": {
+      "type":"object","additionalProperties":false,"required":["source","target","owner","scope","generation"],
+      "properties":{"source":{"$ref":"#/$defs/memory-ref"},"target":{"$ref":"#/$defs/target"},"owner":{"$ref":"#/$defs/memory-ref"},"scope":{"$ref":"#/$defs/memory-ref"},"generation":{"allOf":[{"$ref":"#/$defs/uint"},{"minimum":1}]}}
+    },
+    "memory-grant": {
+      "type":"object","additionalProperties":false,"required":["source","actor","purpose","generation","expires_unix_s"],
+      "properties":{"source":{"$ref":"#/$defs/memory-source"},"actor":{"$ref":"../../../spec/messages/common.schema.json#/$defs/source-id"},"purpose":{"$ref":"#/$defs/memory-purpose"},"generation":{"allOf":[{"$ref":"#/$defs/uint"},{"minimum":1}]},"expires_unix_s":{"$ref":"#/$defs/uint"}}
+    },
     "grant": {
       "type": "object", "additionalProperties": false,
       "required": ["peer", "method", "target", "generation", "expires_unix_s"],
@@ -76,7 +89,10 @@
         {"properties": {"op": {"const": "grant.provision"}, "params": {"$ref": "#/$defs/grant"}}},
         {"properties": {"op": {"const": "grant.revoke"}, "params": {"$ref": "#/$defs/revoke"}}},
         {"properties": {"op": {"const": "enrollment.window"}, "params": {"$ref": "#/$defs/window"}}},
-        {"properties": {"op": {"const": "enrollment.invite"}, "params": {"$ref": "#/$defs/invite"}}}
+        {"properties": {"op": {"const": "enrollment.invite"}, "params": {"$ref": "#/$defs/invite"}}},
+        {"properties":{"op":{"const":"memory.source.bind"},"params":{"$ref":"#/$defs/memory-source"}}},
+        {"properties":{"op":{"const":"memory.grant.provision"},"params":{"$ref":"#/$defs/memory-grant"}}},
+        {"properties":{"op":{"const":"memory.grant.revoke"},"params":{"allOf":[{"$ref":"#/$defs/memory-grant"},{"properties":{"expires_unix_s":{"const":0}}}]}}}
       ]
     },
     "response": {
@@ -96,7 +112,7 @@
             "oneOf": [
               {"properties": {"op": {"const": "status"}, "result": {"$ref": "#/$defs/status"}}},
               {"properties": {"op": {"enum": ["enrollment.window", "enrollment.invite"]}, "result": {"$ref": "#/$defs/id"}}},
-              {"properties": {"op": {"enum": ["deploy", "push", "stop", "grant.provision", "grant.revoke"]}, "result": {"type": "null"}}}
+              {"properties": {"op": {"enum": ["deploy", "push", "stop", "grant.provision", "grant.revoke", "memory.source.bind", "memory.grant.provision", "memory.grant.revoke"]}, "result": {"type": "null"}}}
             ]
           },
           "else": {"properties": {"result": {"type": "null"}}}

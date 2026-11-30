@@ -1,6 +1,321 @@
+import AppKit
 import XCTest
 
 final class SoftmaxUITests: XCTestCase {
+    // Local debug-test evidence, NOT a product wire model or an observation grant.
+    private struct CatalogProbe: Decodable {
+        struct Registration: Decodable {
+            let id: String
+            let window: String
+            let route: String
+            let role: String
+            let verbs: [String]
+            let sensitive: Bool
+            let enabled: Bool
+            let visible: Bool
+        }
+        let request: String
+        let revision: UInt64
+        let registrationFailed: Bool
+        let registrations: [Registration]
+    }
+
+    private func catalogMembershipFailures(actual: [String], registered: Set<String>) -> [String] {
+        var failures: [String] = []
+        let occurrences = Dictionary(grouping: actual, by: { $0 })
+        if occurrences[""] != nil { failures.append("empty-id") }
+        for (id, instances) in occurrences where instances.count != 1 { failures.append("duplicate:" + id) }
+        for id in Set(actual).subtracting(registered) { failures.append("unregistered:" + id) }
+        for id in registered.subtracting(actual) { failures.append("missing-ax:" + id) }
+        return failures.sorted()
+    }
+
+    /// Capture a fresh native presentation, never a mutation of prior evidence.
+    @MainActor
+    private func captureWelcomeCatalog(omitContinueRegistration: Bool = false) throws
+        -> (probe: CatalogProbe, actual: [String]) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("softmax-catalog-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--catalog-probe-directory", directory.path]
+        if omitContinueRegistration {
+            app.launchArguments.append("--catalog-omit-welcome-continue-registration")
+        }
+        app.launchEnvironment["TMPDIR"] = FileManager.default.temporaryDirectory.path
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let continueButton = window.buttons["onboarding.continue"]
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 5))
+        XCTAssertEqual(window.buttons.matching(identifier: "onboarding.continue").count, 1)
+        XCTAssertEqual(continueButton.label, "Continue")
+        XCTAssertTrue(continueButton.isEnabled)
+        XCTAssertTrue(continueButton.isHittable)
+        func captureProbe(_ name: String) throws -> CatalogProbe {
+            let nonce = UUID().uuidString
+            try Data(nonce.utf8).write(to: directory.appendingPathComponent("request"), options: .atomic)
+            let predicate = NSPredicate { _, _ in
+                guard let data = try? Data(contentsOf: directory.appendingPathComponent("response.json")),
+                      let probe = try? JSONDecoder().decode(CatalogProbe.self, from: data) else { return false }
+                return probe.request == nonce
+            }
+            let waiter = XCTNSPredicateExpectation(predicate: predicate, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [waiter], timeout: 5), .completed)
+            let bytes = try Data(contentsOf: directory.appendingPathComponent("response.json"))
+            let probe = try JSONDecoder().decode(CatalogProbe.self, from: bytes)
+            XCTAssertEqual(probe.request, nonce)
+            XCTAssertFalse(probe.registrationFailed, "an AX id cannot hide a refused registry mount")
+            XCTAssertEqual(Set(probe.registrations.map(\.id)).count, probe.registrations.count)
+            let attachment = XCTAttachment(data: bytes, uniformTypeIdentifier: "public.json")
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+            return probe
+        }
+        let mode = omitContinueRegistration ? "omitted" : "normal"
+        let probe = try captureProbe("onboarding-welcome-" + mode + "-registry")
+        let entries = probe.registrations.filter { $0.window == "onboarding" && $0.route == "welcome" }
+        let ids = Set(entries.map(\.id))
+        XCTAssertFalse(ids.isEmpty)
+        let chrome = ["_XCUI:CloseWindow": "onboarding.titlebar.close",
+                      "_XCUI:MinimizeWindow": "onboarding.titlebar.minimize",
+                      "_XCUI:ZoomWindow": "onboarding.titlebar.zoom"]
+        var seen: [String] = []
+        let interactive: [XCUIElement.ElementType] = [.button, .checkBox, .radioButton, .popUpButton,
+            .comboBox, .textField, .secureTextField, .textView, .slider, .stepper, .link, .disclosureTriangle]
+        for type in interactive {
+            for element in window.descendants(matching: type).allElementsBoundByIndex {
+                let id = chrome[element.identifier] ?? element.identifier
+                XCTAssertFalse(id.isEmpty, "interactive AX element lacks stable id: \(element.label)")
+                // Missing native membership is diagnosed by the shared comparator,
+                // not an early unwrap that would bypass the negative control.
+                if type == .button, let registration = entries.first(where: { $0.id == id }) {
+                    XCTAssertEqual(registration.role, "button")
+                    XCTAssertTrue(registration.verbs.contains("press"))
+                }
+                seen.append(id)
+            }
+        }
+        XCTAssertTrue(seen.contains("onboarding.continue"), "must exercise a real product control")
+        // The SAME native button works by mouse and default Return, and its
+        // registration follows each mounted route rather than leaking the hook.
+        window.buttons["onboarding.continue"].click()
+        XCTAssertTrue(window.staticTexts["Let Softmax hear you."].waitForExistence(timeout: 5))
+        let permissions = try captureProbe("onboarding-permissions-" + mode + "-registry")
+        XCTAssertFalse(permissions.registrations.contains { $0.window == "onboarding" && $0.route == "welcome" })
+        XCTAssertEqual(permissions.registrations.filter {
+            $0.id == "onboarding.continue" && $0.route == "permissions" && $0.visible && $0.enabled
+        }.count, 1)
+        window.buttons["onboarding.back"].click()
+        XCTAssertTrue(window.staticTexts["Speak without switching apps."].waitForExistence(timeout: 5))
+        let returned = try captureProbe("onboarding-returned-" + mode + "-registry")
+        XCTAssertFalse(returned.registrations.contains { $0.window == "onboarding" && $0.route == "permissions" })
+        XCTAssertEqual(returned.registrations.filter { $0.id == "onboarding.continue" }.count,
+            omitContinueRegistration ? 0 : 1)
+        window.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(window.staticTexts["Let Softmax hear you."].waitForExistence(timeout: 5))
+        return (probe, seen)
+    }
+
+    /// First real AX/live-registry join, not full all-state catalog coverage.
+    @MainActor
+    func testCatalogCoverageOnboardingWelcome() throws {
+        let capture = try captureWelcomeCatalog()
+        let entries = capture.probe.registrations.filter { $0.window == "onboarding" && $0.route == "welcome" }
+        let seen = capture.actual
+        let visible = Set(entries.filter(\.visible).map(\.id))
+        XCTAssertEqual(catalogMembershipFailures(actual: seen, registered: visible), [],
+            "visible registry entries and actual AX ids must agree, without duplicate collapse")
+        // Mutation of captured evidence, NOT a claim that the native mount was
+        // removed: exercise the SAME checker with a real AX id but no membership.
+        let missingRegistration = visible.subtracting(["onboarding.continue"])
+        XCTAssertEqual(catalogMembershipFailures(actual: seen, registered: missingRegistration),
+            ["unregistered:onboarding.continue"])
+        XCTAssertEqual(catalogMembershipFailures(actual: seen + ["onboarding.continue"], registered: visible),
+            ["duplicate:onboarding.continue"])
+    }
+
+    /// A real omitted mount must fail the exact checker used by the positive case.
+    /// The fresh app still exposes and operates the native button; only membership differs.
+    @MainActor
+    func testCatalogCoverageDetectsNativeOmittedRegistration() throws {
+        let normal = try captureWelcomeCatalog()
+        let omitted = try captureWelcomeCatalog(omitContinueRegistration: true)
+        func visible(_ probe: CatalogProbe) -> Set<String> {
+            Set(probe.registrations.filter {
+                $0.window == "onboarding" && $0.route == "welcome" && $0.visible
+            }.map(\.id))
+        }
+        XCTAssertEqual(normal.actual.sorted(), omitted.actual.sorted(), "omission must preserve the complete AX multiset")
+        XCTAssertEqual(catalogMembershipFailures(actual: normal.actual, registered: visible(normal.probe)), [])
+        XCTAssertEqual(visible(omitted.probe), visible(normal.probe).subtracting(["onboarding.continue"]))
+        XCTAssertEqual(catalogMembershipFailures(actual: omitted.actual, registered: visible(omitted.probe)),
+            ["unregistered:onboarding.continue"])
+    }
+
+    /// Bounded default-state census, not all presentation/state coverage. Keep
+    /// the welcome omission control above unchanged and use its SAME comparator.
+    @MainActor
+    func testCatalogCoverageDefaultOnboardingAndSettingsRoutes() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("softmax-catalog-routes-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--catalog-probe-directory", directory.path,
+            "-appearance", "Light", "-textScale", "1.0"]
+        app.launchEnvironment["TMPDIR"] = FileManager.default.temporaryDirectory.path
+        app.launch()
+        defer { app.terminate() }
+        var checkpoints: [String] = []
+
+        func capture(window: XCUIElement, owner: String, route: String, sentinel: XCUIElement) throws {
+            let checkpoint = owner + "." + route
+            // A tab remains in the sidebar on every route, so use actual body
+            // content instead. Readiness failures are not catalog mismatches.
+            guard window.waitForExistence(timeout: 10), sentinel.waitForExistence(timeout: 5) else {
+                XCTFail("native route readiness failed: " + checkpoint)
+                return
+            }
+            let nonce = UUID().uuidString
+            try Data(nonce.utf8).write(to: directory.appendingPathComponent("request"), options: .atomic)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let bytes = try? Data(contentsOf: directory.appendingPathComponent("response.json")),
+                      let probe = try? JSONDecoder().decode(CatalogProbe.self, from: bytes) else { return false }
+                return probe.request == nonce
+            }, object: nil)
+            guard XCTWaiter.wait(for: [ready], timeout: 5) == .completed else {
+                XCTFail("fresh nonce response unavailable: " + checkpoint)
+                return
+            }
+            let bytes = try Data(contentsOf: directory.appendingPathComponent("response.json"))
+            let probe = try JSONDecoder().decode(CatalogProbe.self, from: bytes)
+            let raw = XCTAttachment(data: bytes, uniformTypeIdentifier: "public.json")
+            raw.name = checkpoint + "-registry"; raw.lifetime = .keepAlways; add(raw)
+            let chrome = ["_XCUI:CloseWindow": owner + ".titlebar.close",
+                          "_XCUI:MinimizeWindow": owner + ".titlebar.minimize",
+                          "_XCUI:ZoomWindow": owner + ".titlebar.zoom"]
+            // Include disabled/offscreen controls, radio parents AND children.
+            // Text views are conservatively included, never silently excluded
+            // because they lack a registration; native classification is retained.
+            let types: [XCUIElement.ElementType] = [.button, .checkBox, .radioGroup, .radioButton,
+                .popUpButton, .comboBox, .textField, .secureTextField, .textView,
+                .slider, .stepper, .link, .disclosureTriangle]
+            var actual: [String] = []
+            var records: [[String: Any]] = []
+            for type in types {
+                for element in window.descendants(matching: type).allElementsBoundByIndex {
+                    let nativeID = element.identifier
+                    let id = chrome[nativeID] ?? nativeID
+                    let frame = element.frame
+                    actual.append(id)
+                    records.append(["type": String(describing: type), "raw_id": nativeID, "id": id,
+                        "enabled": element.isEnabled, "hittable": element.isHittable,
+                        "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
+                        "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
+                }
+            }
+            let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
+            let failures = catalogMembershipFailures(actual: actual, registered: Set(entries.filter(\.visible).map(\.id)))
+            let evidence: [String: Any] = ["checkpoint": checkpoint, "request": nonce,
+                "ax": records, "membership_failures": failures]
+            let audit = XCTAttachment(data: try JSONSerialization.data(withJSONObject: evidence, options: [.sortedKeys]),
+                uniformTypeIdentifier: "public.json")
+            audit.name = checkpoint + "-ax-membership"; audit.lifetime = .keepAlways; add(audit)
+            // Evidence precedes assertions. Nonfatal failures retain later routes.
+            checkpoints.append(checkpoint)
+            XCTAssertEqual(probe.request, nonce, checkpoint)
+            XCTAssertFalse(probe.registrationFailed, checkpoint)
+            XCTAssertEqual(Set(probe.registrations.map(\.id)).count, probe.registrations.count, checkpoint)
+            XCTAssertFalse(entries.isEmpty, "no actual route registrations: " + checkpoint)
+            XCTAssertFalse(actual.isEmpty, "no native interactive elements: " + checkpoint)
+            XCTAssertFalse(probe.registrations.contains { $0.window == owner && $0.route != route },
+                "stale same-window route mount: " + checkpoint)
+            XCTAssertEqual(failures, [], checkpoint)
+        }
+
+        let onboarding = app.windows["Welcome to Softmax"]
+        try capture(window: onboarding, owner: "onboarding", route: "welcome",
+            sentinel: onboarding.staticTexts["Speak without switching apps."])
+        onboarding.buttons["onboarding.continue"].click()
+        try capture(window: onboarding, owner: "onboarding", route: "permissions",
+            sentinel: onboarding.staticTexts["Let Softmax hear you."])
+        onboarding.buttons["onboarding.continue"].click()
+        try capture(window: onboarding, owner: "onboarding", route: "hub",
+            sentinel: onboarding.staticTexts["Voice not set up · return to Settings to review permissions and connection."])
+        // Do not Finish, enroll, change login, or grant permissions.
+        onboarding.buttons["onboarding.open_settings"].click()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let routes: [(String, XCUIElement)] = [
+            ("general", settings.staticTexts["Softmax lives in your menu bar. Close windows without quitting."]),
+            ("hotkey", settings.buttons["settings.hotkey.record"]),
+            ("audio", settings.staticTexts["Default system input · voice processing and echo cancellation enabled."]),
+            ("hub", settings.buttons["settings.hub.pair"]),
+            ("coglets", settings.staticTexts["runtimeStatus"]),
+            ("updates", settings.buttons["settings.updates.check"]),
+            ("privacy", settings.buttons["settings.privacy.refresh_permissions"])]
+        for (route, sentinel) in routes {
+            settings.buttons["settings.tab." + route].click()
+            try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
+        }
+        XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
+            "settings.general", "settings.hotkey", "settings.audio", "settings.hub", "settings.coglets",
+            "settings.updates", "settings.privacy"], "all ten route captures must execute")
+    }
+
+    @MainActor
+    func testGeneralNativeRadioChoicesAndRouteRemount() throws {
+        let app = XCUIApplication()
+        // Do not pin mutable AppStorage keys in NSArgumentDomain: those
+        // launch overrides outrank writes to the application's defaults.
+        // The first real click establishes each group's starting selection.
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        defer { app.terminate() }
+        let welcome = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(welcome.waitForExistence(timeout: 5))
+        welcome.buttons["onboarding.open_settings"].click()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let groups = [("settings.general.appearance", ["system", "light", "dark"]),
+                      ("settings.general.text_size", ["standard", "large", "largest"])]
+        func assertSelection(_ parent: String, _ choices: [String], selected: String) {
+            XCTAssertEqual(settings.radioButtons.count, 6, "Each actual radio is exactly one AX leaf; no cell duplicates")
+            XCTAssertEqual(settings.radioGroups.matching(identifier: parent).count, 1)
+            for choice in choices {
+                let buttons = settings.radioButtons.matching(identifier: parent + "." + choice)
+                XCTAssertEqual(buttons.count, 1)
+                XCTAssertTrue(buttons.element.isEnabled)
+                XCTAssertEqual((buttons.element.value as? NSNumber)?.intValue,
+                    choice == selected ? 1 : 0, parent + "." + choice)
+            }
+        }
+        for (parent, choices) in groups {
+            for choice in choices {
+                let button = settings.radioButtons[parent + "." + choice]
+                XCTAssertTrue(button.waitForExistence(timeout: 5))
+                button.click()
+                assertSelection(parent, choices, selected: choice)
+            }
+        }
+        // Route teardown and reconstruction must preserve the real model value
+        // while returning exactly one native child per semantic identity.
+        settings.buttons["settings.tab.audio"].click()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+            object: settings.radioGroups["settings.general.appearance"])
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        settings.buttons["settings.tab.general"].click()
+        XCTAssertTrue(settings.radioGroups["settings.general.appearance"].waitForExistence(timeout: 5))
+        assertSelection(groups[0].0, groups[0].1, selected: "dark")
+        assertSelection(groups[1].0, groups[1].1, selected: "largest")
+        settings.radioButtons["settings.general.appearance.light"].click()
+        settings.radioButtons["settings.general.text_size.standard"].click()
+    }
+
     /// Native CI on macOS 26 reports two OS-owned chrome defects:
     /// its disabled empty application Touch Bar, and the Zoom button's internal
     /// disabled 14 pt group. Never exempt a product control or any contrast issue.
@@ -196,37 +511,176 @@ final class SoftmaxUITests: XCTestCase {
     @MainActor
     func testSettingsFocusedSearchArrowNavigation() {
         let app = XCUIApplication()
+        let probe = FileManager.default.temporaryDirectory.appendingPathComponent("settings-arrow-\(UUID().uuidString).json")
+        app.launchEnvironment["SOFTMAX_SETTINGS_ARROW_PROBE"] = probe.path
+        var driver: [[String: Any]] = []
+        driver.reserveCapacity(32)
+        func input(_ operation: String, _ body: () -> Void) {
+            func mark(_ edge: String) {
+                guard driver.count < 32 else { XCTFail("Driver capture overflow"); return }
+                driver.append(["sequence": driver.count, "uptime": ProcessInfo.processInfo.systemUptime,
+                               "operation": operation, "edge": edge])
+            }
+            mark("begin")
+            body()
+            mark("end")
+        }
+        defer {
+            defer { app.terminate(); try? FileManager.default.removeItem(at: probe) }
+            let data = try? Data(contentsOf: probe)
+            let document = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let records = document?["records"] as? [[String: Any]] ?? []
+            let valid = document?["schema"] as? Int == 1
+                && document?["boundary"] as? String == "finalEscapeBeforeDispatch"
+                && document?["complete"] as? Bool == true
+                && records.last?["phase"] as? String == "arrival"
+                && records.last?["keyCode"] as? Int == 53
+                && records.contains { $0["phase"] as? String == "arrival" }
+                && driver.count == 28
+            let dropped = document?["dropped"] as? Int
+            let status = (dropped ?? 0) > 0 ? "overflow" : (valid && dropped == 0 ? "complete" : "missingOrInvalid")
+            var envelope: [String: Any] = ["schema": 1, "captureStatus": status, "driver": driver]
+            if let document { envelope["app"] = document }
+            if let evidence = try? JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]) {
+                let attachment = XCTAttachment(data: evidence, uniformTypeIdentifier: "public.json")
+                attachment.name = "settings-arrow-boundaries.json"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            } else { XCTFail("Unable to encode diagnostic evidence") }
+            XCTAssertEqual(status, "complete", "Incomplete boundary capture is inconclusive, not non-delivery proof")
+        }
         app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
         app.launch()
-        defer { app.terminate() }
         let onboarding = app.windows["Welcome to Softmax"]
         XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.typeText("/")
-        settings.typeText("o") // Multiple matches including General, Hotkey and Audio.
+        input("slash") { settings.typeText("/") }
+        // Slash transfers focus asynchronously through the existing native
+        // notification. Witness that precondition before sending field keys;
+        // never click the field or retry a lost arrow to conceal a failure.
+        let search = settings.textFields["settings.search"]
+        let focusedSearch = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                search.exists && search.value(forKey: "hasKeyboardFocus") as? Bool == true
+            }
+        }, object: nil)
+        guard XCTWaiter.wait(for: [focusedSearch], timeout: 5) == .completed else {
+            XCTFail("Slash did not focus Settings search before keyboard navigation: \(settings.debugDescription)")
+            return
+        }
+        input("filter") { settings.typeText("o") } // Multiple matches including General, Hotkey and Audio.
         XCTAssertTrue(settings.buttons["General"].exists)
         XCTAssertTrue(settings.buttons["Hotkey"].exists)
         XCTAssertTrue(settings.buttons["Audio"].exists)
-        settings.typeKey(.downArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("firstDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("firstReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Focused search Down must select Hotkey")
-        settings.typeKey(.downArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("secondDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("secondReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.checkBoxes["Play sound cues"].exists, "Second Down must select Audio")
-        settings.typeKey(.upArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("up") { settings.typeKey(.upArrow, modifierFlags: []) }
+        input("upReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Up must return to Hotkey")
-        settings.typeKey("a", modifierFlags: .command)
-        settings.typeText("zz-no-matches")
+        input("selectAll") { settings.typeKey("a", modifierFlags: .command) }
+        input("noMatches") { settings.typeText("zz-no-matches") }
         XCTAssertTrue(settings.staticTexts["No matching settings"].exists)
-        settings.typeKey(.downArrow, modifierFlags: [])
-        settings.typeKey(.upArrow, modifierFlags: [])
-        settings.typeKey(.return, modifierFlags: [])
+        input("emptyDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("emptyUp") { settings.typeKey(.upArrow, modifierFlags: []) }
+        input("emptyReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Empty search must retain the current section")
-        settings.typeKey(.escape, modifierFlags: [])
+        input("escape") { settings.typeKey(.escape, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["General"].exists)
+    }
+
+    /// Matched enabled/default experiment for the AutoFill helper that appeared
+    /// before every lost first Down in native failures. Phase E (argument domain
+    /// re-enables AutoFill heuristics) qualifies the detector and records the
+    /// same boundaries as Phase D, which must never start the helper and must
+    /// navigate on immediate input. Mechanism evidence only; not a race reproducer.
+    @MainActor
+    func testSettingsSearchDoesNotStartAutoFillHelper() {
+        let helperID = "com.apple.SafariPlatformSupport.Helper"
+        func current() -> Set<Int32> {
+            Set(NSRunningApplication.runningApplications(withBundleIdentifier: helperID).map(\.processIdentifier))
+        }
+        func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+            let deadline = ProcessInfo.processInfo.systemUptime + seconds
+            while ProcessInfo.processInfo.systemUptime < deadline {
+                if condition() { return true }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+            }
+            return condition()
+        }
+        var evidence: [[String: Any]] = []
+        defer {
+            if let data = try? JSONSerialization.data(withJSONObject: ["schema": 1, "phases": evidence], options: [.sortedKeys]) {
+                let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+                attachment.name = "settings-autofill-helper.json"; attachment.lifetime = .keepAlways; add(attachment)
+            } else { XCTFail("Unable to encode AutoFill helper evidence") }
+        }
+        // Returns new helper PIDs (relative to the pre-launch baseline) and the
+        // selection result after the original immediate Down/Return sequence.
+        func phase(_ name: String, enableAutoFill: Bool) -> (helpers: Set<Int32>, hotkey: Bool) {
+            let baseline = current()
+            let sampler = AutoFillHelperSampler(bundleID: helperID)
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
+                + (enableAutoFill ? ["-NSAutoFillHeuristicsEnabled", "YES"] : [])
+            app.launch()
+            var record: [String: Any] = ["phase": name, "baseline": baseline.sorted()]
+            let onboarding = app.windows["Welcome to Softmax"]
+            XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
+            onboarding.buttons["Open Settings…"].click()
+            let settings = app.windows["Softmax Settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            let field = settings.textFields["Search settings"]
+            settings.typeText("/")
+            settings.typeText("o")
+            let filterEnd = ProcessInfo.processInfo.systemUptime
+            if enableAutoFill {
+                // Positive control: aim Down at the helper start window seen in failures.
+                let seen = waitUntil(5) { !current().subtracting(baseline).isEmpty }
+                record["positiveControlSeen"] = seen
+                XCTAssertTrue(seen, "Detector unqualified: re-enabled AutoFill never showed its helper")
+            }
+            record["focusBeforeDown"] = (field.value(forKey: "hasKeyboardFocus") as? Bool).map { $0 as Any } ?? NSNull()
+            record["settingsExistsBeforeDown"] = settings.exists
+            let downBegin = ProcessInfo.processInfo.systemUptime
+            settings.typeKey(.downArrow, modifierFlags: [])
+            let downEnd = ProcessInfo.processInfo.systemUptime
+            settings.typeKey(.return, modifierFlags: [])
+            let hotkey = settings.buttons["Record Hotkey…"].exists
+            record["filterToDown"] = downBegin - filterEnd
+            record["downDuration"] = downEnd - downBegin
+            record["hotkeySelected"] = hotkey
+            // Equal 5 s observation window from the end of filter input.
+            _ = waitUntil(max(0, filterEnd + 5 - ProcessInfo.processInfo.systemUptime)) { false }
+            app.terminate()
+            let (samples, overflow) = sampler.stop()
+            let started = samples.reduce(into: Set<Int32>()) { $0.formUnion($1.pids) }.subtracting(baseline)
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: helperID)
+            record["newHelpers"] = started.sorted().map { pid -> [String: Any] in
+                let launch = running.first { $0.processIdentifier == pid }?.launchDate?.timeIntervalSince1970
+                return ["pid": pid, "launchDate": launch.map { $0 as Any } ?? NSNull(),
+                        "firstSeenAfterFilter": (samples.first { $0.pids.contains(pid) }?.uptime ?? filterEnd) - filterEnd]
+            }
+            // Attribution: helpers started for this app exit after it terminates.
+            let exited = waitUntil(10) { current().isDisjoint(with: started) }
+            record["newHelpersExitedAfterTerminate"] = exited
+            record["samples"] = samples.count
+            record["samplerOverflow"] = overflow
+            XCTAssertFalse(overflow, "Helper sampler overflow is inconclusive")
+            if enableAutoFill { XCTAssertTrue(exited, "Positive-control helper not attributable to the app") }
+            evidence.append(record)
+            return (started, hotkey)
+        }
+        let enabled = phase("autoFillEnabled", enableAutoFill: true)
+        XCTAssertFalse(enabled.helpers.isEmpty, "Detector unqualified: no helper sampled with AutoFill enabled")
+        let product = phase("productDefault", enableAutoFill: false)
+        XCTAssertTrue(product.helpers.isEmpty, "Settings search must not start the AutoFill helper")
+        XCTAssertTrue(product.hotkey, "Immediate focused search Down must select Hotkey")
     }
 
     @MainActor
@@ -322,6 +776,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(sheet.secureTextFields["Pairing code"].exists)
         XCTAssertTrue(sheet.buttons["Import QR image…"].exists)
         XCTAssertFalse(sheet.buttons["Connect router"].isEnabled, "An empty code must never enroll")
+        // AutoFill heuristics are off; the secure pairing field must still accept typed input.
+        let code = sheet.secureTextFields["Pairing code"]
+        code.click()
+        code.typeText("abc")
+        XCTAssertFalse((code.value as? String ?? "").isEmpty, "Pairing code must accept typed input")
         sheet.buttons["Cancel"].click()
         XCTAssertFalse(sheet.exists)
         onboarding.buttons["Open Settings…"].click()
@@ -362,5 +821,35 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(automatic.exists)
         XCTAssertFalse(automatic.isEnabled)
         app.terminate()
+    }
+}
+
+/// Samples AutoFill helper PIDs off the XCUI input path (20 ms, bounded).
+private final class AutoFillHelperSampler: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [(uptime: TimeInterval, pids: [Int32])] = []
+    private var overflow = false
+    private let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+
+    init(bundleID: String) {
+        samples.reserveCapacity(1024)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+        timer.setEventHandler { [weak self] in
+            let pids = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .map(\.processIdentifier).sorted()
+            self?.append(ProcessInfo.processInfo.systemUptime, pids)
+        }
+        timer.resume()
+    }
+
+    private func append(_ uptime: TimeInterval, _ pids: [Int32]) {
+        lock.lock(); defer { lock.unlock() }
+        if samples.count < 1024 { samples.append((uptime, pids)) } else { overflow = true }
+    }
+
+    func stop() -> (samples: [(uptime: TimeInterval, pids: [Int32])], overflow: Bool) {
+        timer.cancel()
+        lock.lock(); defer { lock.unlock() }
+        return (samples, overflow)
     }
 }

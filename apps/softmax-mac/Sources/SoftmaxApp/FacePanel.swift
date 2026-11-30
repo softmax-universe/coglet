@@ -3,8 +3,9 @@ import SwiftUI
 import Combine
 import SoftmaxCore
 import FaceMac
+import SoftmaxRuntime
 
-/// Runtime replaces the driver and feeds the sink; this host never synthesizes or admits actions.
+/// Product renderer for admitted runtime actions; this host grants no authority.
 @MainActor
 final class FaceHost: ObservableObject {
     let driver: any FaceDriver
@@ -12,14 +13,18 @@ final class FaceHost: ObservableObject {
     @Published var revision = 0
     @Published var compact = false
     @Published var demo = false
+    /// True only while the Face panel is on screen; hidden panels keep their hosting view.
+    @Published private(set) var visible = false
     private var timer: Timer?
     private var demoStart = 0.0
     private let playback: FacePlaybackSession
+    private let runtimeSpeech: RuntimeSpeechPlayback
     private weak var shell: ShellModel?
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver()) {
         self.shell = shell; self.driver = driver
         speech = FaceSpeechSink(device: EngineFacePlayback())
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
+        runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
         driver.onChange = { [weak self] in self?.revision &+= 1 }
         speech.onChange = { [weak self] in
             guard let self, speech.active else { return }
@@ -29,7 +34,26 @@ final class FaceHost: ObservableObject {
             guard let self else { return }
             driver.setState(.idle)
         }
+        runtimeSpeech.willBegin = { [weak self] in self?.stopDemo() }
     }
+    func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
+        switch action.capability {
+        case "speech.speak_chunk":
+            guard let text = action.text, let stream = action.stream, let chunk = action.chunk else {
+                completion("invalid_argument"); return
+            }
+            runtimeSpeech.enqueue(text: text, stream: stream, chunk: chunk, final: action.final, deadline: action.deadline, completion: completion)
+        case "expression.set_expression":
+            guard let name = action.expression, let intensity = action.intensity, intensity <= 1000,
+                  let duration = action.durationMS, duration <= 60000 else { completion("invalid_argument"); return }
+            do {
+                try driver.setExpression(name, intensity: Int(intensity), durationMS: Int(duration))
+                completion(nil)
+            } catch { completion("invalid_argument") }
+        default: completion("unavailable")
+        }
+    }
+    func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset() }
     func beginSpeech() -> UUID {
         stopDemo()
         let token = playback.begin()
@@ -37,7 +61,7 @@ final class FaceHost: ObservableObject {
         return token
     }
     func startDemo() {
-        speech.stop(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
+        shell?.runtime.cancelOutput(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
     }
     func stopDemo() { demo = false; driver.reset() }
     func updateFromShell() {
@@ -52,6 +76,7 @@ final class FaceHost: ObservableObject {
     }
     func setVisible(_ visible: Bool) {
         timer?.invalidate(); timer = nil
+        if self.visible != visible { self.visible = visible }
         guard visible else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -61,27 +86,29 @@ final class FaceHost: ObservableObject {
             }
         }
     }
-    func cancel() { shell?.ptt.cancel(); speech.stop(); stopDemo() }
+    func cancel() { shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
 }
 
 @MainActor
 final class FacePanelController: NSObject, NSWindowDelegate {
+    var onChange: (() -> Void)?
     let host: FaceHost
     private let panel: NSPanel
     private var localEscape: Any?
     private var globalEscape: Any?
     private let persist: Bool
     init(shell: ShellModel) {
-        host = FaceHost(shell: shell); persist = !shell.testing
+        host = shell.faceHost; persist = !shell.testing
         panel = FacePanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 330),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         panel.title = "Softmax Face"; panel.level = .floating
+        panel.identifier = NSUserInterfaceItemIdentifier("softmax.face")
         panel.isReleasedWhenClosed = false; panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: SoftmaxWindowRoot { FacePanelView(host: host, hide: { [weak self] in self?.hide() }, resize: { [weak self] in self?.resize() }) })
+        panel.contentView = NSHostingView(rootView: SoftmaxWindowRoot { FacePanelView(host: host, hide: { [weak self] in self?.hide() }, resize: { [weak self] in self?.resize() }, model: shell) })
         if !persist || !panel.setFrameUsingName("SoftmaxFace") {
             if let frame = NSScreen.main?.visibleFrame {
                 panel.setFrameOrigin(CGPoint(x: frame.maxX - 300, y: frame.minY + 20))
@@ -92,6 +119,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     }
     func show() {
         clampToScreen(); host.setVisible(true); panel.orderFrontRegardless()
+        onChange?()
         guard localEscape == nil else { return }
         localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { self?.hide(); return nil }; return event
@@ -107,6 +135,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         if let localEscape { NSEvent.removeMonitor(localEscape) }
         if let globalEscape { NSEvent.removeMonitor(globalEscape) }
         localEscape = nil; globalEscape = nil
+        onChange?()
     }
     func windowDidMove(_ notification: Notification) { if persist { panel.saveFrame(usingName: "SoftmaxFace") } }
     private func resize() {
@@ -135,24 +164,31 @@ struct FacePanelView: View {
     @Environment(\.softmaxFreezeMotion) private var freezeMotion
     var hide: () -> Void
     var resize: () -> Void
+    /// nil only for design snapshots, which have no registry to register with.
+    var model: ShellModel? = nil
+    /// Snapshots (model nil) always render controls; a model-backed hidden panel does not.
+    private var mountsControls: Bool { model == nil || host.visible }
     var body: some View {
         VStack(spacing: SoftmaxDesignTokens.spacing[0]) {
             FaceArtwork(parameters: host.driver.parameters(reduceMotion: reduceMotion || freezeMotion))
                 .animation(reduceMotion || freezeMotion ? nil : .easeOut(duration: 0.07), value: host.revision)
                 .accessibilityElement().accessibilityLabel("Face, \(host.driver.state.label)")
-            if !host.compact {
+            if mountsControls && !host.compact {
                 Text(host.demo ? "Simulated demo · no audio" : host.driver.state.label)
                 HStack {
-                    Button(host.demo ? "Stop demo" : "Start simulated demo") {
+                    OptionalCogletButton(host.demo ? "Stop demo" : "Start simulated demo", id: "face.demo_toggle", model: model,
+                        window: "face", route: "face") {
                         if host.demo { host.stopDemo() } else { host.startDemo() }
                     }
-                    Button("Stop") { host.cancel() }
+                    OptionalCogletButton("Stop", id: "face.stop", model: model, window: "face", route: "face") { host.cancel() }
                 }
             }
-            HStack {
-                Button(host.compact ? "Expand Face" : "Compact Face") { host.compact.toggle(); resize() }
-                Button("Hide Face", action: hide).keyboardShortcut(.escape, modifiers: [])
-            }.softmaxFont(SoftmaxDesignTokens.fontCaption)
+            if mountsControls { HStack {
+                OptionalCogletButton(host.compact ? "Expand Face" : "Compact Face", id: "face.compact_toggle", model: model,
+                    window: "face", route: "face") { host.compact.toggle(); resize() }
+                OptionalCogletButton("Hide Face", id: "face.hide", model: model, window: "face", route: "face", action: hide)
+                    .keyboardShortcut(.escape, modifiers: [])
+            }.softmaxFont(SoftmaxDesignTokens.fontCaption) }
         }.padding(SoftmaxDesignTokens.spacing[1]).modifier(SoftmaxTheme())
     }
 }

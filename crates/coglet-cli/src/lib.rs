@@ -10,7 +10,9 @@ use std::{
     process::Command,
 };
 
+pub mod backup;
 pub mod enrollment;
+pub mod operator;
 pub mod process;
 #[rustfmt::skip]
 #[path = "../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"]

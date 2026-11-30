@@ -3,11 +3,13 @@
   "hub": "generated",
   "abi": "generated",
   "surface": "generated",
+  "surface02": "generated",
   "speech": "generated",
   "expression": "generated",
   "sandbox": "generated",
   "database": "generated",
   "policy": "draft-validated",
   "promotion": "draft-validated",
-  "tickets": "draft-validated"
+  "tickets": "draft-validated",
+  "peering": "draft-validated"
 }

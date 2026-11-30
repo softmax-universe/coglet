@@ -9,8 +9,8 @@ import struct
 import sys
 import time
 
-from .surface import MAX_FRAME, ProtocolError, private_frame, authority_frame, WIRE
-from .codec import decode
+from .surface import MAX_FRAME, ProtocolError, private_frame, authority_frame
+from .codec import decode_profile
 
 
 def frame(raw):
@@ -63,7 +63,7 @@ class Output:
         if len(self.frames) >= 128:
             raise ProtocolError('resource_exhausted: transport queue overflow')
         item = (frame(raw), generation, private_frame(raw), authority_frame(raw))
-        message = decode(WIRE, raw)
+        message = decode_profile(raw)
         if message['type'] == 'kill':
             # Never interrupt a partially transmitted frame. Kill/health are
             # notifications; native stop has already happened independently.
@@ -71,7 +71,7 @@ class Output:
             self.frames.insert(index, item)
         elif message['type'] == 'health' and message['body']['state'] == 'stopped':
             index = 1 if self.offset else 0
-            if len(self.frames) > index and decode(WIRE, self.frames[index][0][4:])['type'] == 'kill':
+            if len(self.frames) > index and decode_profile(self.frames[index][0][4:])['type'] == 'kill':
                 index += 1
             self.frames.insert(index, item)
         else:
@@ -131,6 +131,23 @@ class UnixListener:
             elif hasattr(peer, 'getpeereid'):
                 uid, _ = peer.getpeereid()
                 pid = None
+            elif sys.platform == 'darwin':
+                # CPython on macOS need not expose socket.getpeereid. Query
+                # the same kernel credentials via Darwin's libc ABI instead;
+                # never replace authentication with our own UID or path owner.
+                import ctypes
+                try:
+                    getpeereid = ctypes.CDLL(None, use_errno=True).getpeereid
+                except (AttributeError, OSError) as error:
+                    raise PermissionError('OS peer credentials unavailable') from error
+                getpeereid.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_uint32),
+                                      ctypes.POINTER(ctypes.c_uint32)]
+                getpeereid.restype = ctypes.c_int
+                native_uid, native_gid = ctypes.c_uint32(), ctypes.c_uint32()
+                if getpeereid(peer.fileno(), ctypes.byref(native_uid), ctypes.byref(native_gid)) != 0:
+                    error = ctypes.get_errno()
+                    raise OSError(error, 'getpeereid failed')
+                uid, pid = native_uid.value, None
             else:
                 raise PermissionError('OS peer credentials unavailable')
             if uid != self.uid or (self.pid is not None and pid != self.pid):

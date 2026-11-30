@@ -123,11 +123,11 @@ impl<S: SecretStore> Provider for HttpProvider<S> {
                 "route ceiling below configured provider maximum",
             );
         }
-        let secret = match self.secrets.get(&self.config.secret_name) {
+        let secret_value = match self.secrets.get(&self.config.secret_name) {
             Ok(s) => s,
             Err(_) => return rejected("unavailable", "provider secret unavailable"),
         };
-        let mut secret = match HeaderValue::from_str(&secret) {
+        let mut secret = match HeaderValue::from_str(&secret_value) {
             Ok(s) if !s.is_empty() => s,
             _ => return rejected("unavailable", "provider secret invalid"),
         };
@@ -222,6 +222,13 @@ impl<S: SecretStore> Provider for HttpProvider<S> {
                 )
             }
         };
+        // A provider/proxy may reflect its authentication header into otherwise
+        // valid successful text. Never turn that into a durable gateway reply.
+        // Billing remains uncertain: retain exposure for actual-receipt
+        // reconciliation rather than inventing an unbilled terminal failure.
+        if text.contains(&secret_value) {
+            return Err("provider receipt contains credential".into());
+        }
         let input = input.ok_or("missing provider usage")?;
         let output = output.ok_or("missing provider usage")?;
         if input > u64::from(self.config.max_prompt_bytes) + 1024

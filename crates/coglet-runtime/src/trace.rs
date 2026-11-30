@@ -3,16 +3,23 @@
 //! Use Runtime::replay with an independently pinned engine/program for replay.
 use super::*;
 
-/// An observed transition checker, never a Wasm engine. Only this private path
-/// accepts recorded deltas; it cannot be selected by a live runtime service.
+/// An observed transition checker, never a Wasm engine. Only private recovery
+/// and original detached-return validation accept recorded deltas; it cannot
+/// be selected as the live guest engine.
 struct ObservedTransition<'a>(&'a Value);
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OBSERVED_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 impl Engine for ObservedTransition<'_> {
     fn execute(&mut self, _: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        #[cfg(test)]
+        OBSERVED_STEPS.with(|count| count.set(count.get() + 1));
         let record = self.0;
         // ABI 0.2 projections keep `db-host-call`s only as audit entries: the
         // database is never consulted when host state is re-derived. Ordinary
         // calls (including their JSON arguments) are re-executed exactly.
-        let database = record["version"] == "0.2";
+        let database = database_version(&record["version"]);
         for call in record["calls"].as_array().ok_or("missing calls")? {
             if database && call["op"] == "db" {
                 continue;
@@ -69,6 +76,7 @@ impl Engine for ObservedTransition<'_> {
 fn exact_database_record_bytes(
     blobs: &serde_json::Map<String, Value>,
     record: &Value,
+    profile: crate::ContractProfile,
 ) -> Result<Vec<u8>> {
     let mut found = None;
     for (hash, bytes) in blobs {
@@ -81,7 +89,7 @@ fn exact_database_record_bytes(
         if hex::encode(&raw) != hex_text || hash != &digest(&raw) {
             continue;
         }
-        let Ok(projection) = crate::journal::database_projection(&raw) else {
+        let Ok(projection) = crate::journal::database_projection_with_profile(&raw, profile) else {
             continue;
         };
         if projection != *record {
@@ -101,9 +109,15 @@ fn exact_database_record_bytes(
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CompletedSegment {
-    initial_setup: Value,
-    trace_id: Value,
+    pub(super) initial_setup: Value,
+    pub(super) trace_id: Value,
     pub(super) end: usize,
+    #[serde(default)]
+    pub(super) successor_trace: Option<Value>,
+    #[serde(default)]
+    pub(super) code_revision: Option<CodeRevision>,
+    #[serde(default)]
+    pub(super) hash_upgrade: bool,
 }
 
 impl RuntimeService {
@@ -117,36 +131,69 @@ impl RuntimeService {
         let mut time_floor = 0;
         let mut source_floor = 0;
         let mut seen = std::collections::BTreeSet::new();
+        if let Some(managed) = &state.managed {
+            managed.validate_code_history(&state.completed_segments)?;
+        } else if state
+            .completed_segments
+            .iter()
+            .any(|s| s.code_revision.is_some())
+        {
+            return Err("uninstalled code transition".into());
+        }
         for segment in &state.completed_segments {
             validate("correlation-id", &segment.trace_id)?;
             if !seen.insert(segment.trace_id.as_str().unwrap())
                 || segment.initial_setup != expected
-                || segment.end <= offset
+                || segment.end < offset
+                || (segment.end == offset
+                    && segment.code_revision.is_none()
+                    && !segment.hash_upgrade)
+                || (segment.hash_upgrade && segment.code_revision.is_some())
                 || segment.end > records.len()
             {
                 return Err("invalid recovered segment header/cutoff/identity".into());
             }
             let old = Runtime::reconstruct(&segment.initial_setup, &records[offset..segment.end])?;
-            if records[offset]["logical_time"]
-                .as_u64()
-                .ok_or("missing segment clock")?
-                < time_floor
+            if records
+                .get(offset)
+                .filter(|_| offset < segment.end)
+                .is_some_and(|r| r["logical_time"].as_u64().is_none_or(|t| t < time_floor))
             {
                 return Err("segment journal clock precedes predecessor".into());
             }
             time_floor = time_floor.max(old.time);
             source_floor = source_floor.max(old.next_source_seq);
-            if !old.sealed || old.trace_id.as_ref() != Some(&segment.trace_id) {
+            if (segment.code_revision.is_none() && !segment.hash_upgrade && !old.sealed)
+                || old
+                    .trace_id
+                    .as_ref()
+                    .is_some_and(|id| id != &segment.trace_id)
+            {
                 return Err("completed segment lacks matching durable seal".into());
             }
-            let next_id = state
-                .completed_segments
-                .iter()
-                .find(|s| s.end > segment.end)
-                .map(|s| &s.trace_id)
-                .or(state.runtime.trace_id.as_ref())
+            let next_id = segment
+                .successor_trace
+                .as_ref()
+                .or_else(|| {
+                    state
+                        .completed_segments
+                        .iter()
+                        .find(|s| s.end > segment.end)
+                        .map(|s| &s.trace_id)
+                        .or(state.runtime.trace_id.as_ref())
+                })
                 .ok_or("missing successor trace identity")?;
-            expected = old.start_segment(next_id)?.initial_setup;
+            expected = if segment.hash_upgrade {
+                old.hash_successor(next_id)?.initial_setup
+            } else {
+                historical_scope(legacy_version(&old.manifest["version"]), || {
+                    if let Some(revision) = &segment.code_revision {
+                        revision.successor(&old, next_id).map(|r| r.initial_setup)
+                    } else {
+                        old.start_segment(next_id).map(|r| r.initial_setup)
+                    }
+                })?
+            };
             offset = segment.end;
         }
         if state.runtime.initial_setup != expected
@@ -193,6 +240,9 @@ impl RuntimeService {
                 .clone()
                 .ok_or("missing predecessor trace ID")?,
             end: self.store.records().len(),
+            successor_trace: Some(trace_id.clone()),
+            code_revision: None,
+            hash_upgrade: false,
         });
         next.runtime = runtime;
         self.store.commit(
@@ -255,7 +305,9 @@ impl RuntimeService {
                 )?;
                 runtime.retained_blobs = self.state.runtime.retained_blobs.clone();
                 Self::bind_exact_database_records(&mut runtime, &self.store, offset, segment.end)?;
-                return runtime.export_trace(trace_id);
+                return historical_scope(legacy_version(&runtime.manifest["version"]), || {
+                    runtime.export_trace(trace_id)
+                });
             }
             offset = segment.end;
         }
@@ -297,7 +349,26 @@ impl RuntimeService {
 }
 
 impl Runtime {
+    /// Verify one authenticated observation on an already validated live prefix.
+    /// The original coordinator fence is checked before this private clone is
+    /// made; clearing it here never permits a second guest attempt.
+    pub(super) fn observed_successor(&self, record: &Value) -> Result<Self> {
+        let mut runtime = self.clone();
+        runtime.unresolved_attempt = None;
+        let actual = runtime.step(record, &mut ObservedTransition(record))?;
+        if actual["journal"] != *record {
+            return Err("recovered step mismatch".into());
+        }
+        Ok(runtime)
+    }
+
     pub(super) fn reconstruct(initial: &Value, records: &[Value]) -> Result<Self> {
+        historical_scope(legacy_version(&initial["manifest"]["version"]), || {
+            Self::reconstruct_inner(initial, records)
+        })
+    }
+
+    fn reconstruct_inner(initial: &Value, records: &[Value]) -> Result<Self> {
         let mut runtime = Self::from_fixture(initial)?;
         for record in records {
             if record.get("step").is_some() {
@@ -325,15 +396,26 @@ impl Runtime {
     /// ABI 0.2 archives (`database::db-trace`) additionally require content-addressed
     /// exact `db-step-record` bytes; the JSON projection is not the authority.
     pub fn import_trace(trace: &Value) -> Result<Self> {
-        if trace.get("version") == Some(&json!("0.2")) {
-            return Self::import_database_trace(trace);
-        }
-        validate("trace", trace)?;
-        Self::import_archive(trace, "manifest")
+        Self::import_trace_with_profile(trace, crate::ContractProfile::Surface01)
     }
 
-    fn import_database_trace(trace: &Value) -> Result<Self> {
-        validate("database::db-trace", trace)?;
+    /// Trusted caller selects local rules; no archive or peer field can opt in.
+    pub fn import_trace_with_profile(
+        trace: &Value,
+        profile: crate::ContractProfile,
+    ) -> Result<Self> {
+        // Both local name profiles use the current ABI hash identity.
+        // Legacy 0.x archives are not public replay inputs.
+        let database = trace.get("version") == Some(&json!("1.1"));
+        if database {
+            return Self::import_database_trace(trace, profile);
+        }
+        profile.validate("trace", trace)?;
+        Self::import_archive(trace, "manifest", profile)
+    }
+
+    fn import_database_trace(trace: &Value, profile: crate::ContractProfile) -> Result<Self> {
+        profile.validate("database::db-trace", trace)?;
 
         let blobs = trace["blobs"].as_object().ok_or("missing blobs")?;
         let records = trace["records"].as_array().ok_or("missing records")?;
@@ -358,15 +440,19 @@ impl Runtime {
             }
         }
         for record in records {
-            let raw = exact_database_record_bytes(blobs, record)?;
-            if crate::journal::database_projection(&raw)? != *record {
+            let raw = exact_database_record_bytes(blobs, record, profile)?;
+            if crate::journal::database_projection_with_profile(&raw, profile)? != *record {
                 return Err("exact database record does not match archive projection".into());
             }
         }
-        Self::import_archive(trace, "database::db-manifest")
+        Self::import_archive(trace, "database::db-manifest", profile)
     }
 
-    fn import_archive(trace: &Value, manifest_rule: &str) -> Result<Self> {
+    fn import_archive(
+        trace: &Value,
+        manifest_rule: &str,
+        profile: crate::ContractProfile,
+    ) -> Result<Self> {
         let blobs = trace["blobs"].as_object().ok_or("missing blobs")?;
         for (hash, bytes) in blobs {
             let raw =
@@ -385,13 +471,17 @@ impl Runtime {
                 .ok_or("missing manifest blob")?,
         )
         .map_err(|e| e.to_string())?;
-        let manifest: Value = coglet_types::decode(manifest_rule, &manifest_raw)?
-            .deserialized()
-            .map_err(|e| e.to_string())?;
+        let manifest: Value = if profile == crate::ContractProfile::Surface01 {
+            hash_upgrade::decode_current(manifest_rule, &manifest_raw)?
+        } else {
+            crate::profile_codec::decode(profile.rule(manifest_rule), &manifest_raw)?
+        }
+        .deserialized()
+        .map_err(|e| e.to_string())?;
         if manifest["id"] != trace["coglet"] {
             return Err("trace manifest identity mismatch".into());
         }
-        let mut setup = json!({"manifest":manifest});
+        let mut setup = json!({"manifest":manifest,"contract_profile":profile});
         if manifest_rule == "database::db-manifest" {
             setup["initial_db_revision"] = trace["initial_db_revision"].clone();
         }
@@ -456,20 +546,30 @@ impl Runtime {
         if self.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents complete export".into());
         }
-        if self.manifest["version"] == "0.2" || self.records.iter().any(|r| r["version"] == "0.2") {
+        if database_version(&self.manifest["version"])
+            || self.records.iter().any(|r| database_version(&r["version"]))
+        {
             return self.export_database_trace(trace_id);
         }
-        if self.records.iter().any(|r| r["version"] != "0.1") {
+        if self
+            .records
+            .iter()
+            .any(|r| r["version"] != self.manifest["version"])
+        {
             return Err("ABI 0.2 database trace export is not implemented".into());
         }
         self.export_frozen_trace(trace_id)
     }
 
     fn export_database_trace(&self, trace_id: &Value) -> Result<Value> {
-        if self.manifest["version"] != "0.2" {
+        if !database_version(&self.manifest["version"]) {
             return Err("ABI 0.2 archive export requires a db-manifest".into());
         }
-        if self.records.iter().any(|r| r["version"] != "0.2") {
+        if self
+            .records
+            .iter()
+            .any(|r| r["version"] != self.manifest["version"])
+        {
             return Err("ABI 0.2 archive export refuses mixed ABI record versions".into());
         }
         validate("correlation-id", trace_id)?;
@@ -486,10 +586,11 @@ impl Runtime {
         blobs.insert(manifest_hash.clone(), json!(hex::encode(manifest)));
         let mut records = Vec::new();
         for record in self.records.iter().filter(|r| r.get("step").is_some()) {
-            let raw = exact_database_record_bytes(&blobs, record).map_err(|_| {
-                "ABI 0.2 database trace export requires exact record bytes".to_string()
-            })?;
-            let projection = crate::journal::database_projection(&raw)?;
+            let raw = exact_database_record_bytes(&blobs, record, self.contract_profile).map_err(
+                |_| "ABI 0.2 database trace export requires exact record bytes".to_string(),
+            )?;
+            let projection =
+                crate::journal::database_projection_with_profile(&raw, self.contract_profile)?;
             if projection != *record {
                 return Err("exact database record does not match runtime projection".into());
             }
@@ -501,7 +602,10 @@ impl Runtime {
             .last()
             .filter(|r| r.get("step").is_none())
             .cloned();
-        if trailing.as_ref().is_some_and(|r| r["version"] != "0.2") {
+        if trailing
+            .as_ref()
+            .is_some_and(|r| r["version"] != self.manifest["version"])
+        {
             return Err("ABI 0.2 archive export refuses a 0.1 trailing boundary".into());
         }
         if let Some(record) = &trailing {
@@ -519,7 +623,7 @@ impl Runtime {
                 records.last().unwrap()["db_after"].clone(),
             ),
         };
-        let mut trace = json!({"version":"0.2","trace_id":trace_id,"coglet":self.manifest["id"],
+        let mut trace = json!({"version":self.manifest["version"],"trace_id":trace_id,"coglet":self.manifest["id"],
             "initial_hash":initial.files.tree_hash()?,"code_hash":code_hash,"manifest_hash":manifest_hash,
             "final_hash":self.files.tree_hash()?,"records":records,"trailing_boundary":trailing,"blobs":blobs,
             "initial_db_revision":initial_db_revision,"final_db_revision":final_db_revision});
@@ -533,7 +637,8 @@ impl Runtime {
         ] {
             trace[key] = self.initial_setup[key].clone();
         }
-        validate("database::db-trace", &trace)?;
+        self.contract_profile
+            .validate("database::db-trace", &trace)?;
         Ok(trace)
     }
 
@@ -561,7 +666,7 @@ impl Runtime {
             .last()
             .filter(|r| r.get("step").is_none())
             .cloned();
-        let mut trace = json!({"version":"0.1","trace_id":trace_id,"coglet":self.manifest["id"],
+        let mut trace = json!({"version":self.manifest["version"],"trace_id":trace_id,"coglet":self.manifest["id"],
             "initial_hash":initial.files.tree_hash()?,"code_hash":code_hash,"manifest_hash":manifest_hash,
             "final_hash":self.files.tree_hash()?,"records":records,"trailing_boundary":trailing,"blobs":blobs});
         for key in [
@@ -574,7 +679,7 @@ impl Runtime {
         ] {
             trace[key] = self.initial_setup[key].clone();
         }
-        validate("trace", &trace)?;
+        self.contract_profile.validate("trace", &trace)?;
         Ok(trace)
     }
 
@@ -590,7 +695,7 @@ impl Runtime {
         if !self.sealed || self.trace_id.as_ref() == Some(trace_id) {
             return Err("new segment requires sealed predecessor and fresh trace identity".into());
         }
-        let mut setup = json!({"manifest":self.manifest,"initial_files":self.files.files(),
+        let mut setup = json!({"manifest":self.manifest,"contract_profile":self.contract_profile,"initial_files":self.files.files(),
             "initial_effect_ids":self.ledger,"initial_actions":self.pending_actions.values().collect::<Vec<_>>(),
             "initial_inbox_wakes":self.inbox_wakes,"initial_timers":self.pending_timers.values().collect::<Vec<_>>(),
             "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>()});

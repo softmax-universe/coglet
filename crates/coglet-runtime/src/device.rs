@@ -1,8 +1,14 @@
 //! Authenticated router→device lifecycle. Authority and accepted refs are never
-//! inferred from a remote proof; native execution is not implied by start.
+//! inferred from a remote proof. Boot admission precedes daemon readiness.
+use crate::output_lease::OutputGate;
+use crate::policy_local::ProducerProfile;
 use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, validate};
 #[path = "initial_push.rs"]
 mod initial_push;
+#[path = "installed_push.rs"]
+mod installed_push;
+#[path = "producer_ops.rs"]
+mod producer_ops;
 #[path = "receipt.rs"]
 mod receipt;
 use coglet_proto::{
@@ -18,11 +24,19 @@ use coglet_proto::{
 };
 use iroh::EndpointId;
 use receipt::receipt_scope;
+#[path = "back_channel.rs"]
+mod back_channel;
+pub use back_channel::BackChannelLimits;
+#[path = "receiver_fetch.rs"]
+mod receiver_fetch;
+pub use receiver_fetch::PublishedSnapshot;
+#[path = "receiver_actions.rs"]
+mod receiver_actions;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -53,15 +67,32 @@ pub struct DeviceConfig {
     pub kill_switch: Option<PathBuf>,
     pub targets: BTreeMap<String, TargetPin>,
     pub adapter: Option<AdapterConfig>,
+    /// ADR-0033 opt-in producer profile. `None` keeps legacy behavior: no local
+    /// endpoint, no output gate. Never provisioned remotely.
+    pub profile: Option<ProducerProfile>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetPin {
+    /// Explicit publications only; empty by default. Keys are exact Git refs.
+    #[serde(default)]
+    pub fetch_snapshots: BTreeMap<String, PublishedSnapshot>,
+    #[serde(default)]
+    pub back_channel: BackChannelLimits,
     pub grant_generation: u64,
     pub delegation_generation: u64,
     #[serde(default)]
     pub native_schedule: Option<Value>,
+    /// Trusted-local receipt seam (no hub RPC): after a debug step leaves the
+    /// target at a quiescent boundary, its complete trace archive is written
+    /// here as `<sha256>.trace.json` (private dir, atomic, content-addressed).
+    /// A committed step whose publication crashed or failed is republished from
+    /// durable state on restart or the next request (original-ID retry), with no
+    /// guest step or provider call.
+    /// Absent by default: nothing is exported without operator configuration.
+    #[serde(default)]
+    pub trace_archive: Option<PathBuf>,
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service
@@ -82,7 +113,21 @@ struct Inner {
     validator: PathBuf,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
+    receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
     adapter_started: AtomicBool,
+    /// Per-target output gates; empty without a producer profile. Every gate is
+    /// created CLOSED here, before any adapter listener exists.
+    gates: BTreeMap<String, Arc<OutputGate>>,
+    /// Minted fresh per process; never persisted. Leases bind to it.
+    daemon_instance: String,
+    /// Targets whose emergency obligation THIS process retained.
+    retained_here: Mutex<BTreeSet<String>>,
+    producer_started: AtomicBool,
+    /// Per target: the debug step whose trace receipt this process has
+    /// verified/published. Serializes receipt publication; never persisted (a
+    /// restart re-verifies from the durable committed boundary).
+    #[cfg(feature = "native-engine")]
+    trace_published: Mutex<BTreeMap<String, (Value, u64)>>,
 }
 
 /// Session handler for `hub.git.push` / install / start / stop / status.
@@ -109,23 +154,147 @@ impl DeviceHandler {
         create_private_dir(&config.wal_root)?;
         create_private_dir(&config.quarantine)?;
         let store = AcceptedRefStore::new(authority.clone()).map_err(store_text)?;
+        let mut gates = BTreeMap::new();
+        if let Some(profile) = &config.profile {
+            profile.validate(&config.targets)?;
+            for target in config.targets.keys() {
+                gates.insert(target.clone(), OutputGate::new_closed());
+            }
+        }
+        let daemon_instance = producer_ops::random_hex32()?;
+        let receiver_drains = config
+            .targets
+            .keys()
+            .map(|id| (id.clone(), Arc::new(tokio::sync::Mutex::new(()))))
+            .collect();
         let handler = Self {
             inner: Arc::new(Inner {
                 config,
+                receiver_drains,
                 authority,
                 store,
                 validator: validator.as_ref().to_owned(),
                 clock,
                 services: Mutex::new(BTreeMap::new()),
                 adapter_started: AtomicBool::new(false),
+                gates,
+                daemon_instance,
+                retained_here: Mutex::new(BTreeSet::new()),
+                producer_started: AtomicBool::new(false),
+                #[cfg(feature = "native-engine")]
+                trace_published: Mutex::new(BTreeMap::new()),
             }),
         };
         handler.resume_initial_pushes()?;
+        handler.resume_receiver()?;
         Ok(handler)
     }
 
     pub fn config(&self) -> &DeviceConfig {
         &self.inner.config
+    }
+
+    /// Complete restart admission before binding any device endpoint. Integrity
+    /// or persistence errors abort startup; ordinary admission refusals durably
+    /// fault only their installed coglet. No receipt or guest step is created.
+    pub async fn recover_running(&self) -> Result<()> {
+        for coglet in self.inner.config.targets.keys() {
+            let handler = self.clone();
+            let target = coglet.clone();
+            let opened = tokio::task::spawn_blocking(move || -> Result<_> {
+                let Some(setup) = handler.original_setup(&target)? else {
+                    return Ok(None);
+                };
+                let service = handler.open_service(&target, &setup)?;
+                let locked = service.lock().map_err(|_| "unavailable")?;
+                let identity = locked
+                    .managed_identity()
+                    .ok_or("missing installed identity")?;
+                VerifiedRef::verify(
+                    &identity["initial"],
+                    RefKind::Hub,
+                    &handler.inner.config.hub.to_string(),
+                    &target,
+                )
+                .map_err(|_| "invalid installed identity")?;
+                let running = locked.managed_status()["state"] == "running";
+                drop(locked);
+                Ok(Some((service, running)))
+            })
+            .await
+            .map_err(|_| "recovery task failed")??;
+            let Some((service, running)) = opened else {
+                continue;
+            };
+            if running {
+                let verified = self.recover_setup(coglet).await;
+                let handler = self.clone();
+                let target = coglet.clone();
+                tokio::task::spawn_blocking(move || -> Result<()> {
+                    let admission = (|| -> Result<()> {
+                        let (_, setup, _) = verified?.ok_or("missing installed artifact")?;
+                        let recovery = service
+                            .lock()
+                            .map_err(|_| "unavailable")?
+                            .managed_recovery()?;
+                        let pin = handler.pin(&target)?;
+                        if recovery.grant_generation != pin.grant_generation
+                            || recovery.delegation_generation != pin.delegation_generation
+                        {
+                            return Err("changed start authority generations".into());
+                        }
+                        admit_manifest(
+                            &setup["manifest"],
+                            &handler.inner.config.catalog,
+                            &handler.inner.config.grants,
+                        )?;
+                        let scope = Scope {
+                            actor: recovery.scope.actor.clone(),
+                            ticket: recovery.scope.ticket.clone(),
+                        };
+                        let grant = Self::grant("hub.start", &target, recovery.grant_generation);
+                        handler.inner.authority.runtime_boundary_operation(
+                            handler.inner.config.hub,
+                            handler.inner.config.device,
+                            &target,
+                            &scope,
+                            &grant,
+                            recovery.delegation_generation,
+                            None,
+                            Some(&recovery.operation_id),
+                            handler.clock_fn(),
+                            |proof, recheck| {
+                                if recovery.delegation != *proof {
+                                    return Err("permission_denied".into());
+                                }
+                                let mut locked = service.lock().map_err(|_| "unavailable")?;
+                                locked.managed_verify_code(&setup)?;
+                                locked.managed_recovery()?;
+                                handler.require_kill_clear()?;
+                                recheck()?;
+                                handler.enable_native(&target, &mut locked)?;
+                                handler.require_kill_clear()?;
+                                recheck()?;
+                                Ok(())
+                            },
+                        )
+                    })();
+                    if let Err(error) = &admission {
+                        // The reason stays local: status reports only the fence.
+                        eprintln!("cogletd restart admission refused: {error}");
+                        service
+                            .lock()
+                            .map_err(|_| "unavailable")?
+                            .managed_recovery_fault()?;
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(|_| "recovery task failed")??;
+            }
+            self.start_adapter(coglet);
+        }
+        Ok(())
     }
 
     /// Installed coordinator, if this process already opened it. Tests may share
@@ -262,22 +431,33 @@ impl DeviceHandler {
         identity
     }
 
-    async fn recover_setup(&self, coglet: &str) -> Result<Option<(Value, Value)>> {
+    async fn recover_setup(&self, coglet: &str) -> Result<Option<(Value, Value, Value)>> {
         let handler = self.clone();
         let coglet_owned = coglet.to_owned();
-        let identity =
-            match tokio::task::spawn_blocking(move || handler.peek_identity(&coglet_owned))
-                .await
-                .map_err(|_| "unavailable".to_owned())?
-            {
-                Ok(identity) => identity,
-                Err(error) if error == "not_installed" => return Ok(None),
-                Err(error) => return Err(error),
+        let recovered = tokio::task::spawn_blocking(move || {
+            let Some(root) = handler.original_setup(&coglet_owned)? else {
+                return Ok(None);
             };
-        let initial = identity
-            .get("initial")
-            .cloned()
-            .ok_or_else(|| "permission_denied".to_owned())?;
+            let service = handler.open_service(&coglet_owned, &root)?;
+            let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+            Ok::<_, String>(Some((
+                locked
+                    .managed_identity()
+                    .cloned()
+                    .ok_or("permission_denied")?,
+                root,
+                locked
+                    .managed_code_ref()
+                    .cloned()
+                    .ok_or("permission_denied")?,
+            )))
+        })
+        .await
+        .map_err(|_| "unavailable".to_owned())??;
+        let Some((identity, _root, active)) = recovered else {
+            return Ok(None);
+        };
+        let initial = active.clone();
         let handler = self.clone();
         let coglet_owned = coglet.to_owned();
         let loaded = tokio::task::spawn_blocking(move || {
@@ -288,14 +468,27 @@ impl DeviceHandler {
                 &coglet_owned,
             )
             .map_err(|_| "permission_denied".to_owned())?;
-            handler.load_accepted(&coglet_owned, metadata.signed())
+            let bytes = handler
+                .inner
+                .store
+                .installed_bundle(&metadata)
+                .map_err(store_text)?;
+            Ok::<_, String>((metadata, bytes))
         })
         .await
         .map_err(|_| "unavailable".to_owned())??;
-        Ok(Some((
-            identity,
-            self.setup_from_bundle(&loaded.1, &loaded.0, coglet).await?,
-        )))
+        let verified = self.setup_from_bundle(&loaded.1, &loaded.0, coglet).await?;
+        let service = self.share_service(coglet).ok_or("unavailable")?;
+        let checked = verified.clone();
+        tokio::task::spawn_blocking(move || {
+            service
+                .lock()
+                .map_err(|_| "unavailable".to_owned())?
+                .managed_verify_code(&checked)
+        })
+        .await
+        .map_err(|_| "unavailable".to_owned())??;
+        Ok(Some((identity, verified, active)))
     }
 
     fn apply_install(
@@ -304,6 +497,7 @@ impl DeviceHandler {
         request: &Value,
         setup: &Value,
         proof: &Value,
+        admission: Option<&Value>,
         gate: Gate<'_>,
     ) -> Result<Value> {
         if request["params"]["delegation"] != *proof {
@@ -327,7 +521,7 @@ impl DeviceHandler {
                 .ok_or("permission_denied")?,
         )
         .map_err(|_| "permission_denied".to_owned())?;
-        let identity = json!({
+        let mut identity = json!({
             "initial": request["params"]["initial"],
             "delegation": proof,
             "live_commit": request["params"]["initial"]["statement"]["new"],
@@ -338,6 +532,22 @@ impl DeviceHandler {
             }
         });
         let operation_id = request["correlation_id"].as_str().unwrap();
+        if let Some(code) = admission {
+            identity["policy_admission"] = json!({"router":self.inner.config.hub.to_string(),
+                "code":code,"install":{"operation_id":operation_id,
+                "intent":self.operation_intent(request)?,"scope":receipt_scope(request)}});
+        }
+        match self.peek_identity(coglet) {
+            Ok(saved) => {
+                if let Some(original) = saved.get("policy_admission") {
+                    identity["policy_admission"] = original.clone();
+                } else {
+                    identity.as_object_mut().unwrap().remove("policy_admission");
+                }
+            }
+            Err(e) if e == "not_installed" => {}
+            Err(e) => return Err(e),
+        }
         let receipt = {
             let mut services = self.inner.services.lock().map_err(|_| "unavailable")?;
             if let Some(service) = services.get(coglet) {
@@ -347,6 +557,15 @@ impl DeviceHandler {
                 // identity. Never bind new metadata to stale unmanaged bytes.
                 if locked.managed_identity().is_none() {
                     return Err("permission_denied".into());
+                }
+                // Retrying the same install never rewrites the original context.
+                if let Some(original) = locked
+                    .managed_identity()
+                    .and_then(|v| v.get("policy_admission"))
+                {
+                    identity["policy_admission"] = original.clone();
+                } else {
+                    identity.as_object_mut().unwrap().remove("policy_admission");
                 }
                 locked.managed_install_scoped(
                     &identity,
@@ -383,6 +602,7 @@ impl DeviceHandler {
         coglet: &str,
         request: &Value,
         setup: &Value,
+        proof: &Value,
         gate: Gate<'_>,
     ) -> Result<Value> {
         admit_manifest(
@@ -405,12 +625,21 @@ impl DeviceHandler {
         if let Some(receipt) = locked.managed_operation_receipt(id, &intent)? {
             return Ok(receipt);
         }
+        locked.managed_verify_code(setup)?;
         self.enable_native(coglet, &mut locked)?;
         // enable_native can be expensive and the kill switch may latch while
         // waiting: re-read both immediately before the effect.
         self.require_kill_clear()?;
         gate()?;
-        let receipt = locked.managed_operation(id, &intent, true, 0, &receipt_scope(request))?;
+        let pin = self.pin(coglet)?;
+        let receipt = locked.managed_start_authorized(&crate::execution::StartRecovery {
+            operation_id: id.into(),
+            intent,
+            scope: receipt_scope(request),
+            grant_generation: pin.grant_generation,
+            delegation_generation: pin.delegation_generation,
+            delegation: proof.clone(),
+        })?;
         validate("hub-mutation-receipt", &receipt)?;
         Ok(receipt)
     }
@@ -551,7 +780,8 @@ impl DeviceHandler {
             return Ok(None);
         };
         let setup = state
-            .pointer("/runtime/initial_setup")
+            .pointer("/completed_segments/0/initial_setup")
+            .or_else(|| state.pointer("/runtime/initial_setup"))
             .cloned()
             .map(Some)
             .ok_or_else(|| "unavailable".into());
@@ -569,6 +799,13 @@ impl DeviceHandler {
             if adapter.coglet != coglet {
                 return;
             }
+            // With a producer profile an ungated adapter would bypass output
+            // custody: refuse to start it rather than expose it.
+            let gate = self.inner.gates.get(coglet).cloned();
+            if self.inner.config.profile.is_some() && gate.is_none() {
+                eprintln!("cogletd adapter listener: no output gate for target; not started");
+                return;
+            }
             if self.inner.adapter_started.swap(true, Ordering::SeqCst) {
                 return;
             }
@@ -580,7 +817,7 @@ impl DeviceHandler {
             let _ = std::thread::Builder::new()
                 .name("cogletd-adapter".into())
                 .spawn(move || {
-                    if let Err(error) = bind_adapter(adapter, service) {
+                    if let Err(error) = bind_adapter(adapter, service, gate) {
                         eprintln!("cogletd adapter listener: {error}");
                     }
                 });
@@ -590,6 +827,9 @@ impl DeviceHandler {
     }
 
     async fn handle_lifecycle(&self, context: RequestContext, request: Value) -> Value {
+        if validate("hub-request", &request).is_err() {
+            return fail(&request, "invalid_argument");
+        }
         if let Err(code) = self.pinned_peer(&context) {
             return fail(&request, code);
         }
@@ -600,10 +840,10 @@ impl DeviceHandler {
             return fail(&request, "invalid_argument");
         };
         match method {
-            "hub.install" | "hub.start" | "hub.stop" | "hub.status" | "hub.receipt" => {}
-            "hub.git.push" | "hub.git.fetch" | "hub.actions" | "hub.events" | "hub.inbox"
-            | "hub.health" | "hub.cancel" | "debug.read" | "debug.write" | "debug.pause"
-            | "debug.step" | "hub.enroll" => {
+            "hub.install" | "hub.start" | "hub.stop" | "hub.status" | "hub.receipt"
+            | "hub.inbox" | "hub.cancel" | "debug.read" | "debug.write" | "debug.pause"
+            | "debug.step" | "hub.actions" => {}
+            "hub.git.push" | "hub.git.fetch" | "hub.events" | "hub.health" | "hub.enroll" => {
                 return fail(&request, "permission_denied");
             }
             _ => return fail(&request, "invalid_argument"),
@@ -618,6 +858,45 @@ impl DeviceHandler {
             "hub.stop" => self.stop(context, request.clone(), coglet, pin).await,
             "hub.status" => self.status(context, request.clone(), coglet, pin).await,
             "hub.receipt" => self.receipt(context, request.clone(), coglet, pin).await,
+            "hub.actions" => {
+                self.receive_action(context, request.clone(), coglet, pin)
+                    .await
+            }
+            "debug.pause" | "debug.step" => {
+                let first = self
+                    .back_channel(
+                        context.clone(),
+                        request.clone(),
+                        coglet.clone(),
+                        pin.clone(),
+                    )
+                    .await;
+                match first {
+                    Ok(result) if result["state"] == "queued" => {
+                        match self.drain_receiver(&coglet).await {
+                            Ok(()) => {
+                                let result = self
+                                    .back_channel(context, request.clone(), coglet, pin)
+                                    .await;
+                                if result.as_ref().is_ok_and(|r| r["state"] == "queued") {
+                                    Err("unavailable".into())
+                                } else {
+                                    result
+                                }
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    other => other,
+                }
+            }
+            "hub.inbox" | "hub.cancel" | "debug.read" | "debug.write" => {
+                // The owned retry driver drains durable queued work. Spawning
+                // one strong handler/permit waiter per admission would turn a
+                // full queue into an unbounded tail behind a single guest.
+                self.back_channel(context, request.clone(), coglet.clone(), pin)
+                    .await
+            }
             _ => Err("permission_denied".into()),
         };
         match result {
@@ -661,13 +940,18 @@ impl DeviceHandler {
             {
                 return Err("permission_denied".into());
             }
+            let admission = handler
+                .inner
+                .store
+                .preinstall_admission(handler.inner.config.hub, &coglet, metadata.signed())
+                .map_err(store_text)?;
             handler
                 .load_accepted(&coglet, metadata.signed())
-                .map(|(metadata, bytes)| (coglet, metadata, bytes))
+                .map(|(metadata, bytes)| (coglet, metadata, bytes, admission))
         })
         .await
         .map_err(|_| "unavailable".to_owned())??;
-        let (coglet, metadata, bytes) = loaded;
+        let (coglet, metadata, bytes, admission) = loaded;
         let setup = self.setup_from_bundle(&bytes, &metadata, &coglet).await?;
         let handler = self.clone();
         tokio::task::spawn_blocking(move || {
@@ -686,7 +970,14 @@ impl DeviceHandler {
                 |proof, recheck| {
                     let gate = || deadline_gate(&context, recheck);
                     gate()?;
-                    handler.apply_install(&coglet, &request, &setup, proof, &gate)
+                    handler.apply_install(
+                        &coglet,
+                        &request,
+                        &setup,
+                        proof,
+                        admission.as_ref(),
+                        &gate,
+                    )
                 },
             )
         })
@@ -707,7 +998,7 @@ impl DeviceHandler {
             .ok_or_else(|| "permission_denied".to_owned())?;
         let handler = self.clone();
         tokio::task::spawn_blocking(move || {
-            let (identity, setup) = recovered;
+            let (_, setup, _) = recovered;
             let scope = Self::scope(&request);
             let grant = Self::grant("hub.start", &coglet, pin.grant_generation);
             handler.inner.authority.runtime_boundary_operation(
@@ -717,16 +1008,13 @@ impl DeviceHandler {
                 &scope,
                 &grant,
                 pin.delegation_generation,
-                Some(&identity["initial"]),
+                None, // live installed archive was revalidated, not the newest staged ref
                 request["correlation_id"].as_str(),
                 handler.clock_fn(),
                 |proof, recheck| {
                     let gate = || deadline_gate(&context, recheck);
                     gate()?;
-                    if identity.get("delegation") != Some(proof) {
-                        return Err("permission_denied".into());
-                    }
-                    handler.apply_start(&coglet, &request, &setup, &gate)
+                    handler.apply_start(&coglet, &request, &setup, proof, &gate)
                 },
             )
         })
@@ -735,6 +1023,34 @@ impl DeviceHandler {
     }
 
     async fn stop(
+        &self,
+        context: RequestContext,
+        request: Value,
+        coglet: String,
+        pin: TargetPin,
+    ) -> Result<Value> {
+        loop {
+            // A queued receipt durably fences new execution while the original
+            // detached guest finishes. Never wait with SQL/service custody held.
+            let receipt = self
+                .stop_once(
+                    context.clone(),
+                    request.clone(),
+                    coglet.clone(),
+                    pin.clone(),
+                )
+                .await?;
+            if receipt["state"] != "queued" {
+                return Ok(receipt);
+            }
+            if tokio::time::Instant::now() >= context.deadline {
+                return Err("unavailable".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn stop_once(
         &self,
         context: RequestContext,
         request: Value,
@@ -810,14 +1126,22 @@ impl DeviceHandler {
 }
 
 #[allow(unreachable_code)]
-fn bind_adapter(adapter: AdapterConfig, service: Arc<Mutex<RuntimeService>>) -> Result<()> {
+fn bind_adapter(
+    adapter: AdapterConfig,
+    service: Arc<Mutex<RuntimeService>>,
+    gate: Option<Arc<OutputGate>>,
+) -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
     {
         let binding = crate::SurfaceBinding::from_config(
             &std::fs::read(&adapter.binding).map_err(|e| e.to_string())?,
         )?;
-        let server = crate::socket::SurfaceListener::bind(&adapter.socket, adapter.uid, binding)?
-            .with_service(service)?;
+        let mut server =
+            crate::socket::SurfaceListener::bind(&adapter.socket, adapter.uid, binding)?
+                .with_service(service)?;
+        if let Some(gate) = gate {
+            server = server.with_output_gate(gate);
+        }
         loop {
             if let Err(error) = server.serve_one() {
                 eprintln!("adapter connection: {error}");
@@ -826,7 +1150,7 @@ fn bind_adapter(adapter: AdapterConfig, service: Arc<Mutex<RuntimeService>>) -> 
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
     {
-        let _ = (adapter, service);
+        let _ = (adapter, service, gate);
         Err("adapter listener requires a Unix socket transport".into())
     }
 }
@@ -968,6 +1292,9 @@ impl OperationHandler for DeviceHandler {
         mut stream: GitStream<'a>,
     ) -> Pin<Box<dyn Future<Output = std::result::Result<Value, TransportError>> + Send + 'a>> {
         Box::pin(async move {
+            if request["method"] == "hub.git.fetch" {
+                return self.fetch_snapshot(context, request, stream).await;
+            }
             if request["method"] != "hub.git.push" {
                 return Ok(fail(&request, "permission_denied"));
             }
@@ -1068,12 +1395,21 @@ impl OperationHandler for DeviceHandler {
                                 let service = handler
                                     .open_service(&acceptance.coglet, &setup)
                                     .map_err(|_| StoreError::Storage)?;
-                                let locked = service.lock().map_err(|_| StoreError::Storage)?;
-                                if locked.managed_contains_operation(
+                                let mut locked = service.lock().map_err(|_| StoreError::Storage)?;
+                                if locked.managed_push_conflicts(
                                     request_for_accept["correlation_id"].as_str().unwrap(),
+                                    &handler
+                                        .operation_intent(&request_for_accept)
+                                        .map_err(|_| StoreError::Storage)?,
+                                    &receipt_scope(&request_for_accept),
                                 ) {
                                     return Err(StoreError::Conflict);
                                 }
+                                locked
+                                    .fence_new_code(
+                                        request_for_accept["correlation_id"].as_str().unwrap(),
+                                    )
+                                    .map_err(|_| StoreError::Storage)?;
                             }
                             Ok(())
                         },
@@ -1084,7 +1420,17 @@ impl OperationHandler for DeviceHandler {
             .map_err(transport)?;
             let receipt = match receipt {
                 Ok(receipt) => receipt,
-                Err(error) => return Ok(fail(&request, wire(&error))),
+                Err(error) => {
+                    let handler = self.clone();
+                    let coglet = target.clone();
+                    // A failed SQL admission may have left a conservative WAL
+                    // fence. Clear it only against SQL custody, never blindly.
+                    tokio::task::spawn_blocking(move || handler.sync_code_fence(&coglet))
+                        .await
+                        .map_err(transport)?
+                        .map_err(transport)?;
+                    return Ok(fail(&request, wire(&error)));
+                }
             };
             let driver = self.clone();
             let id = request["correlation_id"]
@@ -1100,7 +1446,32 @@ impl OperationHandler for DeviceHandler {
                 // Admission is durable even when boundary authority is absent.
                 eprintln!("cogletd initial-push remains queued: {error}");
             }
-            Ok(reply(&request, receipt))
+            let handler = self.clone();
+            let lookup = request.clone();
+            let terminal = tokio::task::spawn_blocking(move || {
+                let target = lookup["target"].as_str().ok_or("invalid_argument")?;
+                // Keep the initial-deploy path's admission response unchanged.
+                if handler.original_setup(target)?.is_none() {
+                    return Ok::<_, String>(None);
+                }
+                handler
+                    .inner
+                    .store
+                    .push_receipt_for_scope(
+                        handler.inner.config.hub,
+                        target,
+                        lookup["correlation_id"]
+                            .as_str()
+                            .ok_or("invalid_argument")?,
+                        &Self::scope(&lookup),
+                        generation,
+                        handler.clock_fn(),
+                    )
+                    .map_err(store_text)
+            })
+            .await
+            .map_err(transport)?;
+            Ok(reply(&request, terminal.ok().flatten().unwrap_or(receipt)))
         })
     }
 }

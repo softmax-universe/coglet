@@ -18,7 +18,9 @@ async def check(binary, logical):
     assert impl['fixture_clock'] is True, 'Go registry must opt into ADR-0021'
     impl = copy.deepcopy(impl)
     impl['command'] = [str(Path(binary).resolve())]
-    impl['fixture_clock'] = logical
+    # Adapter clock provisioning is independent of the suffix harness budget.
+    # Both comparisons must establish the same killed state deterministically.
+    impl['fixture_clock'] = True
     case = json.loads((ROOT/'conformance/surface/kill-latched.json').read_text())
     env = dict(os.environ, COGLET_CONFORMANCE_CASE=case['name'])
     for fixture in case['fixtures']:
@@ -27,7 +29,16 @@ async def check(binary, logical):
     resume = None
     try:
         await asyncio.wait_for(peer.start(), 3)
+        # The prefix is not the latency assertion under test. Advance the real
+        # adapter's fixture clock in BOTH modes, retaining ADR-0021's unchanged
+        # 3s infrastructure watchdog and the original six fixture steps.
+        # check_live_clock.py separately proves genuine no-clock idle kill.
         await timeline(peer, dict(steps=case['steps'][:6]))
+        # Startup already connected the adapter clock; this flag now selects
+        # only the suffix harness budget. The adapter stays logically clocked.
+        # The wall-budget negative must still reject the owned 450ms stall at
+        # the unchanged 200ms receive; the logical suffix must fully succeed.
+        peer.impl['fixture_clock'] = logical
         # Stop only our own exact subprocess. This deterministically models an
         # adapter scheduling gap, without mocking messages or durable storage.
         os.kill(peer.process.pid, signal.SIGSTOP)
@@ -41,8 +52,9 @@ async def check(binary, logical):
         if logical:
             assert error is None, error
         else:
-            assert error is not None and 'TimeoutError' in error, error
+            assert error is not None and error.startswith('step 1: TimeoutError:'), error
     finally:
+        peer.impl['fixture_clock'] = True
         if resume:
             resume.cancel()
         if peer.process:
