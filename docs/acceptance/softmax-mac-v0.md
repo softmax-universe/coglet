@@ -1,0 +1,102 @@
+# Softmax for Mac v0 — real-Mac acceptance
+
+Observed on the **Mac mini**, 2026-11-28 through 2026-11-30 UTC, under acceptance
+card `t_01a206030d60a354`. All seven checks below have passing evidence, **scoped
+to the candidates named in each row**. This is an incremental acceptance record,
+not a claim that all seven were rerun on RC7 or a general production-readiness
+certification. Raw microphone recordings remain on the mini; none are published.
+
+Current installed product: `com.softmax.app`, `/Applications/Softmax.app`,
+**0.0.1-rc7 / build 251**, source
+`0367b83e033fc1618462bee03fdb904bafe5fdbf`.
+[Signed RC7 release](https://github.com/softmax-universe/coglet/releases/tag/softmax-mac-v0.0.1-rc7),
+[release run](https://github.com/softmax-universe/coglet/actions/runs/46252989392).
+RC7 remained the newest matching product release when enumerated on November 30.
+
+## Results
+
+| Check | Result and candidate | Evidence |
+|---|---|---|
+| Quarantined signed install / Gatekeeper | **PASS, RC4 historical**. Safari quarantine retained; native Finder copy and first-open confirmation; actual executable in `/Applications`, not AppTranslocation. Apple reported no malicious software, with no unidentified-developer dialog. | Card attachment `rc4-progress.md` and `rc4-acceptance-evidence.log.gz`. RC4 DMG SHA-256 `80bfd39adaaa29488f631f0be63af1208c268fc0befcad3a8a2f5246b3e6674c`. Strict signing and `spctl` independently pass on installed RC7 too. RC7's direct-copy install is **not** new browser-quarantine proof. |
+| Microphone / Input Monitoring onboarding | **PASS, RC4; retained through successors**. Live Privacy UI showed both granted, including RC6; RC7 repair handback confirmed retained grants. | Card installation/onboarding evidence and RC7 repair receipt. No TCC reset or authentication bypass. |
+| Every menu state, light and dark | **PASS, RC5 update state / RC6 remaining states**. Fourteen product-only crops cover seven states on both actual backgrounds. | [Crops below](#menu-state-crops). Actual pixels were checked, rather than trusting requested appearance labels. Reduce transparency was temporarily needed for the last six crops; original appearance/transparency/menu-background settings were restored. |
+| Acoustic hello → moving HUD → Face reply → barge-in | **PASS, RC6, bounded acoustic instrumentation**. Independent physical LG output → USB mic with AEC retained; actual HUD level changed `0.01297 → 0.86374 → 0.00275`. Checksum-valid original WAL yielded known-test `speech.speak_chunk` / `contains_hello=true`. Physical microphone measurement found reply energy after stimulus ended, and a Right Option press during Speaking changed the native Face to Listening and cut the output. | [HUD samples](softmax-mac-v0/rc6-actual-meter.log), [known-test checks](softmax-mac-v0/rc6-sanitized-checks.json), [reply waveform statistics](softmax-mac-v0/rc6-acoustic-metrics.log), [barge timeline](softmax-mac-v0/rc6-barge2-result.json), [barge waveform statistics](softmax-mac-v0/rc6-barge2-metrics.log). No synthetic mic frames, file transcription or loopback-only evidence. Not a subjective intelligibility or sub-frame latency claim. |
+| Dev hub enrollment / offline / recovery | **PASS, RC6**. Real signed app enrolled against a task-only encrypted dev router. Pausing that endpoint produced Router offline; resuming produced Router connected. | [Native timeline](softmax-mac-v0/rc6-hub-result.json). Only the endpoint was paused, not the shared network. Finite server exited successfully; remaining task pairing is intentionally offline. |
+| Installed Sparkle previous → latest | **PASS at execution, RC2 → RC4, RC4 → RC5, RC5 → RC6**. Actual offer/download/Ready to Install/Install and Relaunch; new `/Applications` executable and successor version/signature verified. | [RC5 → RC6 menu/update timeline](softmax-mac-v0/update-menu-result.json), plus card RC4/RC5 receipts. RC6 was newest at that test. Only the acceptance user's `SUFeedURL` was temporarily routed to an immutable RC appcast and restored **absent** while quit. Production key verification retained; stable feed unchanged. RC7 archive verification is **not** an installed Sparkle RC7 pass. |
+| Launch at login / healthy actual relogin | **PASS, repaired RC7**. Registration enabled; post-fix user-assisted logout/login produced a new loginwindow, automatically running exact product/helper and successful runtime initialization, without a manual product open/reset/restart by the verifier. | [Post-fix login evidence](softmax-mac-v0/postfix-login-evidence.log) and [details below](#post-fix-login). This closes the previously failing RC6 startup row, not a fresh speech/hub-connectivity test. |
+
+## Menu-state crops
+
+| State | Light | Dark |
+|---|---|---|
+| Ready (RC6) | ![Ready, light](softmax-mac-v0/rc6-ready-light-icon.png) | ![Ready, dark](softmax-mac-v0/rc6-ready-dark-icon.png) |
+| Listening (RC6) | ![Listening, light](softmax-mac-v0/rc6-light-Listening-icon.png) | ![Listening, dark](softmax-mac-v0/rc6-dark-Listening-icon.png) |
+| Thinking (RC6) | ![Thinking, light](softmax-mac-v0/rc6-light-Thinking-icon.png) | ![Thinking, dark](softmax-mac-v0/rc6-dark-Thinking-icon.png) |
+| Speaking (RC6) | ![Speaking, light](softmax-mac-v0/rc6-light-Speaking-icon.png) | ![Speaking, dark](softmax-mac-v0/rc6-dark-Speaking-icon.png) |
+| Hub disconnected (RC6) | ![Offline, light](softmax-mac-v0/rc6-light-Hub-disconnected-icon.png) | ![Offline, dark](softmax-mac-v0/rc6-dark-Hub-disconnected-icon.png) |
+| Needs attention (RC6) | ![Error, light](softmax-mac-v0/rc6-light-error-icon.png) | ![Error, dark](softmax-mac-v0/rc6-dark-error-icon.png) |
+| Update available (RC5) | ![Update, light](softmax-mac-v0/rc5-update-light-icon.png) | ![Update, dark](softmax-mac-v0/rc5-update-dark-icon.png) |
+
+## Post-fix login
+
+David confirmed completion of the post-fix logout/login request. Read-only
+verification on November 30 at **01:13–01:17 UTC** found:
+
+- New user loginwindow PID `6276`, started **November 29 18:25:23 UTC**
+  (`10:25:23 PST`), after RC7 installation.
+- Exact installed product PID `7169` and `softmax-hub-link` PID `7209`, started
+  **18:25:37 UTC**. Matching launchd application job: running, runs `1`, never exited.
+- Preserved runtime lifecycle log: clean `runtime stopped` at **18:16:22 UTC**,
+  then `runtime started` at **18:25:41 UTC**, with no subsequent stop/startup error.
+  In the release-pinned `RuntimeHost.swift`, that success message follows actual
+  session/backend/pump initialization and precedes returning `.running`.
+- Strict deep codesign verification succeeded; `spctl -a -vvv` accepted
+  **Notarized Developer ID**; original `SUFeedURL` remained absent.
+- Exact-PID native menu showed Hub disconnected / Router offline or connecting,
+  consistent with the intentionally stopped task dev endpoint, not Needs attention.
+
+The verifier did **not** manually open, terminate, restart or reconcile the app
+before reading this evidence. The Settings popover was not visually verified in
+this run: the independent CI user's desktop was on-console while the acceptance
+user's session was in the background. No session switch or CI interruption was
+performed; the finite inspection agent exited and was unloaded. The evidence
+establishes automatic launch and successful runtime initialization, not a fresh
+current acoustic round trip or exclusion of every possible later silent stall.
+
+## Failures found and repairs
+
+- RC3 native Speech callback isolation crash: repair producer
+  `t_01a2207afd43bca6`; later candidates no longer crashed on speech consent.
+- RC4 multichannel capture/downmix silence: `t_01a2219cceb0d708`, delivered RC5.
+- Hardened RC5 interpreter data mappings requested `MAP_JIT`, failing before guest
+  execution: [PR #236](https://github.com/softmax-universe/coglet/pull/236),
+  repair `t_01a222cf60e8f9ee`, delivered RC6. Actual RC6 acoustic acceptance followed.
+- RC6 automatic login launched into an unclean-surface refusal: repair
+  `t_01a225c9d514b8cb`, [PR #250](https://github.com/softmax-universe/coglet/pull/250),
+  delivered signed RC7. Real ordinary AppKit quit/plain relaunch passed before
+  the actual post-fix login above. Crash/SIGKILL remains fail-closed; no automatic
+  ledger reset was introduced. The first historical dirty event's cause is unknown.
+- [PR #251](https://github.com/softmax-universe/coglet/pull/251) repaired the native
+  termination test's cleanup-observer join, not a new installed RC7 regression;
+  independent review and required/native queue checks passed. No new release was
+  inferred necessary for that test-only correction.
+
+**Known limitation:** nine historical local `FaceRuntimeWorkerTests` failures
+were disclosed by the diagnostic producers and are **not claimed fixed here**.
+This physical record does not override those failures or unrelated release gates.
+Original runtime fixture/configuration/WAL/ledger and grants were preserved.
+The unrelated similarly named Mindister app was not controlled. No audio,
+invitation, raw WAL or private runtime configuration was exported.
+
+## Evidence custody
+
+Original card attachments and hub evidence retain full provenance. The recovered
+RC6 progress archive SHA-256 is
+`7f4fcf9ca31ed0605d75b92cfe03f4f3c5e5b43cb030b4f8899e75274c8d596a`;
+completed-menu archive SHA-256 is
+`36bd7d4ccf093eb10e4baaee3740047bedd7e49e52455256679ba2832e1cadb7`.
+Both were independently rehashed on November 30 before extracting the bounded
+product-only evidence alongside this report. The login log is a redacted copy
+of this run's native readback (certificate subject and unstable AX pointers omitted).
+Report landing and the acceptance card's independent final review remain separate
+completion gates; this document alone does not assert those gates have completed.
