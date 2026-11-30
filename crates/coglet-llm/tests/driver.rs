@@ -338,7 +338,8 @@ fn driver_delivers_through_pool_with_rotating_vault_and_never_resends_after_rest
     assert_eq!(rig.pool.keys.lock().unwrap()[1], "rotating-key-two");
     assert_eq!(rig.pool.hits(), 2);
 
-    // Process restart: same database, fresh gateway/provider/receiver connection.
+    // Process restart: same database, fresh gateway; the provider and receiver
+    // fixtures are reused so their hit counters span the restart.
     drop(gateway);
     let mut gateway = rig.gateway();
     let again = gateway.pump(3_000, &mut inbox, &mut provider).unwrap();
@@ -517,16 +518,27 @@ fn driver_bindings_are_immutable_and_conflicting_rebinds_are_refused() {
     for stmt in [
         "UPDATE driver_bindings SET step=9",
         "DELETE FROM driver_bindings",
-        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
-         SELECT coglet,id,router,target,trace,9,request,message_id,seq+1 FROM driver_bindings",
+        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq_floor) \
+         SELECT coglet,id,router,target,trace,9,request,message_id,seq_floor+1 FROM driver_bindings",
         // Fresh request and message IDs, but an existing ordinal.
-        "INSERT OR REPLACE INTO driver_bindings(ordinal,coglet,id,router,target,trace,step,request,message_id,seq) \
+        "INSERT OR REPLACE INTO driver_bindings(ordinal,coglet,id,router,target,trace,step,request,message_id,seq_floor) \
          SELECT ordinal,coglet,'f'||substr(id,2),'hub:other','evil',trace,9,request,'f'||substr(message_id,2),999 FROM driver_bindings",
-        // Fresh request and message IDs, but an existing (router,seq) or (router,message_id).
-        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
-         SELECT coglet,'f'||substr(id,2),router,target,trace,9,request,'f'||substr(message_id,2),seq FROM driver_bindings",
-        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
-         SELECT coglet,'f'||substr(id,2),router,target,trace,9,request,message_id,seq+7 FROM driver_bindings",
+        // Fresh request ID, but an existing (router,message_id).
+        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq_floor) \
+         SELECT coglet,'f'||substr(id,2),router,target,trace,9,request,message_id,seq_floor+7 FROM driver_bindings",
+    ] {
+        assert!(sql.execute(stmt, []).is_err(), "{stmt}");
+    }
+    // Allocated source sequences are immutable and strictly increasing per router.
+    let mut provider = rig.provider();
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.confirmed.len(), 1, "{report:?}");
+    for stmt in [
+        "UPDATE driver_sequences SET seq=seq+1",
+        "DELETE FROM driver_sequences",
+        "INSERT OR REPLACE INTO driver_sequences(router,seq,coglet,id) SELECT router,seq,coglet,'f'||substr(id,2) FROM driver_sequences",
+        "INSERT OR REPLACE INTO driver_sequences(router,seq,coglet,id) SELECT router,seq+5,coglet,id FROM driver_sequences",
+        "INSERT INTO driver_sequences(router,seq,coglet,id) SELECT router,seq-1,coglet,'f'||substr(id,2) FROM driver_sequences",
     ] {
         assert!(sql.execute(stmt, []).is_err(), "{stmt}");
     }
@@ -831,4 +843,221 @@ fn driver_grant_revoked_between_admission_and_claim_does_not_block_another_cogle
     assert_eq!(report.confirmed, [request(2)["id"].as_str().unwrap()]);
     assert_eq!(rig.state(&gateway, 1), Some(RequestState::Queued));
     assert_eq!(rig.pool.hits(), 1);
+}
+
+/// Receiver enforcing the frozen hub rule that admitted events per (target, source)
+/// strictly increase in seq. Records every delivery attempt's message ID.
+#[derive(Default)]
+struct Strict {
+    inner: Inbox,
+    last: u64,
+    refused: usize,
+    fail_next: usize,
+    attempts: Vec<String>,
+}
+impl Receiver for Strict {
+    fn authorize(&mut self, coglet: &str) -> coglet_llm::Result<()> {
+        self.inner.authorize(coglet)
+    }
+    fn deliver(&mut self, message: &Value) -> coglet_llm::Result<()> {
+        self.attempts
+            .push(message["id"].as_str().unwrap().to_owned());
+        if self.fail_next > 0 {
+            self.fail_next -= 1;
+            return Err("receiver unavailable".into());
+        }
+        if self.inner.lines.iter().any(|l| l["id"] == message["id"]) {
+            return Ok(());
+        }
+        let seq = message["event"]["seq"].as_u64().unwrap();
+        if seq <= self.last {
+            self.refused += 1;
+            return Err("stale source seq".into());
+        }
+        self.last = seq;
+        self.inner.deliver(message)
+    }
+    fn inbox_line(&mut self, id: &str) -> coglet_llm::Result<Option<Vec<u8>>> {
+        self.inner.inbox_line(id)
+    }
+}
+
+fn reconcile_success(gateway: &mut Gateway, coglet: &str, n: u64) {
+    let id = request(n)["id"].as_str().unwrap().to_owned();
+    gateway
+        .reconcile(
+            coglet,
+            &id,
+            coglet_llm::Completion {
+                reply: json!({"request_id":id,"status":"succeeded",
+                    "output":{"text":"t","input_tokens":1,"output_tokens":1}}),
+                cost: 3,
+            },
+        )
+        .unwrap();
+}
+
+/// Review F1 (PR268 comment 7288792779): an earlier request that is uncertain while a
+/// later one is delivered must still be deliverable after reconciliation.
+#[test]
+fn driver_reconciled_earlier_request_is_delivered_after_later_one_in_strict_seq_order() {
+    let rig = Rig::new("strict-seq");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut rx = Strict::default();
+    rig.pool
+        .modes
+        .lock()
+        .unwrap()
+        .extend([Mode::Ambiguous, Mode::Success]);
+    for n in 1..=2 {
+        gateway
+            .bind_step(
+                &target(&rig.coglet, &rig.router, n),
+                &record(&[request(n)]),
+                &mut rx,
+            )
+            .unwrap();
+    }
+    let report = gateway.pump(1_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.uncertain, [request(1)["id"].as_str().unwrap()]);
+    assert_eq!(report.confirmed, [request(2)["id"].as_str().unwrap()]);
+    reconcile_success(&mut gateway, &rig.coglet, 1);
+    let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(
+        report.confirmed,
+        [request(1)["id"].as_str().unwrap()],
+        "{report:?}"
+    );
+    assert_eq!(rx.refused, 0);
+    assert_eq!(rig.pool.hits(), 2);
+    let seqs: Vec<u64> = rx
+        .inner
+        .lines
+        .iter()
+        .map(|l| l["event"]["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(seqs.len(), 2);
+    assert!(seqs[0] > 100 && seqs[1] > seqs[0], "{seqs:?}");
+}
+
+/// A receiver failure holds every later message of that router and the retry carries
+/// the same message ID and records the receiver-allocated line.
+#[test]
+fn driver_receiver_failure_holds_later_messages_and_retries_same_id() {
+    let rig = Rig::new("strict-hold");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut rx = Strict {
+        fail_next: 1,
+        ..Strict::default()
+    };
+    for n in 1..=2 {
+        gateway
+            .bind_step(
+                &target(&rig.coglet, &rig.router, n),
+                &record(&[request(n)]),
+                &mut rx,
+            )
+            .unwrap();
+    }
+    let report = gateway.pump(1_000, &mut rx, &mut provider).unwrap();
+    assert!(report.confirmed.is_empty(), "{report:?}");
+    assert_eq!(report.pending_delivery.len(), 2, "{report:?}");
+    assert_eq!(rx.attempts.len(), 1, "later message must not be attempted");
+    let first = rx.attempts[0].clone();
+    // Restart: fresh gateway and provider over the same files.
+    drop(gateway);
+    drop(provider);
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
+    assert_eq!(report.confirmed.len(), 2, "{report:?}");
+    assert_eq!(
+        rx.attempts[1], first,
+        "retry must reuse the original message ID"
+    );
+    assert_eq!(rx.refused, 0);
+    assert_eq!(rig.pool.hits(), 2);
+    let state = rig.state(&gateway, 1);
+    match state {
+        Some(RequestState::ConfirmedInbox { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rx.inner.lines[0]["id"], first.as_str());
+    assert_eq!(rx.inner.lines[0]["index"], 7);
+}
+
+/// Review F2: uncertain outcomes (provider 5xx and revoke inside the claim) stay
+/// uncertain after reopening and are never resent.
+#[test]
+fn driver_uncertain_outcomes_are_never_resent_after_reopen() {
+    let rig = Rig::new("reopen-uncertain");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut rx = Inbox::default();
+    rig.pool.modes.lock().unwrap().extend([Mode::Ambiguous]);
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut rx,
+        )
+        .unwrap();
+    assert_eq!(
+        gateway
+            .pump(1_000, &mut rx, &mut provider)
+            .unwrap()
+            .uncertain
+            .len(),
+        1
+    );
+    drop(gateway);
+    drop(provider);
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    assert_eq!(
+        gateway
+            .pump(2_000, &mut rx, &mut provider)
+            .unwrap()
+            .uncertain
+            .len(),
+        1
+    );
+    assert_eq!(rig.pool.hits(), 1);
+
+    let rig = Rig::new("reopen-revoked");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut ok = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut ok,
+        )
+        .unwrap();
+    let mut race = Inbox {
+        granted_calls: Some(2),
+        ..Inbox::default()
+    };
+    assert_eq!(
+        gateway
+            .pump(1_000, &mut race, &mut provider)
+            .unwrap()
+            .uncertain
+            .len(),
+        1
+    );
+    drop(gateway);
+    let mut gateway = rig.gateway();
+    assert_eq!(
+        gateway
+            .pump(2_000, &mut ok, &mut provider)
+            .unwrap()
+            .uncertain
+            .len(),
+        1
+    );
+    assert_eq!(rig.pool.hits(), 0);
 }

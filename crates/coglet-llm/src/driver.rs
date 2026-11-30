@@ -81,8 +81,16 @@ struct Binding {
     id: String,
     router: String,
     message_id: String,
-    seq: u64,
+    seq_floor: u64,
     request: Value,
+}
+
+/// Result of trying to deliver one allocated binding.
+enum Step {
+    /// Confirmed now or earlier; later sequence numbers may follow.
+    Done,
+    /// Not confirmed: every later message for this router must wait behind it.
+    Held,
 }
 
 fn framed(parts: &[&[u8]]) -> Vec<u8> {
@@ -117,8 +125,8 @@ pub(crate) fn init(conn: &rusqlite::Connection) -> Result<()> {
             ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
             coglet TEXT NOT NULL, id TEXT NOT NULL, router TEXT NOT NULL,
             target TEXT NOT NULL, trace TEXT NOT NULL, step INTEGER NOT NULL,
-            request BLOB NOT NULL, message_id TEXT NOT NULL, seq INTEGER NOT NULL,
-            UNIQUE(coglet,id), UNIQUE(router,message_id), UNIQUE(router,seq));
+            request BLOB NOT NULL, message_id TEXT NOT NULL, seq_floor INTEGER NOT NULL,
+            UNIQUE(coglet,id), UNIQUE(router,message_id));
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_update BEFORE UPDATE ON driver_bindings
             BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_delete BEFORE DELETE ON driver_bindings
@@ -126,9 +134,23 @@ pub(crate) fn init(conn: &rusqlite::Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_replace BEFORE INSERT ON driver_bindings
             WHEN EXISTS(SELECT 1 FROM driver_bindings WHERE ordinal=NEW.ordinal
                 OR (coglet=NEW.coglet AND id=NEW.id)
-                OR (router=NEW.router AND message_id=NEW.message_id)
-                OR (router=NEW.router AND seq=NEW.seq))
-            BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;",
+                OR (router=NEW.router AND message_id=NEW.message_id))
+            BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;
+        -- Source sequence numbers are allocated only when a terminal reply becomes a
+        -- delivery intent, so an uncertain or pending earlier request can never be
+        -- overtaken by a later one that already holds a higher number.
+        CREATE TABLE IF NOT EXISTS driver_sequences (
+            router TEXT NOT NULL, seq INTEGER NOT NULL, coglet TEXT NOT NULL, id TEXT NOT NULL,
+            PRIMARY KEY(router,seq), UNIQUE(coglet,id));
+        CREATE TRIGGER IF NOT EXISTS driver_sequences_no_update BEFORE UPDATE ON driver_sequences
+            BEGIN SELECT RAISE(ABORT,'driver sequence is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS driver_sequences_no_delete BEFORE DELETE ON driver_sequences
+            BEGIN SELECT RAISE(ABORT,'driver sequence is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS driver_sequences_no_replace BEFORE INSERT ON driver_sequences
+            WHEN EXISTS(SELECT 1 FROM driver_sequences WHERE (router=NEW.router AND seq=NEW.seq)
+                OR (coglet=NEW.coglet AND id=NEW.id)
+                OR NEW.seq <= (SELECT MAX(seq) FROM driver_sequences WHERE router=NEW.router))
+            BEGIN SELECT RAISE(ABORT,'driver sequence is immutable'); END;",
     )
     .map_err(db)
 }
@@ -198,20 +220,8 @@ impl Gateway {
                 ids.push(id);
                 continue;
             }
-            let top: Option<i64> = tx
-                .query_row(
-                    "SELECT MAX(seq) FROM driver_bindings WHERE router=?",
-                    [t.router],
-                    |r| r.get(0),
-                )
-                .map_err(db)?;
-            let seq = u64::try_from(top.unwrap_or(0))
-                .map_err(|_| "sequence")?
-                .max(t.seq_floor)
-                .checked_add(1)
-                .ok_or("sequence overflow")?;
             tx.execute(
-                "INSERT INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq)
+                "INSERT INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq_floor)
                  VALUES(?,?,?,?,?,?,?,?,?)",
                 params![
                     t.coglet,
@@ -222,7 +232,7 @@ impl Gateway {
                     i64::try_from(t.step).map_err(|_| "step")?,
                     raw,
                     message_id(t, &id),
-                    i64::try_from(seq).map_err(|_| "sequence")?
+                    i64::try_from(t.seq_floor).map_err(|_| "sequence")?
                 ],
             )
             .map_err(db)?;
@@ -236,7 +246,7 @@ impl Gateway {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT coglet,id,router,message_id,seq,request FROM driver_bindings ORDER BY ordinal",
+                "SELECT coglet,id,router,message_id,seq_floor,request FROM driver_bindings ORDER BY ordinal",
             )
             .map_err(db)?;
         let rows = stmt
@@ -253,13 +263,13 @@ impl Gateway {
             .map_err(db)?;
         let mut out = Vec::new();
         for row in rows {
-            let (coglet, id, router, message_id, seq, raw) = row.map_err(db)?;
+            let (coglet, id, router, message_id, seq_floor, raw) = row.map_err(db)?;
             out.push(Binding {
                 coglet,
                 id,
                 router,
                 message_id,
-                seq: u64::try_from(seq).map_err(|_| "sequence")?,
+                seq_floor: u64::try_from(seq_floor).map_err(|_| "sequence")?,
                 request: crate::decode_json("llm-request", &raw)?,
             });
         }
@@ -385,59 +395,207 @@ impl Gateway {
                 }
             }
         }
-        // Delivery: terminal -> immutable intent -> ordinary inbox -> confirmed line.
-        for b in &bindings {
+        // Delivery: terminal -> sequence allocation -> immutable intent -> ordinary
+        // inbox -> confirmed line. Per router, messages go out strictly in allocated
+        // sequence order; the first unconfirmed one holds back every later one, so the
+        // receiver's strictly increasing source sequence is never overtaken.
+        let mut held: HashSet<String> = HashSet::new();
+        let allocated = self.allocations()?;
+        let mut allocated_keys: HashSet<(String, String)> = HashSet::new();
+        for (coglet, id, seq) in allocated {
+            let Some(b) = bindings.iter().find(|b| b.coglet == coglet && b.id == id) else {
+                continue;
+            };
+            allocated_keys.insert(key(b));
             if skip.contains(&key(b)) {
+                // Already reported as rejected/conflict; later numbers must wait.
+                held.insert(b.router.clone());
                 continue;
             }
-            let record = match self.request_state(&b.coglet, &b.id) {
-                Ok(Some(r)) => r,
+            if held.contains(&b.router) {
+                report.pending_delivery.push(b.id.clone());
+                continue;
+            }
+            if let Step::Held = self.deliver_allocated(b, seq, receiver, &mut report) {
+                held.insert(b.router.clone());
+            }
+        }
+        for b in &bindings {
+            if skip.contains(&key(b)) || allocated_keys.contains(&key(b)) {
+                continue;
+            }
+            let state = match self.request_state(&b.coglet, &b.id) {
+                Ok(Some(r)) => r.state,
                 Ok(None) => continue,
                 Err(_) => {
                     report.rejected.push(b.id.clone());
                     continue;
                 }
             };
-            let delivery: Delivery = match record.state {
+            match state {
                 RequestState::Uncertain => {
                     report.uncertain.push(b.id.clone());
                     continue;
                 }
-                RequestState::Terminal { .. } => {
-                    match self.reply_delivery(&b.coglet, &b.id, &b.router, &b.message_id, b.seq, 1)
-                    {
-                        Ok(d) => d,
-                        Err(_) => {
-                            report.rejected.push(b.id.clone());
-                            continue;
-                        }
-                    }
+                RequestState::Terminal { .. } => {}
+                // An intent or confirmation without this driver's sequence allocation
+                // was not produced by this binding: never deliver it.
+                RequestState::DeliveryIntent { .. } | RequestState::ConfirmedInbox { .. } => {
+                    report.conflicts.push(b.id.clone());
+                    continue;
                 }
-                RequestState::DeliveryIntent { delivery, .. } => delivery,
-                RequestState::ConfirmedInbox { .. } | RequestState::Queued => continue,
-            };
-            // An intent recorded by anyone else must still be exactly this binding's.
-            let m = &delivery.message;
-            if m["id"] != b.message_id.as_str()
-                || m["sender"] != b.router.as_str()
-                || m["event"]["source"] != b.router.as_str()
-                || m["event"]["seq"] != b.seq
-            {
-                report.conflicts.push(b.id.clone());
-                continue;
+                RequestState::Queued => continue,
             }
-            if receiver.deliver(&delivery.message).is_err() {
+            if held.contains(&b.router) {
                 report.pending_delivery.push(b.id.clone());
                 continue;
             }
-            match receiver.inbox_line(&b.message_id) {
-                Ok(Some(line)) => match self.record_inbox(&b.coglet, &b.id, &line) {
-                    Ok(_) => report.confirmed.push(b.id.clone()),
-                    Err(_) => report.rejected.push(b.id.clone()),
-                },
-                _ => report.pending_delivery.push(b.id.clone()),
+            let seq = match self.allocate(b) {
+                Ok(seq) => seq,
+                Err(_) => {
+                    report.rejected.push(b.id.clone());
+                    held.insert(b.router.clone());
+                    continue;
+                }
+            };
+            if let Step::Held = self.deliver_allocated(b, seq, receiver, &mut report) {
+                held.insert(b.router.clone());
             }
         }
         Ok(report)
+    }
+
+    /// Allocated (coglet, id, seq) in per-router sequence order.
+    fn allocations(&self) -> Result<Vec<(String, String, u64)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT coglet,id,seq FROM driver_sequences ORDER BY router,seq")
+            .map_err(db)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(db)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (coglet, id, seq) = row.map_err(db)?;
+            out.push((coglet, id, u64::try_from(seq).map_err(|_| "sequence")?));
+        }
+        Ok(out)
+    }
+
+    /// Durably assign the next source sequence for `b`'s router (above its floor and
+    /// every earlier allocation). Idempotent per request.
+    fn allocate(&mut self, b: &Binding) -> Result<u64> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db)?;
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT seq FROM driver_sequences WHERE coglet=? AND id=?",
+                params![b.coglet, b.id],
+                |r| r.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                other => Err(other),
+            })
+            .map_err(db)?;
+        if let Some(seq) = existing {
+            return u64::try_from(seq).map_err(|_| "sequence".into());
+        }
+        let top: Option<i64> = tx
+            .query_row(
+                "SELECT MAX(seq) FROM driver_sequences WHERE router=?",
+                [&b.router],
+                |r| r.get(0),
+            )
+            .map_err(db)?;
+        let seq = u64::try_from(top.unwrap_or(0))
+            .map_err(|_| "sequence")?
+            .max(b.seq_floor)
+            .checked_add(1)
+            .ok_or("sequence overflow")?;
+        tx.execute(
+            "INSERT INTO driver_sequences(router,seq,coglet,id) VALUES(?,?,?,?)",
+            params![
+                b.router,
+                i64::try_from(seq).map_err(|_| "sequence")?,
+                b.coglet,
+                b.id
+            ],
+        )
+        .map_err(db)?;
+        tx.commit().map_err(db)?;
+        Ok(seq)
+    }
+
+    fn deliver_allocated(
+        &mut self,
+        b: &Binding,
+        seq: u64,
+        receiver: &mut impl Receiver,
+        report: &mut Report,
+    ) -> Step {
+        let state = match self.request_state(&b.coglet, &b.id) {
+            Ok(Some(r)) => r.state,
+            _ => {
+                report.rejected.push(b.id.clone());
+                return Step::Held;
+            }
+        };
+        let delivery: Delivery = match state {
+            RequestState::ConfirmedInbox { .. } => return Step::Done,
+            RequestState::Terminal { .. } => {
+                match self.reply_delivery(&b.coglet, &b.id, &b.router, &b.message_id, seq, 1) {
+                    Ok(d) => d,
+                    Err(_) => {
+                        report.rejected.push(b.id.clone());
+                        return Step::Held;
+                    }
+                }
+            }
+            RequestState::DeliveryIntent { delivery, .. } => delivery,
+            RequestState::Queued | RequestState::Uncertain => {
+                report.conflicts.push(b.id.clone());
+                return Step::Held;
+            }
+        };
+        // An intent recorded by anyone else must still be exactly this binding's.
+        let m = &delivery.message;
+        if m["id"] != b.message_id.as_str()
+            || m["sender"] != b.router.as_str()
+            || m["event"]["source"] != b.router.as_str()
+            || m["event"]["seq"] != seq
+        {
+            report.conflicts.push(b.id.clone());
+            return Step::Held;
+        }
+        if receiver.deliver(&delivery.message).is_err() {
+            report.pending_delivery.push(b.id.clone());
+            return Step::Held;
+        }
+        match receiver.inbox_line(&b.message_id) {
+            Ok(Some(line)) => match self.record_inbox(&b.coglet, &b.id, &line) {
+                Ok(_) => {
+                    report.confirmed.push(b.id.clone());
+                    Step::Done
+                }
+                Err(_) => {
+                    report.rejected.push(b.id.clone());
+                    Step::Held
+                }
+            },
+            _ => {
+                report.pending_delivery.push(b.id.clone());
+                Step::Held
+            }
+        }
     }
 }
