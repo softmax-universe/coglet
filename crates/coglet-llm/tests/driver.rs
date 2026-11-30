@@ -519,6 +519,9 @@ fn driver_bindings_are_immutable_and_conflicting_rebinds_are_refused() {
         "DELETE FROM driver_bindings",
         "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
          SELECT coglet,id,router,target,trace,9,request,message_id,seq+1 FROM driver_bindings",
+        // Fresh request and message IDs, but an existing ordinal.
+        "INSERT OR REPLACE INTO driver_bindings(ordinal,coglet,id,router,target,trace,step,request,message_id,seq) \
+         SELECT ordinal,coglet,'f'||substr(id,2),'hub:other','evil',trace,9,request,'f'||substr(message_id,2),999 FROM driver_bindings",
         // Fresh request and message IDs, but an existing (router,seq) or (router,message_id).
         "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
          SELECT coglet,'f'||substr(id,2),router,target,trace,9,request,'f'||substr(message_id,2),seq FROM driver_bindings",
@@ -644,4 +647,188 @@ fn driver_confirmation_requires_the_receiver_allocated_line() {
     assert_eq!(report.confirmed, [id]);
     assert_eq!(rig.pool.hits(), 1);
     assert_eq!(inbox.lines.len(), 1);
+}
+
+use coglet_llm::Provider;
+
+fn adm(coglet: &str) -> coglet_llm::Admission<'_> {
+    coglet_llm::Admission {
+        coglet,
+        llm_complete_granted: true,
+    }
+}
+
+#[test]
+fn driver_contains_per_binding_failures_and_bind_refuses_unusable_bindings() {
+    let rig = Rig::new("contain");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let second = other_coglet();
+    gateway.set_budget(&second, 100_000).unwrap();
+    gateway.set_rate_limit(&rig.coglet, 1, 60_000).unwrap();
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1), request(2)]),
+            &mut inbox,
+        )
+        .unwrap();
+    gateway
+        .bind_step(
+            &target(&second, &rig.router, 2),
+            &record(&[request(3)]),
+            &mut inbox,
+        )
+        .unwrap();
+    let id = |n: u64| request(n)["id"].as_str().unwrap().to_owned();
+    // A's second request exceeds A's rate limit; that never stops B or A's first.
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.rejected, [id(2)], "{report:?}");
+    assert_eq!(report.confirmed, [id(1), id(3)], "{report:?}");
+    assert_eq!(rig.pool.hits(), 2);
+    // After the window the rejected request is admitted and delivered exactly once.
+    let report = gateway.pump(70_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.confirmed, [id(2)], "{report:?}");
+    assert_eq!(rig.pool.hits(), 3);
+
+    // Unusable bindings are refused before they become immutable custody.
+    let t = target(&rig.coglet, &rig.router, 5);
+    let mut unrouted = request(10);
+    unrouted["model"] = json!("nope");
+    let mut wrong_cap = request(11);
+    wrong_cap["capability"] = json!("llm.other");
+    for bad in [unrouted, wrong_cap] {
+        assert!(gateway.bind_step(&t, &record(&[bad]), &mut inbox).is_err());
+    }
+    let bad_router = StepTarget {
+        router: "not-a-hub-id",
+        ..target(&rig.coglet, &rig.router, 6)
+    };
+    assert!(
+        gateway
+            .bind_step(&bad_router, &record(&[request(12)]), &mut inbox)
+            .is_err()
+    );
+    let bad_coglet = target("not-a-coglet", &rig.router, 7);
+    assert!(
+        gateway
+            .bind_step(&bad_coglet, &record(&[request(13)]), &mut inbox)
+            .is_err()
+    );
+    // None of them left a binding: the next pump has nothing new to do or fail on.
+    let report = gateway.pump(80_000, &mut inbox, &mut provider).unwrap();
+    assert!(
+        report.rejected.is_empty() && report.dispatched.is_empty(),
+        "{report:?}"
+    );
+    assert_eq!(rig.pool.hits(), 3);
+}
+
+#[test]
+fn driver_conflict_on_one_coglet_does_not_skip_the_same_id_of_another() {
+    let rig = Rig::new("sameid");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let second = other_coglet();
+    gateway.set_budget(&second, 100_000).unwrap();
+    let mut changed = request(1);
+    changed["input"]["prompt"] = json!("different bytes");
+    gateway.enqueue(adm(&rig.coglet), &request(1)).unwrap();
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[changed]),
+            &mut inbox,
+        )
+        .unwrap();
+    gateway
+        .bind_step(
+            &target(&second, &rig.router, 2),
+            &record(&[request(1)]),
+            &mut inbox,
+        )
+        .unwrap();
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    let id = request(1)["id"].as_str().unwrap().to_owned();
+    assert_eq!(report.conflicts, [id.as_str()], "{report:?}");
+    assert_eq!(report.confirmed, [id], "{report:?}");
+    assert_eq!(
+        rig.pool.hits(),
+        1,
+        "only the second coglet's request was sent"
+    );
+    assert_eq!(rig.state(&gateway, 1), Some(RequestState::Queued));
+}
+
+#[test]
+fn driver_refuses_a_foreign_delivery_intent_for_a_bound_request() {
+    let rig = Rig::new("foreign");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    gateway.enqueue(adm(&rig.coglet), &request(1)).unwrap();
+    assert!(
+        gateway
+            .dispatch_next_checked(|_| Ok(()), |call| provider.complete(call))
+            .unwrap()
+    );
+    let id = request(1)["id"].as_str().unwrap().to_owned();
+    gateway
+        .reply_delivery(
+            &rig.coglet,
+            &id,
+            &format!("hub:{}", "2".repeat(64)),
+            &"e".repeat(32),
+            5,
+            1,
+        )
+        .unwrap();
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut inbox,
+        )
+        .unwrap();
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.conflicts, [id]);
+    assert_eq!(inbox.delivered, 0, "the foreign message was never appended");
+    assert!(report.confirmed.is_empty());
+}
+
+#[test]
+fn driver_grant_revoked_between_admission_and_claim_does_not_block_another_coglet() {
+    let rig = Rig::new("preclaim");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let second = other_coglet();
+    gateway.set_budget(&second, 100_000).unwrap();
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut inbox,
+        )
+        .unwrap();
+    gateway
+        .bind_step(
+            &target(&second, &rig.router, 2),
+            &record(&[request(2)]),
+            &mut inbox,
+        )
+        .unwrap();
+    // First coglet is admitted (queued) while granted, then revoked before its claim.
+    gateway.enqueue(adm(&rig.coglet), &request(1)).unwrap();
+    let mut revoked = Inbox {
+        denied_coglets: vec![rig.coglet.clone()],
+        ..Inbox::default()
+    };
+    let report = gateway.pump(1_000, &mut revoked, &mut provider).unwrap();
+    assert_eq!(report.denied, [request(1)["id"].as_str().unwrap()]);
+    assert_eq!(report.confirmed, [request(2)["id"].as_str().unwrap()]);
+    assert_eq!(rig.state(&gateway, 1), Some(RequestState::Queued));
+    assert_eq!(rig.pool.hits(), 1);
 }

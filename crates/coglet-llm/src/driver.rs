@@ -15,14 +15,14 @@
 //!
 //! A request whose claim is `uncertain` is only ever reconciled, never resent.
 use crate::{
-    Admission, Call, Gateway, Provider, Result, db,
-    delivery::Delivery,
-    encode_json,
-    recovery::{AdmissionError, RequestState},
+    Admission, Call, Gateway, Provider, Result, db, delivery::Delivery, encode_json,
+    recovery::RequestState,
 };
+use coglet_types::encode_typed;
 use rusqlite::{TransactionBehavior, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 
 /// The runtime/hub side of the outbox. Implementations talk to the actual
 /// receiver (an authenticated `hub.inbox`/grant surface); they never see a secret.
@@ -70,6 +70,10 @@ pub struct Report {
     /// An existing gateway row differs from the committed binding (request, provider
     /// or ceiling). It is neither dispatched nor delivered.
     pub conflicts: Vec<String>,
+    /// Refused or failed for this binding alone (no route, rate limit, budget, unknown
+    /// account, storage or schema failure). Nothing was sent to a provider for an
+    /// unadmitted request; other bindings are unaffected.
+    pub rejected: Vec<String>,
 }
 
 struct Binding {
@@ -120,7 +124,8 @@ pub(crate) fn init(conn: &rusqlite::Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_delete BEFORE DELETE ON driver_bindings
             BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_replace BEFORE INSERT ON driver_bindings
-            WHEN EXISTS(SELECT 1 FROM driver_bindings WHERE (coglet=NEW.coglet AND id=NEW.id)
+            WHEN EXISTS(SELECT 1 FROM driver_bindings WHERE ordinal=NEW.ordinal
+                OR (coglet=NEW.coglet AND id=NEW.id)
                 OR (router=NEW.router AND message_id=NEW.message_id)
                 OR (router=NEW.router AND seq=NEW.seq))
             BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;",
@@ -145,6 +150,22 @@ impl Gateway {
         receiver
             .authorize(t.coglet)
             .map_err(|_| "permission_denied".to_owned())?;
+        // Refuse at bind time anything the pump could never use: bindings are immutable,
+        // so an unusable one would otherwise stay forever.
+        encode_typed("coglet-id", &t.coglet)?;
+        for request in &requests {
+            let model = request["model"].as_str().ok_or("model")?;
+            if request["capability"] != "llm.complete" {
+                return Err("unsupported capability".into());
+            }
+            if !self.routes.contains_key(model) {
+                return Err("unsupported route".into());
+            }
+            let probe = json!({"id":"0".repeat(32),"sender":t.router,"index":0,
+                "event":{"source":t.router,"seq":1,"logical_time":1,"kind":"llm.reply",
+                "payload":{},"correlation_id":request["correlation_id"]}});
+            encode_json("inbox-message", &probe)?;
+        }
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -245,9 +266,24 @@ impl Gateway {
         Ok(out)
     }
 
+    /// The gateway call a binding must be admitted as, or `None` when the committed
+    /// request has no supported route.
+    fn expected_call(&self, b: &Binding) -> Option<Call> {
+        let route = self.routes.get(b.request["model"].as_str()?)?.clone();
+        Some(Call {
+            coglet: b.coglet.clone(),
+            request: b.request.clone(),
+            provider: route.provider,
+            ceiling: route.ceiling,
+        })
+    }
+
     /// Advance every bound request as far as current authority and the receiver
     /// allow. Safe to call repeatedly and after a restart; a provider is called at
-    /// most once per request, only from a durable `queued` state.
+    /// most once per request, only from a durable `queued` state. A failure of one
+    /// binding is contained in that binding's `rejected`/`conflicts` entry and never
+    /// stops the others; only an unreadable binding table fails the whole pump. Report
+    /// entries are request IDs, which are unique per coglet only.
     pub fn pump(
         &mut self,
         now_ms: u64,
@@ -256,58 +292,72 @@ impl Gateway {
     ) -> Result<Report> {
         let mut report = Report::default();
         let bindings = self.bindings()?;
+        let mut skip: HashSet<(String, String)> = HashSet::new();
+        let key = |b: &Binding| (b.coglet.clone(), b.id.clone());
         // Admission (exact request, route and target; idempotent). An existing row is
         // never trusted by presence: it must equal the committed binding and route.
-        let mut skip: Vec<&str> = Vec::new();
         for b in &bindings {
-            let model = b.request["model"].as_str().ok_or("model")?;
-            let route = self.routes.get(model).ok_or("unsupported route")?.clone();
-            let expected = Call {
-                coglet: b.coglet.clone(),
-                request: b.request.clone(),
-                provider: route.provider,
-                ceiling: route.ceiling,
+            let Some(expected) = self.expected_call(b) else {
+                report.rejected.push(b.id.clone());
+                skip.insert(key(b));
+                continue;
             };
-            if let Some(existing) = self.request_state(&b.coglet, &b.id)? {
-                let same = encode_json("llm-request", &existing.call.request)?
-                    == encode_json("llm-request", &expected.request)?
-                    && existing.call.provider == expected.provider
-                    && existing.call.ceiling == expected.ceiling;
-                if !same {
-                    report.conflicts.push(b.id.clone());
-                    skip.push(&b.id);
+            match self.request_state(&b.coglet, &b.id) {
+                Err(_) => {
+                    report.rejected.push(b.id.clone());
+                    skip.insert(key(b));
                 }
-                continue;
-            }
-            if receiver.authorize(&b.coglet).is_err() {
-                report.denied.push(b.id.clone());
-                continue;
-            }
-            match self.enqueue_exact_at(
-                Admission {
-                    coglet: &b.coglet,
-                    llm_complete_granted: true,
-                },
-                &expected,
-                now_ms,
-            ) {
-                Ok(_) => {}
-                Err(AdmissionError::Rejected(e)) => return Err(e),
-                Err(other) => return Err(other.to_string()),
+                Ok(Some(existing)) => {
+                    let same = matches!(
+                        (
+                            encode_json("llm-request", &existing.call.request),
+                            encode_json("llm-request", &expected.request)
+                        ),
+                        (Ok(a), Ok(b)) if a == b
+                    ) && existing.call.provider == expected.provider
+                        && existing.call.ceiling == expected.ceiling;
+                    if !same {
+                        report.conflicts.push(b.id.clone());
+                        skip.insert(key(b));
+                    }
+                }
+                Ok(None) => {
+                    if receiver.authorize(&b.coglet).is_err() {
+                        report.denied.push(b.id.clone());
+                        continue;
+                    }
+                    let admitted = self.enqueue_exact_at(
+                        Admission {
+                            coglet: &b.coglet,
+                            llm_complete_granted: true,
+                        },
+                        &expected,
+                        now_ms,
+                    );
+                    if admitted.is_err() {
+                        // Rate limit, budget, unknown account or clock refusal: nothing
+                        // was admitted and no provider I/O happened. Others proceed.
+                        report.rejected.push(b.id.clone());
+                        skip.insert(key(b));
+                    }
+                }
             }
         }
         // Dispatch exactly the bound, queued requests in committed order. Authorization
         // is checked before the claim (the request stays queued; other coglets proceed)
         // and again inside it. Rows that are not bound are never claimed here.
         for b in &bindings {
-            if skip.contains(&b.id.as_str()) {
+            if skip.contains(&key(b)) {
                 continue;
             }
-            if !matches!(
-                self.request_state(&b.coglet, &b.id)?.map(|r| r.state),
-                Some(RequestState::Queued)
-            ) {
-                continue;
+            match self.request_state(&b.coglet, &b.id) {
+                Ok(Some(r)) if matches!(r.state, RequestState::Queued) => {}
+                Ok(_) => continue,
+                Err(_) => {
+                    report.rejected.push(b.id.clone());
+                    skip.insert(key(b));
+                    continue;
+                }
             }
             if receiver.authorize(&b.coglet).is_err() {
                 report.denied.push(b.id.clone());
@@ -322,43 +372,69 @@ impl Gateway {
             match outcome {
                 Ok(true) => report.dispatched.push(b.id.clone()),
                 Ok(false) => {}
-                // The durable claim stays `uncertain`: no resend, only reconciliation.
-                Err(_) => report.uncertain.push(b.id.clone()),
+                Err(_) => {
+                    // A claim that never committed leaves the row queued (retryable).
+                    // Once claimed, the durable state is `uncertain`: no resend, only
+                    // reconciliation.
+                    match self.request_state(&b.coglet, &b.id) {
+                        Ok(Some(r)) if matches!(r.state, RequestState::Queued) => {
+                            report.rejected.push(b.id.clone())
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         // Delivery: terminal -> immutable intent -> ordinary inbox -> confirmed line.
         for b in &bindings {
-            if skip.contains(&b.id.as_str()) {
+            if skip.contains(&key(b)) {
                 continue;
             }
-            let Some(record) = self.request_state(&b.coglet, &b.id)? else {
-                continue;
+            let record = match self.request_state(&b.coglet, &b.id) {
+                Ok(Some(r)) => r,
+                Ok(None) => continue,
+                Err(_) => {
+                    report.rejected.push(b.id.clone());
+                    continue;
+                }
             };
             let delivery: Delivery = match record.state {
                 RequestState::Uncertain => {
-                    if !report.uncertain.contains(&b.id) {
-                        report.uncertain.push(b.id.clone());
-                    }
+                    report.uncertain.push(b.id.clone());
                     continue;
                 }
                 RequestState::Terminal { .. } => {
-                    self.reply_delivery(&b.coglet, &b.id, &b.router, &b.message_id, b.seq, 1)?
+                    match self.reply_delivery(&b.coglet, &b.id, &b.router, &b.message_id, b.seq, 1)
+                    {
+                        Ok(d) => d,
+                        Err(_) => {
+                            report.rejected.push(b.id.clone());
+                            continue;
+                        }
+                    }
                 }
                 RequestState::DeliveryIntent { delivery, .. } => delivery,
-                RequestState::ConfirmedInbox { .. } => {
-                    continue;
-                }
-                RequestState::Queued => continue,
+                RequestState::ConfirmedInbox { .. } | RequestState::Queued => continue,
             };
+            // An intent recorded by anyone else must still be exactly this binding's.
+            let m = &delivery.message;
+            if m["id"] != b.message_id.as_str()
+                || m["sender"] != b.router.as_str()
+                || m["event"]["source"] != b.router.as_str()
+                || m["event"]["seq"] != b.seq
+            {
+                report.conflicts.push(b.id.clone());
+                continue;
+            }
             if receiver.deliver(&delivery.message).is_err() {
                 report.pending_delivery.push(b.id.clone());
                 continue;
             }
             match receiver.inbox_line(&b.message_id) {
-                Ok(Some(line)) => {
-                    self.record_inbox(&b.coglet, &b.id, &line)?;
-                    report.confirmed.push(b.id.clone());
-                }
+                Ok(Some(line)) => match self.record_inbox(&b.coglet, &b.id, &line) {
+                    Ok(_) => report.confirmed.push(b.id.clone()),
+                    Err(_) => report.rejected.push(b.id.clone()),
+                },
                 _ => report.pending_delivery.push(b.id.clone()),
             }
         }
