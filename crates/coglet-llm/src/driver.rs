@@ -69,7 +69,11 @@ pub struct Report {
     pub dispatched: Vec<String>,
     /// Requests whose reply line is now confirmed from the receiver.
     pub confirmed: Vec<String>,
-    /// Stopped by current authorization; left unadmitted or queued, not claimed.
+    /// Stopped by current authorization in this pump: before admission or claim
+    /// (left unadmitted or queued), before sequence allocation (terminal reply left
+    /// unallocated) or before delivery (allocated message held). These vectors
+    /// report progress, not exclusive outcomes: a request dispatched in this pump
+    /// can also be denied at delivery.
     pub denied: Vec<String>,
     /// Claim exists without a definitive receipt. Reconciliation only.
     pub uncertain: Vec<String>,

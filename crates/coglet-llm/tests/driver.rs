@@ -1029,13 +1029,13 @@ fn driver_delivery_rechecks_current_authorization_and_holds_only_allocated() {
     let report = gateway.pump(1_000, &mut gate, &mut provider).unwrap();
     let id1 = request(1)["id"].as_str().unwrap().to_owned();
     let id2 = request(2)["id"].as_str().unwrap().to_owned();
-    assert_eq!(report.denied, [id1.clone()], "{report:?}");
-    assert_eq!(report.confirmed, [id2.clone()], "{report:?}");
+    assert_eq!(report.denied, [id1.as_str()], "{report:?}");
+    assert_eq!(report.confirmed, [id2.as_str()], "{report:?}");
     assert_eq!(rx.inner.lines.len(), 1);
     let later = rx.inner.lines[0]["event"]["seq"].as_u64().unwrap();
     // Re-grant: A gets a fresh number above B's and is delivered once.
     let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
-    assert_eq!(report.confirmed, [id1.clone()], "{report:?}");
+    assert_eq!(report.confirmed, [id1.as_str()], "{report:?}");
     assert_eq!(rx.refused, 0);
     assert!(rx.inner.lines[1]["event"]["seq"].as_u64().unwrap() > later);
     assert_eq!(rig.pool.hits(), 2);
@@ -1063,7 +1063,7 @@ fn driver_delivery_rechecks_current_authorization_and_holds_only_allocated() {
     rx.inner.denied = true;
     let report = gateway.pump(2_000, &mut rx, &mut provider).unwrap();
     assert!(report.confirmed.is_empty(), "{report:?}");
-    assert_eq!(report.denied, [id1.clone()], "{report:?}");
+    assert_eq!(report.denied, [id1.as_str()], "{report:?}");
     assert_eq!(rx.attempts.len(), 1, "denied: no delivery attempt");
     assert!(rx.inner.lines.is_empty());
     rx.inner.denied = false;
