@@ -23,6 +23,22 @@ No legacy/product code was ported.
    (or supply a closure). Keys are fetched at dispatch, can rotate without restart,
    and are never stored in the gateway DB, reply or debug logs. The library does
    not select an OS secret store or read a global environment credential itself.
+   On Unix, `aws_secrets::AwsSecretStore` optionally supplies a host-only AWS CLI
+   accessor: give it an exact logical-name -> opaque AWS secret ID map and a
+   nonzero deadline. Each lookup executes `aws secretsmanager get-secret-value
+   --secret-id <configured ID> --version-stage AWSCURRENT --output json` afresh.
+   It accepts one nonempty text SecretString (no control characters), rejects
+   binary/duplicate/malformed responses and structured JSON secret payloads, bounds
+   stdout to 128 KiB, discards stderr,
+   and sanitizes errors/Debug. There is no shell, cache, fallback or retry; CLI
+   retries/pager/auto-prompt and configured endpoint overrides are disabled.
+   `with_executable` is a trusted host-only executable/prefix-argument seam, not
+   guest policy. The CLI uses ambient AWS role credentials/region; the deployment
+   must trust PATH, the executable, AWS config and any credential_process. The
+   timeout kills/reaps the direct process, not arbitrary descendant processes;
+   nonblocking stdout still prevents descendants extending the accessor wait.
+   This is not a production gateway, credential-memory zeroization, or complete
+   scope/privacy/retention qualification. No AWS service access occurs in tests.
    Do not put keys in route names, URLs, fixtures or policy revisions.
 5. Route `Call.provider` to that adapter using `dispatch_next_checked`:
 
