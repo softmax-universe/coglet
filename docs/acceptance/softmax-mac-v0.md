@@ -3,8 +3,10 @@
 Observed on the **Mac mini**, 2026-11-28 through 2026-11-30 UTC, under acceptance
 card `t_01a206030d60a354`. All seven checks below have passing evidence, **scoped
 to the candidates named in each row**. This is an incremental acceptance record,
-not a claim that all seven were rerun on RC7 or a general production-readiness
-certification. Raw microphone recordings remain on the mini; none are published.
+not a general production-readiness certification. The November 30 RC7 rerun
+below supersedes the older acoustic, hub and installed-update rows; the original
+menu matrix remains historical with new RC7 spot checks. Raw microphone
+recordings remain on the mini; none are published.
 
 Current installed product: `com.softmax.app`, `/Applications/Softmax.app`,
 **0.0.1-rc7 / build 251**, source
@@ -13,7 +15,68 @@ Current installed product: `com.softmax.app`, `/Applications/Softmax.app`,
 [release run](https://github.com/softmax-universe/coglet/actions/runs/46252989392).
 RC7 remained the newest matching product release when enumerated on November 30.
 
-## Results
+## RC7 rerun — November 30
+
+RC7 was still the newest `softmax-mac-v*` release at the November 30 readback.
+These results address the review of the original report without repeating the
+already-passed RC7 actual-login cycle. The [portable ledger](softmax-mac-v0/rc7-final-ledger.json)
+retains the scope and caveats of each row.
+
+| Check | RC7 result | Evidence |
+|---|---|---|
+| Quarantined install / Gatekeeper | PASS via installed Sparkle update from Safari-quarantined RC6/build201. Native Finder copy and Apple's first-open confirmation preceded the update. RC7/build251 strict signature and Gatekeeper accepted Notarized Developer ID. | [Previous install](softmax-mac-v0/rc7-previous-install.json), [installed successor](softmax-mac-v0/rc7-sparkle-installed.json). The initial RC6 signature check raced the Finder copy and is retained as a failed observation, not presented as a pass. |
+| Onboarding | PASS retained grants; native RC7 Privacy UI shows Microphone and Input Monitoring granted. No reset or bypass. | [Permissions readback](softmax-mac-v0/rc7-update-recovery.json). |
+| Menu | PASS bounded spot check requested by review, **not a new seven-state matrix**. Actual light error/listening/thinking/speaking and dark error/listening/speaking crops; dark Thinking was not captured (the AX label raced the image). Historical full matrix below retained. | [Light observations](softmax-mac-v0/rc7-light-icons.json), [dark observations](softmax-mac-v0/rc7-dark-icons.json), [restoration](softmax-mac-v0/rc7-menu-restoration.json). |
+| Acoustic PTT / Face reply / barge-in | PASS with physical LG output to USB mic and AEC retained. HUD peak 0.8146, matching known-hello committed speech, independent microphone reply energy. Matched longer natural control demonstrates truncation, unlike the inconclusive initial short hello. | [HUD timeline](softmax-mac-v0/rc7-natural-result.json), [known-test checks](softmax-mac-v0/rc7-sanitized-checks.json), [natural control](softmax-mac-v0/rc7-long-natural-result.json), [natural waveform](softmax-mac-v0/rc7-long-natural-metrics.log), [barge timeline](softmax-mac-v0/rc7-long-barge-result.json), [barge waveform](softmax-mac-v0/rc7-long-barge-metrics.log). |
+| Hub | PASS native dev-router enrollment, isolated endpoint pause → menu offline, resume → connected; finite endpoint exited zero. | [Timeline](softmax-mac-v0/rc7-hub-result.json). During offline observation the popover still said connected while the menu correctly said offline; the proof is specifically of the menu transition. |
+| Sparkle previous → latest | PASS installed RC6/build201 → RC7/build251, **with explicit runtime reconciliation**, not a clean runtime handoff. Actual offer, download, Install and Relaunch replaced the process and executable. | [Offer](softmax-mac-v0/rc7-update-offer.out), [ready](softmax-mac-v0/rc7-update-ready.out), [installed successor](softmax-mac-v0/rc7-sparkle-installed.json), [reconciliation](softmax-mac-v0/rc7-update-recovery.json), [later healthy readback](softmax-mac-v0/rc7-final-native-readback.json). |
+| Actual login | PASS existing RC7 post-fix actual login. No new logout/login requested. | [Post-fix login](#post-fix-login). |
+
+The acoustic control's reply energy spans recording-relative 11.75–13.5 seconds;
+the interrupted sample has reply energy at 11.75–12.0 seconds and returns to
+baseline by 12.25 seconds. Both known-test committed replies contain 29 characters.
+Speaking was observed before the Right Option press, then Listening while held.
+These coarse physical-microphone bins establish truncation, not intelligibility
+or sub-frame cancellation latency. No raw recordings or synthetic input frames
+are included.
+
+After Sparkle replacement, the old RC6 candidate's termination left the explicit
+`Unclean surface restart` refusal. The authorized **Restart runtime** UI action
+reconciled it through the product's documented local surface-ledger reconciliation;
+there were no manual file edits or ledger resets. The immediate Settings
+snapshot still showed `Runtime: stopped` and the unclean-restart message; independent readback at
+09:46:50–09:46:51 UTC showed both Settings `Runtime: running` and menu
+`Local runtime: running`. `SUFeedURL` was restored absent while quit; the stable
+feed and production verification key were unchanged. This does not claim the
+old candidate's shutdown defect was repaired retroactively.
+
+| RC7 spot check | Light | Dark |
+|---|---|---|
+| Needs attention | ![RC7 error light](softmax-mac-v0/rc7-light-Needs-attention-icon.png) | ![RC7 error dark](softmax-mac-v0/rc7-dark-Needs-attention-icon.png) |
+| Listening | ![RC7 listening light](softmax-mac-v0/rc7-light-Listening-icon.png) | ![RC7 listening dark](softmax-mac-v0/rc7-dark-Listening-icon.png) |
+| Thinking | ![RC7 thinking light](softmax-mac-v0/rc7-light-Thinking-icon.png) | Not captured |
+| Speaking | ![RC7 speaking light](softmax-mac-v0/rc7-light-Speaking-icon.png) | ![RC7 speaking dark; original filename mislabeled Thinking](softmax-mac-v0/rc7-dark-Thinking-icon.png) |
+
+**Evidence correction:** the dark file named `Thinking` visibly contains the
+Speaking eyes-and-mouth icon, not the Thinking dots. The AX observation raced
+capture. Original filenames, manifests and historical ledgers remain unchanged
+for provenance; their dark-Thinking claim is superseded here. The Needs-attention
+crops are byte-identical to the older static error icons. The acoustic press
+falls approximately at the energy-end bin; recorder-start and wall-clock
+sampling are not synchronized tightly enough for latency measurement.
+
+Additional source evidence: [Safari download provenance](softmax-mac-v0/rc7-previous-download.json),
+[pre-recovery error](softmax-mac-v0/rc7-runtime-error.out),
+[update offer screenshot](softmax-mac-v0/rc7-sparkle-offer.png),
+[ready screenshot](softmax-mac-v0/rc7-sparkle-ready.png).
+Evidence paths identify the local test recorder only; audio contents are not included.
+
+Recovered archives were independently manifest-checked before this update:
+RC7 progress SHA-256 `bc49dfe95ceac75bd2a9f92e65d40f964b689fa04e8530856852f24131663d8d`;
+RC7 update SHA-256 `8c000337f5353e5ca5e97e7c7112d6a8db7b79500ca87d7328a70f1bfa0fcf8f`.
+The separate later healthy-readback JSON resolves the stale Settings snapshot.
+
+## Historical results (superseded where noted above)
 
 | Check | Result and candidate | Evidence |
 |---|---|---|
