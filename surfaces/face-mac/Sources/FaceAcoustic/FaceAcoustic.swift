@@ -648,6 +648,12 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
 
 @main struct FaceAcousticMain {
     @MainActor static func main() async {
+        if CommandLine.arguments.contains("--diagnose-duplex-lifecycle") &&
+            (CommandLine.arguments.filter { $0 == "--diagnose-duplex-lifecycle" }.count != 1 ||
+             CommandLine.arguments.contains(where: { ["--permission-status", "--request-microphone-only", "--list-devices"].contains($0) })) {
+            FileHandle.standardError.write(Data("conflicting lifecycle diagnostic modes\n".utf8))
+            exit(2)
+        }
         if CommandLine.arguments.contains("--permission-status") {
             print("microphone_status=\(MicrophonePermission.status.rawValue)")
             return // Never request a grant or start I/O in a preflight.
@@ -664,6 +670,71 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         if CommandLine.arguments.contains("--list-devices") {
             let devices = (try? AudioDevices.list().map { ["name": $0.name, "uid": $0.uid, "in": $0.hasInput, "out": $0.hasOutput] }) ?? []
             print(jsonLine(["devices": devices])); return
+        }
+        if CommandLine.arguments.contains("--diagnose-duplex-lifecycle") {
+            // Exclusive diagnostic. Never calibrate, enqueue PCM, request consent,
+            // or score a timeline. Capture samples are drained and discarded.
+            do {
+                var args = Array(CommandLine.arguments.dropFirst())
+                args.removeAll { $0 == "--diagnose-duplex-lifecycle" }
+                var values: [String: String] = [:]
+                while !args.isEmpty {
+                    let key = args.removeFirst()
+                    guard ["--cycles", "--input-uid", "--output-uid", "--out"].contains(key),
+                          values[key] == nil, !args.isEmpty else {
+                        throw Fail(description: "invalid or duplicate lifecycle diagnostic option")
+                    }
+                    values[key] = args.removeFirst()
+                }
+                guard let countText = values["--cycles"], let count = Int(countText), (1...200).contains(count),
+                      let input = values["--input-uid"], !input.isEmpty,
+                      let output = values["--output-uid"], !output.isEmpty,
+                      let out = values["--out"], !out.isEmpty else {
+                    throw Fail(description: "lifecycle diagnostic requires cycles 1...200, explicit input/output UIDs and out")
+                }
+                guard MicrophonePermission.status == .authorized else {
+                    throw Fail(description: "lifecycle diagnostic requires existing microphone authorization")
+                }
+                // A fresh directory prevents old diagnostics from masquerading
+                // as this attempt's result. No room PCM is written to disk.
+                guard !FileManager.default.fileExists(atPath: out) else {
+                    throw Fail(description: "lifecycle diagnostic out must not already exist")
+                }
+                try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+                let log = out + "/lifecycle.jsonl"
+                appendLine(log, jsonLine(["status": "diagnostic-start", "cycles": count, "input_uid": input, "output_uid": output, "aec": false]))
+                for index in 0..<count {
+                    let kit = FaceAudioKit(configuration: .init(inputUID: input, outputUID: output, echoCancellation: false))
+                    let began = nowNS()
+                    appendLine(log, jsonLine(["index": index, "status": "begin"]))
+                    do {
+                        try kit.startCapture()
+                        let generation = kit.graphGeneration
+                        var capturedFrames = 0
+                        for _ in 0..<25 {
+                            try await Task.sleep(for: .milliseconds(10))
+                            capturedFrames += kit.readCapture().count
+                            guard kit.isRunning, !kit.captureFailed, kit.lastError == nil, kit.graphGeneration == generation else {
+                                throw Fail(description: "lifecycle capture failed or graph stopped")
+                            }
+                        }
+                        guard capturedFrames > 0 else { throw Fail(description: "lifecycle produced no capture frames") }
+                        kit.stopCapture()
+                        appendLine(log, jsonLine(["index": index, "status": "stopped", "captured_frames": capturedFrames, "duration_ms": msBetween(began, nowNS())]))
+                    } catch {
+                        kit.stopCapture()
+                        appendLine(log, jsonLine(["index": index, "status": "failed", "error": String(describing: error)]))
+                        throw error // no retry, fallback, skipped cycle or daemon change
+                    }
+                    try await Task.sleep(for: .milliseconds(300))
+                }
+                appendLine(log, jsonLine(["status": "diagnostic-complete", "cycles": count]))
+                print("lifecycle diagnostic complete: \(count) cycles (not acoustic acceptance)")
+            } catch {
+                FileHandle.standardError.write(Data("lifecycle diagnostic error: \(error)\n".utf8))
+                exit(2)
+            }
+            return
         }
         let o = parse()
         try? FileManager.default.createDirectory(atPath: o.out, withIntermediateDirectories: true)

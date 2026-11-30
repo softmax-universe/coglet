@@ -73,3 +73,44 @@ private final class DeviceProperties {
     #expect(throws: (any Error).self) { try p.resolve() }
     #expect(p.reads == 1 && p.scopes.count == 1)
 }
+@Test func deviceSetterSuccessDoesNotReadDiagnosticOrRetry() throws {
+    var writes = 0
+    try AudioDevices.setDevice(79, uid: "target-uid", input: false, running: false,
+        write: { id, bytes in
+            #expect(id == 79 && bytes == 4); writes += 1; return noErr
+        }, read: { _, _ in Issue.record("success must not inspect diagnostics"); return -1 })
+    #expect(writes == 1)
+}
+@Test func deviceSetterFailurePreservesStatusAndInspectsActualRoute() {
+    var writes = 0, reads = 0
+    do {
+        try AudioDevices.setDevice(79, uid: "target-uid", input: false, running: false,
+            write: { _, _ in writes += 1; return 1852797029 },
+            read: { id, bytes in
+                reads += 1; #expect(bytes == 4); id = 73; return noErr
+            })
+        Issue.record("failed setter must throw")
+    } catch let error as DeviceSelectionError {
+        #expect(error.status == 1852797029)
+        #expect(error.operation == "set output device")
+        #expect(error.uid == "target-uid")
+        #expect(error.description.contains("requested=79 current=73"))
+        #expect(error.description.contains("running=false"))
+    } catch { Issue.record("wrong error: \(error)") }
+    #expect(writes == 1 && reads == 1)
+}
+@Test func diagnosticReadFailureOrMalformedValueCannotMaskSetterFailure() {
+    for failedRead in [true, false] {
+        do {
+            try AudioDevices.setDevice(79, uid: "target-uid", input: true, running: false,
+                write: { _, _ in 1852797029 }, read: { id, bytes in
+                    id = 79; bytes = 0; return failedRead ? -50 : noErr
+                })
+            Issue.record("failed setter must throw")
+        } catch let error as DeviceSelectionError {
+            #expect(error.status == 1852797029)
+            #expect(error.operation == "set input device")
+            #expect(error.description.contains("current=unknown"))
+        } catch { Issue.record("wrong error: \(error)") }
+    }
+}

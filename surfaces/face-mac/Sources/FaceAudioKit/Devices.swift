@@ -13,7 +13,11 @@ struct DeviceSelectionError: Error, CustomStringConvertible {
     let operation: String
     let uid: String
     let status: OSStatus
-    var description: String { "CoreAudio \(operation) [\(uid)]: OSStatus \(status)" }
+    var diagnostic: String? = nil
+    var description: String {
+        let base = "CoreAudio \(operation) [\(uid)]: OSStatus \(status)"
+        return diagnostic.map { base + " (" + $0 + ")" } ?? base
+    }
 }
 
 public enum AudioDevices {
@@ -89,17 +93,39 @@ public enum AudioDevices {
             throw DeviceSelectionError(operation: operation, uid: uid, status: status)
         }
     }
+    // Diagnose a failed CurrentDevice write without retrying, changing the
+    // route, or allowing a failed diagnostic read to mask the original status.
+    static func setDevice(_ requested: AudioDeviceID, uid: String, input: Bool, running: Bool,
+                          write: (AudioDeviceID, UInt32) -> OSStatus,
+                          read: (inout AudioDeviceID, inout UInt32) -> OSStatus) throws {
+        let expected = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = write(requested, expected)
+        guard status != noErr else { return }
+        var current = AudioDeviceID(kAudioObjectUnknown)
+        var bytes = expected
+        let readStatus = read(&current, &bytes)
+        let value = readStatus == noErr && bytes == expected && current != kAudioObjectUnknown
+            ? String(current) : "unknown"
+        throw DeviceSelectionError(operation: input ? "set input device" : "set output device",
+            uid: uid, status: status,
+            diagnostic: "requested=\(requested) current=\(value) getter_status=\(readStatus) getter_bytes=\(bytes) running=\(running)")
+    }
     // A nil UID keeps the engine's system default. Called before VoiceProcessingIO
     // is enabled, because enabling it can replace the underlying AudioUnit.
     public static func select(_ uid: String?, input: Bool, engine: AVAudioEngine) throws {
         guard let uid else { return }
-        var id = try resolve(uid, input: input)
+        let id = try resolve(uid, input: input)
         let unit = input ? engine.inputNode.audioUnit : engine.outputNode.audioUnit
         guard let unit else { throw FaceAudioError.deviceUnavailable(uid) }
-        try checkSelection(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
-                                               kAudioUnitScope_Global, 0, &id,
-                                               UInt32(MemoryLayout<AudioDeviceID>.size)),
-                           operation: input ? "set input device" : "set output device", uid: uid)
+        try setDevice(id, uid: uid, input: input, running: engine.isRunning,
+            write: { requested, bytes in
+                var value = requested
+                return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                            kAudioUnitScope_Global, 0, &value, bytes)
+            }, read: { current, bytes in
+                AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                     kAudioUnitScope_Global, 0, &current, &bytes)
+            })
     }
     private static func check(_ status: OSStatus) throws {
         if status != noErr { throw FaceAudioError.coreAudio(status) }
