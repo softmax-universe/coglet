@@ -83,6 +83,12 @@ fn main() {
         _ => panic!("unqualified WAMR target: {target}"),
     };
     let mut config = cmake::Config::new("native");
+    // The cmake crate maps cargo's dev/test profile to CMAKE_BUILD_TYPE=Debug,
+    // whose default flags are `-g` with no optimization: the interpreter then
+    // runs guest steps ~20x slower than release (tens of seconds per compiled
+    // shadow step in CI). Keep the Debug build type (assertions, no NDEBUG)
+    // and only add -O2; semantics, metering and admission are unchanged.
+    config.define("CMAKE_C_FLAGS_DEBUG", "-g -O2");
     config
         .define("WAMR_ROOT", &source)
         .define("WAMR_BUILD_PLATFORM", platform)

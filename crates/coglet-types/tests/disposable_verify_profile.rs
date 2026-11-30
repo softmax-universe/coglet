@@ -81,6 +81,11 @@ fn disposable_profiles_drop_debug_output_without_release_overrides() {
             Some("true"),
             "profile.{name} must keep overflow-checks"
         );
+        assert_eq!(
+            profile.get("opt-level").map(String::as_str),
+            Some("2"),
+            "profile.{name} must optimize so native-engine tests fit the merge-queue window"
+        );
     }
     assert!(
         !tables.contains_key("profile.release"),
