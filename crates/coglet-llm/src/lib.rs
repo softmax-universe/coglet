@@ -11,6 +11,7 @@ use std::{collections::BTreeMap, path::Path};
 #[cfg(unix)]
 pub mod aws_secrets;
 pub mod delivery;
+pub mod driver;
 pub mod http;
 mod policies;
 pub mod recovery;
@@ -158,6 +159,7 @@ impl Gateway {
         .map_err(db)?;
         policies::init(&conn)?;
         delivery::init(&conn)?;
+        driver::init(&conn)?;
         Ok(Self { conn, routes })
     }
 

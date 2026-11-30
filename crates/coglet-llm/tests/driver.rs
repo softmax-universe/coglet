@@ -1,0 +1,520 @@
+//! Production outbox driver over a real loopback TCP pool and a fixture AWS CLI that
+//! reads a rotating vault file. Synthetic only; no paid call, no private content.
+#![cfg(unix)]
+use coglet_llm::{
+    Gateway, Route,
+    aws_secrets::AwsSecretStore,
+    driver::{Receiver, StepTarget},
+    http::{Api, HttpConfig, HttpProvider},
+    recovery::RequestState,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io::{Read, Write},
+    net::TcpListener,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+#[derive(Clone, Copy, Debug)]
+enum Mode {
+    Success,
+    Ambiguous,
+    Hang,
+}
+
+/// Real TCP pool. Keeps credential-shaped headers only in memory for assertions.
+struct Pool {
+    endpoint: String,
+    hits: Arc<AtomicUsize>,
+    keys: Arc<Mutex<Vec<String>>>,
+    modes: Arc<Mutex<VecDeque<Mode>>>,
+    stop: Arc<AtomicBool>,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+impl Pool {
+    fn new() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let keys = Arc::new(Mutex::new(Vec::new()));
+        let modes = Arc::new(Mutex::new(VecDeque::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (h, k, m, s) = (hits.clone(), keys.clone(), modes.clone(), stop.clone());
+        let join = std::thread::spawn(move || {
+            while !s.load(Ordering::SeqCst) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(_) => panic!("pool accept failed"),
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut raw = Vec::new();
+                let mut buf = [0; 1024];
+                loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0, "incomplete request");
+                    raw.extend_from_slice(&buf[..n]);
+                    if let Some(pos) = raw.windows(4).position(|v| v == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&raw[..pos]).to_lowercase();
+                        let len: usize = headers
+                            .lines()
+                            .find_map(|l| {
+                                l.strip_prefix("content-length: ")
+                                    .map(|v| v.parse().unwrap())
+                            })
+                            .unwrap();
+                        if raw.len() >= pos + 4 + len {
+                            let key = headers
+                                .lines()
+                                .find_map(|l| l.strip_prefix("x-api-key: "))
+                                .unwrap_or("")
+                                .to_owned();
+                            k.lock().unwrap().push(key);
+                            break;
+                        }
+                    }
+                }
+                h.fetch_add(1, Ordering::SeqCst);
+                let mode = m.lock().unwrap().pop_front().unwrap_or(Mode::Success);
+                let (status, body) = match mode {
+                    Mode::Success => (
+                        200,
+                        json!({"content":[{"type":"text","text":"synthetic answer"}],
+                            "usage":{"input_tokens":2,"output_tokens":1}})
+                        .to_string(),
+                    ),
+                    Mode::Ambiguous => (503, json!({"error":{"message":"busy"}}).to_string()),
+                    Mode::Hang => {
+                        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n");
+                        std::thread::sleep(Duration::from_millis(400));
+                        continue;
+                    }
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} T\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self {
+            endpoint,
+            hits,
+            keys,
+            modes,
+            stop,
+            join: Some(join),
+        }
+    }
+    fn hits(&self) -> usize {
+        self.hits.load(Ordering::SeqCst)
+    }
+}
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+/// In-memory ordinary `hub.inbox`: dedups by message ID, allocates the index itself.
+#[derive(Default)]
+struct Inbox {
+    granted_calls: Option<usize>, // authorize succeeds this many more times, then denies
+    denied: bool,
+    fail_deliver: bool,
+    lines: Vec<Value>,
+    delivered: usize,
+}
+impl Receiver for Inbox {
+    fn authorize(&mut self, _coglet: &str) -> coglet_llm::Result<()> {
+        if self.denied {
+            return Err("denied".into());
+        }
+        if let Some(n) = self.granted_calls.as_mut() {
+            if *n == 0 {
+                return Err("revoked".into());
+            }
+            *n -= 1;
+        }
+        Ok(())
+    }
+    fn deliver(&mut self, message: &Value) -> coglet_llm::Result<()> {
+        if self.fail_deliver {
+            return Err("receiver unavailable".into());
+        }
+        self.delivered += 1;
+        if self.lines.iter().any(|m| m["id"] == message["id"]) {
+            return Ok(());
+        }
+        // An unrelated authorized append may precede ours; the receiver picks the index.
+        let mut line = message.clone();
+        line["index"] = json!(self.lines.len() + 7);
+        self.lines.push(line);
+        Ok(())
+    }
+    fn inbox_line(&mut self, id: &str) -> coglet_llm::Result<Option<Vec<u8>>> {
+        Ok(self.lines.iter().find(|m| m["id"] == id).map(|m| {
+            let mut bytes = serde_json::to_vec(m).unwrap();
+            bytes.push(b'\n');
+            bytes
+        }))
+    }
+}
+
+fn coglet() -> String {
+    format!("coglet:{}", "a".repeat(64))
+}
+fn router() -> String {
+    format!("hub:{}", "1".repeat(64))
+}
+fn request(n: u64) -> Value {
+    json!({"id":format!("{n:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete",
+        "model":"subscription","input":{"prompt":"synthetic query"}})
+}
+fn record(requests: &[Value]) -> Value {
+    json!({"status":"committed","llm_requests":requests})
+}
+fn target<'a>(coglet: &'a str, router: &'a str, step: u64) -> StepTarget<'a> {
+    StepTarget {
+        coglet,
+        router,
+        target: "device-pin-1",
+        trace: "trace-1",
+        step,
+        seq_floor: 100,
+    }
+}
+
+struct Rig {
+    root: PathBuf,
+    vault: PathBuf,
+    pool: Pool,
+    gateway_path: PathBuf,
+    coglet: String,
+    router: String,
+}
+impl Rig {
+    fn new(name: &str) -> Self {
+        let root =
+            std::env::temp_dir().join(format!("coglet-driver-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("fake-aws");
+        std::fs::write(
+            &exe,
+            r#"#!/bin/sh
+vault=$1
+shift
+[ "$*" = 'secretsmanager get-secret-value --secret-id fixture/opaque-id --version-stage AWSCURRENT --output json' ] || exit 8
+[ -r "$vault" ] || exit 1
+printf '{"SecretString":"%s"}\n' "$(cat "$vault")"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let vault = root.join("vault-value");
+        std::fs::write(&vault, "rotating-key-one").unwrap();
+        Self {
+            gateway_path: root.join("gateway.sqlite"),
+            pool: Pool::new(),
+            vault,
+            root,
+            coglet: coglet(),
+            router: router(),
+        }
+    }
+    fn gateway(&self) -> Gateway {
+        let mut g = Gateway::open(
+            &self.gateway_path,
+            BTreeMap::from([(
+                "subscription".to_owned(),
+                Route {
+                    provider: "subscription-pool-only".into(),
+                    ceiling: 1144,
+                },
+            )]),
+        )
+        .unwrap();
+        g.set_budget(&self.coglet, 100_000).unwrap();
+        g
+    }
+    fn provider(&self) -> HttpProvider<AwsSecretStore> {
+        let exe: PathBuf = self.root.join("fake-aws");
+        let store = AwsSecretStore::with_executable(
+            BTreeMap::from([("host/pool".into(), "fixture/opaque-id".into())]),
+            Duration::from_secs(2),
+            exe.into_os_string(),
+            vec![self.vault.clone().into_os_string()],
+        )
+        .unwrap();
+        HttpProvider::new(
+            HttpConfig {
+                api: Api::Anthropic,
+                endpoint: self.pool.endpoint.clone(),
+                model: "subscription-model".into(),
+                secret_name: "host/pool".into(),
+                max_output_tokens: 10,
+                max_prompt_bytes: 100,
+                input_micro_per_token: 1,
+                output_micro_per_token: 2,
+                timeout: Duration::from_millis(150),
+            },
+            store,
+        )
+        .unwrap()
+    }
+    fn state(&self, g: &Gateway, n: u64) -> Option<RequestState> {
+        g.request_state(&self.coglet, request(n)["id"].as_str().unwrap())
+            .unwrap()
+            .map(|r| r.state)
+    }
+}
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[test]
+fn driver_delivers_through_pool_with_rotating_vault_and_never_resends_after_restart() {
+    let rig = Rig::new("success");
+    let mut inbox = Inbox::default();
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let t = target(&rig.coglet, &rig.router, 1);
+    let ids = gateway
+        .bind_step(&t, &record(&[request(1)]), &mut inbox)
+        .unwrap();
+    assert_eq!(ids, [request(1)["id"].as_str().unwrap()]);
+    // Binding alone admits nothing and calls no provider.
+    assert!(rig.state(&gateway, 1).is_none());
+    assert_eq!(rig.pool.hits(), 0);
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.confirmed, ids);
+    assert_eq!(rig.pool.hits(), 1);
+    assert_eq!(rig.pool.keys.lock().unwrap()[0], "rotating-key-one");
+    // The recorded line is the receiver-allocated one (index chosen by the receiver).
+    let line = gateway
+        .replay_inbox(&rig.coglet, request(1)["id"].as_str().unwrap())
+        .unwrap();
+    let recorded: Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(recorded["index"], 7);
+    assert_eq!(recorded["event"]["kind"], "llm.reply");
+    assert_eq!(recorded["sender"], rig.router.as_str());
+    assert!(recorded["event"]["seq"].as_u64().unwrap() > 100);
+    let message_id = recorded["id"].as_str().unwrap().to_owned();
+    assert_eq!(message_id.len(), 32);
+
+    // Vault rotation takes effect at the next dispatch; no value is cached.
+    std::fs::write(&rig.vault, "rotating-key-two").unwrap();
+    let t2 = target(&rig.coglet, &rig.router, 2);
+    gateway
+        .bind_step(&t2, &record(&[request(2)]), &mut inbox)
+        .unwrap();
+    let report = gateway.pump(2_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.dispatched, [request(2)["id"].as_str().unwrap()]);
+    assert_eq!(rig.pool.keys.lock().unwrap()[1], "rotating-key-two");
+    assert_eq!(rig.pool.hits(), 2);
+
+    // Process restart: same database, fresh gateway/provider/receiver connection.
+    drop(gateway);
+    let mut gateway = rig.gateway();
+    let again = gateway.pump(3_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(again.dispatched.len(), 0);
+    assert_eq!(
+        rig.pool.hits(),
+        2,
+        "restart must not call the provider again"
+    );
+    // Re-binding the same original step is a no-op with the same stable message ID.
+    let ids = gateway
+        .bind_step(&t, &record(&[request(1)]), &mut inbox)
+        .unwrap();
+    assert_eq!(ids.len(), 1);
+    gateway.pump(4_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(rig.pool.hits(), 2);
+    assert_eq!(
+        inbox.lines.len(),
+        2,
+        "one allocated line per original request"
+    );
+    assert_eq!(
+        inbox
+            .lines
+            .iter()
+            .filter(|m| m["id"] == message_id.as_str())
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn driver_refuses_without_current_authorization_and_revoke_inside_claim_is_never_resent() {
+    let rig = Rig::new("revoke");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    // Missing/revoked authority at binding writes nothing.
+    let mut denied = Inbox {
+        denied: true,
+        ..Inbox::default()
+    };
+    let t = target(&rig.coglet, &rig.router, 1);
+    assert_eq!(
+        gateway.bind_step(&t, &record(&[request(1)]), &mut denied),
+        Err("permission_denied".into())
+    );
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(&t, &record(&[request(1)]), &mut inbox)
+        .unwrap();
+    // Revoked before admission: the request stays unadmitted, provider untouched.
+    let report = gateway.pump(1_000, &mut denied, &mut provider).unwrap();
+    assert_eq!(report.denied.len(), 1);
+    assert!(rig.state(&gateway, 1).is_none());
+    assert_eq!(rig.pool.hits(), 0);
+    // Revoked between admission and claim: stays queued, not claimed, no I/O.
+    let mut late = Inbox {
+        granted_calls: Some(1),
+        ..Inbox::default()
+    };
+    let report = gateway.pump(2_000, &mut late, &mut provider).unwrap();
+    assert_eq!(report.denied.len(), 1);
+    assert_eq!(rig.state(&gateway, 1), Some(RequestState::Queued));
+    assert_eq!(rig.pool.hits(), 0);
+    // Revoked inside the claim: durable claim becomes uncertain; provider untouched.
+    let mut race = Inbox {
+        granted_calls: Some(1),
+        ..Inbox::default()
+    };
+    let report = gateway.pump(3_000, &mut race, &mut provider).unwrap();
+    assert_eq!(report.uncertain.len(), 1, "{report:?}");
+    assert_eq!(rig.state(&gateway, 1), Some(RequestState::Uncertain));
+    assert_eq!(rig.pool.hits(), 0);
+    // Even after the grant returns, an uncertain claim is never resent.
+    let report = gateway.pump(4_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.uncertain.len(), 1);
+    assert_eq!(rig.pool.hits(), 0);
+    assert!(inbox.lines.is_empty());
+}
+
+#[test]
+fn driver_ambiguous_provider_outcomes_stay_uncertain_and_receiver_failure_retries_same_message() {
+    let rig = Rig::new("ambiguous");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut inbox = Inbox::default();
+    rig.pool
+        .modes
+        .lock()
+        .unwrap()
+        .extend([Mode::Ambiguous, Mode::Success, Mode::Hang]);
+    for n in 1..=3 {
+        gateway
+            .bind_step(
+                &target(&rig.coglet, &rig.router, n),
+                &record(&[request(n)]),
+                &mut inbox,
+            )
+            .unwrap();
+    }
+    inbox.fail_deliver = true;
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(rig.pool.hits(), 3);
+    assert_eq!(
+        report.uncertain.len(),
+        2,
+        "503 and timeout hold full reservation"
+    );
+    assert_eq!(report.dispatched.len(), 1);
+    assert_eq!(report.pending_delivery.len(), 1);
+    let ledger = gateway.ledger(&rig.coglet).unwrap();
+    assert_eq!(ledger.reserved, 2 * 1144);
+    // Receiver returns: the SAME intent is delivered once; nothing is re-dispatched.
+    inbox.fail_deliver = false;
+    let report = gateway.pump(2_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.confirmed.len(), 1);
+    assert_eq!(report.uncertain.len(), 2);
+    assert_eq!(rig.pool.hits(), 3, "no automatic retry or resend");
+    assert_eq!(inbox.lines.len(), 1);
+}
+
+#[test]
+fn driver_vault_failure_is_definitive_rejection_without_provider_io() {
+    let rig = Rig::new("vault");
+    std::fs::remove_file(&rig.vault).unwrap();
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut inbox,
+        )
+        .unwrap();
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.confirmed.len(), 1);
+    assert_eq!(rig.pool.hits(), 0);
+    assert_eq!(inbox.lines[0]["event"]["payload"]["status"], "failed");
+    assert_eq!(gateway.ledger(&rig.coglet).unwrap().spent, 0);
+    assert_eq!(gateway.ledger(&rig.coglet).unwrap().reserved, 0);
+}
+
+#[test]
+fn driver_bindings_are_immutable_and_conflicting_rebinds_are_refused() {
+    let rig = Rig::new("binding");
+    let mut gateway = rig.gateway();
+    let mut inbox = Inbox::default();
+    let t = target(&rig.coglet, &rig.router, 1);
+    gateway
+        .bind_step(&t, &record(&[request(1)]), &mut inbox)
+        .unwrap();
+    for other in [
+        StepTarget { step: 2, ..t },
+        StepTarget {
+            trace: "trace-2",
+            ..t
+        },
+        StepTarget {
+            target: "device-pin-2",
+            ..t
+        },
+    ] {
+        assert_eq!(
+            gateway.bind_step(&other, &record(&[request(1)]), &mut inbox),
+            Err("binding conflict".into())
+        );
+    }
+    let mut changed = request(1);
+    changed["input"]["prompt"] = json!("different");
+    assert_eq!(
+        gateway.bind_step(&t, &record(&[changed]), &mut inbox),
+        Err("binding conflict".into())
+    );
+    let sql = rusqlite::Connection::open(&rig.gateway_path).unwrap();
+    for stmt in [
+        "UPDATE driver_bindings SET step=9",
+        "DELETE FROM driver_bindings",
+        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
+         SELECT coglet,id,router,target,trace,9,request,message_id,seq+1 FROM driver_bindings",
+    ] {
+        assert!(sql.execute(stmt, []).is_err(), "{stmt}");
+    }
+}
