@@ -328,3 +328,57 @@ count. The signed binary instead corresponds to published native source at
 `ff7c0268b2b2c843b6cb414fbfc88dda17be69ad`, verified by source hashes above and
 the signing receipt. Do not silently relabel the runner's checkout metadata as
 a clean ff7c026 build. No source files were changed during the hardware run.
+
+### Instrumented confirmation result: failed, not accepted
+
+Read back on 2026-11-30 in run 128559: the retained producer and watchdog have
+exited, the runner returned **1**, and no FaceAcoustic process remained. The
+attempt recorded **129 of 145** requested identities: 25 ring-down, 60 barge,
+20 duck, 20 capture and only stimulus indices 0–3. There are no duplicate
+identities; stimulus indices 4–19 are missing. Its terminal log is an error,
+not `complete`:
+
+```
+CoreAudio set output device [1E6DE476-0000-0000-0A1D-0104B5502278]:
+OSStatus 1852797029 (requested=79 current=79 getter_status=0 getter_bytes=4 running=false)
+```
+
+The unchanged whole-session checker rejects it with
+`FAIL session lacks an unambiguous successful completion marker` (exit 1).
+This late abort exceeds numeric sample minima but remains an incomplete failed
+attempt. All 60 barge/20 duck/20 capture rows report protocol conformance;
+28 barge rows retain a positive `over_credited_words` field. Those flags are
+acoustic occupancy findings, not proof of actual adapter over-credit. No noisy
+rows were flagged. None of these partial observations constitutes acceptance,
+a threshold fit, or clearance of the first-word occupancy discrepancy.
+
+The diagnostic getter confirms a valid-sized post-failure read of target 79;
+it does **not** make the failed setter successful or establish the pre-write
+route, initialized hardware state, daemon corruption, or an overlapping engine.
+`running=false` is the pre-write state of the selected engine only. In a
+stimulus trial, both the separate `Stimulus` engine and duplex initialization
+can emit this same output-selection error. The log lacks a call-site owner,
+so the exact failing engine remains unknown. Separate source-only inspection
+confirmed that repeated cleanup and concurrent-engine explanations remain
+hypotheses, not source-proven causes or final PR approval.
+
+No further hardware retry was launched. The same CoreAudio status is retained
+in the three original attempts, repaired confirmation and now this instrumented
+confirmation; the release mandate's repeated-error stop applies. The next
+bounded source discriminator is to label device-selection failures by engine
+owner/call site before another approved attempt, preserving the original error
+and fail-fast semantics. Do not swallow a failed write because its getter agrees,
+change frozen v3 gates, skip missing trials, restart shared services, or infer
+that soundless-cycle success established audible-session stability.
+
+Original evidence stays in the task-private mini directory
+`instrumented-confirm-run77239`. Copied text artifacts were independently hashed:
+
+- `runs.jsonl`: `534a9172d68d676fb6c71ffba8966fbef025e10c28a35881dd34428e6c8d3d1f`
+- `session.json`: `25fa75168963a1fdd102edc85ef2e249cf0b6a1bfba7b3601b48740e320f7e93`
+- `log.txt`: `7dd0f617ce129bd40de1ad0f3bab6c5ae76aca34afd831b3efd269e4b7d9c2ac`
+
+These are text metadata/decimated measurements, not retained room PCM. Frozen
+thresholds, fixtures, native sources and the signed bundle remain unchanged.
+Full frozen confirmation, occupancy diagnosis, independent final exact-head
+review, required CI and queue merge remain incomplete.
