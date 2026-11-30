@@ -267,6 +267,27 @@ impl Gateway {
     /// leaves a conservative uncertain claim; it never calls the provider.
     pub fn dispatch_next_checked(
         &mut self,
+        authorize: impl FnMut(&Call) -> Result<()>,
+        select: impl FnMut(&Call) -> Result<Completion>,
+    ) -> Result<bool> {
+        self.dispatch_queued(None, authorize, select)
+    }
+
+    /// Claim and dispatch only the named request, and only from `queued`. Other
+    /// queued rows (any coglet) are never touched. `Ok(false)`: not queued.
+    pub(crate) fn dispatch_exact_checked(
+        &mut self,
+        coglet: &str,
+        id: &str,
+        authorize: impl FnMut(&Call) -> Result<()>,
+        select: impl FnMut(&Call) -> Result<Completion>,
+    ) -> Result<bool> {
+        self.dispatch_queued(Some((coglet, id)), authorize, select)
+    }
+
+    fn dispatch_queued(
+        &mut self,
+        only: Option<(&str, &str)>,
         mut authorize: impl FnMut(&Call) -> Result<()>,
         mut select: impl FnMut(&Call) -> Result<Completion>,
     ) -> Result<bool> {
@@ -274,7 +295,10 @@ impl Gateway {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db)?;
-        let row: Option<(String,Vec<u8>,String,i64)> = tx.query_row("SELECT coglet,request,provider,ceiling FROM requests WHERE state='queued' ORDER BY ordinal LIMIT 1", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(db)?;
+        let row: Option<(String, Vec<u8>, String, i64)> = match only {
+            None => tx.query_row("SELECT coglet,request,provider,ceiling FROM requests WHERE state='queued' ORDER BY ordinal LIMIT 1", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(db)?,
+            Some((coglet, id)) => tx.query_row("SELECT coglet,request,provider,ceiling FROM requests WHERE state='queued' AND coglet=? AND id=?", params![coglet, id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(db)?,
+        };
         let Some((coglet, raw, provider, ceiling)) = row else {
             return Ok(false);
         };

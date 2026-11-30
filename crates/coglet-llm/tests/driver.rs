@@ -139,12 +139,14 @@ struct Inbox {
     granted_calls: Option<usize>, // authorize succeeds this many more times, then denies
     denied: bool,
     fail_deliver: bool,
+    hide_line: bool,
+    denied_coglets: Vec<String>,
     lines: Vec<Value>,
     delivered: usize,
 }
 impl Receiver for Inbox {
-    fn authorize(&mut self, _coglet: &str) -> coglet_llm::Result<()> {
-        if self.denied {
+    fn authorize(&mut self, coglet: &str) -> coglet_llm::Result<()> {
+        if self.denied || self.denied_coglets.iter().any(|c| c == coglet) {
             return Err("denied".into());
         }
         if let Some(n) = self.granted_calls.as_mut() {
@@ -170,6 +172,9 @@ impl Receiver for Inbox {
         Ok(())
     }
     fn inbox_line(&mut self, id: &str) -> coglet_llm::Result<Option<Vec<u8>>> {
+        if self.hide_line {
+            return Ok(None);
+        }
         Ok(self.lines.iter().find(|m| m["id"] == id).map(|m| {
             let mut bytes = serde_json::to_vec(m).unwrap();
             bytes.push(b'\n');
@@ -514,7 +519,129 @@ fn driver_bindings_are_immutable_and_conflicting_rebinds_are_refused() {
         "DELETE FROM driver_bindings",
         "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
          SELECT coglet,id,router,target,trace,9,request,message_id,seq+1 FROM driver_bindings",
+        // Fresh request and message IDs, but an existing (router,seq) or (router,message_id).
+        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
+         SELECT coglet,'f'||substr(id,2),router,target,trace,9,request,'f'||substr(message_id,2),seq FROM driver_bindings",
+        "INSERT OR REPLACE INTO driver_bindings(coglet,id,router,target,trace,step,request,message_id,seq) \
+         SELECT coglet,'f'||substr(id,2),router,target,trace,9,request,message_id,seq+7 FROM driver_bindings",
     ] {
         assert!(sql.execute(stmt, []).is_err(), "{stmt}");
     }
+}
+
+fn other_coglet() -> String {
+    format!("coglet:{}", "b".repeat(64))
+}
+
+#[test]
+fn driver_never_trusts_an_existing_row_and_never_claims_unbound_rows() {
+    let rig = Rig::new("exact");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut inbox = Inbox::default();
+    let admission = || coglet_llm::Admission {
+        coglet: &rig.coglet,
+        llm_complete_granted: true,
+    };
+    // An unrelated queued row (never bound) and a row with the same ID as a committed
+    // request but different bytes were enqueued by someone else first.
+    gateway.enqueue(admission(), &request(9)).unwrap();
+    gateway.enqueue(admission(), &request(1)).unwrap();
+    let mut changed = request(1);
+    changed["input"]["prompt"] = json!("different bytes");
+    let t = target(&rig.coglet, &rig.router, 1);
+    gateway
+        .bind_step(&t, &record(&[changed, request(2)]), &mut inbox)
+        .unwrap();
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    let id1 = request(1)["id"].as_str().unwrap().to_owned();
+    let id2 = request(2)["id"].as_str().unwrap().to_owned();
+    assert_eq!(report.conflicts, [id1]);
+    assert_eq!(report.dispatched, [id2.as_str()], "{report:?}");
+    assert_eq!(report.confirmed, [id2]);
+    assert_eq!(
+        rig.pool.hits(),
+        1,
+        "only the exact bound request reached the pool"
+    );
+    assert_eq!(rig.state(&gateway, 9), Some(RequestState::Queued));
+    assert_eq!(rig.state(&gateway, 1), Some(RequestState::Queued));
+    assert_eq!(inbox.lines.len(), 1);
+}
+
+#[test]
+fn driver_revoked_coglet_does_not_block_an_authorized_coglet() {
+    let rig = Rig::new("isolation");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let second = other_coglet();
+    gateway.set_budget(&second, 100_000).unwrap();
+    let mut inbox = Inbox::default();
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut inbox,
+        )
+        .unwrap();
+    gateway
+        .bind_step(
+            &target(&second, &rig.router, 2),
+            &record(&[request(2)]),
+            &mut inbox,
+        )
+        .unwrap();
+    let mut revoked = Inbox {
+        denied_coglets: vec![rig.coglet.clone()],
+        ..Inbox::default()
+    };
+    let report = gateway.pump(1_000, &mut revoked, &mut provider).unwrap();
+    assert_eq!(report.denied, [request(1)["id"].as_str().unwrap()]);
+    assert_eq!(report.confirmed, [request(2)["id"].as_str().unwrap()]);
+    assert_eq!(rig.pool.hits(), 1);
+    assert!(
+        rig.state(&gateway, 1).is_none(),
+        "revoked coglet stays unadmitted"
+    );
+    // The grant returns: the earlier request proceeds exactly once.
+    let report = gateway
+        .pump(2_000, &mut Inbox::default(), &mut provider)
+        .unwrap();
+    assert_eq!(report.dispatched, [request(1)["id"].as_str().unwrap()]);
+    assert_eq!(rig.pool.hits(), 2);
+}
+
+#[test]
+fn driver_confirmation_requires_the_receiver_allocated_line() {
+    let rig = Rig::new("confirm");
+    let mut gateway = rig.gateway();
+    let mut provider = rig.provider();
+    let mut inbox = Inbox {
+        hide_line: true,
+        ..Inbox::default()
+    };
+    gateway
+        .bind_step(
+            &target(&rig.coglet, &rig.router, 1),
+            &record(&[request(1)]),
+            &mut inbox,
+        )
+        .unwrap();
+    let report = gateway.pump(1_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.pending_delivery.len(), 1);
+    assert!(report.confirmed.is_empty());
+    let id = request(1)["id"].as_str().unwrap().to_owned();
+    assert!(
+        gateway.replay_inbox(&rig.coglet, &id).is_err(),
+        "no recorded line before the receiver allocates one"
+    );
+    assert!(matches!(
+        rig.state(&gateway, 1),
+        Some(RequestState::DeliveryIntent { .. })
+    ));
+    inbox.hide_line = false;
+    let report = gateway.pump(2_000, &mut inbox, &mut provider).unwrap();
+    assert_eq!(report.confirmed, [id]);
+    assert_eq!(rig.pool.hits(), 1);
+    assert_eq!(inbox.lines.len(), 1);
 }

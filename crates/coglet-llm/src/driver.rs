@@ -67,6 +67,9 @@ pub struct Report {
     pub uncertain: Vec<String>,
     /// Terminal or intent recorded but delivery/confirmation not complete yet.
     pub pending_delivery: Vec<String>,
+    /// An existing gateway row differs from the committed binding (request, provider
+    /// or ceiling). It is neither dispatched nor delivered.
+    pub conflicts: Vec<String>,
 }
 
 struct Binding {
@@ -117,7 +120,9 @@ pub(crate) fn init(conn: &rusqlite::Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_delete BEFORE DELETE ON driver_bindings
             BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS driver_bindings_no_replace BEFORE INSERT ON driver_bindings
-            WHEN EXISTS(SELECT 1 FROM driver_bindings WHERE coglet=NEW.coglet AND id=NEW.id)
+            WHEN EXISTS(SELECT 1 FROM driver_bindings WHERE (coglet=NEW.coglet AND id=NEW.id)
+                OR (router=NEW.router AND message_id=NEW.message_id)
+                OR (router=NEW.router AND seq=NEW.seq))
             BEGIN SELECT RAISE(ABORT,'driver binding is immutable'); END;",
     )
     .map_err(db)
@@ -251,15 +256,10 @@ impl Gateway {
     ) -> Result<Report> {
         let mut report = Report::default();
         let bindings = self.bindings()?;
-        // Admission (exact request, route and target; idempotent).
+        // Admission (exact request, route and target; idempotent). An existing row is
+        // never trusted by presence: it must equal the committed binding and route.
+        let mut skip: Vec<&str> = Vec::new();
         for b in &bindings {
-            if self.request_state(&b.coglet, &b.id)?.is_some() {
-                continue;
-            }
-            if receiver.authorize(&b.coglet).is_err() {
-                report.denied.push(b.id.clone());
-                continue;
-            }
             let model = b.request["model"].as_str().ok_or("model")?;
             let route = self.routes.get(model).ok_or("unsupported route")?.clone();
             let expected = Call {
@@ -268,6 +268,21 @@ impl Gateway {
                 provider: route.provider,
                 ceiling: route.ceiling,
             };
+            if let Some(existing) = self.request_state(&b.coglet, &b.id)? {
+                let same = encode_json("llm-request", &existing.call.request)?
+                    == encode_json("llm-request", &expected.request)?
+                    && existing.call.provider == expected.provider
+                    && existing.call.ceiling == expected.ceiling;
+                if !same {
+                    report.conflicts.push(b.id.clone());
+                    skip.push(&b.id);
+                }
+                continue;
+            }
+            if receiver.authorize(&b.coglet).is_err() {
+                report.denied.push(b.id.clone());
+                continue;
+            }
             match self.enqueue_exact_at(
                 Admission {
                     coglet: &b.coglet,
@@ -281,37 +296,41 @@ impl Gateway {
                 Err(other) => return Err(other.to_string()),
             }
         }
-        // Dispatch queued work in committed order. Authorization is checked before
-        // the claim (leaving the request queued) and again inside it.
-        loop {
-            let mut next: Option<&Binding> = None;
-            for b in &bindings {
-                if matches!(
-                    self.request_state(&b.coglet, &b.id)?.map(|r| r.state),
-                    Some(RequestState::Queued)
-                ) {
-                    next = Some(b);
-                    break;
-                }
+        // Dispatch exactly the bound, queued requests in committed order. Authorization
+        // is checked before the claim (the request stays queued; other coglets proceed)
+        // and again inside it. Rows that are not bound are never claimed here.
+        for b in &bindings {
+            if skip.contains(&b.id.as_str()) {
+                continue;
             }
-            let Some(b) = next else { break };
+            if !matches!(
+                self.request_state(&b.coglet, &b.id)?.map(|r| r.state),
+                Some(RequestState::Queued)
+            ) {
+                continue;
+            }
             if receiver.authorize(&b.coglet).is_err() {
                 report.denied.push(b.id.clone());
-                break;
+                continue;
             }
-            let outcome = self.dispatch_next_checked(
+            let outcome = self.dispatch_exact_checked(
+                &b.coglet,
+                &b.id,
                 |call| receiver.authorize(&call.coglet),
                 |call| provider.complete(call),
             );
             match outcome {
                 Ok(true) => report.dispatched.push(b.id.clone()),
-                Ok(false) => break,
+                Ok(false) => {}
                 // The durable claim stays `uncertain`: no resend, only reconciliation.
                 Err(_) => report.uncertain.push(b.id.clone()),
             }
         }
         // Delivery: terminal -> immutable intent -> ordinary inbox -> confirmed line.
         for b in &bindings {
+            if skip.contains(&b.id.as_str()) {
+                continue;
+            }
             let Some(record) = self.request_state(&b.coglet, &b.id)? else {
                 continue;
             };
