@@ -989,6 +989,42 @@ fn memory_write_requires_local_admin_and_preserves_provenance() {
             .memory_write_admit(&h.w, &steal, Some(11))
             .is_err()
     );
+    // Direct Store source/grant fence for the WRITTEN source (the runner path
+    // also refuses earlier at dependency append, which could mask a regression).
+    let unbound = SourceBinding {
+        source: "never-bound".into(),
+        ..hs.clone()
+    };
+    let ungranted = SourceBinding {
+        source: "bound-not-granted".into(),
+        ..hs.clone()
+    };
+    h.store().memory_bind_source(&ungranted).unwrap();
+    let revoked = SourceBinding {
+        source: "revoked-notes".into(),
+        ..hs.clone()
+    };
+    let revoked_access = AccessGrant {
+        source: revoked.clone(),
+        ..h.access.clone()
+    };
+    h.store().memory_bind_source(&revoked).unwrap();
+    h.store()
+        .memory_provision_grant(&revoked_access, Some(11))
+        .unwrap();
+    h.store()
+        .memory_revoke_grant(&revoked_access, 2, Some(11))
+        .unwrap();
+    let mut relabelled = hs.clone();
+    relabelled.owner = "other-owner".into();
+    for (n, s) in [unbound, ungranted, revoked, relabelled].iter().enumerate() {
+        let w = store_write(&local("88", &format!("n{n}"), "x", 1, None, s), s);
+        assert!(
+            h.store().memory_write_admit(&h.w, &w, Some(11)).is_err(),
+            "{n}"
+        );
+    }
+    assert_eq!(count(&h.db(), WRITES), 0);
     let first = store_write(&local("66", "moved", "x", 1, None, &hs), &hs);
     h.store()
         .memory_write_admit(&h.w, &first, Some(11))

@@ -31,7 +31,12 @@ an identical retry re-authorizes without new rows; any changed field, actor or
 witness is refused. The written source joins the target dependency union, so a local
 summary cannot outlive the authority of any dependency the target read. The guest
 applies writes in inbox order in the same single step as the query; the intent's
-command digest binds every command in order (query-only plans keep the old digest). Repeating `query` or reopening the same plan only
+command digest binds every command in order (query-only plans keep the old digest).
+Limitation: write authority reuses the actor's current `Purpose::Query` grant for the
+source, and Store does not classify a binding as local versus imported; the
+`TrustedLocal` embedding chooses which provisioned source receives administrator
+writes. Direct-Store negatives cover unbound, bound-but-ungranted, revoked and
+relabelled-owner written sources. Repeating `query` or reopening the same plan only
 freshly reauthorizes/materializes the retained result; it never executes again.
 A new intent cannot borrow the target's existing custody. This is intentionally a
 finite continuation gate, not a general memory daemon or full ADR-0048 acceptance.
