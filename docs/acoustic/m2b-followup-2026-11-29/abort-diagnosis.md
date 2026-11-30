@@ -99,8 +99,10 @@ and identifier. No new grant or daemon restart was performed.
 The raw attempts and diagnostic log remain task-private on the mini under
 `/Users/daveey/.hermes/kanban/workspaces/t_01a21f98abd81602/`; no room PCM is
 published. All earlier aborts remain retained. Frozen v3 thresholds and the
-fixture are unchanged. There has been no fourth unchanged old-path retry or
-second unchanged repaired confirmation.
+fixture are unchanged. At that checkpoint there had been no fourth unchanged
+old-path retry or second unchanged repaired confirmation. The later instrumented
+attempt below is explicitly a new observation, not evidence that this
+countermeasure fixed the historical failure.
 
 Root (happened): still undetermined. The new evidence narrows this occurrence
 to the output setter, not enumeration, microphone permission, or proven daemon
@@ -282,3 +284,47 @@ lifecycle diagnostic if successful, always with fresh directories and watchdogs.
 Only evidence-backed correction plus pilot and a complete frozen seed-203
 confirmation can clear the historical abort and first-word occupancy findings.
 All frozen thresholds, fixtures and retained failed attempts remain unchanged.
+
+## Signed default-input lifecycle result (2026-11-30, run 77239)
+
+The operator completed original-identity packaging of the corrected candidate at
+`default-input-signed-ff7c026/FaceAcoustic.app`. Fresh strict verification against
+identifier `com.softmax.coglet.faceacoustic` and the original leaf passed;
+CDHash is `e0a55e7874e513325470f1e165d34eeb75a77ea0`. A new LaunchServices
+permission-only invocation returned microphone status 3. The expected mono USB
+48 kHz default input and LG stereo 48 kHz output were present. Installed Softmax
+instances were left running; no consent, default-route or daemon changes occurred.
+
+`lifecycle-default-run77239/lifecycle.jsonl` contains 202 records: one start,
+100 begins, 100 stopped records with exact indices 0 through 99, and one successful
+`diagnostic-complete` terminal. Each cycle drained 4800 capture frames. Recorded
+start/capture/stop durations ranged from 518.155 to 581.526 ms. The launcher
+returned 0 and no FaceAcoustic process remained. The run used a 180-second external
+watchdog, AEC off, validated-system-default input selection and no queued sound;
+room PCM was discarded.
+
+This narrows the immediate explicit-input diagnostic mismatch only. A clean
+soundless 100-cycle run does **not** establish that intermittent setter failures
+are gone: it omits audible output, the separate stimulus engine, long trial
+lengths and the host/backend. It does not explain first-word occupancy dips.
+No source-proven production lifecycle cause was identified by separate source
+inspection. Repeated teardown/reset remains a hypothesis, not a repair claim.
+
+One bounded full seed-203 attempt was therefore reserved using this signed,
+failure-context-instrumented binary, rather than adding another diagnostic-only
+rebuild. It keeps all 145 requested identities and frozen v3 scoring. This is
+not an unchanged retry of the old error-only binary: on a failure it can now
+report requested/current IDs, getter status/byte count and pre-write running
+state. Those observations still cannot by themselves prove daemon corruption,
+an overlapping graph or a quiescence race. The new run is retained separately at
+`instrumented-confirm-run77239`, with a 900-second external watchdog and the
+runner's automatic restoration of volume 90 to its previous value 71. No
+success, operational recovery or out-of-sample gate pass is asserted while it
+is in progress.
+
+Provenance: the mini checkout remains at `78056a9` with four modified native
+source/test files; its unedited runner correctly records that SHA and dirty
+count. The signed binary instead corresponds to published native source at
+`ff7c0268b2b2c843b6cb414fbfc88dda17be69ad`, verified by source hashes above and
+the signing receipt. Do not silently relabel the runner's checkout metadata as
+a clean ff7c026 build. No source files were changed during the hardware run.
