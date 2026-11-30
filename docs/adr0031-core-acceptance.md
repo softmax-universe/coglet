@@ -3,14 +3,14 @@
 Task `t_01a2104f04bd501f`; PR235 DRAFT / DO NOT MERGE OR DEPLOY.
 Original acceptance unchanged; scoped approval is NOT whole-card approval.
 
-Phase **E fixed-head inventories NEXT; acceptance OPEN**.
-6d8ac60 repairs: signedfullcandidate/badrevision1nativePASS;SDKclose28PASS
-(3newRED→GREEN);historicalURL9PASS;strictaffectedClippy/fmt/diffPASS.
-Separate sa-0-65866bf0 exact6d8 scopedAPPROVE,NOT wholecard;ci-6d8.md.
-bcd native FULLPACKAGE exited101:582PASS/1FAIL/4ignored summary totals,
-includes3childpasses;sole shadowfailure repaired;factory19PASS.
-C2qualified49d8/Dqualified67df retained;AppleENOSPC uncleared.
-Need freshpair(exacthead,NOT027),workspace/native/fullCI/review/queue.
+Phase **E final qualification NEXT; acceptance OPEN**.
+864e48d fixes M1 obsolete offer: localRED;run.sh4M1+1nativePASS;
+strictM1Clippy/fmt/diffPASS;sa-0-689e546c scopedAPPROVE,NOTwholecard.
+e0ad qualifier exited101 consumers:2CLI failures;explicit nativecogletd
+build fixes prerequisite;fullconsumers222PASS/4ignored,exit0.
+ci-e0ad.md+hashedraw retain defaults/proto/common50EACH and all failures.
+C2qualified49d8/Dqualified67df retained;exacte0ad AppleSUCCESS,
+rust-coreFAIL M1;need NEWheadpair/workspace/native/CI/review/queue.
 
 ## Original requirement → named evidence → remaining gap
 

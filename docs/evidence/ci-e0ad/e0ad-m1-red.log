@@ -1,0 +1,30 @@
+   Compiling coglet-fs v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-fs)
+   Compiling coglet-db v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-db)
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+   Compiling coglet-transform v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-transform)
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+   Compiling coglet-llm v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-llm)
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+   Compiling coglet-factory-host v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/coglets/factory/host)
+   Compiling coglet-trace v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-trace)
+    Finished `release` profile [optimized] target(s) in 1m 29s
+     Running ../../tests/m1/hello_coglet.rs (target/release/build/coglet-runtime/2592bc581eb9b4f6/out/m1-2592bc581eb9b4f6)
+
+running 1 test
+test hello_coglet ... 
+thread 'hello_coglet' (656655) panicked at crates/coglet-runtime/../../tests/m1/hello_coglet.rs:255:5:
+assertion `left == right` failed: {"correlation_id":"22222222222222222222222222222222","error":{"code":"unsupported_version","message":"unsupported_version","retryable":false},"type":"error"}
+  left: String("error")
+ right: "reply"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    hello_coglet
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.27s
+
+error: test failed, to rerun pass `-p coglet-runtime --test m1`
