@@ -1,6 +1,6 @@
 {
   "files": {
-    ".cargo/config.toml": "e3c36048e95aefbd1b9bf395e8960e3c070d8fafc84ab5f9ed307007f33875d6",
+    ".cargo/config.toml": "ed5910cbb128438bd9c625a420591e3cd16fbac338b9596d4aa5ea136478dc36",
     "Cargo.toml": "a0906bb0c74c146b67f7eda1b0bc09fe061b7c77a0f900c1245ed417226dff40",
     "crates/coglet-db/Cargo.toml": "66f2f4c25cc0033490b97624089bb6dbbfd053f9ce8855ea96a58a784bcff2cf",
     "crates/coglet-db/src/admission.rs": "6e8f26e41aa3db58f5a0fa22b89488cafb08202d22abb279a1af463b271975b1",
@@ -205,8 +205,9 @@
     "crates/coglet-runtime/tests/support/restart_adapter.rs": "b437092fc576f32d924b1be9a80c1b901aecc3cb6840c681fbe93d4de36f5c62",
     "crates/coglet-runtime/tests/support/restart_admission.rs": "599b8d38cf883297958bd8e1cdbdf5854a3e3dcd7d7cfb8f791cc960b7da61bb",
     "crates/coglet-runtime/tests/support/router_faults.rs": "9ba95ac158ab69a224b3d86ba59bb02f542ceda8c8f1f6a805719ca82fd4588f",
+    "crates/coglet-runtime/tests/support/shadow_replay.rs": "db40df788ea95a556d0e862d8e04a26ecbcc523d7a52355547e191e280eeecb3",
     "crates/coglet-runtime/tests/support/shadow_trace_recovery.rs": "afb4e897e5825b16550714881b5a04df41bebe1f852ff685cee4140345b3e97e",
-    "crates/coglet-runtime/tests/support/shadow_turn.rs": "a99649075bb1ee2f42abbe03399bd3be81570546ae172bb5c8d1b6921a6c7fe2",
+    "crates/coglet-runtime/tests/support/shadow_turn.rs": "d260d2a52d1d471cd2cb483e96545179a4d56322a7204299c51ed0e06570e441",
     "crates/coglet-runtime/tests/support/trusted_extension_cases.rs": "10af3a081617146dbc46f994fdc3e97f0683f95335849e43f6a1384501314c60",
     "crates/coglet-runtime/tests/support/wal_readiness.rs": "776fa9d3036675db157ffa3100411e9c7c44ca3f91088b030f4b15716e2347b9",
     "crates/coglet-runtime/tests/support/wal_snapshot.rs": "053dde68bf46850ef7d8626ac374cf396593138051fa6bd7a69f84cafa5fa8f2",
@@ -225,7 +226,7 @@
     "crates/coglet-types/src/generated.rs": "5a2fdebdb0ef88b93b7dd0808cf70a1d90a94bfe28310c64e840fbb92a9e143f",
     "crates/coglet-types/src/lib.rs": "e918da5ab988074b61313a36a8e5dd9800ceede908b726e2daa923311e11dae8",
     "crates/coglet-types/tests/constructs.rs": "a4886c55b12879919d8fd1f1651b0f921186dddb29eb592f290a31224f8dfd7b",
-    "crates/coglet-types/tests/disposable_verify_profile.rs": "c5c62a73b2e5dcf6987e1f204692c095b3e0d7ec0df8004d18986a9eb1eb4968",
+    "crates/coglet-types/tests/disposable_verify_profile.rs": "a52743f9114b73de9e52cc3f2dffc35b7cc124dffca07051d4097d342588b5f4",
     "crates/coglet-types/tests/fixtures.rs": "b7df95886ed13d03e803b645852cdc81cefaeed99a2c6c9f4ac7010a2c132020",
     "crates/coglet-types/tests/ir.rs": "e3ff90d8b3f97f0fe07a00144f543c34700551b9b30f6382b58694b136046df3",
     "crates/coglet-types/tests/profile.rs": "9f95bab7188579d111692083e671d10cefa5ccbe37080141c226194b001d7f3c",
