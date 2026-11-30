@@ -12,9 +12,11 @@
 //! Everything is synthetic and shadow-only: no action is ever emitted.
 use super::*;
 use coglet_llm::{
-    Admission, Gateway, Provider, Route,
-    delivery::{self, Delivery},
+    Gateway, Provider, Route,
+    delivery::Delivery,
+    driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, HttpProvider},
+    recovery::RequestState,
 };
 use std::{
     io::{Read, Write},
@@ -257,6 +259,78 @@ fn receipts(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// The actual receiver seam for the production outbox driver: ordinary frozen
+/// `hub.inbox`/`debug.read` against the real `cogletd` child, never a mock adapter.
+/// The daemon's host-owned configuration is the current `llm.complete` grant source.
+struct Link<'a> {
+    shadow: &'a mut Shadow,
+    handle: tokio::runtime::Handle,
+    restart_before_confirmation: bool,
+}
+impl Receiver for Link<'_> {
+    fn authorize(&mut self, coglet: &str) -> coglet_llm::Result<()> {
+        let grants = &self.shadow.config["grants"];
+        if grants["coglet"] == coglet
+            && grants["operations"]
+                .as_array()
+                .is_some_and(|ops| ops.iter().any(|op| op == "llm.complete"))
+        {
+            Ok(())
+        } else {
+            Err("permission_denied".into())
+        }
+    }
+    fn deliver(&mut self, message: &Value) -> coglet_llm::Result<()> {
+        let handle = self.handle.clone();
+        let restart = self.restart_before_confirmation;
+        let shadow = &mut *self.shadow;
+        tokio::task::block_in_place(|| {
+            handle.block_on(async {
+                shadow.replies += 1;
+                let n = shadow.replies;
+                // An unrelated authorized append races the durable intent. The receiver,
+                // never the gateway, chooses the reply index.
+                let seq = message["event"]["seq"].as_u64().unwrap() - 1;
+                let intervening = json!({"id":format!("{:032x}",0x9000+n),
+                    "sender":shadow.router,"event":{"source":shadow.router,"seq":seq,
+                    "logical_time":1,"kind":"probe.unrelated","payload":{},"correlation_id":"d".repeat(32)}});
+                shadow.deliver(intervening).await;
+                shadow.deliver(message.clone()).await;
+                // Lose the confirmer after receiver COMMIT, then recover with the same
+                // message ID. Runtime dedup preserves the line across daemon restart.
+                if restart {
+                    shadow.restart().await;
+                }
+                shadow.deliver(message.clone()).await;
+            })
+        });
+        Ok(())
+    }
+    fn inbox_line(&mut self, id: &str) -> coglet_llm::Result<Option<Vec<u8>>> {
+        let handle = self.handle.clone();
+        let shadow = &mut *self.shadow;
+        let inbox =
+            tokio::task::block_in_place(|| handle.block_on(shadow.read("/data/inbox.jsonl")))
+                .ok_or("inbox unavailable")?;
+        let matches: Vec<_> = inbox
+            .split_inclusive('\n')
+            .filter(|line| {
+                let msg: Value = serde_json::from_str(line).unwrap();
+                msg["id"] == id
+            })
+            .collect();
+        assert!(matches.len() <= 1, "runtime deduplicates original message");
+        Ok(matches.first().map(|line| line.as_bytes().to_vec()))
+    }
+}
+
 struct Shadow {
     env: Env,
     child: ChildGuard,
@@ -492,9 +566,10 @@ impl Shadow {
         serde_json::from_str(&self.read("/data/fast-loop.json").await.unwrap()).unwrap()
     }
 
-    /// The router-side outbox driver: committed request -> gateway (provider I/O) ->
-    /// recorded reply -> recorded exact inbox line -> ordinary `hub.inbox` delivery.
-    /// Returns the deliveries made. An aborted/refused step yields nothing.
+    /// The router-side outbox driver: committed request -> production
+    /// `coglet_llm::driver` (exact admission, current-authority fences, provider I/O)
+    /// -> recorded reply -> ordinary `hub.inbox` delivery -> receiver-allocated exact
+    /// line. Returns the confirmed deliveries. An aborted/refused step yields nothing.
     async fn drive_outbox(
         &mut self,
         step: u64,
@@ -514,67 +589,40 @@ impl Shadow {
         restart_before_confirmation: bool,
     ) -> Vec<Delivery> {
         let record = self.record(step).await;
+        let (coglet, router) = (self.coglet.clone(), self.router.clone());
+        let trace = self.config["targets"][&coglet]["native_schedule"]["trace_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let target = StepTarget {
+            coglet: &coglet,
+            router: &router,
+            target: DEVICE,
+            trace: &trace,
+            step,
+            seq_floor: 1000 * self.replies,
+        };
+        let handle = tokio::runtime::Handle::current();
+        let mut link = Link {
+            shadow: self,
+            handle,
+            restart_before_confirmation,
+        };
+        let ids = gateway.bind_step(&target, &record, &mut link).unwrap();
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let report = gateway
+            .pump(now_ms(), &mut link, provider)
+            .unwrap_or_else(|e| panic!("outbox pump failed: {e}"));
+        assert_eq!(report.confirmed, ids, "{report:?}");
         let mut made = Vec::new();
-        for request in delivery::committed_requests(&record) {
-            gateway
-                .enqueue(
-                    Admission {
-                        coglet: &self.coglet,
-                        llm_complete_granted: true,
-                    },
-                    &request,
-                )
-                .unwrap();
-            assert!(
-                gateway
-                    .dispatch_next(|call| provider.complete(call))
-                    .unwrap()
-            );
-            self.replies += 1;
-            let delivery = gateway
-                .reply_delivery(
-                    &self.coglet,
-                    request["id"].as_str().unwrap(),
-                    &self.router,
-                    &format!("{:032x}", 0x7000 + self.replies),
-                    1000 * self.replies,
-                    1,
-                )
-                .unwrap();
-            // An unrelated authorized append races the durable intent. The receiver,
-            // never the gateway, chooses the reply index.
-            let intervening = json!({"id":format!("{:032x}",0x9000+self.replies),
-                "sender":self.router,"event":{"source":self.router,"seq":500+1000*(self.replies-1),
-                "logical_time":1,"kind":"probe.unrelated","payload":{},"correlation_id":"d".repeat(32)}});
-            self.deliver(intervening).await;
-            assert!(
-                gateway
-                    .replay_inbox(&self.coglet, request["id"].as_str().unwrap())
-                    .is_err()
-            );
-            self.deliver(delivery.message.clone()).await;
-            // Lose the confirmer after receiver COMMIT, then recover with the same
-            // message ID. Runtime dedup preserves the line across daemon restart.
-            if restart_before_confirmation {
-                self.restart().await;
-            }
-            self.deliver(delivery.message.clone()).await;
-            let inbox = self.read("/data/inbox.jsonl").await.unwrap();
-            let matches: Vec<_> = inbox
-                .split_inclusive('\n')
-                .filter(|line| {
-                    let msg: Value = serde_json::from_str(line).unwrap();
-                    msg["id"] == delivery.message["id"]
-                })
-                .collect();
-            assert_eq!(matches.len(), 1, "runtime deduplicates original message");
-            gateway
-                .record_inbox(
-                    &self.coglet,
-                    request["id"].as_str().unwrap(),
-                    matches[0].as_bytes(),
-                )
-                .unwrap();
+        for id in ids {
+            let state = gateway.request_state(&coglet, &id).unwrap().unwrap().state;
+            let RequestState::ConfirmedInbox { delivery, line, .. } = state else {
+                panic!("request {id} not confirmed");
+            };
+            assert_eq!(gateway.replay_inbox(&coglet, &id).unwrap(), line);
             made.push(delivery);
         }
         made
