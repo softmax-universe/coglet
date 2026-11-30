@@ -178,6 +178,12 @@ def main():
                     near['tail']='x'*(1_000_000-size)
                     exact=json.dumps(near,separators=(',',':'),ensure_ascii=False).encode()
                     assert len(exact)==1_000_000
+                    # The source route must not inflate accepted bytes before browser validation.
+                    source.write_bytes(exact)
+                    page.locator('#reload').click();expect(page.locator('.region')).to_have_count(4)
+                    expect(page.locator('#source')).to_contain_text('SOURCE FILE')
+                    assert page.request.get(f'http://127.0.0.1:{server.server_port}/topology').body()==exact
+                    page.reload();expect(page.locator('.region')).to_have_count(4)
                     page.locator('#file').set_input_files({'name':'at-cap.json','mimeType':'application/json','buffer':exact})
                     expect(page.locator('#source')).to_contain_text('IMPORTED')
                     with page.expect_download() as info:page.locator('#export').click()
@@ -188,8 +194,9 @@ def main():
                     assert not downloads
                     page.get_by_role('button',name='Close Mac app runtime',exact=True).click()
                     with page.expect_download():page.locator('#export').click()
+                    source.write_text(json.dumps(fixture))
                     page.locator('#reload').click();expect(page.locator('.region')).to_have_count(4)
-                    print('PASS compact export fallback / exact byte cap / visible oversize error + recovery')
+                    print('PASS compact export fallback / exact byte cap startup + reload / visible oversize error + recovery')
 
                     # Real 640-wide interaction and no page-level horizontal overflow.
                     page.set_viewport_size({'width':640,'height':960});page.locator('#fit').click()

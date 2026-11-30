@@ -62,7 +62,7 @@ class SchemaTests(unittest.TestCase):
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory(prefix='console-',dir=Path.home()/'.hermes/cache/scratch')
+        self.temp=tempfile.TemporaryDirectory(prefix='console-')
         self.source=Path(self.temp.name)/'arbitrary-name.json';self.source.write_text(json.dumps(demo()))
         self.server=make_server(self.source,0);self.thread=threading.Thread(target=self.server.serve_forever);self.thread.start()
         self.url=f'http://127.0.0.1:{self.server.server_port}'
@@ -80,6 +80,15 @@ class ServerTests(unittest.TestCase):
         self.source.write_text('{}')
         with self.assertRaises(HTTPError) as c:self.get('/topology')
         self.assertEqual(c.exception.code,422);c.exception.close()
+
+    def test_source_response_preserves_valid_compact_unicode_bytes(self):
+        d=demo();d['padding']=['字'*4000 for _ in range(80)]
+        raw=json.dumps(d,separators=(',',':'),ensure_ascii=False).encode()
+        parse(raw)
+        self.assertLessEqual(len(raw),1_000_000)
+        self.assertGreater(len(json.dumps(d).encode()),1_000_000)
+        self.source.write_bytes(raw)
+        self.assertEqual(self.get('/topology'),raw)
 
     def test_real_cli_entry_custom_descriptor(self):
         process=subprocess.Popen([sys.executable,str(BASE/'server.py'),'--port','0','--topology',str(self.source),'--allow-host','127.0.0.1:62259'],stdout=subprocess.PIPE,text=True)

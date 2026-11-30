@@ -7,7 +7,7 @@ SHA256: `68da204ddd1c2e8f43e1143df7d0d22a291a7002f02eecda1865df2d6f69aecd`.
 Original `app.js` and `tests/component_drag.py` matched the owner-provided hashes before refinement.
 No hub source, preview process, user data, `tools/visualizer`, or runtime protocol files were changed.
 
-- `python3 tools/console/tests/test_console.py`: **9 tests, OK**.
+- `python3 tools/console/tests/test_console.py`: **10 tests, OK**.
 - `uv run --with playwright python tools/console/tests/browser_smoke.py`:
   **ALL BROWSER ACCEPTANCE CHECKS PASSED**.
 - `uv run --with playwright python tools/console/tests/component_drag.py`:
@@ -45,6 +45,9 @@ the 1,000,000-byte cap. Export previously threw an uncaught exception and produc
 Export now falls back to compact JSON and reports visible errors for genuinely oversized layouts.
 The browser regression round-trips the original case, exports a document exactly at the byte cap,
 opens another region to exceed it, checks the visible error, then closes the region and exports again.
+Follow-up independent review found server reserialization similarly inflated valid source bytes. The
+server now returns the original bytes only after validation. Browser coverage exercises the exact-cap
+file through startup and Reload; a Python regression checks near-cap compact Unicode bytes unchanged.
 
 The following historical source-input defects and their regression coverage are retained:
 

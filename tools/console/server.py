@@ -41,8 +41,10 @@ def make_server(topology, port=8765, allow_hosts=()):
                 try:
                     with source.open('rb') as stream:
                         raw = stream.read(MAX_BYTES + 1)
-                    document = parse(raw)
-                    return self.respond(200, json.dumps(document, allow_nan=False).encode(), 'application/json')
+                    parse(raw)
+                    # Preserve accepted bytes: reserialization can exceed the import cap
+                    # through whitespace or Unicode escaping, breaking Reload of exports.
+                    return self.respond(200, raw, 'application/json')
                 except (OSError, ValueError, RecursionError) as exc:
                     # Do not leak absolute host paths in errors.
                     message = str(exc) if isinstance(exc, ValueError) else 'source unavailable or unreadable'
