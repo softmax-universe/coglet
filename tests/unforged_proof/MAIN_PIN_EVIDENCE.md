@@ -1,5 +1,33 @@
 # Containing-main source-pin renewal (not stage2 PASS)
 
+## PR248 containing-main follow-up: scoped shadow source
+
+PR248 merged at `cc575f67e23beedc7f50090f151ef77ce55a3936`
+on 2026-11-30T08:37:07Z. Exact merge-group workflows all succeeded:
+SoftmaxMac46370510915, rust46370510512, docs46370510525,
+python46370510697, apple46370510664, go46370510508, conformance46370510506.
+They are not substituted with later push runs.
+
+The actual source guard refused 242 selected files against 240 pins.
+Independent source audit `sa-0-37bf36b8` APPROVED exactly nine renewals:
+root Cargo.toml adds sdk/memory as a member; runtime Cargo.toml adds only a
+coglet-trace dev dependency; back_channel.rs/device.rs add device-only local
+trace receipt publication; receiver.rs/receiver_control.rs retain optional local
+completed_trace custody without changing frozen wire schemas or Runtime.step;
+device_lifecycle.rs and new support/shadow_turn.rs/shadow_trace_recovery.rs are
+test-only. The driver disables default device features; its actual selected
+normal graph remains 70 packages with native-engine only. No provider/adapter
+network dependency, host import, WASI, engine or driver change was introduced.
+233 other pins and all guard logic/file-selection rules remain unchanged.
+
+Executor: 137 fast tests normal and optimized PASS, no skips; actual source
+policy verifies all 242 entries; actual selected normal Cargo graph PASS.
+Reviewer could not run the offline graph before dependencies were fetched;
+parent fetched the locked driver dependencies and ran the actual graph separately.
+This is a bounded source-pin renewal, not stage2 acceptance. Independent exact-head
+review, required CI, native queue and containing-source hosted proof remain.
+No completed hosted jobs repeated, deployment/capacity or unsafe flags used.
+
 ## PR238 containing-main follow-up: test-only source
 
 PR238 actually merged at `33cf97003d7de6379f9efa548bab5e945954d750`.
