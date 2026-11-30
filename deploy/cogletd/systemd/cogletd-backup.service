@@ -7,13 +7,15 @@ After=cogletd.service
 
 [Service]
 Type=oneshot
-# Root only to stop/start the unit and read the service account's private state;
-# every write is confined to the backup root.
+# Root only to stop/start the unit and to drop to the service account (runuser);
+# `coglet backup` and `verify-backup` run as cogletd so SQLite sidecar files keep
+# the daemon's ownership. State is read-write only because a read-only open of a
+# WAL-mode database still needs to create its -shm file.
 ExecStart=/opt/coglet/bin/cogletd-backup.sh
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/backups/cogletd
+ReadWritePaths=/var/backups/cogletd /var/lib/cogletd
 TimeoutStartSec=3600

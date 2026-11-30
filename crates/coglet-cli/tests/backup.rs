@@ -412,7 +412,7 @@ fn verify_refuses_archive_whose_replay_minimum_is_unmet() {
 }
 
 #[test]
-fn verify_refuses_a_receipt_that_no_longer_replays() {
+fn verify_refuses_a_receipt_whose_archive_validation_fails() {
     let h = host(1);
     // Corrupt the receipt BEFORE backup (self-consistent digest, so only the
     // independent replay can notice): rename it to its new content digest.
@@ -425,7 +425,9 @@ fn verify_refuses_a_receipt_that_no_longer_replays() {
         .next()
         .unwrap();
     let mut trace: Value = serde_json::from_slice(&fs::read(&name).unwrap()).unwrap();
-    trace["final_hash"] = json!(format!("sha256:{}", "0".repeat(64)));
+    let real = trace["final_hash"].as_str().unwrap().to_owned();
+    let flipped = if real.ends_with('0') { '1' } else { '0' };
+    trace["final_hash"] = json!(format!("{}{flipped}", &real[..real.len() - 1]));
     let bytes = serde_json::to_vec(&trace).unwrap();
     fs::remove_file(&name).unwrap();
     fs::write(
@@ -447,6 +449,30 @@ fn verify_refuses_a_receipt_that_no_longer_replays() {
         s(&h._root.path().join("restored")),
     ]);
     assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("final hash"), "{stderr}");
+    // No restore root was left claiming success.
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("traces_replayed"));
+}
+
+#[test]
+fn backup_requires_a_wal_lock_as_proof_of_quiescence() {
+    let h = host(0);
+    let mut config: Value = serde_json::from_slice(&fs::read(&h.config).unwrap()).unwrap();
+    config["wal"] = json!({});
+    fs::write(&h.config, serde_json::to_vec(&config).unwrap()).unwrap();
+    fails(
+        &[
+            "backup",
+            "--config",
+            s(&h.config),
+            "--output",
+            s(&h._root.path().join("archive")),
+            "--digest-out",
+            s(&h._root.path().join("archive.sha256")),
+        ],
+        "at least one WAL is required",
+    );
 }
 
 #[test]

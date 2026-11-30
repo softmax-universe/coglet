@@ -67,7 +67,7 @@ fn service_unit_orders_vault_pool_and_runs_the_real_router_cli() {
     assert!(!service.contains("--mock-stdio"));
     assert_eq!(
         keys(&service, "ExecStartPre"),
-        ["/opt/coglet/bin/cogletd-preflight.sh"]
+        ["+/opt/coglet/bin/cogletd-preflight.sh"]
     );
     assert_eq!(keys(&service, "RequiresMountsFor"), ["/var/lib/cogletd"]);
     assert_eq!(keys(&service, "KillSignal"), ["SIGTERM"]);
@@ -90,6 +90,13 @@ fn service_unit_orders_vault_pool_and_runs_the_real_router_cli() {
     // The vault and pool are Wants (soft): the daemon holds no provider key and
     // must survive their outage; the gateway adapter, not cogletd, requires them.
     assert!(keys(&service, "Requires").is_empty());
+    // The daemon account owns its state; log directory comes from systemd itself.
+    assert_eq!(keys(&service, "LogsDirectory"), ["cogletd"]);
+    assert!(
+        keys(&service, "ReadWritePaths")
+            .iter()
+            .all(|p| !p.contains("/var/log"))
+    );
     // The shipped example config is loadable by the production parser.
     let config = coglet_cli::backup::load_config(&deploy().join("backup.example.json")).unwrap();
     assert!(config.replay.min_traces >= 1 && config.trace_store.is_some());
@@ -196,13 +203,15 @@ fn backup_host() -> Backup {
     fs::create_dir(&bin).unwrap();
     let out = root.path().join("backups");
     fs::create_dir(&out).unwrap();
+    fs::set_permissions(&out, fs::Permissions::from_mode(0o700)).unwrap();
+    host_stubs(&bin, out.to_str().unwrap(), "crypt");
     let calls = root.path().join("calls");
-    // is-active succeeds; every call is logged in order.
+    // `show` reports an active unit; every call is logged in order.
     stub(
         &bin,
         "systemctl",
         &format!(
-            "echo \"$*\" >> {}; case \"$1\" in is-active) exit 0;; esac",
+            "echo \"$*\" >> {}; case \"$1\" in show) echo active;; esac",
             calls.display()
         ),
     );
@@ -234,16 +243,33 @@ fn backup_host() -> Backup {
     }
 }
 fn backup_run(b: &Backup, keep: &str) -> Output {
+    backup_run_with(b, keep, env!("CARGO_BIN_EXE_coglet"))
+}
+fn backup_run_with(b: &Backup, keep: &str, coglet: &str) -> Output {
+    let preflight = deploy().join("bin/cogletd-preflight.sh");
+    let user = me();
     run(
         "cogletd-backup.sh",
         &b.bin,
         &[
-            ("COGLET_BIN", env!("CARGO_BIN_EXE_coglet")),
+            ("COGLET_BIN", coglet),
             ("COGLET_BACKUP_CONFIG", b.config.to_str().unwrap()),
             ("COGLET_BACKUP_ROOT", b.out.to_str().unwrap()),
             ("COGLET_BACKUP_KEEP", keep),
+            ("COGLET_RUN_AS", ""),
+            ("COGLET_PREFLIGHT", preflight.to_str().unwrap()),
+            ("COGLET_STATE_USER", user.as_str()),
         ],
     )
+}
+fn entries(b: &Backup) -> Vec<String> {
+    let mut v: Vec<_> = fs::read_dir(&b.out)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n != ".lock")
+        .collect();
+    v.sort();
+    v
 }
 fn calls(b: &Backup) -> Vec<String> {
     fs::read_to_string(&b.calls)
@@ -254,35 +280,124 @@ fn calls(b: &Backup) -> Vec<String> {
 }
 
 #[test]
-fn nightly_backup_stops_backs_up_restarts_verifies_and_prunes_only_old_pairs() {
+fn nightly_backup_stops_backs_up_restarts_verifies_and_prunes_only_verified_old_pairs() {
     let b = backup_host();
     let out = backup_run(&b, "1");
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(
         calls(&b),
         [
-            "is-active --quiet cogletd.service",
+            "show -p ActiveState --value cogletd.service",
             "stop cogletd.service",
             "start cogletd.service"
         ]
     );
-    let names = |b: &Backup| {
-        let mut v: Vec<_> = fs::read_dir(&b.out)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        v.sort();
-        v
-    };
-    let first = names(&b);
-    assert_eq!(first.len(), 2, "{first:?}"); // archive + digest; verify copy removed
+    let first = entries(&b);
+    // archive + digest + verification marker; the verify copy is removed.
+    assert_eq!(first.len(), 3, "{first:?}");
     assert!(first.iter().all(|n| n.starts_with("archive-")));
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let out = backup_run(&b, "1");
     assert!(out.status.success(), "{}", text(&out));
-    let second = names(&b);
-    assert_eq!(second.len(), 2, "{second:?}");
-    assert!(second[0] > first[0], "older pair must have been pruned");
+    let second = entries(&b);
+    assert_eq!(second.len(), 3, "{second:?}");
+    assert!(
+        second[0] > first[0],
+        "older verified set must have been pruned"
+    );
+}
+
+#[test]
+fn retention_never_counts_unverified_archives_and_rejects_bad_keep() {
+    let b = backup_host();
+    assert!(backup_run(&b, "1").status.success());
+    let good = entries(&b);
+    // A run killed before verification: archive directory without a marker.
+    let stale = b.out.join("archive-20000101T000000Z");
+    fs::create_dir(&stale).unwrap();
+    fs::write(b.out.join("archive-20000101T000000Z.sha256"), "x").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    assert!(backup_run(&b, "1").status.success());
+    let names = entries(&b);
+    assert!(
+        names.contains(&"failed-20000101T000000Z".to_owned()),
+        "{names:?}"
+    );
+    assert!(!names.contains(&"archive-20000101T000000Z".to_owned()));
+    // The newest verified set is intact; the earlier verified one was pruned to KEEP=1.
+    assert_eq!(names.iter().filter(|n| n.ends_with(".verified")).count(), 1);
+    assert!(
+        !names
+            .iter()
+            .any(|n| good.contains(n) && n.starts_with("archive-"))
+    );
+    for bad in ["0", "-1", "abc"] {
+        let out = backup_run(&b, bad);
+        assert!(!out.status.success(), "KEEP={bad:?} accepted");
+        assert!(text(&out).contains("positive integer"));
+    }
+    // Rejected before touching the daemon.
+    assert_eq!(
+        calls(&b).iter().filter(|c| c.starts_with("stop")).count(),
+        2
+    );
+}
+
+#[test]
+fn backup_root_must_pass_the_encrypted_preflight_before_the_daemon_is_touched() {
+    let b = backup_host();
+    host_stubs(&b.bin, b.out.to_str().unwrap(), "part");
+    let out = backup_run(&b, "7");
+    assert!(!out.status.success());
+    assert!(text(&out).contains("daemon untouched"), "{}", text(&out));
+    assert!(
+        calls(&b).is_empty(),
+        "systemctl was called: {:?}",
+        calls(&b)
+    );
+}
+
+#[test]
+fn daemon_is_restarted_when_the_script_is_terminated_mid_backup() {
+    let b = backup_host();
+    // A coglet that hangs in `backup` until the script is terminated.
+    let slow = b.bin.join("coglet-slow");
+    stub(&b.bin, "coglet-slow", "exec sleep 31.7");
+    let preflight = deploy().join("bin/cogletd-preflight.sh");
+    let user = me();
+    let mut child = Command::new("/bin/sh")
+        .arg(deploy().join("bin/cogletd-backup.sh"))
+        .env("PATH", format!("{}:/usr/bin:/bin", b.bin.display()))
+        .env("COGLET_BIN", &slow)
+        .env("COGLET_BACKUP_CONFIG", &b.config)
+        .env("COGLET_BACKUP_ROOT", &b.out)
+        .env("COGLET_RUN_AS", "")
+        .env("COGLET_PREFLIGHT", preflight)
+        .env("COGLET_STATE_USER", user)
+        .spawn()
+        .unwrap();
+    // Wait until the daemon has been stopped, then terminate the script.
+    for _ in 0..100 {
+        if calls(&b).iter().any(|c| c.starts_with("stop")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(calls(&b).iter().any(|c| c.starts_with("stop")));
+    let status = Command::new("kill")
+        .arg(child.id().to_string())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // The shell defers the trap until its foreground child returns: end the child.
+    let _ = Command::new("pkill").args(["-f", "sleep 31.7"]).status();
+    let _ = child.wait().unwrap();
+    assert_eq!(
+        calls(&b).last().unwrap(),
+        "start cogletd.service",
+        "{:?}",
+        calls(&b)
+    );
 }
 
 #[test]
@@ -300,26 +415,15 @@ fn failed_verification_quarantines_the_archive_and_keeps_older_good_ones() {
             env!("CARGO_BIN_EXE_coglet")
         ),
     );
-    let out = run(
-        "cogletd-backup.sh",
-        &b.bin,
-        &[
-            ("COGLET_BIN", wrapper.to_str().unwrap()),
-            ("COGLET_BACKUP_CONFIG", b.config.to_str().unwrap()),
-            ("COGLET_BACKUP_ROOT", b.out.to_str().unwrap()),
-            ("COGLET_BACKUP_KEEP", "1"),
-        ],
-    );
+    let out = backup_run_with(&b, "1", wrapper.to_str().unwrap());
     assert!(!out.status.success());
     assert!(text(&out).contains("verification FAILED"));
-    let names: Vec<_> = fs::read_dir(&b.out)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
+    let names = entries(&b);
+    // The earlier verified set (dir + digest + marker) survives untouched.
     assert_eq!(
         names.iter().filter(|n| n.starts_with("archive-")).count(),
-        2
-    ); // dir + digest
+        3
+    );
     assert_eq!(names.iter().filter(|n| n.starts_with("failed-")).count(), 2);
     assert!(!names.iter().any(|n| n.starts_with("verify-")));
 }
@@ -333,13 +437,17 @@ fn failed_backup_still_restarts_the_daemon_and_removes_nothing() {
     assert!(!out.status.success());
     assert!(text(&out).contains("backup failed"), "{}", text(&out));
     assert_eq!(calls(&b).last().unwrap(), "start cogletd.service");
+    assert!(
+        entries(&b).is_empty(),
+        "partial archive left: {:?}",
+        entries(&b)
+    );
     drop(_owner);
-    // A successful archive already present is untouched by the failed run.
-    let ok = backup_run(&b, "7");
-    assert!(ok.status.success(), "{}", text(&ok));
-    let before = fs::read_dir(&b.out).unwrap().count();
+    // A successful archive already present is untouched by a later failed run.
+    assert!(backup_run(&b, "7").status.success());
+    let before = entries(&b);
     let _owner = coglet_runtime::DurableStore::open(&b.wal).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(!backup_run(&b, "1").status.success());
-    assert_eq!(fs::read_dir(&b.out).unwrap().count(), before);
+    assert_eq!(entries(&b), before);
 }

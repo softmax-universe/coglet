@@ -16,7 +16,9 @@ Type=simple
 User=cogletd
 Group=cogletd
 # Encrypted-storage prerequisite, checked on every start (not only at install).
-ExecStartPre=/opt/coglet/bin/cogletd-preflight.sh
+# The "+" prefix runs it unsandboxed (PrivateDevices below hides /dev/mapper, which
+# lsblk needs to prove dm-crypt); it only reads and never changes anything.
+ExecStartPre=+/opt/coglet/bin/cogletd-preflight.sh
 # Explicit native engine build (cargo build --locked --release -p coglet-runtime
 # --features native-engine --bin cogletd); a featureless binary refuses native
 # scheduling instead of falling back to a mock. Budgets and profile live in the
@@ -43,7 +45,8 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-ReadWritePaths=/var/lib/cogletd /var/log/cogletd
+ReadWritePaths=/var/lib/cogletd
+LogsDirectory=cogletd
 CapabilityBoundingSet=
 AmbientCapabilities=
 

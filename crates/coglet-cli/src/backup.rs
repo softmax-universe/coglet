@@ -26,6 +26,7 @@ use std::{
 
 const FORMAT: u64 = 1;
 const MAX_STATE_FILE: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_MANIFEST: usize = 16 * 1024 * 1024;
 const MARKER: &str = "ISOLATED-RESTORE";
 
 /// Trusted operator configuration (a file owned by the service account).
@@ -207,11 +208,27 @@ pub fn backup(config: &Config, out: &Path) -> Result<String> {
             || !config.trace_dirs.is_empty(),
         "replay.min_traces needs a trace_store or trace_dirs"
     );
+    ensure!(
+        !config.wal.is_empty(),
+        "at least one WAL is required: its exclusive lock is the proof the daemon is stopped"
+    );
     private_dir(out)?;
     private_dir(&out.join("wal"))?;
     private_dir(&out.join("sqlite"))?;
     private_dir(&out.join("traces"))?;
     let mut files = Vec::new();
+    // Every WAL lock is taken before anything is copied and held until the manifest
+    // is written, so a daemon that starts mid-backup is refused by its own lock.
+    let mut held = Vec::new();
+    for (name, source) in &config.wal {
+        let original = open_regular(source)?;
+        original.try_lock().map_err(|_| {
+            anyhow!(
+                "WAL {name} cannot be locked (running daemon or no lock support); quiesce cogletd before backup"
+            )
+        })?;
+        held.push((name.clone(), original));
+    }
     for (name, dir) in &config.trace_dirs {
         private_dir(&out.join("traces").join(name))?;
         let mut names = Vec::new();
@@ -244,7 +261,10 @@ pub fn backup(config: &Config, out: &Path) -> Result<String> {
             (&mut handle)
                 .take(MAX_STATE_FILE + 1)
                 .read_to_end(&mut bytes)?;
-            ensure!(bytes.len() as u64 <= MAX_STATE_FILE, "receipt too large");
+            ensure!(
+                bytes.len() as u64 <= config.replay.archive_bytes as u64,
+                "receipt exceeds replay.archive_bytes"
+            );
             let digest = sha(&bytes);
             ensure!(
                 file_name == format!("{digest}.trace.json"),
@@ -264,20 +284,14 @@ pub fn backup(config: &Config, out: &Path) -> Result<String> {
             });
         }
     }
-    for (name, source) in &config.wal {
-        let mut original = open_regular(source)?;
-        original.try_lock().map_err(|_| {
-            anyhow!("WAL {name} is owned by a running daemon; quiesce cogletd before backup")
-        })?;
+    for (name, original) in &mut held {
         let mut bytes = Vec::new();
-        (&mut original)
-            .take(MAX_STATE_FILE + 1)
-            .read_to_end(&mut bytes)?;
+        original.take(MAX_STATE_FILE + 1).read_to_end(&mut bytes)?;
         ensure!(bytes.len() as u64 <= MAX_STATE_FILE, "WAL too large");
+        let name = name.clone();
         let relative = format!("wal/{name}.wal");
         let copy = out.join(&relative);
         private_file(&copy, &bytes)?;
-        drop(original);
         let (journal_head, records) = wal_summary(&copy)?;
         files.push(Entry {
             name: name.clone(),
@@ -339,8 +353,13 @@ pub fn backup(config: &Config, out: &Path) -> Result<String> {
         trace_store: config.trace_store.clone(),
         replay: config.replay.clone(),
     })?;
+    ensure!(
+        manifest.len() <= MAX_MANIFEST,
+        "manifest exceeds {MAX_MANIFEST} bytes; too many archived files to verify later"
+    );
     private_file(&out.join("manifest.json"), &manifest)?;
     fs::File::open(out)?.sync_all()?;
+    drop(held); // WAL locks are released only after the archive is complete
     Ok(sha(&manifest))
 }
 
@@ -396,6 +415,10 @@ fn replay_trace(trace: &Value, replay: &Replay) -> Result<usize> {
         "archived code differs from its pin"
     );
     let mut records = trace["records"].as_array().context("records")?.clone();
+    ensure!(
+        !records.is_empty(),
+        "archived trace has no records; it proves nothing about replay"
+    );
     if !trace["trailing_boundary"].is_null() {
         records.push(trace["trailing_boundary"].clone());
     }
@@ -441,7 +464,7 @@ fn replay_trace(trace: &Value, replay: &Replay) -> Result<usize> {
 /// `ISOLATED-RESTORE` marker; no code here activates it.
 pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Result<Value> {
     ensure!(lower_hex64(expected_digest), "invalid manifest digest");
-    let manifest_bytes = read(&archive.join("manifest.json"), 16 * 1024 * 1024)?;
+    let manifest_bytes = read(&archive.join("manifest.json"), MAX_MANIFEST as u64)?;
     ensure!(
         sha(&manifest_bytes) == expected_digest,
         "manifest digest does not match the trusted value"
@@ -498,7 +521,12 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
         }
         private_file(&target, &bytes)?;
         if entry.kind != "trace" {
-            paths.insert(entry.name.clone(), (entry.kind.clone(), target));
+            ensure!(
+                paths
+                    .insert(entry.name.clone(), (entry.kind.clone(), target))
+                    .is_none(),
+                "duplicate state name in manifest"
+            );
         }
     }
     // Close and reopen: every restored state must open twice from disk.
