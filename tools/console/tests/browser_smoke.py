@@ -157,6 +157,40 @@ def main():
                     page.locator('#reload').click();expect(page.locator('.region')).to_have_count(4)
                     print('PASS browser validation refs/cycles/IDs/types/coords/limits / unknown state distinct')
 
+                    # Valid compact input must remain exportable when pretty whitespace exceeds the cap.
+                    large=copy.deepcopy(fixture)
+                    large['extra']=[[dict.fromkeys('abcdefghij',0) for _ in range(3500)] for _ in range(2)]
+                    compact=json.dumps(large,separators=(',',':')).encode()
+                    assert len(compact)<1_000_000<len(json.dumps(large,indent=2).encode())
+                    page.locator('#file').set_input_files({'name':'compact.json','mimeType':'application/json','buffer':compact})
+                    expect(page.locator('#source')).to_contain_text('IMPORTED')
+                    with page.expect_download() as info:page.locator('#export').click()
+                    exported_bytes=Path(info.value.path()).read_bytes()
+                    assert len(exported_bytes)<=1_000_000 and json.loads(exported_bytes)==large
+                    page.locator('#file').set_input_files({'name':'roundtrip.json','mimeType':'application/json','buffer':exported_bytes})
+                    expect(page.locator('#source')).to_contain_text('IMPORTED')
+                    # A document exactly at the cap fits until a newly opened region adds bytes.
+                    near=copy.deepcopy(fixture);near['padding']=['x'*4000 for _ in range(240)]
+                    near['tail']=''
+                    size=len(json.dumps(near,separators=(',',':'),ensure_ascii=False).encode())
+                    near['padding']+=['x'*4000 for _ in range((999_000-size)//4003)]
+                    size=len(json.dumps(near,separators=(',',':'),ensure_ascii=False).encode())
+                    near['tail']='x'*(1_000_000-size)
+                    exact=json.dumps(near,separators=(',',':'),ensure_ascii=False).encode()
+                    assert len(exact)==1_000_000
+                    page.locator('#file').set_input_files({'name':'at-cap.json','mimeType':'application/json','buffer':exact})
+                    expect(page.locator('#source')).to_contain_text('IMPORTED')
+                    with page.expect_download() as info:page.locator('#export').click()
+                    assert len(Path(info.value.path()).read_bytes())==1_000_000
+                    page.locator('[data-region="view-mac"] [data-node="mac.runtime"]').dblclick()
+                    downloads=[];page.on('download',lambda d:downloads.append(d))
+                    page.locator('#export').click();expect(page.locator('#status')).to_contain_text('Not exported:')
+                    assert not downloads
+                    page.get_by_role('button',name='Close Mac app runtime',exact=True).click()
+                    with page.expect_download():page.locator('#export').click()
+                    page.locator('#reload').click();expect(page.locator('.region')).to_have_count(4)
+                    print('PASS compact export fallback / exact byte cap / visible oversize error + recovery')
+
                     # Real 640-wide interaction and no page-level horizontal overflow.
                     page.set_viewport_size({'width':640,'height':960});page.locator('#fit').click()
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

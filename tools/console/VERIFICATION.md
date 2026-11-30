@@ -38,6 +38,16 @@ The actual CLI startup path is separately exercised in a subprocess which is ter
 
 ## Defects found and corrected during acceptance
 
+### Compact document export
+
+Independent review reproduced a valid 445,258-byte compact import whose pretty serialization exceeded
+the 1,000,000-byte cap. Export previously threw an uncaught exception and produced no download.
+Export now falls back to compact JSON and reports visible errors for genuinely oversized layouts.
+The browser regression round-trips the original case, exports a document exactly at the byte cap,
+opens another region to exceed it, checks the visible error, then closes the region and exports again.
+
+The following historical source-input defects and their regression coverage are retained:
+
 ### Canvas scroll ownership
 
 **Problem:** after nested view navigation, Find and source reload, dragging the World title failed. A real

@@ -129,4 +129,7 @@ are session UI state, not exported layout. Import fits the open-region bounding 
   containment cycles and region-parent cycles are checked independently.
 - Invalid or unsupported import/reload **empties the previous topology and inspector**. Source status
   explicitly says error, never success or an unlabeled prior snapshot. Valid import/reload recovers.
-- Export is a browser download of this same envelope. There is no server-side save/upload endpoint.
+- Export is a browser download of this same envelope. Pretty formatting falls back to compact JSON
+  when whitespace would exceed the byte cap. If added views make even compact output too large, a
+  visible `Not exported` error preserves the current workspace; close extra views or reduce the document
+  and retry. There is no server-side save/upload endpoint.

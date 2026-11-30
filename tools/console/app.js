@@ -197,10 +197,14 @@ $('#file').onchange=async e=>{
 };
 $('#export').onclick=()=>{
   if(!data){status('Nothing loaded to export.',true);return;}
-  const snapshot=structuredClone(data);snapshot.layout.regions=regions.map(({element,...r})=>r);
-  // Validate output too: the layout is part of the same document, not a second format.
-  const text=JSON.stringify(snapshot,null,2);parseTopology(text);
-  const url=URL.createObjectURL(new Blob([text+'\n'],{type:'application/json'})),a=el('a',{href:url,download:'console-topology.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Topology + layout exported. Source file unchanged.');
+  try {
+    const snapshot=structuredClone(data);snapshot.layout.regions=regions.map(({element,...r})=>r);
+    // Pretty whitespace can exceed the cap even when the imported document fits.
+    let text=JSON.stringify(snapshot,null,2);
+    if(new TextEncoder().encode(text).length>MAX_BYTES)text=JSON.stringify(snapshot);
+    parseTopology(text);
+    const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=el('a',{href:url,download:'console-topology.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Topology + layout exported. Source file unchanged.');
+  } catch(error) {status('Not exported: '+error.message+' · close extra views or reduce the document, then retry.',true);}
 };
 $('#presence').onclick=()=>{const button=$('#presence'),on=button.getAttribute('aria-pressed')!=='true';button.setAttribute('aria-pressed',String(on));plane.classList.toggle('off',!on);status('Presence overlay '+(on?'on':'off')+' · execution and traffic unchanged');};
 $('#close-inspector').onclick=()=>$('#inspector').hidden=true;
