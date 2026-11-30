@@ -133,3 +133,19 @@ unused-import warnings; runner/hub strict Clippy selectors do not suppress these
 and pass for selected packages. Do not claim dependency-wide `-D warnings` coverage.
 Full workspace/conformance/hosted CI and original M1b.2 gateway, vault, canary, sync,
 deploy, installed-byte, private route and same-card review gates remain outstanding.
+
+## Read-only source sync (`sync::fetch`)
+
+Fetch-only adapter for classified imported records (ADR-0048 `brain_sync_never_pushes`).
+Fetches one exact `refs/heads/<branch>` by explicit URL into a private local mirror ref
+(`refs/coglet-sync/head`); the mirror never holds a remote and the module has no push,
+remote-config or upstream write API. Git runs with a cleared environment, no
+system/global config, hooks, credential helper or prompts, a `file`/`https`-only
+protocol allowlist and a hard deadline. URLs with userinfo/query/fragment, option-like
+branches, symlink/submodule tree entries and over-bound records/corpora are refused.
+Records are `Origin::Imported` with the trusted `SourceBinding` owner/scope/generation;
+Store authority still applies when they are admitted through `QueryPlan`. Test:
+`cargo test --locked -j2 --test sync` (synthetic upstream; independently reopened refs
+and whole-repository byte fingerprint unchanged across success, restart and fault
+paths; a real-push positive control proves the fingerprint detects writes). No
+credential, private-content or dispatch-credential path is implemented here.
