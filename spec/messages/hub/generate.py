@@ -171,9 +171,11 @@ obj('presence-request-params', {'cogent': 'hub-id', 'coglet': 'coglet-id',
 # Router 2.2 realtime token: device-originated, connection scope, no context.
 enum('hub-realtime-route', ['openai_realtime', 'gemini_live'])
 obj('hub-realtime-token-params', {'route': 'hub-realtime-route'})
-text('hub-realtime-token-value', '^[!-~]{1,4096}$', 'ephemeral-token')
+# RE2 (Go) caps each counted repetition at 1000; adjacent ranges keep
+# the exact 1..4096 bound while remaining portable across SDK engines.
+text('hub-realtime-token-value', '^[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}$', 'ephemeral-token')
 text('hub-realtime-model', '^[a-zA-Z0-9._/-]{1,128}$', 'gpt-realtime')
-text('hub-realtime-url', '^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1024}$',
+text('hub-realtime-url', '^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1000}[!-~]{0,24}$',
      'wss://api.openai.com/v1/realtime?model=gpt-realtime')
 obj('hub-realtime-token-result', {'route': 'hub-realtime-route', 'token': 'hub-realtime-token-value',
     'expires_at': 'uint64', 'model': 'hub-realtime-model', 'url': 'hub-realtime-url'})

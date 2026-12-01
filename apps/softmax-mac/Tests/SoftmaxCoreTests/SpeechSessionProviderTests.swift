@@ -5,10 +5,12 @@ import XCTest
 final class FakeSocket: RealtimeSocket {
     var sent: [[String: Any]] = []
     var closed = false
+    var drained = false
     func send(_ text: String) {
         sent.append((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:])
     }
     func close() { closed = true }
+    func closeAfterSending() { drained = true; closed = true }
     var types: [String] { sent.compactMap { $0["type"] as? String } }
 }
 
@@ -97,6 +99,8 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(truncate["audio_end_ms"] as? Int, 437)
         XCTAssertEqual(socket.types.suffix(2), ["response.cancel", "conversation.item.truncate"])
         XCTAssertNil(t.bargeIn(utterance: "x", stream: "y"), "no barge-in without active output")
+        t.close()
+        XCTAssertTrue(socket.drained, "close after barge-in must drain the queued truncate before teardown")
     }
 
     // MARK: Gemini Live normalization

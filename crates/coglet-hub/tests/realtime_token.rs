@@ -244,14 +244,15 @@ async fn granted_device_gets_only_a_clamped_ephemeral_token_and_no_secret_persis
         "wss://api.openai.com/v1/realtime?model=gpt-realtime"
     );
     assert!(marker.exists());
-    let seen = p.seen.lock().unwrap();
-    assert_eq!(seen.len(), 1);
-    assert!(
-        seen[0].0.contains(&format!("Bearer {KEY}")),
-        "key goes only to the provider"
-    );
-    assert_eq!(seen[0].1["expires_after"]["seconds"], 60);
-    drop(seen);
+    {
+        let seen = p.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(
+            seen[0].0.contains(&format!("Bearer {KEY}")),
+            "key goes only to the provider"
+        );
+        assert_eq!(seen[0].1["expires_after"]["seconds"], 60);
+    }
     // The provider key is in no reply; neither secret is in audit or any durable file.
     assert!(!reply.to_string().contains(KEY));
     let audit = f.kernel.audit().await.unwrap();

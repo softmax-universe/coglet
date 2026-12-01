@@ -903,7 +903,7 @@
     },
     "hub-realtime-token-value": {
       "type": "string",
-      "pattern": "^[!-~]{1,4096}(?![\\s\\S])"
+      "pattern": "^[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}(?![\\s\\S])"
     },
     "hub-realtime-model": {
       "type": "string",
@@ -911,7 +911,7 @@
     },
     "hub-realtime-url": {
       "type": "string",
-      "pattern": "^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1024}(?![\\s\\S])"
+      "pattern": "^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1000}[!-~]{0,24}(?![\\s\\S])"
     },
     "hub-realtime-token-result": {
       "type": "object",

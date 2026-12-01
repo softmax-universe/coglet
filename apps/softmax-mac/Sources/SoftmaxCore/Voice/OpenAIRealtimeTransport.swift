@@ -7,6 +7,12 @@ import FoundationNetworking
 @MainActor public protocol RealtimeSocket: AnyObject {
     func send(_ text: String)
     func close()
+    /// Best effort bounded drain for terminal control frames, not captured audio.
+    func closeAfterSending()
+}
+
+public extension RealtimeSocket {
+    func closeAfterSending() { close() }
 }
 
 /// URLSession-backed socket. The ephemeral token travels only in the request
@@ -47,6 +53,20 @@ import FoundationNetworking
         }
     }
     public func close() { task.cancel(with: .normalClosure, reason: nil) }
+    public func closeAfterSending() {
+        let task = self.task, pending = sendChain
+        // Closing synchronously here would discard the queued cancel/truncate.
+        // The caller fences all callbacks immediately; only socket teardown waits.
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            task.cancel(with: .goingAway, reason: nil)
+        }
+        Task {
+            await pending?.value
+            timeout.cancel()
+            task.cancel(with: .normalClosure, reason: nil)
+        }
+    }
 }
 
 /// Tracks what the user has actually HEARD of each provider output item, from
@@ -94,6 +114,7 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     private var socket: RealtimeSocket?
     private var tracker = UtteranceTracker()
     private var calls: [String: String] = [:]  // provider call_id -> native call
+    private var truncateQueued = false
     public private(set) var ledger = HeardPlaybackLedger(sampleRate: OpenAIRealtimeTransport.sampleRate)
     public private(set) var sent: Int = 0
 
@@ -139,6 +160,7 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         let played = ledger.playedMs
         send(["type": "response.cancel"])
         send(["type": "conversation.item.truncate", "item_id": item, "content_index": 0, "audio_end_ms": played])
+        truncateQueued = true
         let event = SpeechSessionEvent.bargeIn(utterance: utterance, stream: stream, item: native,
                                                playedMs: played, positionMs: ledger.streamPositionMs, reflex: "stopped")
         ledger.finish()
@@ -162,7 +184,10 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         send(["type": "response.create"])
     }
 
-    public func close() { socket?.close(); socket = nil }
+    public func close() {
+        if truncateQueued { socket?.closeAfterSending() } else { socket?.close() }
+        socket = nil; truncateQueued = false
+    }
 
     /// Normalize one server event.
     public func receive(_ text: String) -> ProviderOutput {

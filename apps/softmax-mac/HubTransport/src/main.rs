@@ -66,12 +66,45 @@ async fn run() -> Result<()> {
             }
         };
         emit(json!({"state":"connected"})).await?;
-        tokio::select! {
-            _ = connection.closed() => {},
-            command = read(&mut input) => {
-                connection.close(0u32.into(), b"local disconnect");
-                if command?.is_none() { break; }
+        let mut eof = false;
+        loop {
+            tokio::select! {
+                _ = connection.closed() => break,
+                command = read(&mut input) => {
+                    let Some(command) = command? else { eof = true; break; };
+                    if let Some(request) = command.get("realtime_token") {
+                        let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+                        let route = request.get("route").and_then(Value::as_str).unwrap_or("");
+                        if id.is_empty() || id.len() > 128 || !["openai_realtime", "gemini_live"].contains(&route) {
+                            emit(json!({"realtime_token":{"id":id,"error":"invalid_argument"}})).await?;
+                            continue;
+                        }
+                        let session = coglet_proto::transport::Session::new(
+                            connection.clone(), device.id(), coglet_proto::transport::Role::Device)?;
+                        let result = session.request(json!({
+                            "method":"hub.realtime_token", "target":null, "timeout_ms":10000,
+                            "correlation_id": SecretKey::generate().public().to_string()[..32],
+                            "params":{"route":route}
+                        })).await;
+                        let reply = match result {
+                            Ok(reply) if coglet_proto::realtime::valid_result(&reply["result"])
+                                && reply["result"]["route"] == route => {
+                                let mut receipt = reply["result"].clone();
+                                receipt["id"] = json!(id);
+                                receipt
+                            },
+                            _ => json!({"id":id,"error":"unavailable"}),
+                        };
+                        emit(json!({"realtime_token":reply})).await?;
+                        continue;
+                    }
+                    break;
+                }
             }
+        }
+        connection.close(0u32.into(), b"local disconnect");
+        if eof {
+            break;
         }
         emit(json!({"state":"offline"})).await?;
     }
