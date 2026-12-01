@@ -76,11 +76,21 @@ pub struct Kernel {
     dispatch: Arc<Semaphore>,
     boundary: Arc<Mutex<DispatchFence>>,
     changed: tokio::sync::watch::Sender<u64>,
+    realtime: Option<Arc<dyn crate::realtime::RealtimeMinter>>,
+    realtime_gate: Arc<crate::realtime::Gate>,
+    mint_threads: Arc<Semaphore>,
+}
+/// Connection-scope grants whose expected generation is tracked per peer, as for
+/// `hub.health`: (table, audit name).
+pub(crate) fn connection_grant(method: &str) -> Option<(&'static str, &'static str)> {
+    match method {
+        "hub.health" => Some(("health_grants", "health")),
+        coglet_proto::realtime::METHOD => Some(("realtime_grants", "realtime")),
+        _ => None,
+    }
 }
 fn valid(rule: &str, value: &Value) -> bool {
-    coglet_proto::wire::encode(value).is_ok_and(|bytes| {
-        coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
-    })
+    coglet_proto::wire::encode(value).is_ok() && coglet_proto::realtime::valid(rule, value)
 }
 impl State {
     fn record(&mut self, record: Value) -> Result<()> {
@@ -292,7 +302,7 @@ impl Kernel {
             _ => return Err(Error::SplitAuthority),
         }
         let store = Store::open(root.as_ref().join("kernel.db"))?;
-        store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
+        store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS realtime_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
@@ -309,6 +319,9 @@ impl Kernel {
             dispatch: Arc::new(Semaphore::new(8)),
             boundary: Arc::new(Mutex::new(DispatchFence::default())),
             changed: tokio::sync::watch::channel(0).0,
+            realtime: None,
+            realtime_gate: Default::default(),
+            mint_threads: Arc::new(Semaphore::new(4)),
         })
     }
     async fn work<T: Send + 'static>(
@@ -370,17 +383,27 @@ impl Kernel {
         issue: impl FnOnce(&Authority, Vec<Grant>) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         self.work(move |s| {
-            let health: Vec<_> = grants.iter().filter(|g| g.method=="hub.health" && g.target.is_none()).collect();
-            if health.len()>1 {return Err(Error::Invalid);}
-            if let Some(g)=health.first() {
-                let previous: Option<String> = s.store.db.query_row("SELECT generation FROM health_grants WHERE peer=?1",[peer.to_string()],|r|r.get(0)).optional()?;
+            let tracked: Vec<_> = grants
+                .iter()
+                .filter(|g| g.target.is_none())
+                .filter_map(|g| connection_grant(&g.method).map(|t| (t, g)))
+                .collect();
+            for (t, _) in &tracked {
+                if tracked.iter().filter(|(u, _)| u.0 == t.0).count() > 1 {
+                    return Err(Error::Invalid);
+                }
+            }
+            for ((table, _), g) in &tracked {
+                let previous: Option<String> = s.store.db.query_row(&format!("SELECT generation FROM {table} WHERE peer=?1"),[peer.to_string()],|r|r.get(0)).optional()?;
                 if previous.is_some_and(|p|p!=g.generation.to_string()) { return Err(Error::Conflict(0)); }
             }
             let invite=issue(&s.authority, grants.clone())?;
-            if let Some(g)=health.first() {
+            if !tracked.is_empty() {
                 let tx=s.store.db.transaction()?;
-                tx.execute("INSERT OR IGNORE INTO health_grants VALUES(?1,?2)",params![peer.to_string(),g.generation.to_string()])?;
-                audit(&tx,json!({"method":"operator.health_grant","peer":peer.to_string(),"generation":g.generation,"outcome":"configured"}))?;
+                for ((table, name), g) in &tracked {
+                    tx.execute(&format!("INSERT OR IGNORE INTO {table} VALUES(?1,?2)"),params![peer.to_string(),g.generation.to_string()])?;
+                    audit(&tx,json!({"method":format!("operator.{name}_grant"),"peer":peer.to_string(),"generation":g.generation,"outcome":"configured"}))?;
+                }
                 tx.commit()?;
             }
             Ok(invite)
@@ -581,6 +604,116 @@ impl Kernel {
         }).await
     }
 }
+impl State {
+    /// Exact `(peer, hub.realtime_token, null)` grant with expiry and generation.
+    /// Returns the trusted Unix time used for expiry decisions.
+    fn authorize_realtime(&self, peer: EndpointId) -> Result<u64> {
+        let generation: String = self
+            .store
+            .db
+            .query_row(
+                "SELECT generation FROM realtime_grants WHERE peer=?1",
+                [peer.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::Denied)?;
+        self.authority.authorize(
+            peer,
+            coglet_proto::realtime::METHOD,
+            None,
+            (self.clock)(),
+            generation.parse().map_err(|_| Error::Denied)?,
+        )?;
+        (self.clock)().ok_or(Error::Denied)
+    }
+}
+impl Kernel {
+    /// Install trusted host realtime policy (ADR-0050). Without it every request
+    /// from a granted peer fails `unavailable`; an ungranted peer is still denied.
+    pub fn with_realtime(mut self, minter: Arc<dyn crate::realtime::RealtimeMinter>) -> Self {
+        self.realtime = Some(minter);
+        self
+    }
+    /// authorize -> admit -> audit attempt -> mint (own thread, no kernel lock)
+    /// -> re-authorize -> audit outcome. The token is never persisted or audited.
+    async fn realtime_token(&self, context: RequestContext, request: Value) -> Result<Value> {
+        let peer = context.peer;
+        let route = request["params"]["route"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let id = request["correlation_id"].clone();
+        let (minter, gate) = (self.realtime.clone(), self.realtime_gate.clone());
+        let (first_route, first_id, first_request) = (route.clone(), id.clone(), request);
+        let (now, slot, minter) = self
+            .work(move |s| {
+                if context.local != s.hub || !valid("hub-request", &first_request) {
+                    return Err(Error::Invalid);
+                }
+                if context.deadline <= tokio::time::Instant::now() {
+                    return Err(Error::Full);
+                }
+                // Authorization precedes any configuration disclosure or secret read.
+                let now = s.authorize_realtime(peer)?;
+                let minter = minter
+                    .filter(|m| m.has_route(&first_route))
+                    .ok_or(Error::Unavailable)?;
+                let slot = gate.admit(&peer.to_string()).ok_or(Error::Full)?;
+                s.record(json!({"method":coglet_proto::realtime::METHOD,"peer":peer.to_string(),"route":first_route,"operation_id":first_id,"outcome":"attempt"}))?;
+                Ok((now, slot, minter))
+            })
+            .await?;
+        let permit = self
+            .mint_threads
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Full)?;
+        let mint_route = route.clone();
+        let minted = tokio::task::spawn_blocking(move || {
+            let (_permit, _slot) = (permit, slot);
+            minter.mint(&mint_route, now)
+        })
+        .await
+        .unwrap_or(Err(crate::realtime::MintError::Unavailable));
+        self.work(move |s| {
+            let base = json!({"method":coglet_proto::realtime::METHOD,"peer":peer.to_string(),"route":route,"operation_id":id});
+            let note = |s: &mut State, outcome: &str, extra: Value| -> Result<()> {
+                let mut record = base.clone();
+                record["outcome"] = json!(outcome);
+                if !extra.is_null() {
+                    record["expires_at"] = extra;
+                }
+                s.record(record)
+            };
+            // A grant revoked or expired during the provider call must not disclose.
+            if let Err(e) = s.authorize_realtime(peer) {
+                let _ = note(s, "denied", Value::Null);
+                return Err(e);
+            }
+            match minted {
+                Ok(result) if valid("hub-realtime-token-result", &result) => {
+                    // Disclosure requires its audit to commit first.
+                    note(s, "minted", result["expires_at"].clone())?;
+                    Ok(result)
+                }
+                Ok(_) => {
+                    note(s, "failed", Value::Null)?;
+                    Err(Error::Unavailable)
+                }
+                Err(e) => {
+                    note(s, "failed", Value::Null)?;
+                    Err(match e {
+                        crate::realtime::MintError::PermissionDenied => Error::Denied,
+                        crate::realtime::MintError::ResourceExhausted => Error::Full,
+                        crate::realtime::MintError::Unavailable => Error::Unavailable,
+                    })
+                }
+            }
+        })
+        .await
+    }
+}
 impl OperationHandler for Kernel {
     fn handle<'a>(
         &'a self,
@@ -589,7 +722,12 @@ impl OperationHandler for Kernel {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
             let id = request["correlation_id"].clone();
-            match self.work(move |s| s.operation(context, &request)).await {
+            let result = if request["method"] == coglet_proto::realtime::METHOD {
+                self.realtime_token(context, request).await
+            } else {
+                self.work(move |s| s.operation(context, &request)).await
+            };
+            match result {
                 Ok(result) => json!({"type":"reply","correlation_id":id,"result":result}),
                 Err(error) => failure(id, error),
             }

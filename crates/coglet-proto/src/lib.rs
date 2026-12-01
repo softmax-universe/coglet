@@ -2,6 +2,7 @@
 pub mod authority;
 pub mod git_metadata;
 pub mod quarantine;
+pub mod realtime;
 pub mod scheduler;
 pub mod signing;
 pub mod transfer;

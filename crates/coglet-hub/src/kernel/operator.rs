@@ -50,9 +50,11 @@ fn apply_configuration(
             let peer = node(p, "peer")?;
             let g = grant(p)?;
             Authority::configure_grant_in(tx, peer, &g, now)?;
-            if g.method == "hub.health" && g.target.is_none() {
+            if let (Some((table, _)), true) =
+                (super::connection_grant(&g.method), g.target.is_none())
+            {
                 tx.execute(
-                    "INSERT INTO health_grants(peer,generation) VALUES(?1,?2) ON CONFLICT(peer) DO UPDATE SET generation=excluded.generation",
+                    &format!("INSERT INTO {table}(peer,generation) VALUES(?1,?2) ON CONFLICT(peer) DO UPDATE SET generation=excluded.generation"),
                     params![peer.to_string(), g.generation.to_string()],
                 )?;
             }
@@ -96,13 +98,15 @@ fn apply_configuration(
                 now,
             )?;
             for g in &grants {
-                if g.method == "hub.health" && g.target.is_none() {
+                if let (Some((table, _)), true) =
+                    (super::connection_grant(&g.method), g.target.is_none())
+                {
                     // Two pending invites must not give the same runtime
                     // incompatible expected generations. Preserve the legacy
                     // trusted-local provisioning invariant in this transaction.
                     let old: Option<String> = tx
                         .query_row(
-                            "SELECT generation FROM health_grants WHERE peer=?1",
+                            &format!("SELECT generation FROM {table} WHERE peer=?1"),
                             [peer.to_string()],
                             |r| r.get(0),
                         )
@@ -111,7 +115,7 @@ fn apply_configuration(
                         return Err(Error::Conflict(0));
                     }
                     tx.execute(
-                        "INSERT OR IGNORE INTO health_grants(peer,generation) VALUES(?1,?2)",
+                        &format!("INSERT OR IGNORE INTO {table}(peer,generation) VALUES(?1,?2)"),
                         params![peer.to_string(), g.generation.to_string()],
                     )?;
                 }

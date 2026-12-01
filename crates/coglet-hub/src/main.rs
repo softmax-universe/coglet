@@ -27,6 +27,9 @@ struct Config {
     peers: Vec<Peer>,
     #[serde(default)]
     coglets: Vec<Registration>,
+    /// Trusted host policy for `hub.realtime_token` (ADR-0050); absent = disabled.
+    #[serde(default)]
+    realtime: Option<coglet_hub::realtime::RealtimeSettings>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +118,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|d| d.as_secs())
         }),
     )?;
+    let kernel = match config.realtime {
+        Some(settings) => kernel.with_realtime(Arc::new(settings.build()?)),
+        None => kernel,
+    };
     let mut invites = BTreeMap::new();
     if !config.peers.is_empty() {
         kernel.open_window(Duration::from_secs(60)).await?;

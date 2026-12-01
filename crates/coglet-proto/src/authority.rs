@@ -95,7 +95,7 @@ fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }
 fn valid(rule: &str, value: &serde_json::Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+    crate::realtime::valid(rule, value)
 }
 impl Authority {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {

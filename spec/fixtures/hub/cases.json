@@ -2352,6 +2352,139 @@
     }
   },
   {
+    "name": "hub-realtime-route",
+    "type": "hub-realtime-route",
+    "valid": true,
+    "value": "openai_realtime",
+    "cbor_hex": "6f6f70656e61695f7265616c74696d65"
+  },
+  {
+    "name": "hub-realtime-token-params",
+    "type": "hub-realtime-token-params",
+    "valid": true,
+    "value": {
+      "route": "openai_realtime"
+    },
+    "cbor_hex": "a165726f7574656f6f70656e61695f7265616c74696d65"
+  },
+  {
+    "name": "hub-realtime-token-params-unknown",
+    "type": "hub-realtime-token-params",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "unknown": true
+    }
+  },
+  {
+    "name": "hub-realtime-token-params-missing-route",
+    "type": "hub-realtime-token-params",
+    "valid": false,
+    "value": {}
+  },
+  {
+    "name": "hub-realtime-token-value",
+    "type": "hub-realtime-token-value",
+    "valid": true,
+    "value": "ephemeral-token",
+    "cbor_hex": "6f657068656d6572616c2d746f6b656e"
+  },
+  {
+    "name": "hub-realtime-model",
+    "type": "hub-realtime-model",
+    "valid": true,
+    "value": "gpt-realtime",
+    "cbor_hex": "6c6770742d7265616c74696d65"
+  },
+  {
+    "name": "hub-realtime-url",
+    "type": "hub-realtime-url",
+    "valid": true,
+    "value": "wss://api.openai.com/v1/realtime?model=gpt-realtime",
+    "cbor_hex": "78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65"
+  },
+  {
+    "name": "hub-realtime-token-result",
+    "type": "hub-realtime-token-result",
+    "valid": true,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    },
+    "cbor_hex": "a56375726c78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65656d6f64656c6c6770742d7265616c74696d6565726f7574656f6f70656e61695f7265616c74696d6565746f6b656e6f657068656d6572616c2d746f6b656e6a657870697265735f617400"
+  },
+  {
+    "name": "hub-realtime-token-result-unknown",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime",
+      "unknown": true
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-missing-route",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-missing-token",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-missing-expires_at",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-missing-model",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-missing-url",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime"
+    }
+  },
+  {
     "name": "presence-held",
     "type": "presence-held",
     "valid": true,
@@ -6087,6 +6220,106 @@
     }
   },
   {
+    "name": "hub-realtime_token-request-method",
+    "type": "hub-realtime_token-request-method",
+    "valid": true,
+    "value": "hub.realtime_token",
+    "cbor_hex": "726875622e7265616c74696d655f746f6b656e"
+  },
+  {
+    "name": "hub-realtime_token-request",
+    "type": "hub-realtime_token-request",
+    "valid": true,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    },
+    "cbor_hex": "a5666d6574686f64726875622e7265616c74696d655f746f6b656e66706172616d73a165726f7574656f6f70656e61695f7265616c74696d6566746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-realtime_token-request-unknown",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      },
+      "unknown": true
+    }
+  },
+  {
+    "name": "hub-realtime_token-request-missing-method",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime_token-request-missing-target",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime_token-request-missing-correlation_id",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime_token-request-missing-timeout_ms",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime_token-request-missing-params",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1
+    }
+  },
+  {
     "name": "hub-request",
     "type": "hub-request",
     "valid": true,
@@ -6826,37 +7059,37 @@
     "cbor_hex": "a5666d6574686f646a6875622e656e726f6c6c66706172616d73a2656f66666572a16876657273696f6e738163322e3066696e7669746578403131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313166746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
   },
   {
-    "name": "negative-461",
+    "name": "negative-483",
     "type": "hub-timeout",
     "valid": false,
     "value": 0
   },
   {
-    "name": "negative-462",
+    "name": "negative-484",
     "type": "hub-timeout",
     "valid": false,
     "value": 300001
   },
   {
-    "name": "negative-463",
+    "name": "negative-485",
     "type": "hub-chunk-hex",
     "valid": false,
     "value": "a"
   },
   {
-    "name": "negative-464",
+    "name": "negative-486",
     "type": "hub-signature",
     "valid": false,
     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   },
   {
-    "name": "negative-465",
+    "name": "negative-487",
     "type": "hub-write-path",
     "valid": false,
     "value": "/code/main"
   },
   {
-    "name": "negative-466",
+    "name": "negative-488",
     "type": "hub-receipt-applied",
     "valid": false,
     "value": {
@@ -6867,7 +7100,7 @@
     }
   },
   {
-    "name": "negative-467",
+    "name": "negative-489",
     "type": "hub-event-batch",
     "valid": false,
     "value": [
@@ -7522,6 +7755,45 @@
     "type": "manage-code-path",
     "valid": false,
     "value": "bin/step.wasm\n"
+  },
+  {
+    "name": "hub-realtime-token-value-end-control-0",
+    "type": "hub-realtime-token-value",
+    "valid": true,
+    "value": "ephemeral-token",
+    "cbor_hex": "6f657068656d6572616c2d746f6b656e"
+  },
+  {
+    "name": "hub-realtime-token-value-final-lf-0",
+    "type": "hub-realtime-token-value",
+    "valid": false,
+    "value": "ephemeral-token\n"
+  },
+  {
+    "name": "hub-realtime-model-end-control-0",
+    "type": "hub-realtime-model",
+    "valid": true,
+    "value": "gpt-realtime",
+    "cbor_hex": "6c6770742d7265616c74696d65"
+  },
+  {
+    "name": "hub-realtime-model-final-lf-0",
+    "type": "hub-realtime-model",
+    "valid": false,
+    "value": "gpt-realtime\n"
+  },
+  {
+    "name": "hub-realtime-url-end-control-0",
+    "type": "hub-realtime-url",
+    "valid": true,
+    "value": "wss://api.openai.com/v1/realtime?model=gpt-realtime",
+    "cbor_hex": "78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65"
+  },
+  {
+    "name": "hub-realtime-url-final-lf-0",
+    "type": "hub-realtime-url",
+    "valid": false,
+    "value": "wss://api.openai.com/v1/realtime?model=gpt-realtime\n"
   },
   {
     "name": "manage-log-path-end-control-0",
@@ -10447,19 +10719,19 @@
     }
   },
   {
-    "name": "presence-bounds-687",
+    "name": "presence-bounds-715",
     "type": "presence-limit",
     "valid": false,
     "value": 256
   },
   {
-    "name": "presence-bounds-688",
+    "name": "presence-bounds-716",
     "type": "presence-limit",
     "valid": false,
     "value": -1
   },
   {
-    "name": "presence-bounds-689",
+    "name": "presence-bounds-717",
     "type": "presence-coglets",
     "valid": false,
     "value": [
@@ -10722,7 +10994,7 @@
     ]
   },
   {
-    "name": "presence-bounds-690",
+    "name": "presence-bounds-718",
     "type": "presence-held",
     "valid": false,
     "value": [
@@ -11509,15 +11781,370 @@
     ]
   },
   {
-    "name": "presence-bounds-691",
+    "name": "presence-bounds-719",
     "type": "presence-reason",
     "valid": false,
     "value": ""
   },
   {
-    "name": "presence-bounds-692",
+    "name": "presence-bounds-720",
     "type": "presence-urgency",
     "valid": false,
     "value": "urgent"
+  },
+  {
+    "name": "hub-realtime-token-hub-realtime_token-request-control",
+    "type": "hub-realtime_token-request",
+    "valid": true,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    },
+    "cbor_hex": "a5666d6574686f64726875622e7265616c74696d655f746f6b656e66706172616d73a165726f7574656f6f70656e61695f7265616c74696d6566746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-realtime-token-hub-realtime_token-request-unknown",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime",
+        "unknown": true
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-realtime_token-request-context",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-realtime_token-request-route",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "local_mac"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-realtime_token-request-target",
+    "type": "hub-realtime_token-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-request-control",
+    "type": "hub-request",
+    "valid": true,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    },
+    "cbor_hex": "a5666d6574686f64726875622e7265616c74696d655f746f6b656e66706172616d73a165726f7574656f6f70656e61695f7265616c74696d6566746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-realtime-token-hub-request-unknown",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime",
+        "unknown": true
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-request-context",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-request-route",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "local_mac"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-request-target",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-frame-control",
+    "type": "hub-frame",
+    "valid": true,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    },
+    "cbor_hex": "a5666d6574686f64726875622e7265616c74696d655f746f6b656e66706172616d73a165726f7574656f6f70656e61695f7265616c74696d6566746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-realtime-token-hub-frame-unknown",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime",
+        "unknown": true
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-frame-context",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-frame-route",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "local_mac"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-hub-frame-target",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.realtime_token",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "route": "openai_realtime"
+      }
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-hub-success",
+    "type": "hub-success",
+    "valid": true,
+    "value": {
+      "type": "reply",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "result": {
+        "route": "openai_realtime",
+        "token": "ephemeral-token",
+        "expires_at": 0,
+        "model": "gpt-realtime",
+        "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+      }
+    },
+    "cbor_hex": "a36474797065657265706c7966726573756c74a56375726c78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65656d6f64656c6c6770742d7265616c74696d6565726f7574656f6f70656e61695f7265616c74696d6565746f6b656e6f657068656d6572616c2d746f6b656e6a657870697265735f6174006e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-realtime-token-result-hub-frame",
+    "type": "hub-frame",
+    "valid": true,
+    "value": {
+      "type": "reply",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "result": {
+        "route": "openai_realtime",
+        "token": "ephemeral-token",
+        "expires_at": 0,
+        "model": "gpt-realtime",
+        "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+      }
+    },
+    "cbor_hex": "a36474797065657265706c7966726573756c74a56375726c78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65656d6f64656c6c6770742d7265616c74696d6565726f7574656f6f70656e61695f7265616c74696d6565746f6b656e6f657068656d6572616c2d746f6b656e6a657870697265735f6174006e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-realtime-token-result-bad-738",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-739",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "a b",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-740",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-741",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "ws://example.com/"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-742",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "https://example.com/"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-743",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "bad model",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-744",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "text",
+      "token": "ephemeral-token",
+      "expires_at": 0,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
+  },
+  {
+    "name": "hub-realtime-token-result-bad-745",
+    "type": "hub-realtime-token-result",
+    "valid": false,
+    "value": {
+      "route": "openai_realtime",
+      "token": "ephemeral-token",
+      "expires_at": -1,
+      "model": "gpt-realtime",
+      "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    }
   }
 ]

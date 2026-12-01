@@ -624,6 +624,7 @@ name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
  "coglet-engine",
+ "coglet-llm",
  "coglet-memory",
  "coglet-mock",
  "coglet-proto",

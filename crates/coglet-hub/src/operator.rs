@@ -136,9 +136,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
 }
 
 fn valid(rule: &str, value: &Value) -> bool {
-    coglet_proto::wire::encode(value).is_ok_and(|bytes| {
-        coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
-    })
+    coglet_proto::wire::encode(value).is_ok() && coglet_proto::realtime::valid(rule, value)
 }
 fn closed(value: &Value, keys: &[&str]) -> Result<()> {
     if value

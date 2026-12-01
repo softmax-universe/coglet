@@ -195,7 +195,8 @@
         "presence.set",
         "presence.request",
         "presence.changed",
-        "presence.check_in"
+        "presence.check_in",
+        "hub.realtime_token"
       ]
     },
     "hub-methods": {
@@ -879,6 +880,64 @@
         "coglet",
         "urgency",
         "reason"
+      ],
+      "additionalProperties": false
+    },
+    "hub-realtime-route": {
+      "enum": [
+        "openai_realtime",
+        "gemini_live"
+      ]
+    },
+    "hub-realtime-token-params": {
+      "type": "object",
+      "properties": {
+        "route": {
+          "$ref": "#/$defs/hub-realtime-route"
+        }
+      },
+      "required": [
+        "route"
+      ],
+      "additionalProperties": false
+    },
+    "hub-realtime-token-value": {
+      "type": "string",
+      "pattern": "^[!-~]{1,4096}(?![\\s\\S])"
+    },
+    "hub-realtime-model": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._/-]{1,128}(?![\\s\\S])"
+    },
+    "hub-realtime-url": {
+      "type": "string",
+      "pattern": "^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1024}(?![\\s\\S])"
+    },
+    "hub-realtime-token-result": {
+      "type": "object",
+      "properties": {
+        "route": {
+          "$ref": "#/$defs/hub-realtime-route"
+        },
+        "token": {
+          "$ref": "#/$defs/hub-realtime-token-value"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "model": {
+          "$ref": "#/$defs/hub-realtime-model"
+        },
+        "url": {
+          "$ref": "#/$defs/hub-realtime-url"
+        }
+      },
+      "required": [
+        "route",
+        "token",
+        "expires_at",
+        "model",
+        "url"
       ],
       "additionalProperties": false
     },
@@ -1726,6 +1785,39 @@
       ],
       "additionalProperties": false
     },
+    "hub-realtime_token-request-method": {
+      "enum": [
+        "hub.realtime_token"
+      ]
+    },
+    "hub-realtime_token-request": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/hub-realtime_token-request-method"
+        },
+        "target": {
+          "$ref": "#/$defs/hub-null"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/hub-timeout"
+        },
+        "params": {
+          "$ref": "#/$defs/hub-realtime-token-params"
+        }
+      },
+      "required": [
+        "method",
+        "target",
+        "correlation_id",
+        "timeout_ms",
+        "params"
+      ],
+      "additionalProperties": false
+    },
     "hub-request": {
       "anyOf": [
         {
@@ -1793,6 +1885,9 @@
         },
         {
           "$ref": "#/$defs/presence-check_in-request"
+        },
+        {
+          "$ref": "#/$defs/hub-realtime_token-request"
         }
       ]
     },
@@ -1900,6 +1995,9 @@
         },
         {
           "$ref": "#/$defs/presence-state"
+        },
+        {
+          "$ref": "#/$defs/hub-realtime-token-result"
         }
       ]
     },

@@ -7,6 +7,7 @@ pub mod build;
 pub mod kernel;
 pub mod memory_boundary;
 pub mod operator;
+pub mod realtime;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
 mod scoped_memory;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
@@ -27,6 +28,8 @@ pub enum Error {
     Authority(#[from] coglet_proto::authority::AuthorityError),
     #[error("storage unavailable")]
     Storage(#[from] rusqlite::Error),
+    #[error("unavailable")]
+    Unavailable,
     #[error("invalid stored encoding")]
     Encoding(#[from] serde_json::Error),
 }

@@ -28,7 +28,9 @@ impl Role {
     fn permits(self, method: &str) -> bool {
         match method {
             "hub.receipt" | "hub.cancel" => true,
-            "hub.enroll" | "hub.events" | "hub.health" => self == Role::Device,
+            "hub.enroll" | "hub.events" | "hub.health" | "hub.realtime_token" => {
+                self == Role::Device
+            }
             _ => self == Role::Hub,
         }
     }
@@ -279,8 +281,12 @@ impl Drop for StreamGuard {
 }
 
 fn validate(rule: &str, value: &Value) -> Result<(), TransportError> {
-    let value = crate::wire::profile(value).map_err(error)?;
-    coglet_types::validate(rule, &value).map_err(error)
+    crate::wire::profile(value).map_err(error)?;
+    if crate::realtime::valid(rule, value) {
+        Ok(())
+    } else {
+        Err(error(format!("invalid {rule}")))
+    }
 }
 
 fn failure(request: &Value, code: &str) -> Value {
@@ -555,6 +561,7 @@ impl Session {
             "hub.actions" => "action-accept",
             "debug.step" => "hub-step-result",
             "hub.git.fetch" | "hub.health" => "hub-empty",
+            crate::realtime::METHOD => "hub-realtime-token-result",
             _ => "hub-mutation-receipt",
         };
         validate(rule, &reply["result"])?;
