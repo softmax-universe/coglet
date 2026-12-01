@@ -72,6 +72,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('run: bash coglets/factory/check.sh', workflow['factory'])
         self.assertNotIn('coglets/factory/check.sh', workflow['rust-core'])
         self.assertIn('check.py --aggregate-test', workflow['r3-aggregate'])
+        self.assertIn('scripts/ci/cargo-test --locked -p coglet-transform', workflow['r3-aggregate'])
         self.assertIn('check_r3.py --aggregate', workflow['r3-aggregate'])
         core = workflow['rust-core']
         # Pin all pre-split execution steps, including multiline commands and
@@ -80,7 +81,7 @@ class ParallelQualification(unittest.TestCase):
             'cargo fmt --all -- --check',
             'cargo clippy --workspace --all-targets --locked -- -D warnings',
             'cargo build --workspace --locked',
-            'scripts/ci/cargo-test --workspace --locked',
+            'scripts/ci/cargo-test --workspace --exclude coglet-transform --locked',
             'scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle',
             'scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot',
             'cargo build -p coglet-guest-rust --target wasm32-wasip1 --locked',

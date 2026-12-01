@@ -261,6 +261,7 @@ jobs:
         run: |
           echo "COGLET_TRANSFORM_NATIVE_PAIR=$RUNNER_TEMP/transform-native-pair" >>"$GITHUB_ENV"
           COGLET_TRANSFORM_NATIVE_PAIR="$RUNNER_TEMP/transform-native-pair" python3 crates/coglet-transform/check.py --aggregate-test
+          COGLET_TRANSFORM_NATIVE_PAIR="$RUNNER_TEMP/transform-native-pair" scripts/ci/cargo-test --locked -p coglet-transform
       - uses: actions/download-artifact@v4
         if: needs.source.outputs.r3-required == 'true'
         with:
@@ -296,7 +297,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo build --workspace --locked
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
-        run: scripts/ci/cargo-test --workspace --locked
+        run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
         env:
           RUST_TEST_THREADS: "1"
