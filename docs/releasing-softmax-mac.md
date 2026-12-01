@@ -71,7 +71,7 @@ remains unsigned for ordinary CI and development; do not alter development-only
 Run `bash apps/softmax-mac/scripts/build-dev.sh`, then open the printed app path.
 `sign-dev.sh` uses the selected stable developer certificate or its explicit ad-hoc
 fallback; neither path claims production Data Protection Keychain entitlement.
-Debug builds instead use the visibly labelled **Development identity** store at
+Debug builds instead use the **Development identity** store (labelled in Settings > Hub) at
 `~/.softmax-development-hub/` (directory 0700, identity/enrollment files 0600).
 This is an unencrypted, disposable, local developer identity, not a production
 credential store. Use only test routers. POSIX owner/mode checks are not a

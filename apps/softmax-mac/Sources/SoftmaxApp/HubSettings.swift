@@ -12,6 +12,9 @@ struct HubSettings: View {
     var window = "settings"
     var route = "hub"
     var idPrefix = "settings.hub"
+    /// Debug-only identity warning. Onboarding omits it: the extra lines overflow
+    /// the onboarding ScrollView and mount unregistered native scroller controls.
+    var showsDevelopmentWarning = true
     @State private var pairing = false
     @State private var confirmSignOut = false
     @State private var identityExpanded = false
@@ -19,8 +22,10 @@ struct HubSettings: View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             Text(model.hubStatus).fontWeight(.semibold).accessibilityIdentifier("hub.status")
             #if DEBUG
-            Text("Development identity — local unencrypted file, separate from production Keychain. Use only test routers.")
-                .accessibilityIdentifier("hub.development-warning")
+            if showsDevelopmentWarning {
+                Text("Development identity — local unencrypted file, separate from production Keychain. Use only test routers.")
+                    .accessibilityIdentifier("hub.development-warning")
+            }
             #endif
             if let name = model.hubConnection?.pairing?.name { Text(name).textSelection(.enabled) }
             if let device = model.hubConnection?.deviceID {

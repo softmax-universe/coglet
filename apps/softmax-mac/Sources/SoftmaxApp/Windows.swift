@@ -327,7 +327,8 @@ struct OnboardingView: View {
                             VStack(alignment: .leading) { inputMonitoringButtons }
                         }
                     default:
-                        HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
+                        HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub",
+                            showsDevelopmentWarning: false)
                         LoginItemControls(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
                         Text("Voice not set up · return to Settings to review permissions and connection.")
                     }

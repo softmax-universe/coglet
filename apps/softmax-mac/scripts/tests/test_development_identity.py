@@ -25,6 +25,15 @@ class DevelopmentIdentityPolicyTests(unittest.TestCase):
         self.assertNotIn(".font(", warning)
         self.assertNotIn(".foregroundStyle", warning)
 
+    def test_onboarding_omits_warning_to_avoid_scroll_overflow(self):
+        # The onboarding Hub route must not overflow its ScrollView: overflow mounts
+        # unregistered native scroller buttons and fails the AX catalog audit.
+        windows = (APP / "Sources/SoftmaxApp/Windows.swift").read_text()
+        onboarding = windows.split('idPrefix: "onboarding.hub"', 1)[1].split(")", 1)[0]
+        self.assertIn("showsDevelopmentWarning: false", onboarding)
+        settings = (APP / "Sources/SoftmaxApp/HubSettings.swift").read_text()
+        self.assertIn("var showsDevelopmentWarning = true", settings)
+
     def test_production_policy_retains_no_legacy_fallback(self):
         source = (APP / "Sources/SoftmaxCore/HubAccount.swift").read_text()
         self.assertIn("kSecUseDataProtectionKeychain as String: true", source)
