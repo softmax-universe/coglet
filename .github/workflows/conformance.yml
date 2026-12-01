@@ -19,6 +19,9 @@ on:
         default: 0
 permissions:
   contents: read
+concurrency:
+  group: conformance-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Runs on Linux: the Swift SDK builds against Glibc as well as Darwin, so the
   # required check does not need a macOS runner. Apple-specific coverage lives in
@@ -27,11 +30,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: echo "run=$(python3 scripts/ci/ci_paths.py swift-codegen)" >> "$GITHUB_OUTPUT"
       - name: Swift toolchain present (the emitter compile tests skip without swiftc)
+        if: steps.paths.outputs.run == 'true'
         run: swift --version && command -v swiftc
       - name: Swift emitter keyword and collision regressions
+        if: steps.paths.outputs.run == 'true'
         run: python3 -m unittest discover -s codegen -p test_swift.py -v
       - name: Strict Swift codec and recursive schema fixtures
+        if: steps.paths.outputs.run == 'true'
         run: swift test --package-path sdk/surface-swift
   conformance:
     runs-on: ubuntu-24.04
@@ -39,38 +54,53 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # Include spec-v0 so the ABI checker verifies the freeze ref offline.
+      - name: Classify changed paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: echo "run=$(python3 scripts/ci/ci_paths.py conformance)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/dependency-restore
+        if: steps.paths.outputs.run == 'true'
         with:
           job: conformance
           mode: ${{ inputs.bundle-mode || 'normal' }}
           release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
       - uses: actions/setup-python@v5
+        if: steps.paths.outputs.run == 'true'
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v6
+        if: steps.paths.outputs.run == 'true'
         with:
           enable-cache: false
       # rust-toolchain.toml pins 1.100.0 with rustfmt/clippy/wasm32-wasip1; let rustup
       # install it once (as rust.yml does). A second installer made rustup hit
       # "detected conflict: 'bin/cargo-clippy'" and fail the job before any build.
       - name: Install pinned Rust toolchain
+        if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain || rustup toolchain install
       - uses: ruby/setup-ruby@v1
+        if: steps.paths.outputs.run == 'true'
         with:
           ruby-version: '3.2'
           bundler-cache: ${{ inputs.bundle-mode != 'proof' }}
           working-directory: spec/tests
       - name: Install restored gems without Actions cache
-        if: inputs.bundle-mode == 'proof'
+        if: steps.paths.outputs.run == 'true' && inputs.bundle-mode == 'proof'
         working-directory: spec/tests
         run: bundle install --local
-      - run: python3 -m pip install -r spec/tests/requirements.txt
+      - if: steps.paths.outputs.run == 'true'
+        run: python3 -m pip install -r spec/tests/requirements.txt
       - name: Generated types are current
+        if: steps.paths.outputs.run == 'true'
         run: codegen/run --check
       - name: Generator regression tests
+        if: steps.paths.outputs.run == 'true'
         run: python3 scripts/ci/python-tests.py
       - name: Quarantined generator tests, repeated (stability only)
-        if: ${{ inputs.stability-repeats > 0 && !cancelled() }}
+        if: ${{ steps.paths.outputs.run == 'true' && inputs.stability-repeats > 0 && !cancelled() }}
         timeout-minutes: 15
         env:
           REPEATS: ${{ inputs.stability-repeats }}
@@ -81,43 +111,60 @@ jobs:
             echo "::endgroup::"
           done
       - name: Generated validator agrees with CDDL and JSON Schema
+        if: steps.paths.outputs.run == 'true'
         run: python3 codegen/cross_check.py
-      - run: python3 -m unittest discover -s spec/tests -v
+      - if: steps.paths.outputs.run == 'true'
+        run: python3 -m unittest discover -s spec/tests -v
       - name: Build real engine conformance adapter
+        if: steps.paths.outputs.run == 'true'
         run: cargo build --locked -p coglet-engine-wamr --example wamr-conformance
       - name: Build Wasmtime conformance adapter
+        if: steps.paths.outputs.run == 'true'
         run: cargo build --locked -p coglet-engine-wasmtime --example wasmtime-conformance
       - name: Build cooperative native engine conformance adapter
+        if: steps.paths.outputs.run == 'true'
         run: cargo build --locked -p coglet-mock --example mock-conformance
       - name: Build surface adapters
+        if: steps.paths.outputs.run == 'true'
         run: cargo build --locked --release -p coglet-surface-rust -p coglet-mock --bins
       - uses: actions/setup-go@v5
+        if: steps.paths.outputs.run == 'true'
         with:
           go-version-file: sdk/surface-go/go.mod
           cache: false
       - name: Build Go surface adapter before every registry consumer
+        if: steps.paths.outputs.run == 'true'
         working-directory: sdk/surface-go
         run: go build -o ../../target/coglet-go-surface ./cmd/conformance
-      - run: python3 -m unittest discover -s conformance/tests -v
-      - run: cargo fmt --manifest-path conformance/iroh-driver/Cargo.toml --check
-      - run: cargo clippy --locked --manifest-path conformance/iroh-driver/Cargo.toml --all-targets -- -D warnings
-      - run: scripts/ci/cargo-test --locked --manifest-path conformance/iroh-driver/Cargo.toml
+      - if: steps.paths.outputs.run == 'true'
+        run: python3 -m unittest discover -s conformance/tests -v
+      - if: steps.paths.outputs.run == 'true'
+        run: cargo fmt --manifest-path conformance/iroh-driver/Cargo.toml --check
+      - if: steps.paths.outputs.run == 'true'
+        run: cargo clippy --locked --manifest-path conformance/iroh-driver/Cargo.toml --all-targets -- -D warnings
+      - if: steps.paths.outputs.run == 'true'
+        run: scripts/ci/cargo-test --locked --manifest-path conformance/iroh-driver/Cargo.toml
       - name: Harness self-test
+        if: steps.paths.outputs.run == 'true'
         run: conformance/run --self-test --junit target/conformance-self-test.xml
       - name: Surface SDK and mock regressions
         # Quarantined (ci/quarantine.toml) Rust tests are skipped here and run by stability.yml.
+        if: steps.paths.outputs.run == 'true'
         run: scripts/ci/cargo-test --locked -p coglet-surface-rust -p coglet-mock
       - name: Surface SDK and mock lint
+        if: steps.paths.outputs.run == 'true'
         run: cargo clippy --locked -p coglet-surface-rust -p coglet-mock --all-targets -- -D warnings
       - name: Full frozen ABI and executable archive WAMR qualification
+        if: steps.paths.outputs.run == 'true'
         run: python3 crates/coglet-runtime/tools/check-abi.py
       - name: Quarantine list is valid
+        if: steps.paths.outputs.run == 'true'
         run: python3 scripts/ci/quarantine.py check
       - name: Every registered implementation and claimed suite
-        if: ${{ !cancelled() }}
+        if: ${{ steps.paths.outputs.run == 'true' && !cancelled() }}
         run: conformance/run --quarantine ci/quarantine.toml --junit target/conformance-registered.xml
       - name: Repeated full registered conformance runs (stability only)
-        if: ${{ inputs.stability-repeats > 0 && !cancelled() }}
+        if: ${{ steps.paths.outputs.run == 'true' && inputs.stability-repeats > 0 && !cancelled() }}
         timeout-minutes: 30
         env:
           REPEATS: ${{ inputs.stability-repeats }}
@@ -126,7 +173,7 @@ jobs:
             conformance/run --quarantine ci/quarantine.toml --junit "target/conformance-repeat-${iteration}.xml"
           done
       - name: Quarantined conformance cases, repeated (stability only)
-        if: ${{ inputs.stability-repeats > 0 && !cancelled() }}
+        if: ${{ steps.paths.outputs.run == 'true' && inputs.stability-repeats > 0 && !cancelled() }}
         timeout-minutes: 15
         env:
           REPEATS: ${{ inputs.stability-repeats }}
@@ -136,7 +183,7 @@ jobs:
               --junit "target/conformance-quarantined-${iteration}.xml"
           done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.paths.outputs.run == 'true'
         with:
           name: conformance-junit-${{ inputs.bundle-mode || 'normal' }}
           path: |
@@ -144,6 +191,6 @@ jobs:
             target/runtime-all-abi/*.xml
           if-no-files-found: warn
       - uses: ./.github/actions/dependency-capture
-        if: inputs.bundle-mode == 'prepare'
+        if: steps.paths.outputs.run == 'true' && inputs.bundle-mode == 'prepare'
         with:
           job: conformance

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Unit tests for the fail-closed CI path classifier."""
+import importlib.util
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("ci_paths", ROOT / "scripts/ci/ci_paths.py")
+assert SPEC is not None and SPEC.loader is not None
+ci_paths = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ci_paths)
+
+
+class PathClassificationTests(unittest.TestCase):
+    def test_docs_only_skips_all_code_suites(self):
+        docs = ["docs/design/ios-app-store-plan.md", "README.md", "AGENTS.md", "crates/coglet-runtime/README.md"]
+        for suite in ci_paths.SUITES:
+            with self.subTest(suite=suite):
+                self.assertFalse(ci_paths.needs_suite(suite, docs))
+
+    def test_spec_or_conformance_markdown_fails_closed(self):
+        for path in ("spec/abi.md", "conformance/README.md"):
+            for suite in ci_paths.SUITES:
+                with self.subTest(suite=suite, path=path):
+                    self.assertTrue(ci_paths.needs_suite(suite, [path]))
+
+    def test_softmax_mac_skips_non_mac_suites_but_keeps_conformance(self):
+        paths = ["apps/softmax-mac/Sources/App.swift", "apps/softmax-mac/Tests/AppTests.swift"]
+        for suite in ("rust", "apple-check", "go", "python", "swift-codegen"):
+            with self.subTest(suite=suite):
+                self.assertFalse(ci_paths.needs_suite(suite, paths))
+        self.assertTrue(ci_paths.needs_suite("conformance", paths))
+
+    def test_crates_change_runs_rust_apple_python_conformance_and_skips_go_swift(self):
+        paths = ["crates/coglet-engine-wamr/build.rs"]
+        for suite in ("rust", "apple-check", "python", "conformance"):
+            with self.subTest(suite=suite):
+                self.assertTrue(ci_paths.needs_suite(suite, paths))
+        for suite in ("go", "swift-codegen"):
+            with self.subTest(suite=suite):
+                self.assertFalse(ci_paths.needs_suite(suite, paths))
+
+    def test_go_sdk_change_runs_go_and_conformance_only(self):
+        paths = ["sdk/surface-go/client.go"]
+        for suite in ("go", "conformance"):
+            with self.subTest(suite=suite):
+                self.assertTrue(ci_paths.needs_suite(suite, paths))
+        for suite in ("rust", "apple-check", "python", "swift-codegen"):
+            with self.subTest(suite=suite):
+                self.assertFalse(ci_paths.needs_suite(suite, paths))
+
+    def test_swift_sdk_change_runs_swift_codegen_and_conformance_only(self):
+        paths = ["sdk/surface-swift/Sources/CogletSurface/Client.swift"]
+        for suite in ("swift-codegen", "conformance"):
+            with self.subTest(suite=suite):
+                self.assertTrue(ci_paths.needs_suite(suite, paths))
+        for suite in ("rust", "apple-check", "go", "python"):
+            with self.subTest(suite=suite):
+                self.assertFalse(ci_paths.needs_suite(suite, paths))
+
+    def test_unknown_root_file_and_empty_diff_fail_closed(self):
+        for paths in ([], [""], ["Cargo.toml"], ["Cargo.lock"], ["brand-new-dir/file.txt"]):
+            for suite in ci_paths.SUITES:
+                with self.subTest(suite=suite, paths=paths):
+                    self.assertTrue(ci_paths.needs_suite(suite, paths))
+
+    def test_ci_classifier_and_own_workflow_edits_fail_closed(self):
+        for suite in ci_paths.SUITES:
+            self.assertTrue(ci_paths.needs_suite(suite, ["scripts/ci/ci_paths.py"]))
+        self.assertTrue(ci_paths.needs_suite("rust", [".github/workflows/rust.yml"]))
+        self.assertTrue(ci_paths.needs_suite("go", [".github/workflows/go.yml"]))
+        self.assertTrue(ci_paths.needs_suite("python", [".github/workflows/python.yml"]))
+        self.assertTrue(ci_paths.needs_suite("apple-check", [".github/workflows/apple-check.yml"]))
+        self.assertTrue(ci_paths.needs_suite("conformance", [".github/workflows/conformance.yml"]))
+        self.assertTrue(ci_paths.needs_suite("swift-codegen", [".github/workflows/conformance.yml"]))
+
+    def test_should_run_respects_events_and_git_diff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = lambda *args: subprocess.run(
+                ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True
+            ).stdout.strip()
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (repo / "docs").mkdir()
+            (repo / "docs/a.md").write_text("v1\n")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            (repo / "docs/a.md").write_text("v2\n")
+            git("add", ".")
+            git("commit", "-m", "docs only")
+            head = git("rev-parse", "HEAD")
+
+            for event in ("pull_request", "merge_group"):
+                self.assertFalse(ci_paths.should_run("rust", event, repo, base, head))
+                self.assertFalse(ci_paths.should_run("conformance", event, repo, base, head))
+            for event in ("push", "workflow_call", "workflow_dispatch", ""):
+                self.assertTrue(ci_paths.should_run("rust", event, repo, base, head))
+            # Missing or bad SHAs fail closed.
+            self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, "", head))
+            self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, base, ""))
+            self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, "deadbeef", head))
+
+
+if __name__ == "__main__":
+    unittest.main()

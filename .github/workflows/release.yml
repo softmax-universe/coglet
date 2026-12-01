@@ -3,13 +3,13 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['release/**', '.github/workflows/release.yml', 'Package.swift', 'docs/releasing.md', 'crates/coglet-runtime/**', 'crates/coglet-engine-wamr/**', 'Cargo.lock']
+    paths: ['release/**', '.github/workflows/release.yml', 'Package.swift', 'docs/releasing.md']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   # PR/manual builds exercise the exact same inventory, but cannot publish.
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-rc1' }}

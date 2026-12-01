@@ -14,12 +14,16 @@ on:
         default: dependency-mirror-v1
 permissions:
   contents: read
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   source:
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.select.outputs.sha }}
       scope: ${{ steps.select.outputs.scope }}
+      run-rust: ${{ steps.select.outputs.run-rust }}
       profile-required: ${{ steps.select.outputs.profile-required }}
       profile-boundary: ${{ steps.select.outputs.profile-boundary }}
       r3-required: ${{ steps.select.outputs.r3-required }}
@@ -34,15 +38,22 @@ jobs:
         run: python3 scripts/ci/test_rust_source.py -v
       - name: Attempt-scoped artifact custody regression
         run: python3 scripts/ci/test_rust_artifacts.py -v
+      - name: Parallel qualification and path classifier regression
+        run: |
+          python3 scripts/ci/test_rust_parallel.py -v
+          python3 scripts/ci/test_ci_paths.py -v
       - name: Select and report immutable qualification source
         id: select
         env:
           SOURCE_EVENT: ${{ github.event_name }}
           SOURCE_RUN_SHA: ${{ github.sha }}
           SOURCE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SOURCE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: python3 scripts/ci/rust_source.py
   transform-native:
     needs: [source]
+    if: needs.source.outputs.run-rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -78,6 +89,7 @@ jobs:
           if-no-files-found: error
   transform-publication:
     needs: [source]
+    if: needs.source.outputs.run-rust == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -137,6 +149,7 @@ jobs:
           if-no-files-found: warn
   transform-runtime-arm:
     needs: [source, transform-publication]
+    if: needs.source.outputs.run-rust == 'true'
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Report R3 generation qualification
@@ -183,6 +196,7 @@ jobs:
           if-no-files-found: warn
   factory:
     needs: [source]
+    if: needs.source.outputs.run-rust == 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
     runs-on: ubuntu-24.04
@@ -207,7 +221,7 @@ jobs:
 
   rust-core:
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
-    if: always()
+    if: always() && needs.source.outputs.run-rust == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Source selection and both native architecture legs are mandatory
@@ -333,17 +347,32 @@ jobs:
         with:
           job: rust
   rust:
-    # Preserve the required context; no skipped/cancelled producer is success.
+    # Preserve the required context; fail closed on any unexpected skip/cancel/failure.
     needs: [source, transform-native, transform-publication, transform-runtime-arm, rust-core, factory]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: All exact-source qualification legs are mandatory
+      - name: All selected exact-source qualification legs are mandatory
         run: |
           set -euo pipefail
           test '${{ needs.source.result }}' = 'success'
-          test '${{ needs.transform-native.result }}' = 'success'
-          test '${{ needs.transform-publication.result }}' = 'success'
-          test '${{ needs.transform-runtime-arm.result }}' = 'success'
-          test '${{ needs.rust-core.result }}' = 'success'
-          test '${{ needs.factory.result }}' = 'success'
+          case '${{ needs.source.outputs.run-rust }}' in
+            true)
+              test '${{ needs.transform-native.result }}' = 'success'
+              test '${{ needs.transform-publication.result }}' = 'success'
+              test '${{ needs.transform-runtime-arm.result }}' = 'success'
+              test '${{ needs.rust-core.result }}' = 'success'
+              test '${{ needs.factory.result }}' = 'success'
+              ;;
+            false)
+              test '${{ needs.transform-native.result }}' = 'skipped'
+              test '${{ needs.transform-publication.result }}' = 'skipped'
+              test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
+              test '${{ needs.rust-core.result }}' = 'skipped'
+              test '${{ needs.factory.result }}' = 'skipped'
+              ;;
+            *)
+              echo "Invalid or missing run-rust output" >&2
+              exit 1
+              ;;
+          esac
