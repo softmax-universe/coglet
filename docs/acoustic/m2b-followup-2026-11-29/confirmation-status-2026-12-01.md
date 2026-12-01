@@ -170,6 +170,104 @@ prepare a hash-pinned fresh original-signer bundle via the owner-terminal flow;
 only then run the bounded soundless discriminator. Keep seed203 FAILED and PR228
 draft until the original proof, final exact-head review and CI really pass.
 
+## Actual output-route discriminator (run `89f04e07`, 2026-12-01 15:26–15:27 PST)
+
+**Routing clearance is withdrawn.** A successful pre-start device setter, or a
+setter-error readback matching LG device 79, does not establish the running graph's
+physical output. New soundless observations demonstrate output-device reversion
+in both the new reused-host diagnostic and the older fresh-kit diagnostic.
+
+Run `python3 docs/acoustic/m2b-followup-2026-11-29/diagnostics/route-observer-summary.py`
+to verify the 30-file evidence manifest and reproduce counts. Evidence is under
+`diagnostics/run89f04e07/`; none of it is a held-out PASS.
+
+The newly owner-signed `f3d6876a` bundle passes the strict original leaf + bundle
+identifier requirement, and a fresh app-launched read-only preflight reports
+`microphone_status=3`. Its 37 file-backed Mach-O sections exactly match the pinned
+raw release build (`f3751312…15abb`); signing changes the whole-file hash. The
+receipt is `reused-host-run89f04e07-binary-correspondence.json`. Native tests/build
+from the preceding run actually completed: two `CaptureProgressTests`, zero
+failures, then a successful release build. These are not acoustic acceptance.
+
+The intended 200-cycle reused-host soundless diagnostic completed all 200 unique
+indices, minimum 38400 retained frames, zero starved cycles and zero setter
+recoveries; maximum host-observed drain gap was 129.169 ms. With no recovery
+observed, it cannot test the recovery-followed-by-starvation association. It
+neither played sound nor wrote volume nor persisted room PCM.
+
+One pre-specified limited stability attempt (seed 1204, NOT seed 203) then
+completed exactly 5 ringdown + 4 barge + 2 duck rows. Its guard recorded one
+unarmed volume-35 poll, 43 armed volume-90 polls and restoration to 35; no audio
+process remains. Calibration 1400-Hz p10 was **0.12287**, versus **0.02999** in the
+previous guarded failed confirmation and **0.06704/0.06589** in measurement/rerun.
+Late duck ratios were 0.284/0.333, but barge index 2 at offset 1510 ms credited two
+words while the detector counted one (word-1 fraction 0.968, below frozen 0.97).
+This attempt is diagnostic, not a passing pilot or confirmation. It demonstrates
+continuing sensitivity/variability, not a physical calibration cause or fix.
+
+### Running output differs from the requested LG UID
+
+Read-only CoreAudio inventory maps device 79 to LG ULTRAWIDE (requested UID
+`1E6DE476-0000-0000-0A1D-0104B5502278`), device 73 to Mac mini Speakers
+(`BuiltInSpeakerDevice`), and current input 94 to the same validated USB-mic UID.
+Default/system output is 73. LG exposes no readable master/channel scalar volume
+in this inventory (`AudioObjectGetPropertyData` returns 2003332927); Mac mini
+output scalar is 0.35 and mic input scalar is 0.75. System-volume polling is
+therefore observation of the **default Mac mini output**, not an LG-volume receipt.
+This inventory does not retroactively map every past input ID or measure LG's
+physical volume setting.
+
+A new external observer uses the SDK-documented
+`kAudioHardwarePropertyProcessObjectList` (`prs#`), process PID (`ppid`),
+`kAudioProcessPropertyDevices` (`pdv#`, input/output scopes), and running-input /
+running-output flags (`piri`/`piro`). It logs only the exact harness process.
+Two soundless cycles each were run without touching defaults, volume, TCC or
+services:
+
+- New signed reused-host mode: 36 observer samples, **30 active-output samples**;
+  all active output device lists are **[73]**, input **[94]**, not LG [79].
+- Older signed `71830830` fresh-kit mode: 12 samples, **6 active-output samples**;
+  the same active output **[73]** and input **[94]**. This is not introduced by the
+  new reused-host mode.
+
+The native unified-log excerpt corroborates the observer, rather than merely
+showing a default-device constructor. In the reused-host run it creates private
+aggregate **144** with USB input 94 and **Mac mini output 73**. In cycle 0 the same
+AUHAL receives **73 → 79** at 15:26:09.609394, then **79 → 144** at 15:26:09.611109;
+IO starts on `CADefaultDeviceAggregate-99048-0` at 15:26:09.786500. Cycle 1 repeats
+**73 → 79 → 144**, then IO on the same aggregate. The eight exact timestamped
+messages are preserved in `route-stage-events.jsonl`; the complete own-process
+log remains on the mini, not committed. Thus checking only the setter/readback
+before graph setup misses the later default aggregate selection.
+
+This is a demonstrated running-route defect for these soundless lifecycles.
+It does not prove the exact call that installs the aggregate, retroactively
+identify the physical speaker in every old acoustic trial, or explain every
+calibration fluctuation. In particular, the old conclusion that identical
+constructor/setter logs excluded a route problem is not supported. The v1
+external system-volume change remains observed evidence, but its acoustic
+association does not certify LG routing.
+
+**Next discriminator/fix:** localize graph-stage output changes in
+`AVDuplexEngine.start` (node creation, voice-processing configuration, graph
+connection/prepare/start). Verify a route-selection fix with a bounded soundless
+run plus the external process-device observer, requiring actual LG output while
+retaining the validated USB input; do not change system defaults as a workaround.
+Any rebuilt executable needs a fresh owner-terminal original-identity signature.
+A public AudioKit discussion, [device-selection limitations #2130](https://github.com/AudioKit/AudioKit/issues/2130),
+also describes AVAudioEngine's single duplex-device/default-aggregate behavior;
+it is background, not a proof of this run or permission to copy implementation.
+Do not assume that moving the setter alone fixes the engine's cached aggregate.
+A private per-graph explicit-pair aggregate is a candidate design to evaluate,
+not an implemented/approved fix: it would need owned lifetime and partial-start
+cleanup, exact physical input/output UID membership, no system-default mutation,
+and independent native route observations, including the AEC path's existing
+semantics. Do not claim a selection-order fix, aggregate ownership change, or callback
+starvation mechanism without executing the matching native test. Only after the
+actual rig is correct and remaining calibration/capture issues are grounded may
+one fresh guarded seed-203 proof run. Detectors, thresholds and all failed
+attempts remain unchanged. PR #228 has no merge clearance.
+
 ## Review and CI
 
 An independent review approved production/checker head `71830830` with no blocking

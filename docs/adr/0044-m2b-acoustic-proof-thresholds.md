@@ -283,3 +283,20 @@ inventory or fixture was changed. Do not treat stable system volume as clearance
 of missing capture or calibration/run mismatch. Confirmation still requires the
 frozen CLI check to pass on a complete new session after the remaining failures
 are understood; repeated unmodified retries are not a remedy.
+
+**Running-route qualification (2026-12-01, run `89f04e07`).** The explicit UID
+arguments above describe the intended rig, not verified physical output in the
+failed confirmations. New soundless lifecycle observations on both the original
+`71830830` bundle and the new `f3d6876a` diagnostic bundle show active process
+output device 73 (Mac mini Speakers), despite requested LG device 79. Native logs
+show the LG setter is subsequently replaced by a private default aggregate
+(USB input 94 + Mac mini output 73) before IO starts. A pre-start successful
+setter or matching error readback is insufficient. The external CoreAudio
+process-device observer, exact event excerpts, 200-cycle negative capture result
+and one limited non-confirmatory stability attempt are preserved under
+`docs/acoustic/m2b-followup-2026-11-29/diagnostics/run89f04e07/` and described in
+the confirmation-status document. They do not establish a route fix or explain
+all prior acoustic failures. System-volume polls observe the default output,
+not a certified LG volume. Routing and out-of-sample acoustic clearance remain
+withheld; verify actual running LG output after a grounded fix before another
+held-out run. No frozen limit or detector was changed.
