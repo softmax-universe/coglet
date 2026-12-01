@@ -12,8 +12,31 @@ rebuilds all initial data/events/effects, admits only ABI 1.0, no capabilities o
 ordinary subscriptions, and requires the embedding's exact approved guest digest.
 Its input template supplies compiled code/build provenance, target and engine
 identity, not arbitrary initial private state. The canonical fixed inbox has one
-query; no local writes, subsequent queries/corpus mutation, code updates, transfer,
-sync, or custody-reset API. Repeating `query` or reopening the same plan only
+query, optionally preceded by at most eight trusted-local writes
+(`QueryPlan::prepare_with_writes`); no later writes, subsequent queries/corpus mutation,
+code updates, transfer, sync, or custody-reset API.
+
+**Trusted-local writes.** Each `LocalWriteInput` (original operation ID, `Local`-origin
+record, expected revision) requires the `TrustedLocal` capability and is admitted by
+`Store::memory_write_admit` in the sole Store, after intent admission and BEFORE the
+sequence-0 runtime reserve, so no write byte reaches the WAL unadmitted. Store checks
+current Authority and the actor's current grant for the record's source, and requires
+the record provenance to equal the exact provisioned `SourceBinding` (owner, scope and
+generation are compared, never adopted). Per record ID the source binding is immutable
+(imported IDs cannot be rewritten as local, a local ID cannot move source), the
+revision is a CAS against the latest retained revision (`expected == latest`,
+`revision == latest + 1`), and the target must not yet have runtime custody. The
+original operation ID is immutable (`scoped_memory_writes`, append-only triggers):
+an identical retry re-authorizes without new rows; any changed field, actor or
+witness is refused. The written source joins the target dependency union, so a local
+summary cannot outlive the authority of any dependency the target read. The guest
+applies writes in inbox order in the same single step as the query; the intent's
+command digest binds every command in order (query-only plans keep the old digest).
+Limitation: write authority reuses the actor's current `Purpose::Query` grant for the
+source, and Store does not classify a binding as local versus imported; the
+`TrustedLocal` embedding chooses which provisioned source receives administrator
+writes. Direct-Store negatives cover unbound, bound-but-ungranted, revoked and
+relabelled-owner written sources. Repeating `query` or reopening the same plan only
 freshly reauthorizes/materializes the retained result; it never executes again.
 A new intent cannot borrow the target's existing custody. This is intentionally a
 finite continuation gate, not a general memory daemon or full ADR-0048 acceptance.
@@ -105,6 +128,9 @@ Store connections; native lifetimes serialized before constructing deadlines):
 | `compiled_query_inconsistent_runtime_snapshot_denies_reopen` | Both guest files removed in a real durable state frame, reopen denied |
 | `compiled_query_pending_complete_audit_failure_fences_reopen` | Real compiled commit followed by injected Store completion-audit failure; pending survives independent reopen; immutable trigger controls |
 | `compiled_query_begin_audit_failure_has_no_runtime_mutation` | Atomic begin/audit rollback, byte-identical WAL; remove fault then authorized compiled positive |
+| `memory_query_refuses_authorized_id_and_summary_laundering` | **ID-selection half.** Compiled guest reads a second, non-matching granted dependency and returns only the otherwise authorized ID; after an independent revoke of the hidden dependency the same completed query, reopen and a successor corpus with the hidden record deleted (new operation ID/query, fresh WAL) all refuse with zero further publication audits and no new intent row. Attribution control: re-granting only the hidden dependency lets the successor pass union/admission (one new intent row) before one-runtime-per-target custody refuses. An isolated target that never read the dependency succeeds. **Local-summary half:** a trusted-local summary written under the administrator's own provisioned local source into a target whose union includes the hidden dependency is returned while authorized; revoking the hidden dependency denies the summary query and its reopen with zero further publication audits |
+| `memory_write_requires_local_admin_and_preserves_provenance` | Eight negatives refused before any WAL byte, write row or custody row: ungranted local source, relabelled owner, relabelled scope, stale generation, unbound source, imported origin, imported-ID overwrite, revoked grant. Positive compiled write+query returns the note with exactly the provisioned binding retained. Original-ID identical retry adds no row; changed digest or source under the same ID refused; any new write after runtime custody refused. Restart returns the identical result; revoking the local source denies query and reopen with no publication. Store revision CAS refuses wrong/skipped revisions; before custody, an imported ID cannot be rewritten as local and a local ID cannot move to another source, with positive controls admitting exactly two writes. Mutation-checked: removing the binding check or the CAS each fails this test |
+| `memory_write_journals_only_own_data` | Injected audit failure on the second of two writes rolls back that write (one write row, one record revision) and installs no WAL; identical original-ID retry after repair succeeds. One committed step with no host calls applies create+update and returns revision 2 text alongside the unchanged imported record; every initial file (code, provenance, imported seed, inbox) is byte-identical after the step and only `/data/memory-state.json` and `/data/memory-candidates.json` change; independent `Runtime::replay` with a fresh NativeEngine reproduces the output hash |
 
 No historical RED is invented: implementation preceded these new integration
 tests; their first executed six-test run was green. Later additions also passed.

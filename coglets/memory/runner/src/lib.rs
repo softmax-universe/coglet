@@ -3,13 +3,14 @@
 use anyhow::{Result, anyhow, ensure};
 use coglet_hub::{
     Store,
-    memory_boundary::{Intent, Purpose, Record, RuntimePin, SourceBinding, Witness},
+    memory_boundary::{Intent, LocalWrite, Purpose, Record, RuntimePin, SourceBinding, Witness},
 };
 use coglet_memory::index::{Index, IndexedRecord, MAX_TEXT_BYTES, Origin};
 use coglet_runtime::{NativeEngine, Runtime, RuntimeService, digest};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs::OpenOptions, path::Path};
+pub mod brain_sync;
 
 /// Non-serializable capability for an already authenticated local administrator.
 /// Actor/target/audience strings cannot construct this capability in safe Rust.
@@ -38,12 +39,25 @@ impl TrustedLocal {
     }
 }
 
+/// One trusted-local administrator write, executed by the compiled guest before
+/// the plan's query. Provenance must name the exact provisioned local source;
+/// Store compares it with the bound source and never adopts the strings.
+#[derive(Clone)]
+pub struct LocalWriteInput {
+    pub id: String,
+    pub record: IndexedRecord,
+    pub expected_revision: Option<u64>,
+}
+/// Bound on local writes per plan (inbox batch must stay below guest MAX_BATCH).
+pub const MAX_WRITES: usize = 8;
+
 /// Immutable prepared input. Holds synthetic/private bytes only in trusted host
 /// memory; no guest sees them until Store dependency and pending custody commit.
 pub struct QueryPlan {
     setup: Value,
     intent: Intent,
     records: Vec<IndexedRecord>,
+    writes: Vec<LocalWriteInput>,
     dependencies: Vec<SourceBinding>,
     wasm: Vec<u8>,
 }
@@ -62,17 +76,60 @@ impl QueryPlan {
         limit: usize,
         guest_sha256: &str,
     ) -> Result<Self> {
+        Self::prepare_with_writes(
+            _admin,
+            template,
+            index,
+            id,
+            deadline_unix_s,
+            query,
+            limit,
+            guest_sha256,
+            Vec::new(),
+        )
+    }
+    /// As `prepare`, plus trusted-local writes applied (in order, before the
+    /// query) by the compiled guest itself. Each write is admitted by Store with
+    /// exact provisioned provenance and revision CAS before any runtime bytes exist.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_with_writes(
+        _admin: &TrustedLocal,
+        template: &Value,
+        index: &Index,
+        id: &str,
+        deadline_unix_s: u64,
+        query: &str,
+        limit: usize,
+        guest_sha256: &str,
+        writes: Vec<LocalWriteInput>,
+    ) -> Result<Self> {
+        ensure!(writes.len() <= MAX_WRITES, "write bound");
         let wasm = hex::decode(
             template["initial_files"]["/code/bin/step.wasm"]
                 .as_str()
                 .ok_or_else(|| anyhow!("invalid code"))?,
         )?;
         ensure!(digest(&wasm) == guest_sha256, "guest pin mismatch");
-        // Validate the query against the same unmodified finite index profile.
-        index
+        let seed = index.encode().map_err(|_| anyhow!("invalid corpus"))?;
+        // Validate writes and the query against the same finite index profile.
+        let mut after = index.clone();
+        for (n, w) in writes.iter().enumerate() {
+            ensure!(
+                w.record.provenance.origin == Origin::Local,
+                "local write requires local origin"
+            );
+            ensure!(w.record.text.len() <= MAX_TEXT_BYTES, "record text bound");
+            ensure!(
+                w.id != id && !writes[..n].iter().any(|o| o.id == w.id),
+                "duplicate operation id"
+            );
+            after
+                .write_local(w.record.clone(), w.expected_revision)
+                .map_err(|_| anyhow!("write refused"))?;
+        }
+        after
             .query(query, limit)
             .map_err(|_| anyhow!("invalid query"))?;
-        let seed = index.encode().map_err(|_| anyhow!("invalid corpus"))?;
         let target = template["manifest"]["id"]
             .as_str()
             .ok_or_else(|| anyhow!("invalid target"))?;
@@ -90,6 +147,10 @@ impl QueryPlan {
                 r.provenance.origin == Origin::Imported,
                 "local seed forbidden"
             );
+        }
+        let mut records = records;
+        records.extend(writes.iter().map(|w| w.record.clone()));
+        for r in &records {
             let s = SourceBinding {
                 source: r.provenance.source_id.clone(),
                 target: target.into(),
@@ -103,32 +164,67 @@ impl QueryPlan {
         }
         ensure!(!dependencies.is_empty(), "empty dependency set");
         let command = json!({"version":1,"command":{"op":"query","text":query,"limit":limit}});
+        let mut commands: Vec<(String, Value)> = writes
+            .iter()
+            .map(|w| {
+                (
+                    w.id.clone(),
+                    json!({"version":1,"command":{"op":"write","record":w.record,"expected_revision":w.expected_revision}}),
+                )
+            })
+            .collect();
+        // The admitted intent binds every command in order (query-only plans keep
+        // the original single-command digest).
+        let command_digest = if commands.is_empty() {
+            digest(&serde_json::to_vec(&command)?)
+        } else {
+            let mut all: Vec<&Value> = commands.iter().map(|(_, c)| c).collect();
+            all.push(&command);
+            digest(&serde_json::to_vec(&all)?)
+        };
+        commands.push((id.into(), command));
         let intent = Intent {
             id: id.into(),
-            command_digest: digest(&serde_json::to_vec(&command)?),
+            command_digest,
             corpus_revision: digest(&seed),
             deadline_unix_s,
             purpose: Purpose::Query,
         };
-        let event = json!({"source":target,"seq":0,"logical_time":0,"kind":"memory.command","payload":command,"correlation_id":id});
-        let mut inbox =
-            serde_json::to_vec(&json!({"index":0,"id":id,"sender":target,"event":event}))?;
-        inbox.push(b'\n');
+        let mut inbox = Vec::new();
+        for (n, (cid, command)) in commands.iter().enumerate() {
+            let event = json!({"source":target,"seq":n,"logical_time":0,"kind":"memory.command","payload":command,"correlation_id":cid});
+            inbox.extend(serde_json::to_vec(
+                &json!({"index":n,"id":cid,"sender":target,"event":event}),
+            )?);
+            inbox.push(b'\n');
+        }
+        let wakes: Vec<usize> = (0..commands.len()).collect();
         let budgets = json!({"compute":100000000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":256,"wall_time_us":5000000,"max_events":16,"host_bytes":16000000});
         let manifest = json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":budgets});
         let setup = json!({"operation":"abi.step","manifest":manifest,"initial_files":{
             "/code/bin/step.wasm":hex::encode(&wasm),"/code/build/provenance.cbor":template["initial_files"]["/code/build/provenance.cbor"],
             "/code/memory/seed.json":hex::encode(seed),"/data/inbox.jsonl":hex::encode(inbox)},
             "inputs":{"trace_id":id,"coglet":target,"step":0,"logical_time":10,"seed":7,"previous":null,"engine":template["inputs"]["engine"],"budgets":budgets,"grants":[],"events":[],"boundary":[]},
-            "initial_effect_ids":{"actions":[],"timers":[],"llm_requests":[]},"initial_inbox_wakes":[0],"initial_timers":[],"initial_llm_requests":[]});
+            "initial_effect_ids":{"actions":[],"timers":[],"llm_requests":[]},"initial_inbox_wakes":wakes,"initial_timers":[],"initial_llm_requests":[]});
         Runtime::from_fixture(&setup).map_err(|_| anyhow!("invalid runtime configuration"))?;
         Ok(Self {
             setup,
             intent,
             records,
+            writes,
             dependencies,
             wasm,
         })
+    }
+    fn local_writes(&self) -> Vec<LocalWrite> {
+        self.writes
+            .iter()
+            .map(|w| LocalWrite {
+                id: w.id.clone(),
+                record: self.metadata(&w.record),
+                expected_revision: w.expected_revision,
+            })
+            .collect()
     }
     fn configuration(&self) -> Result<String> {
         Ok(digest(&serde_json::to_vec(&self.setup)?))
@@ -185,7 +281,14 @@ impl Runner {
         store.memory_append_dependencies(w, &Purpose::Query, &plan.dependencies, clock())?;
         store.memory_admit(w, &plan.intent, clock())?;
         for r in &plan.records {
-            store.memory_retain_record(w, &Purpose::Query, &plan.metadata(r), clock())?;
+            if r.provenance.origin == Origin::Imported {
+                store.memory_retain_record(w, &Purpose::Query, &plan.metadata(r), clock())?;
+            }
+        }
+        // Every local write is admitted (exact provenance, revision CAS, original
+        // ID) before the runtime custody reserve and before any WAL byte exists.
+        for write in plan.local_writes() {
+            store.memory_write_admit(w, &write, clock())?;
         }
         let initial = Runtime::from_fixture(&plan.setup)
             .map_err(|_| anyhow!("runtime refused"))?
@@ -296,7 +399,8 @@ impl Runner {
             "runtime custody mismatch"
         );
         let raw=self.service.records().last().ok_or_else(||anyhow!("missing result"))?["output_files"]["/data/memory-candidates.json"].as_str().ok_or_else(||anyhow!("missing result"))?;
-        let candidates = parse_result(raw, &self.plan.intent.id)?;
+        let candidates =
+            parse_result(raw, &self.plan.intent.id, self.plan.writes.len() as u64 + 1)?;
         let mut metadata = Vec::new();
         let mut resolved = Vec::new();
         for c in &candidates {
@@ -328,11 +432,11 @@ impl Runner {
 const MAX_RESULTS: usize = 8;
 const MAX_RESULT_HEX: usize = 131072;
 
-fn parse_result(raw: &str, id: &str) -> Result<Vec<Candidate>> {
+fn parse_result(raw: &str, id: &str, next_index: u64) -> Result<Vec<Candidate>> {
     ensure!(raw.len() <= MAX_RESULT_HEX, "result bound");
     let output: Candidates = serde_json::from_slice(&hex::decode(raw)?)?;
     ensure!(
-        output.version == 1 && output.next_index == 1 && output.replies.len() == 1,
+        output.version == 1 && output.next_index == next_index && output.replies.len() == 1,
         "invalid result"
     );
     let reply = output.replies.into_iter().next().unwrap();
@@ -394,21 +498,23 @@ mod tests {
     }
     #[test]
     fn result_parser_accepts_bound_and_refuses_everything_else() {
-        assert_eq!(parse_result(&raw(ok(cands(8))), "q").unwrap().len(), 8);
-        assert!(parse_result(&raw(ok(cands(9))), "q").is_err());
-        assert!(parse_result(&raw(ok(cands(1))), "other").is_err());
+        assert_eq!(parse_result(&raw(ok(cands(8))), "q", 1).unwrap().len(), 8);
+        assert!(parse_result(&raw(ok(cands(9))), "q", 1).is_err());
+        assert!(parse_result(&raw(ok(cands(1))), "other", 1).is_err());
+        // A write-bearing plan must consume exactly every admitted inbox command.
+        assert!(parse_result(&raw(ok(cands(1))), "q", 2).is_err());
         let mut unknown = ok(cands(1));
         unknown["replies"][0]["candidates"][0]["text"] = json!("smuggled");
-        assert!(parse_result(&raw(unknown), "q").is_err());
+        assert!(parse_result(&raw(unknown), "q", 1).is_err());
         let mut extra = ok(cands(1));
         extra["replies"][0]["extra"] = json!(1);
-        assert!(parse_result(&raw(extra), "q").is_err());
+        assert!(parse_result(&raw(extra), "q", 1).is_err());
         let mut two = ok(cands(1));
         let first = two["replies"][0].clone();
         two["replies"].as_array_mut().unwrap().push(first);
-        assert!(parse_result(&raw(two), "q").is_err());
-        assert!(parse_result(&"a".repeat(MAX_RESULT_HEX + 2), "q").is_err());
-        assert!(parse_result("zz", "q").is_err());
+        assert!(parse_result(&raw(two), "q", 1).is_err());
+        assert!(parse_result(&"a".repeat(MAX_RESULT_HEX + 2), "q", 1).is_err());
+        assert!(parse_result("zz", "q", 1).is_err());
     }
     #[test]
     fn local_record_debug_never_prints_text() {
