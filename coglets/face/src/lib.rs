@@ -4,6 +4,8 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod tools;
+
 pub const ID: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 pub const STATE_PATH: &str = "/data/face-state.json";
 pub const MAX_STATE_BYTES: usize = 8192;
@@ -28,6 +30,11 @@ struct State {
     /// before router speech existed.
     #[serde(default, skip_serializing_if = "is_zero")]
     inbox_cursor: u64,
+    /// Provider tool calls acknowledged as `started` and routed as
+    /// `intent.request`, keyed by call ID -> session ID. Bounded by
+    /// [`tools::MAX_PENDING`]; absent in states written before S1.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pending: BTreeMap<String, String>,
 }
 fn is_zero(n: &u64) -> bool {
     *n == 0
@@ -210,6 +217,127 @@ fn say_row<H: Host>(
     })
 }
 
+fn emit_action<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    capability: &str,
+    args: BTreeMap<String, Value>,
+    correlation: &str,
+) -> Result<(), HostError> {
+    let id = ctx.next_id()?;
+    ctx.emit(&Action {
+        id,
+        coglet: own.into(),
+        capability: capability.into(),
+        args,
+        deadline: ctx
+            .logical_time
+            .checked_add(30_000_000)
+            .ok_or(HostError::InvalidArgument)?,
+        correlation_id: correlation.into(),
+    })
+}
+
+/// `speech.tool_call` -> one `intent.request` + instant `started` ack;
+/// `intent.report` for a pending call -> `speech.session_inject` into the
+/// live provider session. Malformed/unknown calls get a typed error result and
+/// are never routed. Reports for unknown calls are dropped (no invented work).
+fn route_tools<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    state: &mut State,
+    events: &[Event],
+) -> Result<(), HostError> {
+    for event in events {
+        match event.kind.as_str() {
+            "speech.tool_call" => {
+                if !valid_source(&event.source) {
+                    return Err(HostError::InvalidArgument);
+                }
+                let session = text(&event.payload, "session")?;
+                let call = text(&event.payload, "call")?;
+                let name = text(&event.payload, "name")?;
+                if !hex_id(session, 32) || !hex_id(call, 32) {
+                    return Err(HostError::InvalidArgument);
+                }
+                if state.pending.contains_key(call) {
+                    continue; // Duplicate delivery: never execute twice.
+                }
+                let result = |ok: bool, value: Value| {
+                    BTreeMap::from([
+                        ("session".to_owned(), Value::Text(session.into())),
+                        ("call".to_owned(), Value::Text(call.into())),
+                        ("ok".to_owned(), Value::Bool(ok)),
+                        ("value".to_owned(), value),
+                    ])
+                };
+                let tool = event
+                    .payload
+                    .get("arguments")
+                    .and_then(|args| tools::normalize(name, args));
+                let Some(tool) = tool else {
+                    let args = result(false, tools::error_value("invalid_argument"));
+                    emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
+                    continue;
+                };
+                if state.pending.len() >= tools::MAX_PENDING {
+                    let args = result(false, tools::error_value("resource_exhausted"));
+                    emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
+                    continue;
+                }
+                state.pending.insert(call.into(), session.into());
+                emit_action(
+                    ctx,
+                    own,
+                    "intent.request",
+                    tool.intent_args(call),
+                    &event.correlation_id,
+                )?;
+                let args = result(true, tools::started_value(&tool));
+                emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
+            }
+            "intent.report" => {
+                let (Some(call), Some(status)) = (
+                    event.payload.get("call").and_then(Value::as_text),
+                    event
+                        .payload
+                        .get("status")
+                        .and_then(Value::as_text)
+                        .and_then(tools::report_status),
+                ) else {
+                    continue;
+                };
+                let Some(session) = state.pending.remove(call) else {
+                    continue;
+                };
+                let mut args = BTreeMap::from([
+                    ("session".to_owned(), Value::Text(session)),
+                    ("call".to_owned(), Value::Text(call.into())),
+                    ("status".to_owned(), Value::Text(status.into())),
+                ]);
+                // Only the report's own summary is injected, bounded; never a
+                // predicted effect.
+                if let Some(summary) = event.payload.get("summary").and_then(Value::as_text) {
+                    let mut end = summary.len().min(MAX_TEXT_BYTES);
+                    while !summary.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    args.insert("summary".into(), Value::Text(summary[..end].into()));
+                }
+                emit_action(
+                    ctx,
+                    own,
+                    "speech.session_inject",
+                    args,
+                    &event.correlation_id,
+                )?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     let own = identity(ctx)?;
@@ -221,6 +349,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     state.last_step = Some(ctx.step);
     say_from_router(ctx, &own, &mut state, events)?;
+    route_tools(ctx, &own, &mut state, events)?;
     for event in events {
         if !matches!(
             event.kind.as_str(),

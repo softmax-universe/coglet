@@ -14,6 +14,7 @@ pub mod delivery;
 pub mod driver;
 pub mod http;
 mod policies;
+pub mod realtime_token;
 pub mod recovery;
 
 pub type Result<T> = std::result::Result<T, String>;
