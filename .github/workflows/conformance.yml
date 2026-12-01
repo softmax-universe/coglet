@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: conformance-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Runs on Linux: the Swift SDK builds against Glibc as well as Darwin, so the
@@ -38,6 +38,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
         run: echo "run=$(python3 scripts/ci/ci_paths.py swift-codegen)" >> "$GITHUB_OUTPUT"
       - name: Swift toolchain present (the emitter compile tests skip without swiftc)
         if: steps.paths.outputs.run == 'true'
@@ -60,6 +61,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
         run: echo "run=$(python3 scripts/ci/ci_paths.py conformance)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/dependency-restore
         if: steps.paths.outputs.run == 'true'

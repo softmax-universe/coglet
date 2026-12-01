@@ -114,6 +114,7 @@ if __name__ == "__main__":
         Path.cwd(),
         os.environ.get("SOURCE_BASE_SHA", ""),
         os.environ.get("SOURCE_HEAD_SHA", ""),
+        os.environ.get("SOURCE_BUNDLE_MODE", ""),
     )
     r3_status = "required" if r3 else f"NOT EXECUTED/QUALIFIED (selected source predates {R3_BOUNDARY})"
     profile_status = "required" if required else f"not applicable (selected source predates {PROFILE_BOUNDARY}); not executed or qualified"

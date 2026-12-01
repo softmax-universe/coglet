@@ -106,6 +106,18 @@ class PathClassificationTests(unittest.TestCase):
             self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, base, ""))
             self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, "deadbeef", head))
 
+    def test_reusable_workflows_isolate_concurrency_groups_by_caller_and_mode(self):
+        # dependency-mirror.yml invokes rust.yml and conformance.yml via workflow_call
+        # on the same pull_request event; their concurrency groups must include both
+        # github.workflow and inputs.bundle-mode so a caller never cancels the required run.
+        for name in ("rust.yml", "conformance.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn(
+                "group: ${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}",
+                text,
+                name,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

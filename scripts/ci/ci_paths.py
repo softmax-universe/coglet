@@ -224,9 +224,18 @@ def changed_paths_from_git(repo: Path, base_sha: str, head_sha: str) -> list[str
     return [p for p in raw.split("\0") if p]
 
 
-def should_run(suite: str, event: str, repo: Path, base_sha: str = "", head_sha: str = "") -> bool:
+def should_run(
+    suite: str,
+    event: str,
+    repo: Path,
+    base_sha: str = "",
+    head_sha: str = "",
+    bundle_mode: str = "",
+) -> bool:
     if suite not in SUITES:
         raise ValueError(f"Unknown CI suite: {suite}")
+    if bundle_mode and bundle_mode != "normal":
+        return True
     if event not in ("pull_request", "merge_group"):
         return True
     paths = changed_paths_from_git(repo, base_sha, head_sha)
@@ -243,7 +252,8 @@ def main(argv: list[str]) -> int:
     event = os.environ.get("EVENT_NAME", "")
     base_sha = os.environ.get("BASE_SHA", "")
     head_sha = os.environ.get("HEAD_SHA", "")
-    run = should_run(suite, event, Path.cwd(), base_sha, head_sha)
+    bundle_mode = os.environ.get("BUNDLE_MODE", "")
+    run = should_run(suite, event, Path.cwd(), base_sha, head_sha, bundle_mode)
     print("true" if run else "false")
     return 0
 

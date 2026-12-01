@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: rust-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   source:
@@ -50,6 +50,7 @@ jobs:
           SOURCE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SOURCE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          SOURCE_BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
         run: python3 scripts/ci/rust_source.py
   transform-native:
     needs: [source]
