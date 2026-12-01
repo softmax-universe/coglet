@@ -1,0 +1,68 @@
+{
+  "acoustic_coupling_ok" : true,
+  "aec" : false,
+  "calibration" : {
+    "noise_1000_p99" : 0.0012199999999999999,
+    "noise_1400_p99" : 0.00060999999999999997,
+    "noise_1800_p99" : 0.00060999999999999997,
+    "noise_2200_p99" : 0.00048000000000000001,
+    "noise_2600_p99" : 0.00040999999999999999,
+    "noise_stim_p99" : 0.00059999999999999995,
+    "snr_1000_db" : 37.405000000000001,
+    "snr_1400_db" : 45.115000000000002,
+    "snr_1800_db" : 43.006999999999998,
+    "snr_2200_db" : 54.850000000000001,
+    "snr_2600_db" : 61.088000000000001,
+    "snr_min_db" : 37.405000000000001,
+    "snr_stim_db" : 57.993000000000002,
+    "stim_p10" : 0.47564000000000001,
+    "threshold_1000" : 0.045150000000000003,
+    "threshold_1400" : 0.054760000000000003,
+    "threshold_1800" : 0.042959999999999998,
+    "threshold_2200" : 0.13295999999999999,
+    "threshold_2600" : 0.23039000000000001,
+    "threshold_stim" : 0.016879999999999999,
+    "tone_1000_p10" : 0.090289999999999995,
+    "tone_1400_p10" : 0.10952000000000001,
+    "tone_1800_p10" : 0.08591,
+    "tone_2200_p10" : 0.26593,
+    "tone_2600_p10" : 0.46078000000000002
+  },
+  "calibration_route_setter_recoveries" : [
+
+  ],
+  "devices" : [
+    {
+      "in" : false,
+      "name" : "LG ULTRAWIDE",
+      "out" : true,
+      "uid" : "1E6DE476-0000-0000-0A1D-0104B5502278"
+    },
+    {
+      "in" : true,
+      "name" : "Unknown USB Audio Device",
+      "out" : false,
+      "uid" : "AppleUSBAudioEngine:Unknown Manufacturer:Unknown USB Audio Device:9EDD88D0:3"
+    },
+    {
+      "in" : false,
+      "name" : "Mac mini Speakers",
+      "out" : true,
+      "uid" : "BuiltInSpeakerDevice"
+    }
+  ],
+  "host" : "daveey-mini-1.local",
+  "input_uid" : null,
+  "label" : "route-attribution-NOT-CONFIRMATION",
+  "offsets_ms" : [
+    100,
+    1000,
+    1500,
+    2100
+  ],
+  "os" : "Version 27.2.1 (Build 26B131)",
+  "output_uid" : "1E6DE476-0000-0000-0A1D-0104B5502278",
+  "seed" : 1205,
+  "started" : "2026-12-01T23:35:18Z",
+  "tool" : "face-acoustic"
+}

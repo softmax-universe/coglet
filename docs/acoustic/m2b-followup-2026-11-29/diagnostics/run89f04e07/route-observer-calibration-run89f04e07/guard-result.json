@@ -1,0 +1,8 @@
+{
+  "purpose": "actual route during calibration tones and separate stimulus; not acceptance",
+  "seed": 1205,
+  "hid_idle_seconds": 4023.470354291,
+  "prior_volume": 35,
+  "status": "observer-complete-NOT-ACCEPTANCE",
+  "restored_volume": 35
+}
