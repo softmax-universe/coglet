@@ -674,15 +674,15 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         // neither status-bearing content host is visible. The prior proof only
         // closed/reopened a popover after it had already rendered offline.
         status.click()
-        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        guard menu.waitForNonExistence(timeout: 5) else { return XCTFail("harness: popover did not close before loss") }
         settings.buttons["_XCUI:CloseWindow"].click()
-        XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+        guard settings.waitForNonExistence(timeout: 5) else { return XCTFail("harness: Settings did not close before loss") }
         _ = try XCTUnwrap(freshProbe("closed-hosts-router-paused", hubStatus: "offline"))
-        XCTAssertTrue(waitUntil(5) {
+        guard waitUntil(5, {
             statusItems.matching(NSPredicate(format: "title ENDSWITH %@", "Router offline")).count == 1
-        }, "status item did not go offline with content hosts closed")
+        }) else { return XCTFail("status item did not go offline with content hosts closed") }
         status.click()
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        guard menu.waitForExistence(timeout: 5) else { return XCTFail("harness: popover did not reopen after loss") }
         let closedEvidence = XCTAttachment(string: app.debugDescription)
         closedEvidence.name = "hub-reopened-after-hidden-offline"
         closedEvidence.lifetime = .keepAlways; add(closedEvidence)
@@ -694,19 +694,28 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         // showSettings preserves the selected Hub tab; don't navigate to it and
         // accidentally force a new render before inspecting the retained host.
         XCTAssertTrue(reopenedSettings.staticTexts["Router offline"].waitForExistence(timeout: 5),
-            "reopened Hub settings remained connected: " + reopenedSettings.debugDescription)
+            "reopened Hub settings did not display Router offline: " + reopenedSettings.debugDescription)
         XCTAssertFalse(reopenedSettings.staticTexts["Router connected"].exists)
-        // Hide the entire owned test app while keeping Settings alive. This is
-        // not Fast User Switching and does not change the runner's login session.
-        app.typeKey("h", modifierFlags: .command)
-        XCTAssertTrue(waitUntil(5) { app.state == .runningBackground }, "Hide did not background test app")
-        _ = try XCTUnwrap(freshProbe("hidden-app-router-resumed", hubStatus: "connected"))
-        XCTAssertTrue(waitUntil(5) {
+        // Repeat recovery with both content hosts closed as well. This does not
+        // claim to reproduce a hidden application or a background login session.
+        reopenedSettings.buttons["_XCUI:CloseWindow"].click()
+        guard reopenedSettings.waitForNonExistence(timeout: 5) else {
+            return XCTFail("harness: Settings did not close before recovery")
+        }
+        _ = try XCTUnwrap(freshProbe("closed-hosts-router-resumed", hubStatus: "connected"))
+        guard waitUntil(5, {
             statusItems.matching(NSPredicate(format: "title ENDSWITH %@", "Router connected")).count == 1
-        }, "status item did not reconnect with app hidden")
-        app.activate()
+        }) else { return XCTFail("status item did not reconnect with content hosts closed") }
         status.click()
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        guard menu.waitForExistence(timeout: 5) else { return XCTFail("harness: popover did not reopen") }
+        XCTAssertTrue(menu.staticTexts["Router connected"].waitForExistence(timeout: 5))
+        XCTAssertFalse(menu.staticTexts["Router offline"].exists)
+        status.click()
+        guard menu.waitForNonExistence(timeout: 5) else { return XCTFail("harness: popover did not close") }
+        _ = try XCTUnwrap(openSettings(app))
+        XCTAssertTrue(settings.staticTexts["Router connected"].waitForExistence(timeout: 5))
+        status.click()
+        guard menu.waitForExistence(timeout: 5) else { return XCTFail("harness: popover did not reopen") }
         assertStatus("Router connected", menu: menu)
         _ = try XCTUnwrap(freshProbe("helper-failed", hubStatus: "failed"))
         assertStatus("Router offline", menu: menu)
