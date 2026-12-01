@@ -1,6 +1,7 @@
 # Softmax for Mac v0 — real-Mac acceptance
 
-Observed on the **Mac mini**, 2026-11-28 through 2026-11-30 UTC, under acceptance
+Observed on the **Mac mini**, 2026-11-28 through 2026-11-30 UTC (plus a read-only
+launch-at-login readback on 2026-12-01), under acceptance
 card `t_01a206030d60a354`. All seven checks below have passing evidence, **scoped
 to the candidates named in each row**. This is an incremental acceptance record,
 not a general production-readiness certification. The November 30 RC7 rerun
@@ -114,7 +115,7 @@ The existing Settings window was switched to its **General** tab, which only
 changes navigation. The AX tree then read `Launch at login: enabled`. The
 app sets that label (`LoginItemControls` in `Windows.swift`) from
 `LoginItemStatus(serviceRawValue: SMAppService.mainApp.status.rawValue)`,
-refreshed at process start (`ShellModel.refreshPermissions`). No register,
+refreshed at process start and on app activation (`ShellModel.refreshPermissions`). No register,
 unregister or Login Item Settings button was pressed. `sfltool dumpbtm`
 needs administrator authorization, which was not requested, so this readback
 uses the app's own status. `SUFeedURL` remained absent.
@@ -164,7 +165,7 @@ current acoustic round trip or exclusion of every possible later silent stall.
   `Unclean surface restart` refusal and needed the **Restart runtime** UI action:
   fix card `t_9765cac4eda5408c`.
 - After each RC7 voice reply the Face returned to Idle but the menu showed
-  **Needs attention**: fix card `t_29d2170e74aa4939`. See Known anomalies.
+  **Needs attention** (in the barge-in run, while the Face still showed Thinking): fix card `t_29d2170e74aa4939`. See Known anomalies.
 - [PR #251](https://github.com/softmax-universe/coglet/pull/251) repaired the native
   termination test's cleanup-observer join, not a new installed RC7 regression;
   independent review and required/native queue checks passed. No new release was
@@ -172,10 +173,12 @@ current acoustic round trip or exclusion of every possible later silent stall.
 
 **Known anomalies:**
 
-- **Needs attention after replies (RC7).** In both long acoustic runs, the Face
-  went Listening → Thinking → Speaking and then back to `Face, Idle`. The menu
-  item then changed to `Softmax, Needs attention, Router offline` and stayed
-  there through the final observation
+- **Needs attention after replies (RC7).** In the natural run the Face went
+  Listening → Thinking → Speaking → `Face, Idle`, and the menu item then
+  changed to `Softmax, Needs attention, Router offline` and stayed there
+  through the final observation. In the barge-in run (Speaking → Listening →
+  Thinking → Idle) Needs attention appeared while the Face still showed
+  Thinking, and it also persisted
   ([natural](softmax-mac-v0/rc7-long-natural-result.json),
   [barge-in](softmax-mac-v0/rc7-long-barge-result.json)). The dev router was
   intentionally offline. The cause has not been determined, and the reply and
@@ -186,7 +189,7 @@ current acoustic round trip or exclusion of every possible later silent stall.
   does not show that playback failed. Playback is shown instead by the
   independent physical microphone. The control run recorded reply energy at
   11.75–13.5 s, after the stimulus ended, and the barge-in run shows the
-  truncated reply. The copy is out of date; its fix is part of
+  truncated reply. The copy appears to be out of date. Confirming that and fixing it is part of
   `t_29d2170e74aa4939`.
 - **Dark Thinking evidence.** `rc7-final-ledger.json` says dark Thinking was
   captured in RC7. That claim is superseded: `rc7-dark-Thinking-icon.png`
