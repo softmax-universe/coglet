@@ -31,8 +31,9 @@ else
   lipo "$staging" -verify_arch arm64
   lipo "$staging" -verify_arch x86_64
 fi
+# mktemp creates 0600 and `cp` onto it keeps that mode: make it runnable first.
+chmod 755 "$staging"
 # Capture first: `grep -q` under pipefail would SIGPIPE the helper and fail.
 features="$("$staging" --features)"
 [[ "$features" == "engine=wamr "* ]] || { echo "cogletd lacks the WAMR engine: $features" >&2; exit 1; }
-chmod 755 "$staging"
 mv -f "$staging" "$destination"
