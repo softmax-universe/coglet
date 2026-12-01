@@ -59,6 +59,14 @@ fn request(target: &str, actor: &str, id: u64, from: u64) -> Value {
     json!({"method":"manage.tail_log","target":target,"correlation_id":format!("{id:032x}"),"params":{"from_offset":from},"context":{"actor":actor},"timeout_ms":150})
 }
 
+/// Committed-history reads assert byte caps, not deadlines: give them enough
+/// wall time that a loaded host cannot expire them before the first chunk.
+fn history_request(target: &str, actor: &str, id: u64, from: u64) -> Value {
+    let mut request = request(target, actor, id, from);
+    request["timeout_ms"] = json!(10_000);
+    request
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
     let root = tempfile::tempdir().unwrap();
@@ -289,7 +297,7 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
         vec![9; 40000],
     );
     let capped = hub_session
-        .tail_log(request(&coglet, &actor, 6, 0))
+        .tail_log(history_request(&coglet, &actor, 6, 0))
         .await
         .unwrap();
     assert_eq!(
@@ -302,7 +310,7 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
         service.lock().unwrap().read_log(0, 65536).unwrap()
     );
     let rest = hub_session
-        .tail_log(request(&coglet, &actor, 7, 65536))
+        .tail_log(history_request(&coglet, &actor, 7, 65536))
         .await
         .unwrap();
     assert_eq!(

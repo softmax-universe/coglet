@@ -102,7 +102,6 @@ version = "0.1.0"
 dependencies = [
  "coglet-engine",
  "coglet-types",
- "coglet-types-hub0",
  "fs2",
  "hex",
  "rusqlite",
@@ -152,7 +151,7 @@ dependencies = [
  "anyhow",
  "coglet-memory",
  "coglet-runtime",
- "coglet-types-hub0",
+ "coglet-types",
  "hex",
  "serde_json",
  "wasm-encoder",
@@ -168,7 +167,6 @@ dependencies = [
  "coglet-engine-wamr",
  "coglet-fs",
  "coglet-types",
- "coglet-types-hub0",
  "hex",
  "libc",
  "serde",
@@ -183,17 +181,6 @@ name = "coglet-types"
 version = "0.1.0"
 dependencies = [
  "ciborium",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "coglet-types-hub0"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "coglet-types",
  "regex",
  "serde",
  "serde_json",
