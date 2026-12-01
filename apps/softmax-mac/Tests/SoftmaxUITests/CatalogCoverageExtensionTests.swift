@@ -635,6 +635,12 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let app = try launchProbed(["--catalog-hub-status-fixture"])
         defer { finish(app) }
         XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
+        // The original acceptance text lacked a window ancestor and may have
+        // belonged to Settings > Hub. Keep that window rendered but non-key
+        // behind the popover, and qualify every assertion by its native owner.
+        let settings = try XCTUnwrap(openSettings(app))
+        settings.buttons["Hub"].click()
+        XCTAssertTrue(settings.staticTexts["Router connected"].waitForExistence(timeout: 5))
         let statusItems = app.menuBars.descendants(matching: .statusItem)
             .matching(NSPredicate(format: "title BEGINSWITH %@", "Softmax, "))
         guard waitUntil(5, { statusItems.count == 1 }) else {
@@ -644,10 +650,12 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         func assertStatus(_ text: String, menu: XCUIElement) {
             XCTAssertTrue(waitUntil(5) { statusItems.matching(NSPredicate(format: "title ENDSWITH %@", text)).count == 1 },
                 "status item did not become " + text)
-            XCTAssertTrue(menu.staticTexts[text].waitForExistence(timeout: 5),
-                "popover disagrees with status item: " + menu.debugDescription)
             let evidence = XCTAttachment(string: app.debugDescription)
             evidence.name = "hub-surfaces-" + text; evidence.lifetime = .keepAlways; add(evidence)
+            XCTAssertTrue(menu.staticTexts[text].waitForExistence(timeout: 5),
+                "popover disagrees with status item: " + menu.debugDescription)
+            XCTAssertTrue(settings.staticTexts[text].waitForExistence(timeout: 5),
+                "Settings Hub disagrees with status item: " + settings.debugDescription)
         }
         status.click()
         let menu = app.dialogs.containing(.button, identifier: "menu.open_chat").firstMatch
