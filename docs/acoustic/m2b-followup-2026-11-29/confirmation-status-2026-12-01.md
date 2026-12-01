@@ -66,10 +66,28 @@ frames were lost.
 Native `isRunning` is a stored lifecycle flag; `captureFailed` covers conversion
 and queue-write errors, not absent capture callbacks. Backend health checks
 running/failure/generation, not capture progress. The soundless characterization
-source in `diagnostics/` exercises this observability gap through an injected
-engine; it is not an acceptance test or a fix. No production watchdog policy,
+source in `diagnostics/` is intended to exercise this observability gap through
+an injected engine; it is not an acceptance test or a fix. The attempted Swift
+test did **not execute**: it waited for the shared Swift build lock held by a
+Babybear CI process (PID 14979) for more than seven minutes. Only this card's
+waiter was terminated (rc -15), and the temporary test installed into FaceMacTests
+was removed. The blocking log and rc are retained in `diagnostics/`; no test pass
+is claimed, and the lock owner was not disturbed. No production watchdog policy,
 startup retry, route fallback or shared-service restart is authorized by this
 finding alone.
+
+A separate existing signed-bundle mode, `--diagnose-duplex-lifecycle`, did execute
+without a build or speaker playback: 200 cycles using `--default-input-uid`
+validated against the same USB microphone and the explicit LG output UID. Every
+cycle stopped successfully and captured at least 4800 frames; the terminal row
+is `diagnostic-complete`. Room PCM was discarded, not saved. Raw JSONL/stdout/
+stderr are retained in `diagnostics/capture-lifecycle-run3a93326c.*`. Volume
+remained 35. This mode constructs a fresh FaceAudioKit per cycle, whereas the
+measured harness reuses its kit across trial graph restarts. It also enqueues
+no audio. Therefore it does not reproduce the failed direct-flush lifecycle,
+clear the missing-capture row, or constitute acoustic acceptance. A next native
+discriminator should match the reused-kit path before adding another fresh-kit
+loop.
 
 Calibration/run mismatch is also measurable. The current 1400 Hz calibration
 p10 is 0.02999 versus 0.06704/0.06589 in seeds 201/202. Current pre-barge normalized
