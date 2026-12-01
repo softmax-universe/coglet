@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Google Gemini Live (`BidiGenerateContentConstrained`) speech-to-speech with
 /// an ephemeral auth token. 16 kHz PCM16 in, 24 kHz PCM16 out. Push-to-talk

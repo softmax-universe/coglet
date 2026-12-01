@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Minimal text WebSocket seam so transports are testable without a network.
 @MainActor public protocol RealtimeSocket: AnyObject {
@@ -15,22 +18,33 @@ import Foundation
     public init(request: URLRequest, onText: @escaping @MainActor (String) -> Void, onClose: @escaping @MainActor () -> Void) {
         task = URLSession.shared.webSocketTask(with: request)
         self.onText = onText; self.onClose = onClose
-        task.resume(); receive()
+        task.resume(); receiveLoop()
     }
-    private func receive() {
-        task.receive { [weak self] result in
-            Task { @MainActor in
+    private func receiveLoop() {
+        let task = self.task
+        Task { @MainActor [weak self] in
+            while true {
+                let message: URLSessionWebSocketTask.Message
+                do { message = try await task.receive() } catch { self?.onClose(); return }
                 guard let self else { return }
-                switch result {
-                case .success(.string(let text)): self.onText(text); self.receive()
-                case .success(.data(let data)): self.onText(String(decoding: data, as: UTF8.self)); self.receive()
-                case .success: self.receive()
-                case .failure: self.onClose()
+                switch message {
+                case .string(let text): self.onText(text)
+                case .data(let data): self.onText(String(decoding: data, as: UTF8.self))
+                @unknown default: break
                 }
             }
         }
     }
-    public func send(_ text: String) { task.send(.string(text)) { _ in } }
+    /// Sends are chained so frames reach the wire in call order (append
+    /// before commit before response.create).
+    private var sendChain: Task<Void, Never>?
+    public func send(_ text: String) {
+        let task = self.task, previous = sendChain
+        sendChain = Task {
+            await previous?.value
+            try? await task.send(.string(text))
+        }
+    }
     public func close() { task.cancel(with: .normalClosure, reason: nil) }
 }
 
