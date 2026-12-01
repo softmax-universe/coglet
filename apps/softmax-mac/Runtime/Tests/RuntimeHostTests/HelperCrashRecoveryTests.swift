@@ -17,12 +17,14 @@ final class HelperCrashRecoveryTests: XCTestCase {
         host.automaticallyPolls = false
         var stops = 0
         var rendered: [String] = []
+        var captureHalts = 0
         host.onStopOutput = { stops += 1 }
+        host.onHelperFault = { captureHalts += 1 }
         host.onAction = { action in
             if let text = action.text { rendered.append(text) }
             host.complete(action)
         }
-        addTeardownBlock { @MainActor in await host.stop(); host.onAction = nil; host.onStopOutput = nil }
+        addTeardownBlock { @MainActor in await host.stop(); host.onAction = nil; host.onStopOutput = nil; host.onHelperFault = nil }
 
         await host.start()
         XCTAssertEqual(host.state, .running, String(describing: host.errorMessage))
@@ -46,6 +48,7 @@ final class HelperCrashRecoveryTests: XCTestCase {
         try await RuntimeHostTests.waitForState(host, .error)
         XCTAssertEqual(host.state, .error, "helper death must be reported honestly")
         XCTAssertGreaterThan(stops, stopsBefore, "active speech/overlays must halt")
+        XCTAssertEqual(captureHalts, 1, "active microphone capture must halt exactly once")
         XCTAssertTrue(host.coglets.allSatisfy { $0.status == .error })
         // The helper is reaped (no zombie/orphan) and the app process is alive.
         XCTAssertEqual(kill(first, 0), -1)

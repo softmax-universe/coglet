@@ -531,6 +531,9 @@ private final class HelperExitRelay: @unchecked Sendable {
     public private(set) var generation: UInt64 = 0
     public private(set) var isTerminating = false
     public var onAction: ((RuntimeAction) -> Void)?
+    /// Invoked synchronously when the helper dies unexpectedly, after output is
+    /// fenced: the app halts active microphone capture before any await.
+    public var onHelperFault: (() -> Void)?
     public var onStopOutput: (() -> Void)? {
         get { outputStop.callback }
         set { outputStop.callback = newValue }
@@ -593,6 +596,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         guard await executor.claimUnexpectedExit(pid), !isTerminating, generation == expected else { return }
         // Fence output synchronously before any further await or callback.
         cancelOutput()
+        onHelperFault?()
         generation &+= 1
         detachAppSurface()
         polling?.cancel(); polling = nil

@@ -6,6 +6,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 destination="${1:?usage: build-runtime-helper.sh /path/to/Contents/Helpers/cogletd}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+# Match the app's deployment target (project.yml) for the WAMR C build and link.
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 if [[ "${COGLET_HELPER_HOST_ONLY:-}" == "1" ]]; then
   # Test-only fast path (RuntimeHostTests on CI runners); release never sets it.
