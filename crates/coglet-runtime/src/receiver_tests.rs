@@ -8,6 +8,10 @@ mod legacy;
 #[path = "receiver_recovery_tests.rs"]
 mod recovery;
 
+#[cfg(unix)]
+#[path = "retention_tests.rs"]
+mod retention;
+
 fn setup() -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
