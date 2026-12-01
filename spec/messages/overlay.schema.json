@@ -1,0 +1,769 @@
+{
+  "$defs": {
+    "overlay": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/overlay-empty"
+        },
+        {
+          "$ref": "#/$defs/overlay-state-result"
+        },
+        {
+          "$ref": "#/$defs/overlay-point"
+        },
+        {
+          "$ref": "#/$defs/overlay-highlight"
+        },
+        {
+          "$ref": "#/$defs/overlay-card"
+        },
+        {
+          "$ref": "#/$defs/overlay-sketch"
+        },
+        {
+          "$ref": "#/$defs/overlay-figure"
+        },
+        {
+          "$ref": "#/$defs/overlay-parts-result"
+        },
+        {
+          "$ref": "#/$defs/overlay-edit"
+        },
+        {
+          "$ref": "#/$defs/overlay-target"
+        },
+        {
+          "$ref": "#/$defs/overlay-action"
+        },
+        {
+          "$ref": "#/$defs/overlay-dismissed"
+        }
+      ]
+    },
+    "overlay-action": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        }
+      },
+      "required": [
+        "id",
+        "action_id"
+      ],
+      "type": "object"
+    },
+    "overlay-card": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/overlay-card-action"
+          },
+          "maxItems": 4,
+          "minItems": 0,
+          "type": "array"
+        },
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "markdown": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 8192,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "pinnable": {
+          "type": "boolean"
+        },
+        "title": {
+          "$ref": "#/$defs/overlay-label"
+        },
+        "x_milli": {
+          "$ref": "#/$defs/overlay-milli"
+        },
+        "y_milli": {
+          "$ref": "#/$defs/overlay-milli"
+        }
+      },
+      "required": [
+        "id",
+        "display_id",
+        "x_milli",
+        "y_milli",
+        "title",
+        "markdown",
+        "pinnable"
+      ],
+      "type": "object"
+    },
+    "overlay-card-action": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "label": {
+          "$ref": "#/$defs/overlay-label"
+        }
+      },
+      "required": [
+        "action_id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "overlay-dismissed": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": "user_escape"
+            },
+            {
+              "const": "user_close"
+            },
+            {
+              "const": "expired"
+            },
+            {
+              "const": "window_closed"
+            },
+            {
+              "const": "kill"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    "overlay-display-id": {
+      "maximum": 18446744073709551615,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "overlay-edit": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "op": {
+          "anyOf": [
+            {
+              "const": "recolor"
+            },
+            {
+              "const": "move"
+            },
+            {
+              "const": "scale"
+            },
+            {
+              "const": "erase"
+            },
+            {
+              "const": "redraw"
+            },
+            {
+              "const": "add"
+            },
+            {
+              "const": "highlight"
+            },
+            {
+              "const": "undo"
+            }
+          ]
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/overlay-param"
+          },
+          "maxItems": 16,
+          "minItems": 0,
+          "type": "array"
+        },
+        "target_part": {
+          "$ref": "#/$defs/overlay-id"
+        }
+      },
+      "required": [
+        "id",
+        "op",
+        "params"
+      ],
+      "type": "object"
+    },
+    "overlay-empty": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "overlay-extent": {
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "overlay-figure": {
+      "additionalProperties": false,
+      "properties": {
+        "bounds_milli": {
+          "$ref": "#/$defs/overlay-rect-milli"
+        },
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "pace_stream": {
+          "$ref": "#/$defs/overlay-stream"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/overlay-figure-part"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "say_index": {
+          "$ref": "#/$defs/overlay-say-index"
+        },
+        "title": {
+          "$ref": "#/$defs/overlay-label"
+        }
+      },
+      "required": [
+        "id",
+        "display_id",
+        "bounds_milli",
+        "parts",
+        "interactive"
+      ],
+      "type": "object"
+    },
+    "overlay-figure-part": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "part_id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "recipe_json": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 8192,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "part_id",
+        "kind",
+        "recipe_json"
+      ],
+      "type": "object"
+    },
+    "overlay-highlight": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_window": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "label": {
+          "$ref": "#/$defs/overlay-label"
+        },
+        "pace_stream": {
+          "$ref": "#/$defs/overlay-stream"
+        },
+        "rect_milli": {
+          "$ref": "#/$defs/overlay-rect-milli"
+        },
+        "say_index": {
+          "$ref": "#/$defs/overlay-say-index"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "const": "circle"
+            },
+            {
+              "const": "underline"
+            },
+            {
+              "const": "box"
+            },
+            {
+              "const": "arrow"
+            }
+          ]
+        },
+        "tone": {
+          "$ref": "#/$defs/overlay-tone"
+        }
+      },
+      "required": [
+        "id",
+        "display_id",
+        "rect_milli",
+        "style",
+        "tone"
+      ],
+      "type": "object"
+    },
+    "overlay-id": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "overlay-item": {
+      "additionalProperties": false,
+      "properties": {
+        "bounds": {
+          "$ref": "#/$defs/overlay-rect"
+        },
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "kind": {
+          "$ref": "#/$defs/overlay-kind"
+        },
+        "part_count": {
+          "maximum": 2048,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "display_id",
+        "bounds",
+        "part_count"
+      ],
+      "type": "object"
+    },
+    "overlay-kind": {
+      "anyOf": [
+        {
+          "const": "point"
+        },
+        {
+          "const": "highlight"
+        },
+        {
+          "const": "card"
+        },
+        {
+          "const": "sketch"
+        },
+        {
+          "const": "figure"
+        }
+      ]
+    },
+    "overlay-label": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "overlay-milli": {
+      "maximum": 10000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "overlay-param": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/overlay-param-value"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "overlay-param-value": {
+      "anyOf": [
+        {
+          "const": null
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 256,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "overlay-parts-result": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "part_ids": {
+          "items": {
+            "$ref": "#/$defs/overlay-id"
+          },
+          "maxItems": 2048,
+          "minItems": 0,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "part_ids"
+      ],
+      "type": "object"
+    },
+    "overlay-point": {
+      "additionalProperties": false,
+      "properties": {
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "duration_ms": {
+          "maximum": 30000,
+          "minimum": 500,
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "label": {
+          "$ref": "#/$defs/overlay-label"
+        },
+        "pace_stream": {
+          "$ref": "#/$defs/overlay-stream"
+        },
+        "say_index": {
+          "$ref": "#/$defs/overlay-say-index"
+        },
+        "x_milli": {
+          "$ref": "#/$defs/overlay-milli"
+        },
+        "y_milli": {
+          "$ref": "#/$defs/overlay-milli"
+        }
+      },
+      "required": [
+        "id",
+        "display_id",
+        "x_milli",
+        "y_milli",
+        "duration_ms"
+      ],
+      "type": "object"
+    },
+    "overlay-rect": {
+      "additionalProperties": false,
+      "properties": {
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "height": {
+          "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "scale_milli": {
+          "maximum": 4000,
+          "minimum": 1000,
+          "type": "integer"
+        },
+        "width": {
+          "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "x": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "display_id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "scale_milli"
+      ],
+      "type": "object"
+    },
+    "overlay-rect-milli": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "$ref": "#/$defs/overlay-extent"
+        },
+        "w": {
+          "$ref": "#/$defs/overlay-extent"
+        },
+        "x": {
+          "$ref": "#/$defs/overlay-milli"
+        },
+        "y": {
+          "$ref": "#/$defs/overlay-milli"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "type": "object"
+    },
+    "overlay-say-index": {
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "overlay-sketch": {
+      "additionalProperties": false,
+      "properties": {
+        "bounds_milli": {
+          "$ref": "#/$defs/overlay-rect-milli"
+        },
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "const": "marks_v1"
+            },
+            {
+              "const": "script_v1"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "pace_stream": {
+          "$ref": "#/$defs/overlay-stream"
+        },
+        "say_index": {
+          "$ref": "#/$defs/overlay-say-index"
+        },
+        "sound_cues": {
+          "type": "boolean"
+        },
+        "source": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 32768,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "display_id",
+        "bounds_milli",
+        "format",
+        "source",
+        "sound_cues"
+      ],
+      "type": "object"
+    },
+    "overlay-state-result": {
+      "additionalProperties": false,
+      "properties": {
+        "display_ids": {
+          "items": {
+            "$ref": "#/$defs/overlay-display-id"
+          },
+          "maxItems": 16,
+          "minItems": 0,
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/overlay-item"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "type": "array"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "visible",
+        "paused",
+        "display_ids",
+        "items"
+      ],
+      "type": "object"
+    },
+    "overlay-stream": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^[0-9a-f]{32}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
+    "overlay-target": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "overlay-tone": {
+      "anyOf": [
+        {
+          "const": "ink"
+        },
+        {
+          "const": "mint"
+        },
+        {
+          "const": "amber"
+        },
+        {
+          "const": "coral"
+        },
+        {
+          "const": "sky"
+        },
+        {
+          "const": "violet"
+        },
+        {
+          "const": "grey"
+        }
+      ]
+    }
+  },
+  "$id": "https://coglet.dev/spec/messages/overlay.schema.json",
+  "$ref": "#/$defs/overlay",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

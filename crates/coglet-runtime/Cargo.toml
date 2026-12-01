@@ -10,7 +10,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 [features]
 # Embedded C ABI consumers disable defaults; iroh DNS is not iOS-qualified.
 default = ["device"]
-device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine"]
+device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
 # Explicit release-only M1 qualification target; does not enable fixture
 # constructors in production binaries (they are never called there).
 m1-tests = ["native-engine"]
@@ -34,7 +34,7 @@ serde_json = "1"
 sha2 = "0.10"
 hex = "0.4"
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"], optional = true }
-tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-thread", "sync", "time"], optional = true }
 
 [dev-dependencies]
 coglet-factory-host = { path = "../../coglets/factory/host" }
