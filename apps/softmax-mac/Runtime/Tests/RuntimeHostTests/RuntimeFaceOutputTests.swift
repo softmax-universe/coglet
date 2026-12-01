@@ -30,6 +30,30 @@ import FaceMac
 }
 
 final class RuntimeFaceOutputTests: XCTestCase {
+    @MainActor func testTerminationPermanentlyFencesBothResumePathsAndLateReceipts() throws {
+        var stops = 0
+        let output = RuntimeFaceOutput { stops += 1 }
+        output.resume()
+        let played = action(0), pending = action(1)
+        try output.admit(played); try output.admit(pending)
+        output.complete(played, error: nil)
+        let oldEpoch = output.epoch
+        output.terminate()
+        XCTAssertEqual(stops, 1, "native stop is synchronous")
+        output.terminate()
+        XCTAssertEqual(stops, 1, "repeated termination is idempotent")
+        XCTAssertFalse(output.resume(ifCurrent: oldEpoch))
+        XCTAssertFalse(output.resume(ifCurrent: output.epoch))
+        output.resume()
+        XCTAssertThrowsError(try output.preflight())
+        XCTAssertThrowsError(try output.admit(action(2)))
+        output.complete(pending, error: nil)
+        let receipts = output.drain()
+        XCTAssertEqual(receipts.count, 2)
+        guard case .succeeded = try XCTUnwrap(receipts.first { $0.action == played }).result else { return XCTFail("played success immutable") }
+        guard case .failed(let error) = try XCTUnwrap(receipts.first { $0.action == pending }).result else { return XCTFail("late callback cannot succeed") }
+        XCTAssertEqual(error.code, "cancelled")
+    }
     @MainActor func testNewCaptureInStreamGapFencesDelayedChunk() throws {
         let keys = RuntimeNativeKeys()
         let ptt = PushToTalk(keys: keys, audio: RuntimeNativeCapture())

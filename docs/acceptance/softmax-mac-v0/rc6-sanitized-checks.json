@@ -1,0 +1,157 @@
+{
+  "observed_at": "2026-11-28T19:51:14.034659+00:00",
+  "checksum_chain_valid": true,
+  "records": [
+    {
+      "step": 0,
+      "status": "aborted",
+      "action_checks": [],
+      "usage": {
+        "compute": 0,
+        "host_bytes": 0,
+        "memory_pages": 256,
+        "wall_time_us": 27827
+      }
+    },
+    {
+      "step": 1,
+      "status": "committed",
+      "action_checks": [
+        {
+          "capability": "speech.speak_chunk",
+          "contains_hello": true,
+          "text_length": 17
+        }
+      ],
+      "usage": {
+        "compute": 506937,
+        "host_bytes": 573,
+        "memory_pages": 256,
+        "wall_time_us": 25721
+      }
+    },
+    {
+      "step": 2,
+      "status": "committed",
+      "action_checks": [],
+      "usage": {
+        "compute": 320813,
+        "host_bytes": 230,
+        "memory_pages": 256,
+        "wall_time_us": 36724
+      }
+    },
+    {
+      "step": 3,
+      "status": "committed",
+      "action_checks": [
+        {
+          "capability": "speech.speak_chunk",
+          "contains_hello": true,
+          "text_length": 5
+        }
+      ],
+      "usage": {
+        "compute": 507209,
+        "host_bytes": 549,
+        "memory_pages": 256,
+        "wall_time_us": 20436
+      }
+    },
+    {
+      "step": 4,
+      "status": "committed",
+      "action_checks": [],
+      "usage": {
+        "compute": 320825,
+        "host_bytes": 230,
+        "memory_pages": 256,
+        "wall_time_us": 34033
+      }
+    },
+    {
+      "step": 5,
+      "status": "committed",
+      "action_checks": [
+        {
+          "capability": "speech.speak_chunk",
+          "contains_hello": true,
+          "text_length": 17
+        }
+      ],
+      "usage": {
+        "compute": 506908,
+        "host_bytes": 573,
+        "memory_pages": 256,
+        "wall_time_us": 17994
+      }
+    },
+    {
+      "step": 6,
+      "status": "committed",
+      "action_checks": [],
+      "usage": {
+        "compute": 320825,
+        "host_bytes": 230,
+        "memory_pages": 256,
+        "wall_time_us": 28885
+      }
+    },
+    {
+      "step": 7,
+      "status": "committed",
+      "action_checks": [
+        {
+          "capability": "speech.speak_chunk",
+          "contains_hello": true,
+          "text_length": 17
+        }
+      ],
+      "usage": {
+        "compute": 506937,
+        "host_bytes": 573,
+        "memory_pages": 256,
+        "wall_time_us": 16194
+      }
+    },
+    {
+      "step": 8,
+      "status": "committed",
+      "action_checks": [],
+      "usage": {
+        "compute": 320825,
+        "host_bytes": 230,
+        "memory_pages": 256,
+        "wall_time_us": 28710
+      }
+    },
+    {
+      "step": 9,
+      "status": "committed",
+      "action_checks": [
+        {
+          "capability": "speech.speak_chunk",
+          "contains_hello": true,
+          "text_length": 17
+        }
+      ],
+      "usage": {
+        "compute": 506937,
+        "host_bytes": 573,
+        "memory_pages": 256,
+        "wall_time_us": 19072
+      }
+    },
+    {
+      "step": 10,
+      "status": "committed",
+      "action_checks": [],
+      "usage": {
+        "compute": 320825,
+        "host_bytes": 230,
+        "memory_pages": 256,
+        "wall_time_us": 31634
+      }
+    }
+  ]
+}

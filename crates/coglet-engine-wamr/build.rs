@@ -53,6 +53,24 @@ fn main() {
             .unwrap();
     runtime_source.replace_range(begin..end, "static bool\nexecute_post_instantiate_functions(WASMModuleInstance *module_inst, bool is_sub_inst, WASMExecEnv *exec_env_main) {\n    (void)module_inst; (void)is_sub_inst; (void)exec_env_main;\n    return true;\n}\n\n");
     fs::write(&runtime, runtime_source).unwrap();
+    // Upstream marks EVERY Apple-arm64 mapping MAP_JIT, including the
+    // interpreter's PROT_NONE/RW linear memory. Hardened hosts correctly refuse
+    // that authority without allow-jit. Data is not executable: preserve the
+    // existing Darwin guard and reserve MAP_JIT for explicit executable maps.
+    // This qualifies only our interpreter build, not a RW-to-RX JIT lifecycle.
+    let mapping = source.join("core/shared/platform/common/posix/posix_memmap.c");
+    let mapping_source = fs::read_to_string(&mapping).unwrap();
+    let before = "    int map_flags = MAP_ANONYMOUS | MAP_PRIVATE | MAP_JIT;";
+    assert_eq!(
+        mapping_source.matches(before).count(),
+        1,
+        "pinned Darwin mapping"
+    );
+    fs::write(
+        &mapping,
+        mapping_source.replace(before,
+            "    int map_flags = MAP_ANONYMOUS | MAP_PRIVATE;\n    if (prot & MMAP_PROT_EXEC)\n        map_flags |= MAP_JIT;"),
+    ).unwrap();
     let target = env::var("TARGET").unwrap();
     let (platform, arch) = match target.as_str() {
         "x86_64-unknown-linux-gnu" => ("linux", "X86_64"),

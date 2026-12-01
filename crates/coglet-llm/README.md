@@ -23,6 +23,22 @@ No legacy/product code was ported.
    (or supply a closure). Keys are fetched at dispatch, can rotate without restart,
    and are never stored in the gateway DB, reply or debug logs. The library does
    not select an OS secret store or read a global environment credential itself.
+   On Unix, `aws_secrets::AwsSecretStore` optionally supplies a host-only AWS CLI
+   accessor: give it an exact logical-name -> opaque AWS secret ID map and a
+   nonzero deadline. Each lookup executes `aws secretsmanager get-secret-value
+   --secret-id <configured ID> --version-stage AWSCURRENT --output json` afresh.
+   It accepts one nonempty text SecretString (no control characters), rejects
+   binary/duplicate/malformed responses and structured JSON secret payloads, bounds
+   stdout to 128 KiB, discards stderr,
+   and sanitizes errors/Debug. There is no shell, cache, fallback or retry; CLI
+   retries/pager/auto-prompt and configured endpoint overrides are disabled.
+   `with_executable` is a trusted host-only executable/prefix-argument seam, not
+   guest policy. The CLI uses ambient AWS role credentials/region; the deployment
+   must trust PATH, the executable, AWS config and any credential_process. The
+   timeout kills/reaps the direct process, not arbitrary descendant processes;
+   nonblocking stdout still prevents descendants extending the accessor wait.
+   This is not a production gateway, credential-memory zeroization, or complete
+   scope/privacy/retention qualification. No AWS service access occurs in tests.
    Do not put keys in route names, URLs, fixtures or policy revisions.
 5. Route `Call.provider` to that adapter using `dispatch_next_checked`:
 
@@ -39,12 +55,16 @@ No legacy/product code was ported.
    **cache hits too**. `dispatch_next` remains for hosts that already fence/check
    all queued identities externally (and the existing mock API). Failed checks
    conservatively leave an uncertain reservation without any dispatch.
-6. Read `replay` after settlement; allocate a normal `llm.reply` inbox message with
-   authenticated hub sender, global index/seq/ID and retained correlation. Call
-   `record_inbox` with its exact canonical JSONL, then deliver those same bytes
-   through ordinary authorized `hub.inbox`. Runtime owns dedup, boundary commit,
-   `runtime.inbox` wake and trace export. Never mint a runtime event at the gateway.
-   `replay_inbox` is the immutable delivery retry payload.
+6. Read `replay` after settlement. `reply_delivery` persists immutable, unindexed
+   `llm.reply` message intent before I/O with authenticated sender/seq/ID and retained
+   correlation. Send it through ordinary authorized `hub.inbox`; the runtime alone
+   allocates the index. After durable receipt, read back the actual line matching
+   the original message ID, then call `record_inbox` with that canonical JSONL.
+   Confirmation checks the whole message against the intent. `replay_inbox` is
+   unavailable until confirmation. Retry interrupted confirmation by sending the
+   same intent/ID (runtime dedup), never by repeating provider I/O. Legacy indexed
+   rows without intent fail closed in this helper, not reclassified as confirmed.
+   Runtime owns boundary commit, `runtime.inbox` wake and trace export.
 
 This card supplies reusable adapters and the gateway, not a deployment of the hub
 or a new daemon. The embedding product supplies real authority, secret-store and
@@ -72,6 +92,11 @@ outbox/delivery plumbing; no claim of a live hub rollout or production credentia
   They assume the provider's normal unbilled-rejection contract. All other non-2xx
   statuses, transport loss/timeouts and ambiguous bodies remain uncertain. Error
   bodies, URLs, keys and raw transport error text are never copied into recordings.
+  Successful text reflecting the exact current SecretStore value is refused before
+  settlement too (after JSON decoding and joining Anthropic text blocks). It remains
+  uncertain with the full reservation held, because rejecting a credential-bearing
+  reply does not establish an unbilled provider call. This exact-value safeguard is
+  not a general secret detector, encoded-secret filter or memory-zeroization claim.
 - Claim is committed **before** I/O. A crash in that gap can leave an unsent call
   uncertain. There is no automatic retry. `reconcile` requires an actual definitive
   receipt, validates reply identity/schema and cost bounds, then atomically stores
@@ -109,6 +134,50 @@ WAL/FULL transactions are durable; backups must include WAL. Existing skeleton
 DBs migrate additively with separate policy/cache tables. Retention/eviction is
 operator maintenance, not automatic deletion of recordings or uncertain claims.
 
+## Exact admission and recovery (bounded driver prerequisite)
+
+`recovery::RequestState` and `request_state(coglet, id)` expose a single read-only
+SQLite snapshot: missing (`None`), queued, uncertain, terminal, immutable unindexed
+delivery intent, or confirmed exact inbox line. The returned `Call` retains the
+whole request, target, provider and ceiling. Legacy inbox rows without intent fail
+closed. Before returning any typed state (including an exact retry), recovery
+validates stored request identity/capability and route bounds, terminal reply
+identity and reservation-bounded cost, and every delivery component. Intent must
+be unindexed, satisfy the inbox schema using a validation-only temporary index,
+and bind sender/source, reply payload and original correlation. Confirmed lines
+must be exact canonical JSONL and equal that intent after removing only the
+runtime index. Lookup never repairs or writes inconsistent evidence. Lookup is
+administrative custody access, not an authority proof.
+
+`enqueue_exact_at(auth, &expected_call, host_unix_ms)` atomically returns typed
+`AdmissionOutcome::Inserted` or `Existing`. The caller pins the target and route;
+current `Admission` authority, target equality, full canonical request equality
+(including correlation/input), and provider/ceiling equality are mandatory even
+for retries. A changed current route cannot adopt an older admission. Hosts must
+use immutable/versioned provider identities for configuration changes that these
+two route fields cannot describe. IDs remain **per coglet**, not globally unique:
+authenticating another coglet is not lookup authority for the original target.
+`AdmissionError` distinguishes permission, target, request and route refusals;
+other validation/storage/policy errors are `Rejected`, never duplicate success.
+Existing `enqueue`/`enqueue_at` still conflict on all duplicates.
+
+Exact retries do not reserve again, count a rate slot, advance the clock watermark,
+rebind cache policy, change queue order, replace a reply/intent/line, or requeue an
+uncertain call. The retry timestamp is unused for existing rows; only new rows
+validate/use it. First admission shares the original atomic budget/rate/cache
+path. A retry can therefore succeed with exhausted budget/rate, but not without
+current admission authority. Dispatch/cache hits still require
+`dispatch_next_checked` and host-owned serialization with current revocation.
+Uncertain state requires actual-receipt reconciliation, never blind resending.
+Only the receiving runtime allocates delivery indexes; these APIs allocate none.
+
+This section's recovery APIs are not themselves an authority adapter. The
+committed-outbox composition is `driver` (below). `tests/recovery.rs` exercises
+real SQLite close/reopen at all five
+progress stages, full-request/target/route/current-admission refusals, shared
+connection reservation/rate/cache safety and cache-hit dispatch revocation. Its
+confirmed-line fixture is synthetic, not a real authorized `hub.inbox` proof.
+
 ## Verification
 
 ```sh
@@ -126,6 +195,32 @@ The last executes committed runtime request -> gateway recording -> exact inbox
 boundary -> real runtime replay and compares each state hash; altered recordings
 fail. The guest is the deterministic MockEngine; native-engine qualification and
 full language-neutral hub/runtime conformance are **not** claimed by these tests.
+
+`secret_store_values_absent_from_retained_artifacts` uses a fake AWS executable
+and actual loopback subscription-pool TCP requests in success, 401, 503, body-timeout,
+credential-reflection, AWS failure and AWS timeout cases. It scans every artifact it
+creates (gateway SQLite, live WAL/SHM, recorded CBOR, delivery intents and diagnostic
+files) before/after reopening the gateway, and proves no repeated provider/secret
+lookup after restart. `COGLET_RETAIN_SYNTHETIC_ARTIFACTS=1` retains its synthetic
+artifact root and `retention-scan.json`; WAL/SHM paths in that manifest were scanned
+while live and may be removed by SQLite on final close. This is **not** a native
+`/data`, `/logs`, trace or Git retention scan or actual authorized `hub.inbox`
+confirmation.
+
+`driver` binds committed requests immutably to target/trace/step/router and a stable
+message ID, then admits, claims (current authorization before and inside the claim)
+and delivers through a host `Receiver`. Source sequence numbers are allocated only
+when a terminal reply becomes a delivery intent, and messages go out per router in
+strictly increasing sequence order: the first unconfirmed message holds back later
+ones, so an uncertain earlier request can never be overtaken and then refused.
+Current authorization is rechecked before a sequence number is allocated (a
+revoked coglet's reply stays unallocated and does not hold the router) and again
+before every delivery (a denial after allocation holds the router). This hold is
+deliberately fail-closed: a permanently conflicting or undeliverable allocated
+message blocks later messages for its router until an operator resolves it.
+Ambiguous outcomes stay `uncertain` across restart and are never resent.
+`tests/driver.rs` runs it over the real TCP pool and fixture AWS vault; the
+receiver's grant source there is a fixture, not a serialized runtime grant.
 
 Optional paid live smoke is ignored by default. Start
 `~/.hermes/plugins/pool-llm/bin/hermes-pool-llm serve`; explicitly set its local

@@ -5,7 +5,10 @@ use std::{path::Path, time::Duration};
 
 pub mod build;
 pub mod kernel;
+pub mod memory_boundary;
 pub mod operator;
+#[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
+mod scoped_memory;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
 
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +64,7 @@ impl Store {
         #[cfg(unix)]
         kernel::saga::initialize(&db)?;
         build::initialize(&db)?;
+        memory_boundary::initialize(&db)?;
         Ok(Self { db })
     }
     /// Caller authorizes the authenticated relay binding before this atomic admission.

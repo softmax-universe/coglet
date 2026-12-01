@@ -58,7 +58,14 @@ class SettingsCapturePolicyTests(unittest.TestCase):
             'selectAll', 'noMatches', 'emptyDown', 'emptyUp', 'emptyReturn', 'escape'])
         self.assertNotIn('sleep', METHOD)
         self.assertNotIn('XCTSkip', METHOD)
-        self.assertEqual(re.findall(r'timeout: (\d+)', METHOD), ['10', '5'])
+        # The adapter foundation already witnesses the asynchronous Slash-focus
+        # precondition before filtering. Keep that single bounded witness while
+        # retaining the original key sequence and all post-input assertions.
+        self.assertEqual(re.findall(r'timeout: (\d+)', METHOD), ['10', '5', '5'])
+        self.assertIn('search.value(forKey: "hasKeyboardFocus") as? Bool == true', METHOD)
+        self.assertIn('XCTWaiter.wait(for: [focusedSearch], timeout: 5) == .completed', METHOD)
+        self.assertLess(METHOD.index('input("slash")'), METHOD.index('let focusedSearch'))
+        self.assertLess(METHOD.index('XCTWaiter.wait'), METHOD.index('input("filter")'))
 
     def test_original_assertions_and_order(self):
         assertions = re.findall(r'XCTAssertTrue\([^\n]+', METHOD)

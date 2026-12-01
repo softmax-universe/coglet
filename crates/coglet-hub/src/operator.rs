@@ -61,6 +61,18 @@ impl Request {
 }
 
 fn validate_params(op: &str, p: &Value) -> Result<()> {
+    if op == "memory.source.bind" {
+        let source: crate::memory_boundary::SourceBinding = serde_json::from_value(p.clone())?;
+        return source.validate();
+    }
+    if matches!(op, "memory.grant.provision" | "memory.grant.revoke") {
+        let grant: crate::memory_boundary::AccessGrant = serde_json::from_value(p.clone())?;
+        grant.validate()?;
+        if op == "memory.grant.revoke" && grant.expires_unix_s != 0 {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
     let fields: &[&str] = match op {
         "deploy" | "push" => &[
             "device",

@@ -10,6 +10,7 @@ use std::{
     process::Command,
 };
 
+pub mod backup;
 pub mod enrollment;
 pub mod operator;
 pub mod process;

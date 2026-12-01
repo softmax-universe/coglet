@@ -1,0 +1,111 @@
+[
+  {
+    "time": 1795895433.375543,
+    "kind": "record_start",
+    "pid": 38818
+  },
+  {
+    "time": 1795895435.4413629,
+    "kind": "ptt_start"
+  },
+  {
+    "time": 1795895441.319455,
+    "kind": "stimulus_done",
+    "rc": 0
+  },
+  {
+    "time": 1795895444.853003,
+    "kind": "release",
+    "ax": [
+      "AXStaticText|||Thinking",
+      "AXUnknown||Face, Thinking|",
+      "AXStaticText|||Thinking",
+      "AXMenuBarItem|Softmax, Thinking, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895444.8935108,
+    "kind": "observe",
+    "ax": [
+      "AXStaticText|||Thinking",
+      "AXUnknown||Face, Thinking|",
+      "AXStaticText|||Thinking",
+      "AXMenuBarItem|Softmax, Thinking, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895445.0875158,
+    "kind": "observe",
+    "ax": [
+      "AXStaticText|||Thinking",
+      "AXUnknown||Face, Thinking|",
+      "AXStaticText|||Thinking",
+      "AXMenuBarItem|Softmax, Thinking, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895445.5538828,
+    "kind": "observe",
+    "ax": [
+      "AXStaticText|||Speaking · Esc to stop",
+      "AXUnknown||Face, Speaking|",
+      "AXStaticText|||Speaking",
+      "AXMenuBarItem|Softmax, Speaking, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895446.108232,
+    "kind": "before_barge",
+    "ax": [
+      "AXStaticText|||Speaking · Esc to stop",
+      "AXUnknown||Face, Speaking|",
+      "AXStaticText|||Speaking",
+      "AXMenuBarItem|Softmax, Speaking, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895446.1123462,
+    "kind": "barge_press",
+    "pid": 39096
+  },
+  {
+    "time": 1795895447.235439,
+    "kind": "barge_held",
+    "ax": [
+      "AXStaticText|||Listening · release to send",
+      "AXProgressIndicator||Microphone level|0",
+      "AXUnknown||Face, Listening|",
+      "AXStaticText|||Listening",
+      "AXMenuBarItem|Softmax, Listening, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895448.535351,
+    "kind": "barge_release",
+    "ax": [
+      "AXStaticText|||Thinking",
+      "AXUnknown||Face, Thinking|",
+      "AXStaticText|||Thinking",
+      "AXMenuBarItem|Softmax, Thinking, Router offline||"
+    ]
+  },
+  {
+    "time": 1795895458.5622551,
+    "kind": "record_done",
+    "rc": 0,
+    "stderr": ""
+  },
+  {
+    "time": 1795895459.462069,
+    "kind": "metrics_done",
+    "rc": 0
+  },
+  {
+    "time": 1795895459.498563,
+    "kind": "final",
+    "ax": [
+      "AXUnknown||Face, Idle|",
+      "AXMenuBarItem|Softmax, Needs attention, Router offline||"
+    ]
+  }
+]

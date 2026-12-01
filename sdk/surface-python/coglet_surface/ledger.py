@@ -3,6 +3,7 @@ import fcntl
 import os
 import sqlite3
 import stat
+import sys
 
 from .errors import ProtocolError
 
@@ -10,6 +11,7 @@ from .errors import ProtocolError
 class Ledger:
     def __init__(self, path, identity, create, *, contract_profile='surface-0.1', catalog=None):
         self.fd = None
+        self.lock_fd = None
         self.db = None
         try:
             flags = os.O_RDWR | os.O_NOFOLLOW
@@ -17,10 +19,23 @@ class Ledger:
                 flags |= os.O_CREAT | os.O_EXCL
             self.fd = os.open(path, flags, 0o600)
             info = os.fstat(self.fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
-                raise ProtocolError('ledger must be an owned private regular file')
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise ProtocolError('ledger must be an owned private unaliased regular file')
+            # Darwin's flock and SQLite's database locks conflict, even in one
+            # process. Lease a separate private inode; never unlink it on close
+            # (unlink would let a successor lease a different inode concurrently).
+            self.lock_fd = os.open(os.fspath(path) + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            lock_info = os.fstat(self.lock_fd)
+            if (not stat.S_ISREG(lock_info.st_mode) or lock_info.st_uid != os.getuid()
+                    or stat.S_IMODE(lock_info.st_mode) != 0o600 or lock_info.st_nlink != 1):
+                raise ProtocolError('ledger lease must be an owned private unaliased regular file')
             try:
-                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(self.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # Retain compatibility with already-running pre-sidecar clients
+                # on systems where flock is independent of SQLite's fcntl locks.
+                if sys.platform != 'darwin':
+                    fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise ProtocolError('ledger in use by another surface') from exc
             self.db = sqlite3.connect(path)
@@ -63,6 +78,11 @@ class Ledger:
             if self.db is not None:
                 self.db.close()
         finally:
-            if self.fd is not None:
-                os.close(self.fd)
-                self.fd = None
+            try:
+                if self.fd is not None:
+                    os.close(self.fd)
+                    self.fd = None
+            finally:
+                if self.lock_fd is not None:
+                    os.close(self.lock_fd)
+                    self.lock_fd = None

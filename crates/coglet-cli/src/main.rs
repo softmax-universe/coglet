@@ -88,6 +88,27 @@ enum Commands {
     Status(Lifecycle),
     /// Stop at a confirmed runtime boundary
     Stop(Lifecycle),
+    /// Quiesced host backup (daemon stopped): WAL-locked, SQLite online backup, manifest digest
+    Backup {
+        #[arg(long)]
+        config: PathBuf,
+        /// New archive directory; never overwritten
+        #[arg(long)]
+        output: PathBuf,
+        /// New private file for the manifest digest; keep it outside the archive
+        #[arg(long)]
+        digest_out: PathBuf,
+    },
+    /// Restore an archive into a NEW isolated root and replay its traces; never activates it
+    VerifyBackup {
+        #[arg(long)]
+        archive: PathBuf,
+        /// File holding the trusted manifest digest written by `backup`
+        #[arg(long)]
+        digest_file: PathBuf,
+        #[arg(long)]
+        restore_root: PathBuf,
+    },
 }
 
 #[derive(clap::Args)]
@@ -289,6 +310,25 @@ async fn execute(cli: Cli) -> Result<Value> {
         }
         Commands::Status(local) => operator("status", local, None).await,
         Commands::Stop(local) => operator("stop", local, None).await,
+        Commands::Backup {
+            config,
+            output,
+            digest_out,
+        } => {
+            let config = coglet_cli::backup::load_config(&config)?;
+            let digest = coglet_cli::backup::backup(&config, &output)?;
+            private_file(&digest_out, format!("{digest}\n").as_bytes())?;
+            Ok(json!({"archive": output, "manifest_sha256": digest}))
+        }
+        Commands::VerifyBackup {
+            archive,
+            digest_file,
+            restore_root,
+        } => {
+            let raw = read(&digest_file, 128)?;
+            let digest = std::str::from_utf8(&raw)?.trim_end_matches('\n');
+            coglet_cli::backup::verify(&archive, digest, &restore_root)
+        }
     }
 }
 #[tokio::main]
