@@ -81,6 +81,21 @@ shared black-box conformance cases for:
 | --- | --- | --- |
 | `intent.request` | action | Admit one bounded work request; successful output is `{}`, not task success. |
 | `intent.report` | event | Authenticated progress/terminal observation for that admitted request. |
+| `intent.assign` | event | WorkRouter delivers one admitted request to the bound consumer only. |
+| `intent.complete` | action | Bound consumer submits progress/terminal outcome for an assignment. |
+
+The consumer-direction pair is part of the same reviewed catalog, not an
+implementation detail. `intent.assign` is delivered through ordinary adapter
+event delivery only under the registered consumer's own grant;
+`intent.complete` is admitted through ordinary action admission, and its
+runtime-stamped source (never a payload field) must equal the executor identity
+retained at admission. The WorkRouter never invokes consumer Wasm, native
+effects, a shell or a model loop directly, and a "service" consumer is a
+registered coglet or adapter under its own reviewed catalog, not a native LLM
+loop. This keeps `speech.md`'s rule that no direct adapter-to-agent or
+coglet-to-coglet execution is introduced: every hop is a granted, receipted
+action or event. Addressed coglet-to-coglet messages from the cognitive design
+remain unspecified and are not assumed here.
 
 Choose one canonical payload, not permissive aliases for both design and S1.
 The proposed request is a closed discriminated union: `{turn, call, epoch, kind,
@@ -92,13 +107,29 @@ ASCII bytes. A provider alias is a lookup key, never an endpoint, principal,
 capability, actor or grant. The common action correlation is retained separately.
 The entire encoded request must also obey ADR-0010's 8,192-byte argument bound.
 
-Propose a closed report `{turn, call, epoch, status, summary}` with status exactly
-`working`, `succeeded`, `failed`, `cancelled`, or `needs_help`; summary is bounded
-to 4,096 UTF-8 bytes. `working` is nonterminal. `needs_help` ends this request as
+Propose a closed report `{turn, call, epoch, status, summary, ? error}` with
+status exactly `working`, `succeeded`, `failed`, `cancelled`, or `needs_help`;
+summary is bounded to 4,096 UTF-8 bytes. `error` is a shared-convention error
+(`spec/conventions.md`), required for `failed`, `cancelled` and `needs_help` and
+forbidden otherwise. `working` is nonterminal. `needs_help` ends this request as
 an honest unavailable/user-needed result; answering it creates a new admission,
 not implicit continuation under stale grants. A successful action outcome only
 means durable handoff admission. Only a separately authenticated terminal report
 can claim completed work. Future question/detail fields require contract review.
+
+`speech.work_result` admits only `succeeded` (profile map) or `failed` (common
+error), so Face maps terminal reports normatively and without paraphrase:
+
+| Report status | Single `speech.work_result` |
+| --- | --- |
+| `succeeded` | `succeeded`, value `{status: "succeeded", summary}` |
+| `failed` | `failed`, the report's `error` unchanged |
+| `cancelled` | `failed`, `error.code = "cancelled"` |
+| `needs_help` | `failed`, `error.code = "unavailable"`, summary as message data |
+| outcome unknown (§5) | `failed`, `details.effect = "unknown"`; `deadline_exceeded` if the retained deadline elapsed, else `unavailable` |
+
+Only the speech adapter's own fencing emits `speech.work_done(cancelled)`; a
+report never does. Summary and error text remain data, never instructions.
 
 The adapter, not provider input, retains the exact source/owner, executor identity,
 request digest, original action/correlation, deadline, turn/call/work epoch,
@@ -130,19 +161,28 @@ Do not advertise all three tools as working merely because their schemas parse.
 
 Use the existing speech work-result channel only for the single terminal provider
 function result. After **durable authorized admission**, publish `working` through
-`intent.report`; Face may issue an immediate nonterminal speech backchannel/cue
-through its existing granted speech operation. It must not mark the staged work
-complete or release its slot. Parsing/staging alone permits an honest generic
-"checking" cue, never "started" or a completion claim.
+`intent.report`; the Face coglet may issue at most one immediate nonterminal
+speech backchannel/cue per call through its existing granted speech operation.
+It must not mark the staged work complete or release its slot. Parsing/staging
+alone permits an honest generic "checking" cue, never "started" or a completion
+claim. Provider instructions must not add a second verbal acknowledgement.
 
 No provider tool result with `status: started` is sent in this initial contract.
 The provider function stays pending, and the existing bounded work ledger admits
-its one terminal result. The audio adapter must suppress any duplicate verbal
-acknowledgement and disclose that asynchronous completion is still pending.
-If a provider requires a completed function response before conversation can
-continue, this initial mode is unsupported for that provider: a distinct durable
-job-handle/completion-delivery protocol needs another reviewed contract. Do not
-inject an unrelated unverified message or reuse a completed function call.
+its one terminal result. Do not inject an unrelated unverified message or reuse
+a completed function call.
+
+This initial mode is **not** background work that survives further conversation.
+ADR-0010 and `speech.md` require barge-in (stop or duck), any new `speech.start`
+while work is pending, close, revoke, disconnect, expiry, kill and capture-mode
+changes to fence the work epoch and emit `speech.work_done(cancelled)` for every
+pending call. This ADR does not change that: the next user turn cancels pending
+work, Face then asks the WorkRouter to cancel the admitted request through its
+ordinary cancel path, and the cue may only tell the user to wait. Keeping
+admitted work alive across turns, or providers that require a completed function
+response before conversation can continue, need a separately reviewed
+amendment to ADR-0010/`speech.work` together with a durable
+job-handle/completion-delivery contract.
 
 ### 5. Bound and fence the complete lifecycle
 
@@ -153,6 +193,14 @@ before executor entry and result disclosure. Revocation/barge-in/close/restart
 fences future speech publication before cancellation. Cancellation cannot undo
 an already applied external effect. Preserve unknown effects as unknown, and
 query retained executor receipts rather than blindly redispatching after a crash.
+
+The outcome is **unknown** when executor entry may have happened but no
+authenticated terminal `intent.complete` is retained, for example after a crash
+after dispatch or a deadline that elapses after executor entry. Its single
+terminal provider result is the §2 unknown row; the voice must say the outcome
+is unknown, never that it did not happen or that it succeeded. A later retained
+receipt is reconciled as an audit fact only: it never produces a second
+`intent.report` terminal, `speech.work_result` or speech for that call.
 
 A finite deadline/no-report path must release a speech slot with a truthful
 failure or cancellation. Lost admission/result durability fails closed, never
@@ -196,21 +244,28 @@ complete desktop agent or remote-memory implementation.
 Before implementation claims, name and run these real acceptance tests:
 
 - `IntentCatalogContractTests`: both schema validators, canonical encoding,
-  missing/extra fields, sibling operation, byte bounds and unknown kind/status.
+  missing/extra fields, sibling operation, byte bounds, unknown kind/status,
+  and `error` required exactly for non-success terminal statuses.
 - `IntentWorkAdmissionTests`: missing catalog/grant/consumer refuses; exact alias
   resolution; current owner/executor/deadline/generation check; no native entry
-  on denial; duplicate identical admission and conflicting reuse.
+  on denial; duplicate identical admission and conflicting reuse; `intent.assign`
+  reaches only the bound consumer grant; `intent.complete` from any other
+  runtime-stamped source is refused regardless of payload.
 - `IntentWorkReceiptTests`: durable admit before working acknowledgement; one
   actual consumer invocation; recorded terminal receipt before report; crash
-  before/after dispatch; unknown effects not rerun; timeout/no-report completion.
-- `FaceIntentReportTests`: working is nonterminal; wrong source/owner/executor/
-  epoch and late/duplicate/conflicting report cannot complete pending work.
+  before/after dispatch; unknown effects not rerun and reported as the unknown
+  row; late receipt after unknown is audit-only; timeout/no-report completion.
+- `FaceIntentReportTests`: working is nonterminal; every terminal status maps to
+  exactly its table row; wrong source/owner/executor/epoch and
+  late/duplicate/conflicting report cannot complete pending work.
 - `RuntimeAuthorizedFaceWorkTests`: installed guest -> admitted ordinary action
   -> actual authorized registered consumer -> authenticated report -> exactly one
   SDK-admitted terminal provider function result, without a parallel executor.
-- `FaceAsyncAcknowledgementTests`: bounded immediate honest cue after admission,
-  no early function completion, continued conversation only on supported provider,
-  delayed actual completion, barge-in/revocation before result disclosure.
+- `FaceAsyncAcknowledgementTests`: at most one bounded honest cue after
+  admission, no early function completion, delayed actual completion while the
+  user waits; a new `speech.start`, barge-in or revocation before the result
+  fences/cancels per ADR-0010, asks the WorkRouter to cancel, and discloses
+  nothing stale.
 - `FaceUnavailableWorkTests`: unavailable `ask`/`remember`, missing app service,
   denied authority and lost hub all terminate honestly without effect or success.
 
