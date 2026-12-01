@@ -17,8 +17,7 @@ struct HubSettings: View {
     @State private var identityExpanded = false
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
-            Text(model.hubStatus).fontWeight(.semibold)
-            if let name = model.hubConnection?.pairing?.name { Text(name).textSelection(.enabled) }
+            HubStatusText(connection: model.hubConnection, emphasized: true, selectableName: true)
             if let device = model.hubConnection?.deviceID {
                 DisclosureGroup(isExpanded: $identityExpanded) {
                     Text(device).textSelection(.enabled).lineLimit(nil)

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Combine)
+import Combine
+#endif
 
 /// One native pairing presentation, not a grant. Dismissal permanently retires
 /// it and synchronously cancels only its bound command. No invitation is stored.
@@ -25,7 +28,18 @@ public final class HubEnrollmentLifetime {
 }
 
 public enum HubLinkEvent: Sendable { case ready(device: String), connected, offline, failed }
-public enum HubConnectionState: String, Sendable { case offline, connecting, connected }
+public enum HubConnectionState: String, Sendable {
+    case offline, connecting, connected
+    /// The one router-status string. The status item label, the menu-bar
+    /// popover and Settings › Hub all render this; none keep a copy.
+    public var routerStatus: String {
+        switch self {
+        case .connected: "Router connected"
+        case .connecting: "Router connecting…"
+        case .offline: "Router offline"
+        }
+    }
+}
 @MainActor
 public protocol HubLink: AnyObject {
     func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws
@@ -33,12 +47,27 @@ public protocol HubLink: AnyObject {
     func stop()
 }
 
+/// Observable so every hub surface invalidates from the connection itself, with
+/// `objectWillChange` emitted before each mutation (SwiftUI's contract). A
+/// surface that only re-rendered on a forwarded after-the-fact callback could
+/// keep showing "Router connected" while the status item said offline (RC7).
 @MainActor
 public final class HubConnection {
+    #if canImport(Combine)
+    @Published public private(set) var state: HubConnectionState = .offline
+    @Published public private(set) var deviceID: String?
+    @Published public private(set) var pairing: HubPairing?
+    @Published public private(set) var errorMessage: String?
+    #else
     public private(set) var state: HubConnectionState = .offline
     public private(set) var deviceID: String?
     public private(set) var pairing: HubPairing?
     public private(set) var errorMessage: String?
+    #endif
+    /// Absent connection reads as offline everywhere.
+    public nonisolated static func routerStatus(_ state: HubConnectionState?) -> String {
+        (state ?? .offline).routerStatus
+    }
     /// Shared projection of the Settings sign-out action's visibility.
     public var canSignOut: Bool { deviceID != nil || pairing != nil || errorMessage != nil }
     public var changed: (() -> Void)?
@@ -284,3 +313,7 @@ public final class HubConnection {
         retry?.cancel(); retry = nil; stopLink(); pending = nil; state = .offline; changed?()
     }
 }
+
+#if canImport(Combine)
+extension HubConnection: ObservableObject {}
+#endif

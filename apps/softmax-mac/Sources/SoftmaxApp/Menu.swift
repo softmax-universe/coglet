@@ -61,8 +61,7 @@ struct SoftmaxMenuView: View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             HStack { MenuTemplate(state: presentation ?? model.menuPresentation); Text((presentation ?? model.menuPresentation).label).fontWeight(.semibold) }
             Text("Push-to-talk: \(model.hotkeyName)")
-            Text(model.hubStatus)
-            if let name = model.hubConnection?.pairing?.name { Text(name) }
+            HubStatusText(connection: model.hubConnection)
             Text(model.testing ? "Local runtime: not connected" : "Local runtime: \(model.runtime.state.rawValue)")
             if model.updates.updateAvailable || presentation == .update { Text("Update available · install from Updates") }
             Divider()
@@ -80,6 +79,29 @@ struct SoftmaxMenuView: View {
             CogletButton("Quit Softmax", id: "menu.quit", registry: model.appControls, window: "menu_bar", route: "menu", sensitive: true, adapterSynchronous: false, failure: model.appControlFailure, action: quit).keyboardShortcut("q")
         }.buttonStyle(.borderless).padding(SoftmaxDesignTokens.spacing[3])
             .frame(width: 322, alignment: .leading).modifier(SoftmaxTheme())
+    }
+}
+
+/// Router status and paired name, observed directly from the live connection so
+/// the popover and Settings › Hub can never lag the status item label.
+struct HubStatusText: View {
+    let connection: HubConnection?
+    var emphasized = false
+    var selectableName = false
+    var body: some View {
+        if let connection { Live(connection: connection, emphasized: emphasized, selectableName: selectableName) }
+        else { Text(HubConnection.routerStatus(nil)).fontWeight(emphasized ? .semibold : nil) }
+    }
+    private struct Live: View {
+        @ObservedObject var connection: HubConnection
+        let emphasized: Bool
+        let selectableName: Bool
+        var body: some View {
+            Text(HubConnection.routerStatus(connection.state)).fontWeight(emphasized ? .semibold : nil)
+            if let name = connection.pairing?.name {
+                if selectableName { Text(name).textSelection(.enabled) } else { Text(name) }
+            }
+        }
     }
 }
 
