@@ -116,6 +116,9 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     /// Non-blocking liveness; reaps a dead child exactly once.
     var isAlive: Bool {
         lock.lock(); defer { lock.unlock() }
+        return isAliveLocked()
+    }
+    private func isAliveLocked() -> Bool {
         if reaped { return false }
         var status: Int32 = 0
         let result = waitpid(pid, &status, WNOHANG)
@@ -124,19 +127,59 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     }
     /// SIGTERM -> bounded wait -> SIGKILL. Always reaps; never leaves an orphan.
     func terminate(grace: TimeInterval = 2) {
+        lock.lock(); defer { lock.unlock() }
         source?.cancel(); source = nil
-        guard isAlive else { return }
+        guard isAliveLocked() else { return }
         _ = kill(pid, SIGTERM)
         let deadline = Date().addingTimeInterval(grace)
         while Date() < deadline {
-            if !isAlive { return }
+            if !isAliveLocked() { return }
             usleep(5_000)
         }
         _ = kill(pid, SIGKILL)
-        lock.lock(); defer { lock.unlock() }
         if !reaped { var status: Int32 = 0; while waitpid(pid, &status, 0) < 0 && errno == EINTR {}; reaped = true }
     }
     deinit { terminate(grace: 0.5) }
+}
+
+/// Process custody independent of the executor actor: AppKit's reply deadline
+/// must reap the child even if that actor is blocked in startup or socket work.
+/// The same lock serializes spawn with the irreversible termination latch, so
+/// a late actor handoff cannot create a child after the final reap.
+private final class RuntimeHelperCustody: @unchecked Sendable {
+    private let lock = NSLock()
+    private var child: RuntimeHelperProcess?
+    private var terminating = false
+    private var stopping = false
+    func spawn(_ create: () throws -> RuntimeHelperProcess) throws -> RuntimeHelperProcess {
+        lock.lock(); defer { lock.unlock() }
+        guard !terminating else { throw HostFailure("Runtime is terminating") }
+        let helper = try create()
+        child = helper; stopping = false
+        return helper
+    }
+    func requestStop() {
+        lock.lock(); defer { lock.unlock() }
+        stopping = true
+    }
+    func isUnexpectedExit(_ pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !terminating, !stopping, let child, child.pid == pid else { return false }
+        // NOTE_EXIT is authoritative; reap here rather than relying on a single
+        // WNOHANG check, which can race the kernel's waitable-child transition.
+        child.terminate(grace: 0)
+        return true
+    }
+    func beginTermination() {
+        lock.lock(); defer { lock.unlock() }
+        terminating = true
+    }
+    func finishTermination() {
+        lock.lock(); defer { lock.unlock() }
+        terminating = true
+        child?.terminate(grace: 0)
+        child = nil
+    }
 }
 
 /// Byte-identical surface frames over the helper socket. send() keeps the
@@ -182,6 +225,7 @@ private actor RuntimeExecutor {
     private var link: RuntimeHelperLink?
     private var helper: RuntimeHelperProcess?
     private let onHelperExit: @Sendable (pid_t) -> Void
+    private let custody: RuntimeHelperCustody
     private var stopping = false
     private var session: SurfaceSession?
     private let sink: PendingFaceSink
@@ -207,16 +251,16 @@ private actor RuntimeExecutor {
         tracePump(prefix + " " + (value["type"]?.hostText ?? "?") + " id=" + id + " accepted=" + accepted)
     }
     func diagnosticsForTesting() -> [String] { pumpDiagnostics }
+    func blockForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) {
+        entered.signal()
+        release.wait()
+    }
     #endif
-    init(root: URL, output: RuntimeFaceOutput, onHelperExit: @escaping @Sendable (pid_t) -> Void) {
-        self.root = root; sink = PendingFaceSink(output: output); self.onHelperExit = onHelperExit
+    init(root: URL, output: RuntimeFaceOutput, custody: RuntimeHelperCustody,
+         onHelperExit: @escaping @Sendable (pid_t) -> Void) {
+        self.root = root; sink = PendingFaceSink(output: output); self.custody = custody; self.onHelperExit = onHelperExit
     }
     var helperPID: pid_t? { helper?.pid }
-    /// True only for an exit of the CURRENT helper that this actor did not request.
-    func claimUnexpectedExit(_ pid: pid_t) -> Bool {
-        guard let helper, helper.pid == pid, !stopping, !helper.isAlive else { return false }
-        return true
-    }
     private func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000 }
     private func log(_ message: String) {
         // Diagnostics never contain transcript/config/guest bytes.
@@ -302,8 +346,10 @@ private actor RuntimeExecutor {
             arguments += ["--trusted-extension-catalog", catalogURL.path, pin]
         }
         stopping = false
-        let child = try RuntimeHelperProcess.spawn(executable: try RuntimeHelperProcess.executable(), arguments: arguments,
-            root: root, log: root.appendingPathComponent("logs/cogletd.log"), lockFD: lockFD, onExit: onHelperExit)
+        let child = try custody.spawn {
+            try RuntimeHelperProcess.spawn(executable: try RuntimeHelperProcess.executable(), arguments: arguments,
+                root: root, log: root.appendingPathComponent("logs/cogletd.log"), lockFD: lockFD, onExit: onHelperExit)
+        }
         helper = child
         try? writePrivate(Data("\(child.pid)\n".utf8), root.appendingPathComponent("helper/cogletd.pid"))
         #if COGLET_RUNTIME_TEST_HOOKS
@@ -326,6 +372,8 @@ private actor RuntimeExecutor {
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.createDirectory(at: root.appendingPathComponent("logs"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.appendingPathComponent("logs").path)
         lockFD = Darwin.open(root.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         if lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) != 0 { _ = reclaimOrphanedHelper() }
         guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else { cleanup(); throw HostFailure("Runtime directory already supervised") }
@@ -529,6 +577,7 @@ private actor RuntimeExecutor {
         // Graceful helper shutdown: SIGTERM -> bounded wait -> SIGKILL, reaped
         // before the supervision lock is released (no orphaned daemon).
         stopping = true
+        custody.requestStop()
         if let helper {
             helper.terminate()
             try? FileManager.default.removeItem(at: root.appendingPathComponent("helper/cogletd.pid"))
@@ -576,6 +625,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     private let outputStop: RuntimeOutputStop
     private let output: RuntimeFaceOutput
     private let executor: RuntimeExecutor
+    private let custody = RuntimeHelperCustody()
     private var polling: Task<Void, Never>?
     // Internal manual-pump mode isolates lifecycle tests from background ticks.
     // Production hosts always keep the default.
@@ -616,7 +666,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         let stop = RuntimeOutputStop(); outputStop = stop
         let output = RuntimeFaceOutput { stop.stop() }; self.output = output
         let relay = HelperExitRelay(); exitRelay = relay
-        executor = RuntimeExecutor(root: directory, output: output) { pid in
+        executor = RuntimeExecutor(root: directory, output: output, custody: custody) { pid in
             Task { @MainActor in await relay.host?.helperExited(pid) }
         }
         relay.host = self
@@ -627,15 +677,14 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// There is NO automatic relaunch; only explicit Restart reconciles.
     func helperExited(_ pid: pid_t) async {
         guard !isTerminating else { return }
-        let expected = generation
-        guard await executor.claimUnexpectedExit(pid), !isTerminating, generation == expected else { return }
-        // Fence output and capture synchronously before any further await.
+        guard custody.isUnexpectedExit(pid) else { return }
+        // No executor await before the native off-switch: it may be busy.
         haltForFault()
         generation &+= 1
         detachAppSurface()
         polling?.cancel(); polling = nil
-        try? await executor.stop()
         fail(HostFailure("Runtime helper exited unexpectedly; use Restart runtime"))
+        try? await executor.stop()
     }
     public func start() async { await boot(localReset: false) }
     public func restart() async {
@@ -704,10 +753,15 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func beginTermination() {
         guard !isTerminating else { return }
         isTerminating = true; generation &+= 1
+        custody.beginTermination()
         output.terminate()
         detachAppSurface()
         polling?.cancel(); polling = nil
     }
+    /// Called before replying to AppKit (including the timeout path). Normally
+    /// actor cleanup has already sent SIGTERM and reaped; otherwise kill/reap
+    /// independently of that actor. No child can spawn after this fence.
+    public func finishTermination() { custody.finishTermination() }
     /// OS termination: let an in-flight transition finish (the caller bounds
     /// the wait), then close. `stop()` alone ignores a request made while busy.
     public func stopForTermination() async {
@@ -777,6 +831,9 @@ private final class HelperExitRelay: @unchecked Sendable {
     }
     #if COGLET_RUNTIME_TEST_HOOKS
     public func diagnosticsForTesting() async -> [String] { await executor.diagnosticsForTesting() }
+    func blockExecutorForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) async {
+        await executor.blockForTesting(entered: entered, release: release)
+    }
     /// SIGKILL the live `cogletd` child (a real process-fatal fault).
     @discardableResult public func killHelperForTesting() async -> pid_t? { await executor.killHelper() }
     public func helperPIDForTesting() async -> pid_t? { await executor.helperPID }

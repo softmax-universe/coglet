@@ -599,6 +599,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
+        model.runtime.beginTermination()
+        model.runtime.finishTermination()
         #if DEBUG
         wireProof?.stop()
         #endif
