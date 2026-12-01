@@ -92,10 +92,8 @@ final class CatalogSignOutFixture {
 final class CatalogHubStatusFixture {
     static let flag = "--catalog-hub-status-fixture"
     private final class Store: HubStore {
+        // Start unenrolled: RC7 acceptance used enrollOnce, not saved-pairing startup.
         var pairing: HubPairing?
-        init() throws {
-            pairing = try HubPairing.parse(#"{"name":"Status regression router","hub":"\#(String(repeating: "b", count: 64))","addresses":["127.0.0.1:1"]}"#)
-        }
         func loadKey() throws -> Data? { Data(repeating: 8, count: 32) }
         func loadHub() throws -> HubPairing? { pairing }
         func saveKey(_ value: Data) throws { throw HubError.storage }
@@ -124,17 +122,33 @@ final class CatalogHubStatusFixture {
               !arguments.contains("--sdk-wire-proof-directory"),
               model.runtime.state == .stopped, model.hubConnection == nil else { throw HubError.unavailable }
         let link = Link()
-        let connection = HubConnection(account: HubAccount(store: try Store()), link: link)
+        let connection = HubConnection(account: HubAccount(store: Store()), link: link)
+        let target = try HubPairing.parse(#"{"name":"Status regression router","hub":"\#(String(repeating: "b", count: 64))","addresses":["127.0.0.1:1"]}"#)
         try model.installWireProofHubFixture(connection)
         connection.start()
+        Task { @MainActor [weak model] in
+            do { try await connection.enrollOnce(target) }
+            catch { model?.appControlFailure(.unavailable) }
+        }
         return CatalogHubStatusFixture(link: link, connection: connection)
     }
     func apply(_ command: String) throws {
+        let event: HubLinkEvent
         switch command {
-        case "connected": link.online = true; link.event?(.connected)
-        case "offline": link.online = false; link.event?(.offline)
-        case "failed": link.online = false; link.event?(.failed)
+        case "connected": event = .connected
+        case "offline": event = .offline
+        case "failed": event = .failed
         default: throw HubError.unavailable
+        }
+        // Acknowledge the probe BEFORE delivering the link event. The old fixture
+        // mutated the connection inside the catalog snapshot/synchronization pass,
+        // which could refresh unrelated UI and hide the stale-binding regression.
+        // No app-surface synchronization or snapshot runs in this task.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self else { return }
+            self.link.online = command == "connected"
+            self.link.event?(event)
         }
     }
 }
