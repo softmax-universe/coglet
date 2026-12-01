@@ -135,6 +135,14 @@ class Peer:
     async def send(self, value, finish=False):
         assert await self.command(dict(hex=wire.encode(value).hex(), finish=finish)) == {'sent': True}
 
+    async def send_after_possible_terminal(self, value):
+        # Only for follow-up frames (credit): a receiver that already sent its
+        # terminal rejection may STOP_SENDING unread input with protocol code 1.
+        # The caller must still read and check that terminal frame.
+        outcome = await self.command(dict(hex=wire.encode(value).hex(), finish=False))
+        assert outcome in ({'sent': True}, {'sent': False, 'stopped': 1}), outcome
+        return outcome['sent']
+
     async def read(self):
         return wire.decode(bytes.fromhex((await self.command({'read': True}))['hex']))
 

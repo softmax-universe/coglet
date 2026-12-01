@@ -308,12 +308,27 @@ async fn main() -> Result<(), Error> {
                 if bytes.is_empty() || bytes.len() > 1_048_576 {
                     return Err("invalid frame size".into());
                 }
-                send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
-                send.write_all(&bytes).await?;
-                if command["finish"] == true {
-                    send.finish()?;
+                let mut framed = (bytes.len() as u32).to_be_bytes().to_vec();
+                framed.extend_from_slice(&bytes);
+                // A receiver may STOP_SENDING unread input after its terminal
+                // rejection; report the code so the harness decides, never
+                // crash the peer or hide the stop as a successful send.
+                match send.write_all(&framed).await {
+                    Err(iroh::endpoint::WriteError::Stopped(code)) => {
+                        wire::write_frame(
+                            &mut output,
+                            &json!({"sent":false,"stopped":code.into_inner()}),
+                        )
+                        .await?;
+                    }
+                    Err(error) => return Err(error.into()),
+                    Ok(()) => {
+                        if command["finish"] == true {
+                            send.finish()?;
+                        }
+                        wire::write_frame(&mut output, &json!({"sent":true})).await?;
+                    }
                 }
-                wire::write_frame(&mut output, &json!({"sent":true})).await?;
             }
         }
         output.flush().await?;

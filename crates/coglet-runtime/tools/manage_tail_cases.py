@@ -36,7 +36,7 @@ async def exercise(peer, inputs):
         req = request(offset, timeout_ms)
         await peer.begin(req)  # FIN would cancel the observation.
         if credit is not None:
-            await peer.send(dict(type='credit', correlation_id=req['correlation_id'], bytes=credit))
+            await peer.send_after_possible_terminal(dict(type='credit', correlation_id=req['correlation_id'], bytes=credit))
         raw = bytearray()
         chunks = []
         while True:
@@ -53,7 +53,7 @@ async def exercise(peer, inputs):
             assert credit is not None and len(raw) <= credit
             if increments and len(raw) == credit:
                 credit = increments.pop(0)
-                await peer.send(dict(type='credit', correlation_id=req['correlation_id'], bytes=credit))
+                await peer.send_after_possible_terminal(dict(type='credit', correlation_id=req['correlation_id'], bytes=credit))
 
     async def success(offset, expected, **kwargs):
         raw, terminal, chunks = await tail(offset, **kwargs)
