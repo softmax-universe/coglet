@@ -297,6 +297,40 @@ actual rig is correct and remaining calibration/capture issues are grounded may
 one fresh guarded seed-203 proof run. Detectors, thresholds and all failed
 attempts remain unchanged. PR #228 has no merge clearance.
 
+## Graph-stage localization source (run `a486452f`)
+
+[Protocol and named tests](diagnostics/route-stage-localization.md) describe new
+opt-in `FACE_AUDIO_ROUTE_TRACE=1` AU readbacks at graph-setup boundaries. Source
+`3805e4a363be786581f2b25c8b74433f907271db` does not fix or change route selection.
+It avoids prematurely materializing nodes just to observe them, retains getter
+status/size, and requires the external physical-route observer to interpret the
+readbacks. No new binary has been signed or launched in this run. No sound,
+volume write, system-default mutation or TCC change was made.
+
+Native tests actually executed on initial source `fd96f431`: 19 Swift Testing
+cases (4 new `RouteStageTraceTests` plus 15 existing device-selection cases) and
+2 XCTest capture-progress cases, all passed; rc=0. Its obsolete release-build
+lock waiter was then interrupted (rc=-15, **not a build result**) to refine stage
+coverage before signing. Only this card's process group was terminated; the
+unrelated shared Swift lock owner was not touched.
+
+Final-source job `W/route-stage-v2-runa486452f.sh`, PID 44748, runs the same native
+test selection then release build through the normal shared Swift shim, with a
+1200-second lock-wait cap per command. Read `route-stage-v2-{tests,build}-runa486452f.{log,rc}`
+before proceeding; at 15:50 PST it was still queued behind another owner's job.
+Do not interpret a lock wait, timeout or zero-test subsection as native validation.
+Do not change the mini checkout while this job is active. W remains
+`/Users/daveey/.hermes/kanban/workspaces/t_01a21f98abd81602`.
+
+The 32 Python acoustic tests passed, the 39-file prior-route evidence manifest
+verified, and the unchanged frozen CLI reproduced the same four failed checks.
+Independent delegation again failed with the `class:standard` model-entitlement
+error; no new independent source review is claimed. Seed203 stays FAILED and
+PR228 stays draft/unmerged. After successful final-source native tests/build,
+a NEW hash-pinned owner-terminal original-identity signature is required for
+the bounded two-cycle soundless localization run. The existing good signed
+f3d6876 bundle and old signing script are not to be rerun or overwritten.
+
 ## Review and CI
 
 An independent review approved production/checker head `71830830` with no blocking
