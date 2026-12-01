@@ -489,7 +489,7 @@
               "type": "string"
             },
             {
-              "pattern": "^[0-9a-f]{32}$",
+              "pattern": "^[0-9a-f]{32}(?![\\s\\S])",
               "type": "string"
             }
           ]
@@ -515,7 +515,7 @@
               "type": "string"
             },
             {
-              "pattern": "^[0-9a-f]{64}$",
+              "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
               "type": "string"
             }
           ]

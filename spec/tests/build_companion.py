@@ -121,7 +121,12 @@ def json_node(n):
     if op == 'primitive': return {'type': {'tstr': 'string', 'bool': 'boolean', 'null': 'null'}[n['name']]}
     if op == 'range': return {'type': 'integer', 'minimum': n['min'], 'maximum': n['max']}
     if op == 'size': return {'type': 'string', 'minLength': n['min'], 'maxLength': n['max']}
-    if op == 'regexp': return {'type': 'string', 'pattern': n['pattern']}
+    if op == 'regexp':
+        # ECMA/Python `$` also matches before a trailing LF; anchor at true end
+        # of text like spec/messages/common.schema.json (schema_lint guard).
+        pattern = n['pattern']
+        if pattern.endswith('$'): pattern = pattern[:-1] + r'(?![\s\S])'
+        return {'type': 'string', 'pattern': pattern}
     if op == 'union': return {'anyOf': [json_node(x) for x in n['items']]}
     if op == 'intersection': return {'allOf': [json_node(x) for x in n['items']]}
     if op == 'array': return {'type': 'array', 'items': json_node(n['item']), 'minItems': n['min'], 'maxItems': n['max']}
