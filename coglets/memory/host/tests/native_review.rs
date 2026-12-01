@@ -23,13 +23,18 @@ fn compiled_memory_guest_refuses_incomplete_pairs_and_impossible_cursor_with_ind
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();
+    // The shared no-effects fixture keeps its historical 0.1 build record
+    // (ADR-0031: retained roots stay readable); re-encode it under the same
+    // closed profile so the runtime admits it through its historical reader.
+    assert_eq!(provenance["version"], "0.1");
     provenance["rewritten_sha256"] = json!(digest(&wasm));
     setup["initial_files"]["/code/build/provenance.cbor"] = json!(hex::encode(
-        coglet_types::encode_typed("hub-build-record", &provenance).unwrap()
+        coglet_types::encode_profile(&coglet_types::Value::serialized(&provenance).unwrap())
+            .unwrap()
     ));
     setup["manifest"]["budgets"] = json!({"compute":100000000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":256,"wall_time_us":5000000,"max_events":16,"host_bytes":16000000});
     setup["manifest"]["required_capabilities"] = json!([]);
