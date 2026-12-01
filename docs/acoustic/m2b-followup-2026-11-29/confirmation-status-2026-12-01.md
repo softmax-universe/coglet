@@ -114,6 +114,62 @@ Preserve all failures. Do not repeat full held-out runs blindly or fit threshold
 to the new failures. A new binary would need original-identity signing through
 the supported owner-terminal flow, never a password in chat.
 
+### Follow-up discriminator (run `1f372157`, source `f3d6876a`)
+
+A cross-attempt read found a second relevant pattern. Run
+`python3 docs/acoustic/m2b-followup-2026-11-29/diagnostics/recovery-starvation-summary.py`
+to reproduce these zero-based row indices:
+
+| Attempt | Setter recovery | Next row with missing capture |
+| --- | --- | --- |
+| rv-confirm-v1 | 26 (barge index 1) | 27 (barge index 2), exactly 0 capture samples |
+| rv-confirm-v2 | 15 (1000 Hz index 3) | 16 (1400 Hz index 3), empty envelope |
+
+These are the only recovery-tagged and empty-capture rows in the two retained
+145-row attempts. The v1 zero-capture row predates the volume interference and is
+a separate failure. Both missing-capture observations follow a recovery, but two
+pairs do not establish causality or a HAL teardown mechanism. Ringdown does not
+retain an exact frame count, so its empty envelope is not labeled exactly zero.
+
+New diagnostic source adds `--diagnose-reused-host-lifecycle` alongside the old
+fresh-kit mode. It reuses the actual Harness kit/TapDuplex, builds/closes a fresh
+FaceSurfaceHost for each cycle and uses its actual 1 ms pump, 600 ms pre-roll,
+300 ms lead-in and 1.6 s measurement window. It never calibrates, enqueues PCM,
+requests microphone permission, changes volume or scores a conformance timeline.
+The same explicit/default-input UID validation, existing authorization requirement,
+1...200 cycle bound and fresh output-directory refusal apply. Missing capture
+(<=120 retained frames) is recorded without a retry; three consecutive starved
+cycles stop the diagnostic. Other host errors abort with cleanup. Summary fields
+separate starvation after recovery from other cycles. No room PCM is persisted.
+
+The new `capture-progress.jsonl` sidecar records frame/drain counts, first/last
+drain times, maximum observed drain gap and lifecycle flags, including calibration
+phases and ringdown. These are HOST-POLL observations, not callback timestamps,
+physical capture timestamps or a callback-starvation root cause. It does not
+isolate each calibration frequency's level, and does not resolve the calibration
+mismatch or the word-exact discrepancy. Detector formulas, frozen thresholds,
+fixture inputs and production audio start/stop behavior are unchanged.
+
+Independent exact-source review of `f3d6876a` found no blocking source issue;
+compilation and real hardware execution were explicitly outside that review.
+The existing 32 Python acoustic tests passed in this run and the unchanged frozen
+checker reproduced all four failure messages. Two new native CaptureProgressTests
+cover fake-engine starvation across reused-kit starts and drain-summary/reset
+behavior, not hardware capture. Native test/build execution is queued through the
+normal host-wide Swift lock, not claimed passed. At 10:46 PST it was still held by
+Babybear CI PID 14979 (since 09:58:29); that owner was not disturbed.
+
+Queued mini job PID 86591 uses `W/drain-diag-run1f372157.sh` at source `f3d6876a`,
+where W is `/Users/daveey/.hermes/kanban/workspaces/t_01a21f98abd81602`.
+Read `drain-diag-{tests,build}-run1f372157.{log,rc}` before proceeding. It runs
+`swift test --filter CaptureProgressTests` then
+`swift build -c release --product face-acoustic`, both through the normal shim,
+with a 3600 s lock-wait cap per command. No new bundle has been signed or launched.
+Do not mutate its checkout while the job runs. After successful tests/build,
+prepare a hash-pinned fresh original-signer bundle via the owner-terminal flow;
+only then run the bounded soundless discriminator. Keep seed203 FAILED and PR228
+draft until the original proof, final exact-head review and CI really pass.
+
 ## Review and CI
 
 An independent review approved production/checker head `71830830` with no blocking
