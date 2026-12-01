@@ -185,6 +185,11 @@ fn operator_receipt_audit_atomicity() {
     let done = store.operator_finish(7, &req, Some(json!({"code":"permission_denied","message":"denied","retryable":false,"details":{}})), |_| Ok(Value::Null)).unwrap();
     assert_eq!(done["receipt"]["state"], "failed");
     assert!(done["receipt"]["step"].is_null());
+    assert_eq!(done["receipt"]["error"]["code"], "permission_denied");
+    assert!(
+        done["error"].is_null(),
+        "local-1 errors belong in the receipt: {done}"
+    );
     drop(store);
     let mut store = Store::open(path).unwrap();
     assert_eq!(store.operator_admit(peer(7), &req).unwrap(), done);

@@ -32,6 +32,10 @@ pub async fn qualify_attach(
     assert_eq!(paused["result"]["state"], "applied", "{paused}");
     let stepped = session.request(admin(0x41, "manage.step")).await.unwrap();
     assert!(stepped.get("error").is_none(), "{stepped}");
+    assert_eq!(
+        stepped["result"]["receipt"]["state"], "applied",
+        "native step must settle successfully: {stepped}"
+    );
     let runtime = handler.share_service(target).unwrap();
     let snapshot = || {
         let locked = runtime.lock().unwrap();
@@ -164,11 +168,26 @@ pub async fn qualify_attach(
     // The next real native step is explicit setup; old IDs must NOT resample it.
     let stepped = session.request(admin(0x45, "manage.step")).await.unwrap();
     assert!(stepped.get("error").is_none(), "{stepped}");
+    assert_eq!(
+        stepped["result"]["receipt"]["state"], "applied",
+        "native step must settle successfully: {stepped}"
+    );
     assert_eq!(result(cli(tail_args).await), tail);
     assert_eq!(result(cli(read_args).await), first);
     let next = result(cli(args("tail", 0x46, "", before.1)).await);
+    let after = snapshot();
+    assert_eq!(
+        after.0.last().unwrap()["status"],
+        "committed",
+        "later native step record: {}",
+        after.0.last().unwrap()
+    );
     let second = runtime.lock().unwrap().read_log(before.1, 65536).unwrap();
-    assert!(!second.is_empty());
+    assert!(
+        !second.is_empty(),
+        "later step response={stepped}; record={}",
+        after.0.last().unwrap()
+    );
     assert_eq!(
         hex::decode(next["result"]["hex"].as_str().unwrap()).unwrap(),
         second

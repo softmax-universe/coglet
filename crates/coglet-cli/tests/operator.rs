@@ -372,6 +372,9 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
         service.attach(hs.clone()).unwrap();
         (Some(ds), hs, device_task, hub_task)
     };
+    if let Some(child) = daemon_process.as_mut() {
+        child.ready().await;
+    }
     let driver = tokio::spawn(service.clone().run());
     let lock = StateLock::acquire(&router_root).unwrap();
     let socket = OperatorSocket::bind_locked(&lock).await.unwrap();

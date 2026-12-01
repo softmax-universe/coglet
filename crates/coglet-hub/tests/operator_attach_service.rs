@@ -910,8 +910,17 @@ async fn operator_attach_service_deadline_includes_queue_time_and_never_extends(
     let r = rig(std_policy, true).await;
     r.fixture.delay_ms.store(2000, Ordering::SeqCst);
     let req = read(10, r.device, &r.target, "/logs/a.jsonl", 300);
-    let queued = call(&r.root, &req).await;
-    assert_eq!(queued["receipt"]["state"], "queued", "{queued}");
+    let first = call(&r.root, &req).await;
+    // The socket waiter and worker share the original deadline. The worker may
+    // commit expiry before the waiter discloses: both observations are valid.
+    // Requiring queued here races two correct deadline paths under CI load.
+    assert!(
+        matches!(
+            first["receipt"]["state"].as_str(),
+            Some("queued" | "failed")
+        ),
+        "{first}"
+    );
     let mut retry = req.clone();
     retry["timeout_ms"] = json!(30000); // waits longer, never extends the worker
     let done = call(&r.root, &retry).await;
@@ -919,6 +928,18 @@ async fn operator_attach_service_deadline_includes_queue_time_and_never_extends(
     assert_eq!(done["error"]["code"], "deadline_exceeded");
     assert_eq!(done["result"], Value::Null);
     assert!(!done.to_string().contains("SECRET"));
+    if first["receipt"]["state"] == "failed" {
+        assert_eq!(first, done, "already terminal expiry is immutable");
+    }
+    assert_eq!(
+        call(&r.root, &retry).await,
+        done,
+        "same original terminal on another socket"
+    );
+    assert!(
+        r.fixture.reads.load(Ordering::SeqCst) <= 1,
+        "a longer waiter must never resample"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

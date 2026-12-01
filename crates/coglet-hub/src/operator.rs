@@ -352,7 +352,13 @@ impl Store {
             return Err(Error::Invalid);
         }
         response["receipt"] = json!({"operation_id":id,"state":state,"step":step,"error":error});
-        response["error"] = error.unwrap_or(Value::Null);
+        // local-1 terminal errors live only inside the mutation receipt. local-2
+        // also mirrors them outside for the finite observation response contract.
+        response["error"] = if request.0["version"] == "local-2" {
+            error.unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
         response["result"] = result;
         audit(
             &tx,

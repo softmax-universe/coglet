@@ -41,7 +41,7 @@ impl Daemon {
                 root.join("daemon.json").to_str().unwrap(),
             ])
             .env("TOKIO_WORKER_THREADS", "2")
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(std::fs::File::create(root.join(log)).unwrap())
             .spawn()
             .unwrap()
@@ -91,6 +91,30 @@ impl Daemon {
             .join("state.wal");
         let store = coglet_runtime::DurableStore::open(&path).unwrap();
         (store.records().to_vec(), store.state().unwrap().clone())
+    }
+    /// cogletd emits this only after the real enrollment reply was received.
+    /// Accepting a QUIC connection is not an enrollment/authority barrier.
+    pub async fn ready(&mut self) {
+        use tokio::io::AsyncBufReadExt;
+        let stdout = self
+            .child
+            .stdout
+            .take()
+            .expect("one readiness read per process");
+        let fd: std::os::fd::OwnedFd = stdout.into();
+        let file = tokio::fs::File::from_std(std::fs::File::from(fd));
+        let mut reader = tokio::io::BufReader::new(file);
+        let mut line = String::new();
+        let n = tokio::time::timeout(Duration::from_secs(15), reader.read_line(&mut line))
+            .await
+            .expect("daemon enrollment readiness deadline")
+            .expect("daemon readiness output");
+        assert!(n > 0, "daemon exited before enrollment readiness");
+        let ready: Value = serde_json::from_str(&line).expect("daemon readiness JSON");
+        assert_eq!(
+            ready,
+            json!({"device":self.config["device"],"hub":self.config["hub"]})
+        );
     }
     pub async fn qualify(
         &mut self,
@@ -169,6 +193,7 @@ impl Daemon {
         self.second_task = Some(tokio::spawn(async move {
             let _ = serving.serve(connection).await;
         }));
+        self.ready().await;
         // New authenticated enrollment is required; an actual uncached status waits
         // for Service::connection to attach it, not an old successful cached status.
         let mut status_args = vec![
@@ -357,6 +382,7 @@ impl Daemon {
         self.second_task = Some(tokio::spawn(async move {
             let _ = serving.serve(connection).await;
         }));
+        self.ready().await;
         let mut fresh_status = vec![
             "status".into(),
             "--operator-socket".into(),
@@ -405,6 +431,18 @@ impl Daemon {
 impl Drop for Daemon {
     fn drop(&mut self) {
         if std::thread::panicking() {
+            if let Ok(db) = rusqlite::Connection::open_with_flags(
+                self.root.join("router/kernel.db"),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            ) && let Ok(mut stmt) = db.prepare("SELECT id,response FROM operator_operations")
+                && let Ok(rows) = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+            {
+                for row in rows {
+                    eprintln!("retained operator response: {row:?}");
+                }
+            }
             for log in ["daemon-first.log", "daemon-restart.log", "daemon-final.log"] {
                 eprintln!(
                     "{log}: {}",
