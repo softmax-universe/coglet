@@ -3,11 +3,27 @@ import PackageDescription
 
 // Exercise the actual app source against a test-only Objective-C Speech boundary.
 // Keep these native framework tests out of portable Linux discovery.
-var nativeSpeechTests: [Target] = []
+var nativeMacTargets: [Target] = []
 #if os(macOS)
-nativeSpeechTests = [
+nativeMacTargets = [
     .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
-    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"])
+    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"]),
+    .target(
+        name: "SoftmaxScreen",
+        dependencies: [
+            .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ],
+        path: "Sources/SoftmaxApp/Screen"
+    ),
+    .testTarget(
+        name: "ScreenCaptureExclusionTests",
+        dependencies: [
+            "SoftmaxScreen",
+            .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ]
+    )
 ]
 #endif
 
@@ -15,9 +31,12 @@ let package = Package(
     name: "SoftmaxCore",
     platforms: [.macOS(.v14)],
     products: [.library(name: "SoftmaxCore", targets: ["SoftmaxCore"])],
-    dependencies: [.package(path: "../../surfaces/face-mac")],
+    dependencies: [
+        .package(path: "../../surfaces/face-mac"),
+        .package(path: "../../sdk/surface-swift")
+    ],
     targets: [
         .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac")]),
         .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac")])
-    ] + nativeSpeechTests
+    ] + nativeMacTargets
 )

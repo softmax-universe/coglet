@@ -37,8 +37,15 @@ targets:
     platform: macOS
     sources:
       - path: Sources/SoftmaxApp
+        excludes:
+          - Screen/**
+      - path: Sources/SoftmaxApp/Screen
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/screen.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/screen.catalog.v1.sha256
         buildPhase: resources
     dependencies:
       - target: SoftmaxCore
@@ -48,6 +55,8 @@ targets:
       - package: SoftmaxAppSurface
       - package: CogletSurfaceSDK
         product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
     postBuildScripts:
       - name: Bundle universal hub transport
         script: bash "$SRCROOT/scripts/build-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
@@ -92,16 +101,33 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.ui-tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: SoftmaxApp
+  ScreenCaptureExclusionTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/Screen
+      - path: Tests/ScreenCaptureExclusionTests
+    dependencies:
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.screen-tests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Softmax:
     build:
       targets:
         SoftmaxApp: all
         SoftmaxCoreTests: [test]
+        ScreenCaptureExclusionTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
         - SoftmaxCoreTests
+        - ScreenCaptureExclusionTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:

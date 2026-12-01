@@ -1093,6 +1093,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.setAccessibilityLabel(title)
         window.contentView = host
         window.center()
+        SoftmaxWindowExclusionRegistry.shared.register(window)
         return window
     }
 }
