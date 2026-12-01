@@ -131,6 +131,7 @@ class ReleaseBoundaryTests(unittest.TestCase):
         b'--sdk-wire-proof-credentials', b'credential-witness',
         b'CatalogSignOutFixture', b'CatalogSignOutErrorStore', b'CatalogSignOutInertLink',
         b'--catalog-sign-out-startup-error',
+        b'CatalogHubStatusFixture', b'--catalog-hub-status-fixture',
         b'--catalog-presentation-fixture', b'applyCatalogPresentation',
         b'wireProofSecureCode', b'secure-input-expected.json', b'secure-input-witness.json',
     )

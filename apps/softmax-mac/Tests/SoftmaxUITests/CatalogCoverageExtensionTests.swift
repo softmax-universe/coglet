@@ -183,9 +183,12 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
 
     /// Fresh nonce, fresh response, same wait as the baseline census.
     @MainActor
-    private func freshProbe(_ checkpoint: String, presentation: String? = nil) throws -> (probe: CoverageProbe, bytes: Data, nonce: String)? {
+    private func freshProbe(_ checkpoint: String, presentation: String? = nil, hubStatus: String? = nil) throws -> (probe: CoverageProbe, bytes: Data, nonce: String)? {
         guard let directory = probeDirectory else { XCTFail("no probe directory: " + checkpoint); return nil }
         let nonce = UUID().uuidString
+        if let hubStatus {
+            try Data(hubStatus.utf8).write(to: directory.appendingPathComponent(nonce + ".hub-status"), options: .atomic)
+        }
         if let presentation {
             try Data(presentation.utf8).write(to: directory.appendingPathComponent(nonce + ".presentation"), options: .atomic)
         }
@@ -623,6 +626,44 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         status.click()
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
         try assertNoVisibleRegistrations(window: "menu_bar", tag: "status-item-dismissed")
+    }
+
+    /// Exercises the actual MenuBarExtra AX title and rendered popover, not two
+    /// stand-ins subscribed to the same publisher. No real router or credentials.
+    @MainActor
+    func testHubStatusItemAndPopoverTrackOfflineTogether() throws {
+        let app = try launchProbed(["--catalog-hub-status-fixture"])
+        defer { finish(app) }
+        XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
+        let statusItems = app.menuBars.descendants(matching: .statusItem)
+            .matching(NSPredicate(format: "title BEGINSWITH %@", "Softmax, "))
+        guard waitUntil(5, { statusItems.count == 1 }) else {
+            return XCTFail("expected one native status item: " + app.debugDescription)
+        }
+        let status = statusItems.firstMatch
+        func assertStatus(_ text: String, menu: XCUIElement) {
+            XCTAssertTrue(waitUntil(5) { statusItems.matching(NSPredicate(format: "title ENDSWITH %@", text)).count == 1 },
+                "status item did not become " + text)
+            XCTAssertTrue(menu.staticTexts[text].waitForExistence(timeout: 5),
+                "popover disagrees with status item: " + menu.debugDescription)
+            let evidence = XCTAttachment(string: app.debugDescription)
+            evidence.name = "hub-surfaces-" + text; evidence.lifetime = .keepAlways; add(evidence)
+        }
+        status.click()
+        let menu = app.dialogs.containing(.button, identifier: "menu.open_chat").firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        assertStatus("Router connected", menu: menu)
+        _ = try XCTUnwrap(freshProbe("router-paused", hubStatus: "offline"))
+        assertStatus("Router offline", menu: menu)
+        status.click()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        status.click()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        assertStatus("Router offline", menu: menu)
+        _ = try XCTUnwrap(freshProbe("router-resumed", hubStatus: "connected"))
+        assertStatus("Router connected", menu: menu)
+        _ = try XCTUnwrap(freshProbe("helper-failed", hubStatus: "failed"))
+        assertStatus("Router offline", menu: menu)
     }
 
     // MARK: - command_palette

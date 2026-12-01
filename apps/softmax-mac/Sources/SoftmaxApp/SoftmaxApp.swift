@@ -495,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     #if DEBUG
     private var catalogProbeTask: Task<Void, Never>?
     private var catalogSignOutFixture: CatalogSignOutFixture?
+    private var catalogHubStatusFixture: CatalogHubStatusFixture?
     private var wireProof: AppSurfaceWireProof?
     #endif
 
@@ -907,6 +908,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do { catalogSignOutFixture = try CatalogSignOutFixture.install(into: model) }
             catch { model.appControlFailure(.unavailable); return }
         }
+        if arguments.contains(CatalogHubStatusFixture.flag) {
+            do { catalogHubStatusFixture = try CatalogHubStatusFixture.install(into: model) }
+            catch { model.appControlFailure(.unavailable); return }
+        }
         CogletMenuButton.enableDiagnostics(true)
         struct Probe: Encodable {
             let request: String
@@ -942,6 +947,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                       let bytes = try? Data(contentsOf: input), bytes.count == 36,
                       let request = String(data: bytes, encoding: .utf8), UUID(uuidString: request) != nil,
                       request != lastRequest else { continue }
+                let hubCommand = directory.appendingPathComponent(request + ".hub-status")
+                if let fixture = self.catalogHubStatusFixture,
+                   FileManager.default.fileExists(atPath: hubCommand.path) {
+                    guard let info = try? FileManager.default.attributesOfItem(atPath: hubCommand.path),
+                          info[.type] as? FileAttributeType == .typeRegular,
+                          ((info[.size] as? NSNumber)?.intValue ?? 65) <= 16,
+                          let bytes = try? Data(contentsOf: hubCommand), bytes.count <= 16,
+                          let command = String(data: bytes, encoding: .utf8) else { return }
+                    do { try fixture.apply(command) } catch { return }
+                }
                 let presentationEnabled = arguments.contains("--catalog-presentation-fixture")
                 let commandFile = directory.appendingPathComponent(request + ".presentation")
                 if presentationEnabled, FileManager.default.fileExists(atPath: commandFile.path) {

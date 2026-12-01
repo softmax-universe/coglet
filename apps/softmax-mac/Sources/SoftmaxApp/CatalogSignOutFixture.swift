@@ -86,4 +86,56 @@ final class CatalogSignOutFixture {
             offline: connection.state == .offline)
     }
 }
+/// Native status regression fixture. Selected only inside the validated DEBUG
+/// catalog probe. No Keychain, process, socket, invitation or persistent writes.
+@MainActor
+final class CatalogHubStatusFixture {
+    static let flag = "--catalog-hub-status-fixture"
+    private final class Store: HubStore {
+        var pairing: HubPairing?
+        init() throws {
+            pairing = try HubPairing.parse(#"{"name":"Status regression router","hub":"\#(String(repeating: "b", count: 64))","addresses":["127.0.0.1:1"]}"#)
+        }
+        func loadKey() throws -> Data? { Data(repeating: 8, count: 32) }
+        func loadHub() throws -> HubPairing? { pairing }
+        func saveKey(_ value: Data) throws { throw HubError.storage }
+        func deleteKey() throws { throw HubError.storage }
+        func saveHub(_ value: HubPairing?) throws { pairing = value }
+    }
+    private final class Link: HubLink {
+        var event: ((HubLinkEvent) -> Void)?
+        var online = true
+        func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
+            self.event = event
+            event(.ready(device: String(repeating: "a", count: 64)))
+        }
+        func connect(_ pairing: HubPairing) throws { event?(online ? .connected : .offline) }
+        func stop() { event = nil }
+    }
+    private let link: Link
+    private let connection: HubConnection
+    private init(link: Link, connection: HubConnection) {
+        self.link = link; self.connection = connection
+    }
+    static func install(into model: ShellModel) throws -> CatalogHubStatusFixture {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard model.testing, arguments.contains(flag),
+              arguments.contains("--catalog-probe-directory"),
+              !arguments.contains("--sdk-wire-proof-directory"),
+              model.runtime.state == .stopped, model.hubConnection == nil else { throw HubError.unavailable }
+        let link = Link()
+        let connection = HubConnection(account: HubAccount(store: try Store()), link: link)
+        try model.installWireProofHubFixture(connection)
+        connection.start()
+        return CatalogHubStatusFixture(link: link, connection: connection)
+    }
+    func apply(_ command: String) throws {
+        switch command {
+        case "connected": link.online = true; link.event?(.connected)
+        case "offline": link.online = false; link.event?(.offline)
+        case "failed": link.online = false; link.event?(.failed)
+        default: throw HubError.unavailable
+        }
+    }
+}
 #endif
