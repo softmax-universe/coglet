@@ -10,7 +10,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
     },
     time::Duration,
 };
@@ -246,12 +246,33 @@ pub enum FetchResult {
     Accepted(Value),
 }
 
+const NONE: u8 = 0;
+const V01: u8 = 1;
+const V22: u8 = 2;
+fn code(version: &str) -> Option<u8> {
+    match version {
+        crate::realtime::LEGACY_VERSION => Some(V01),
+        crate::realtime::VERSION => Some(V22),
+        _ => None,
+    }
+}
+/// Every offered entry names exactly the already selected version.
+fn only_selected(offers: &Value, selected: u8) -> bool {
+    offers.as_array().is_some_and(|o| {
+        !o.is_empty()
+            && o.iter()
+                .all(|v| v.as_str().and_then(code) == Some(selected))
+    })
+}
+
 #[derive(Clone)]
 pub struct Session {
     connection: Connection,
     local: EndpointId,
     role: Role,
-    selected: Arc<AtomicBool>,
+    /// Negotiated enrollment version of THIS connection: NONE, V01 (frozen
+    /// hub/0) or V22 (Router 2.2). Gates version-specific methods at both ends.
+    selected: Arc<AtomicU8>,
     scheduler: PeerScheduler,
 }
 
@@ -309,11 +330,19 @@ impl Session {
             connection,
             local,
             role,
-            selected: Arc::new(AtomicBool::new(false)),
+            selected: Arc::new(AtomicU8::new(NONE)),
         })
     }
     pub fn peer(&self) -> EndpointId {
         self.connection.remote_id()
+    }
+    /// Version selected by this connection's verified hub.enroll, if any.
+    pub fn selected_version(&self) -> Option<&'static str> {
+        match self.selected.load(Ordering::Acquire) {
+            V01 => Some(crate::realtime::LEGACY_VERSION),
+            V22 => Some(crate::realtime::VERSION),
+            _ => None,
+        }
     }
 
     /// Opens a new stream per operation. Run `serve` concurrently to receive
@@ -328,6 +357,18 @@ impl Session {
         }
         if !self.role.permits(request["method"].as_str().unwrap()) {
             return Err(error("wrong method direction"));
+        }
+        // Never transmit a method the connection did not negotiate: a Router 2.2
+        // method on a hub/0 (or not yet enrolled) session fails before any frame.
+        let selected = self.selected.load(Ordering::Acquire);
+        if request["method"] == crate::realtime::METHOD && selected != V22 {
+            return Err(error("hub.realtime_token requires negotiated Router 2.2"));
+        }
+        if request["method"] == "hub.enroll"
+            && selected != NONE
+            && !only_selected(&request["params"]["offer"]["versions"], selected)
+        {
+            return Err(error("re-enrollment must offer only the selected version"));
         }
         let duration = Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
         let _permit = self
@@ -354,8 +395,14 @@ impl Session {
                 let _ = recv.stop(1u32.into());
                 return Err(error("trailing reply"));
             }
-            if request["method"] == "hub.enroll" && reply["type"] == "reply" {
-                self.selected.store(true, Ordering::Release);
+            if request["method"] == "hub.enroll"
+                && reply["type"] == "reply"
+                && let Some(chosen) = reply["result"]["selection"]["version"]
+                    .as_str()
+                    .and_then(code)
+            {
+                // check_reply verified it was offered, served and not a change.
+                self.selected.store(chosen, Ordering::Release);
             }
             streams.completed = true;
             Ok(reply)
@@ -576,13 +623,20 @@ impl Session {
             {
                 return Err(error("enrollment identity mismatch"));
             }
-            if reply["result"]["selection"]["version"] != "0.1"
-                || !request["params"]["offer"]["versions"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&json!("0.1"))
-            {
+            let offers = &request["params"]["offer"]["versions"];
+            let version = &reply["result"]["selection"]["version"];
+            let chosen = version.as_str().and_then(code);
+            if chosen.is_none() || !offers.as_array().unwrap().contains(version) {
                 return Err(error("unoffered selection"));
+            }
+            // A responder must select the greatest supported offer; a requester
+            // only verifies that the selection was offered and is served.
+            if self.role == Role::Hub && crate::realtime::select(offers) != version.as_str() {
+                return Err(error("non-greatest selection"));
+            }
+            let current = self.selected.load(Ordering::Acquire);
+            if current != NONE && Some(current) != chosen {
+                return Err(error("selection changed on an enrolled connection"));
             }
         }
         Ok(())
@@ -654,20 +708,24 @@ impl Session {
                     input_finished = true;
                 }
                 let enroll = request["method"] == "hub.enroll";
-                let offers = request["params"]["offer"]["versions"].as_array();
+                let offers = &request["params"]["offer"]["versions"];
+                let selected = self.selected.load(Ordering::Acquire);
                 let reply = if !self
                     .role
                     .opposite()
                     .permits(request["method"].as_str().unwrap())
                 {
                     failure(&request, "permission_denied")
-                } else if !enroll && !self.selected.load(Ordering::Acquire) {
+                } else if !enroll && selected == NONE {
                     failure(&request, "unauthenticated")
                 } else if enroll
-                    && (!offers.unwrap().contains(&json!("0.1"))
-                        || (self.selected.load(Ordering::Acquire)
-                            && offers.unwrap().iter().any(|v| v != "0.1")))
+                    && (crate::realtime::select(offers).is_none()
+                        || (selected != NONE && !only_selected(offers, selected)))
                 {
+                    failure(&request, "unsupported_version")
+                } else if request["method"] == crate::realtime::METHOD && selected != V22 {
+                    // Router 2.2 only: an old (hub/0) peer fails closed, before the
+                    // handler, grants, secrets or any provider traffic.
                     failure(&request, "unsupported_version")
                 } else if git {
                     handler
@@ -707,8 +765,13 @@ impl Session {
                     }
                     let _ = recv.stop(1u32.into());
                 }
-                if enroll && reply["type"] == "reply" {
-                    self.selected.store(true, Ordering::Release);
+                if enroll
+                    && reply["type"] == "reply"
+                    && let Some(chosen) = reply["result"]["selection"]["version"]
+                        .as_str()
+                        .and_then(code)
+                {
+                    self.selected.store(chosen, Ordering::Release);
                 }
                 write_frame(send, &reply).await.map_err(error)?;
                 send.finish().map_err(error)?;

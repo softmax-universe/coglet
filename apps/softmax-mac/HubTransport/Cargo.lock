@@ -3058,12 +3058,14 @@ dependencies = [
 name = "softmax-hub-link"
 version = "0.1.0"
 dependencies = [
+ "coglet-hub",
  "coglet-mock",
  "coglet-proto",
  "hex",
  "iroh",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

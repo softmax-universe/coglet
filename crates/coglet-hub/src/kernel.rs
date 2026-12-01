@@ -165,12 +165,17 @@ impl State {
             "hub.enroll" => {
                 // A pre-commit attempt record makes an interrupted enrollment recoverable
                 // without ever storing the invite, including when the final audit fails.
+                // Greatest served offer wins (2.2 over frozen 0.1); no fallback for an
+                // unserved offer. Checked before any attempt record or invite use.
+                let version =
+                    coglet_proto::realtime::select(&request["params"]["offer"]["versions"])
+                        .ok_or(Error::Invalid)?;
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"attempt"}))?;
                 self.authority
                     .enroll(peer, request["params"]["invite"].as_str())?;
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"enrolled"}))?;
                 Ok(
-                    json!({"selection":{"version":"0.1"},"device":peer.to_string(),"hub":self.hub.to_string()}),
+                    json!({"selection":{"version":version},"device":peer.to_string(),"hub":self.hub.to_string()}),
                 )
             }
             "hub.events" => {

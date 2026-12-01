@@ -2,7 +2,7 @@
 use iroh::{EndpointAddr, EndpointId, RelayUrl, SecretKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use softmax_hub_link::{Result, connect, endpoint};
+use softmax_hub_link::{Result, connect_link, endpoint};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[derive(Deserialize)]
@@ -53,18 +53,19 @@ async fn run() -> Result<()> {
             addr = addr.with_relay_url(relay.parse::<RelayUrl>()?);
         }
         // Discover/pinned-only addressing is legal; never trust a different hub ID.
-        let result = connect(&device, addr.clone(), None).await;
+        let result = connect_link(&device, addr.clone(), None).await;
         let result = match (result, pairing.invite) {
-            (Err(_), Some(invite)) => connect(&device, addr, Some(invite)).await,
+            (Err(_), Some(invite)) => connect_link(&device, addr, Some(invite)).await,
             (other, _) => other,
         };
-        let connection = match result {
+        let link = match result {
             Ok(c) => c,
             Err(_) => {
                 emit(json!({"state":"offline"})).await?;
                 continue;
             }
         };
+        let connection = link.connection.clone();
         emit(json!({"state":"connected"})).await?;
         let mut eof = false;
         loop {
@@ -79,9 +80,10 @@ async fn run() -> Result<()> {
                             emit(json!({"realtime_token":{"id":id,"error":"invalid_argument"}})).await?;
                             continue;
                         }
-                        let session = coglet_proto::transport::Session::new(
-                            connection.clone(), device.id(), coglet_proto::transport::Role::Device)?;
-                        let result = session.request(json!({
+                        // Same session that enrolled: it carries the negotiated
+                        // version. A router that did not select Router 2.2 refuses
+                        // the method locally (no frame sent) -> `unavailable`.
+                        let result = link.session.request(json!({
                             "method":"hub.realtime_token", "target":null, "timeout_ms":10000,
                             "correlation_id": SecretKey::generate().public().to_string()[..32],
                             "params":{"route":route}

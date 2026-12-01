@@ -9,6 +9,22 @@
 use serde_json::Value;
 
 pub const METHOD: &str = "hub.realtime_token";
+/// Router message version that introduces [`METHOD`]. The ALPN stays
+/// `coglet/hub/0`; only the `hub.enroll` version selection carries this.
+pub const VERSION: &str = "2.2";
+/// The frozen hub/0 selection. A session that selected it can never use [`METHOD`].
+pub const LEGACY_VERSION: &str = "0.1";
+
+/// Greatest supported version among the enrollment `offer.versions`, or `None`
+/// (fail closed: unsupported/malformed offers select nothing). Only the frozen
+/// hub/0 selection and Router 2.2 are served; 2.0/2.1 are not selectable here
+/// because the presence methods are not served by this implementation.
+pub fn select(offers: &Value) -> Option<&'static str> {
+    let offers = offers.as_array()?;
+    [VERSION, LEGACY_VERSION]
+        .into_iter()
+        .find(|v| offers.iter().any(|o| o == v))
+}
 pub const ROUTES: [&str; 2] = ["openai_realtime", "gemini_live"];
 
 fn closed(value: &Value, keys: &[&str]) -> bool {
@@ -96,6 +112,23 @@ mod tests {
     }
     fn result() -> Value {
         json!({"route":"gemini_live","token":"auth_tokens/x","expires_at":9,"model":"m-1","url":"wss://h.example/ws?a=b"})
+    }
+    #[test]
+    fn selection_is_greatest_supported_and_fails_closed() {
+        assert_eq!(select(&json!(["0.1"])), Some("0.1"));
+        assert_eq!(select(&json!(["2.2"])), Some("2.2"));
+        assert_eq!(select(&json!(["0.1", "2.2", "2.2"])), Some("2.2"));
+        assert_eq!(select(&json!(["2.2", "0.1"])), Some("2.2"));
+        // Unserved versions and non-lists select nothing; no fallback to 0.1.
+        for offer in [
+            json!(["2.0"]),
+            json!(["2.1", "3.0"]),
+            json!([]),
+            json!("2.2"),
+            json!(null),
+        ] {
+            assert_eq!(select(&offer), None, "{offer}");
+        }
     }
     #[test]
     fn request_is_closed_and_contextless() {
