@@ -590,6 +590,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// Logout, restart, Apple-Event quit and installer quit reach here, not `quit()`.
     /// Close the runtime surface (ledger) before AppKit proceeds; crash/kill still fail closed.
+    /// Sparkle 2.10.1 "Install and Relaunch": its out-of-process progress agent calls
+    /// `NSRunningApplication.terminate` (kAEQuitApplication, possibly resent), never a
+    /// signal, and relaunches only after this process has exited. The clean handoff is
+    /// therefore decided by the OLD (terminating) build; requalify on a Sparkle upgrade.
     private lazy var runtimeTermination = RuntimeTerminationCoordinator(
         host: model.runtime,
         quiesce: { [weak self] in self?.model.ptt.shutdown() },

@@ -170,7 +170,7 @@ jobs:
           xcodebuild test -project Softmax.xcodeproj -scheme Softmax
           -destination 'platform=macOS' -derivedDataPath build
           -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
-      - name: Ordinary AppKit termination and actual kill/relaunch (real C ABI, isolated ledger)
+      - name: Ordinary AppKit and Sparkle installer termination, actual kill/relaunch (real C ABI, isolated ledger)
         run: >-
           uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py
           --app apps/softmax-mac/build/Build/Products/Debug/Softmax.app

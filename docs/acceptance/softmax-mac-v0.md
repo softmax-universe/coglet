@@ -50,6 +50,19 @@ snapshot still showed `Runtime: stopped` and the unclean-restart message; indepe
 feed and production verification key were unchanged. This does not claim the
 old candidate's shutdown defect was repaired retroactively.
 
+Cause (`t_9765cac4eda5408c`): Sparkle 2.10.1 terminates the host from its
+out-of-process progress agent with `NSRunningApplication.terminate` (a
+`kAEQuitApplication` Apple Event, resent on a repeated stage-2 request, never a
+signal) and relaunches only after the host has exited. That event is handled by
+the **terminating** build's `applicationShouldTerminate`. RC6 (tag commit
+`78b3a48b`) predates PR #250's surface close (RC7 is `0367b83e`, the #250 merge), so
+RC6 exited with the ledger still marked running; RC7 and later close it on this
+path. `scripts/test-runtime-termination.py` now sends the same agent quit (twice)
+to the real Debug app in CI and requires a clean ledger, a preserved WAL and a
+running successor, while SIGKILL stays fail-closed. A clean installed handoff is
+first observable on an update **from** RC7 (or later) to a newer signed successor;
+that real-Mac confirmation is still outstanding.
+
 | RC7 spot check | Light | Dark |
 |---|---|---|
 | Needs attention | ![RC7 error light](softmax-mac-v0/rc7-light-Needs-attention-icon.png) | ![RC7 error dark](softmax-mac-v0/rc7-dark-Needs-attention-icon.png) |
