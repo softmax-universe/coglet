@@ -1,0 +1,22 @@
+; ADR-0049 product extension (screen); provisioned only through an ADR-0022 trusted
+; catalog (apps/softmax-mac/Resources/Catalogs/screen.catalog.v1.json). Self-contained
+; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
+; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
+screen = screen-empty / screen-active-window / screen-capture-args / screen-capture-result / screen-document-args / screen-document-result / screen-frame-ready / screen-revoked
+screen-empty = {}
+screen-display-id = 0..18446744073709551615
+screen-frame-id = tstr .regexp "^[0-9a-f]{32}$"
+screen-sha256 = tstr .regexp "^[0-9a-f]{64}$"
+screen-text = tstr .size (0..256)
+screen-mime = "image/jpeg" / "image/png"
+screen-expires-ms = 0..300000
+; Logical points in global display coordinates; never floats.
+screen-rect = {display_id: screen-display-id, x: -2147483648..2147483647, y: -2147483648..2147483647, width: 1..32768, height: 1..32768, scale_milli: 1000..4000}
+screen-active-window = {display_id: screen-display-id, app_bundle_id: screen-text, app_name: screen-text, window_title: screen-text, bounds: screen-rect, has_document_url: bool, private_window: bool}
+screen-capture-args = {scope: "active_display" / "active_window" / "cursor_display", settle_ms: 0..250, max_edge_px: 512..2560}
+; Pixels stay in the owner-scoped local blob cache; the wire carries only a handle and digest.
+screen-capture-result = {frame_id: screen-frame-id, sha256: screen-sha256, mime: screen-mime, width_px: 1..2560, height_px: 1..2560, bounds: screen-rect, app_bundle_id: screen-text, window_title: screen-text, expires_ms: screen-expires-ms}
+screen-document-args = {max_bytes: 1024..65536, max_pages: 1..32}
+screen-document-result = {doc_sha256: screen-sha256, mime: tstr .size (1..128), title: screen-text, page_count: 0..1000000, truncated: bool, text: tstr .size (0..65536)}
+screen-frame-ready = {frame_id: screen-frame-id, sha256: screen-sha256, trigger: "ptt" / "action", bounds: screen-rect, app_bundle_id: screen-text, expires_ms: screen-expires-ms}
+screen-revoked = {reason: "tcc_revoked" / "policy_disabled" / "session_closed"}
