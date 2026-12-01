@@ -209,4 +209,31 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         d = await mismatched.select()
         XCTAssertEqual(d.route, .localMac); XCTAssertEqual(d.reason, "token_invalid")
     }
+
+    // MARK: Face work routing back into the live session
+
+    func testFaceWorkBridgeAcksOnceAndInjectsReportOnce() {
+        let socket = FakeSocket()
+        let t = OpenAIRealtimeTransport(session: session, ids: ids())
+        t.attach(socket, instructions: "", voice: nil)
+        let call = t.receive(json(["type": "response.function_call_arguments.done", "call_id": "call_1", "name": "ask",
+                                   "arguments": json(["question": "weather?"])]))
+        guard case .toolCall(_, let native, "ask", _)? = call.events.first else { return XCTFail("\(call.events)") }
+        let bridge = FaceWorkBridge(transport: t)
+
+        XCTAssertTrue(bridge.toolResult(call: native, status: "started"))
+        XCTAssertFalse(bridge.toolResult(call: native, status: "started"), "one tool_result per call")
+        XCTAssertEqual(Array(socket.types.suffix(2)), ["conversation.item.create", "response.create"])
+        let output = (socket.sent[socket.sent.count - 2]["item"] as! [String: Any])["output"] as! String
+        XCTAssertTrue(output.contains("\"status\":\"started\""), output)
+
+        let before = socket.sent.count
+        XCTAssertTrue(bridge.workResult(call: native, status: "succeeded", value: ["status": "succeeded", "summary": "sunny, 21C"]))
+        XCTAssertFalse(bridge.workResult(call: native, status: "succeeded", value: ["summary": "again"]), "report injected once")
+        XCTAssertEqual(socket.sent.count, before + 2)
+        let content = (socket.sent[before]["item"] as! [String: Any])["content"] as! [[String: Any]]
+        XCTAssertTrue((content[0]["text"] as! String).contains("sunny, 21C"))
+
+        XCTAssertTrue(FaceWorkBridge.spoken(status: "failed", value: ["code": "x", "message": "app closed"]).contains("app closed"))
+    }
 }
