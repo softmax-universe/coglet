@@ -25,6 +25,7 @@ let package = Package(
         .executableTarget(name: "FaceMacHost", dependencies: ["FaceMac", .product(name: "CogletSurface", package: "surface-swift"), .product(name: "CogletTypes", package: "surface-swift")]),
         .executableTarget(name: "FaceAcoustic", dependencies: ["FaceMac", "FaceAudioKit", .product(name: "CogletSurface", package: "surface-swift"), .product(name: "CogletTypes", package: "surface-swift")]),
         .testTarget(name: "FaceMacTests", dependencies: ["FaceMac"]),
+        .testTarget(name: "FaceAcousticTests", dependencies: ["FaceAcoustic", "FaceAudioKit", "FaceMac"]),
         .target(name: "CAudioRing", publicHeadersPath: "include"),
         .target(name: "FaceAudioKit", dependencies: ["CAudioRing"]),
         .testTarget(name: "FaceAudioKitTests", dependencies: ["FaceAudioKit", "CAudioRing"])
@@ -33,6 +34,6 @@ let package = Package(
 #if !os(macOS)
 // Portable semantic tests do not compile AVFoundation. Native CI still builds
 // both audio targets and exercises the real production callbacks.
-package.targets.removeAll { ["FaceAudioKit", "FaceAudioKitTests", "CAudioRing", "FaceMacEmbeddingExample", "FaceAcoustic"].contains($0.name) }
+package.targets.removeAll { ["FaceAudioKit", "FaceAudioKitTests", "CAudioRing", "FaceMacEmbeddingExample", "FaceAcoustic", "FaceAcousticTests"].contains($0.name) }
 package.products.removeAll { ["FaceAudioKit", "face-acoustic"].contains($0.name) }
 #endif

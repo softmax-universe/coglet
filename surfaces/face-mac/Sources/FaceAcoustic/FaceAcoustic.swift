@@ -63,6 +63,19 @@ func round5(_ x: Double) -> Double { (x * 100000).rounded() / 100000 }
     var supportsPlaybackGain: Bool { inner.supportsPlaybackGain }
     func setPlaybackGain(_ gain: Float) throws { try inner.setPlaybackGain(gain) }
     func beginRun() { batches = []; samples = []; renderLog = [] }
+    /// Host-observed drain progress, NOT callback or hardware timestamps. No PCM is persisted.
+    func progress(since began: UInt64) -> [String: Any] {
+        let ended = nowNS()
+        let anchors = [began] + batches.map(\.t) + [ended]
+        let gaps = zip(anchors, anchors.dropFirst()).map { msBetween($0.0, $0.1) }
+        var result: [String: Any] = ["captured_frames": samples.count, "nonempty_drains": batches.count,
+            "observation_ms": round3(msBetween(began, ended)),
+            "max_drain_gap_ms": round3(gaps.max() ?? 0),
+            "running": isRunning, "capture_failed": captureFailed, "generation": generation]
+        if let first = batches.first { result["first_drain_ms"] = round3(msBetween(began, first.t)) }
+        if let last = batches.last { result["last_drain_ms"] = round3(msBetween(began, last.t)) }
+        return result
+    }
     /// Estimated host time of every captured sample (newest sample ~ poll time).
     func sampleTimes() -> [UInt64] {
         var out = [UInt64](); out.reserveCapacity(samples.count)
@@ -364,6 +377,62 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
     }
     func uint(_ v: CBORValue?) -> UInt64? { if case .unsigned(let u)? = v { return u }; return nil }
 
+    // Diagnostic sidecar only: no changes to detector inputs or frozen row scoring.
+    func recordProgress(_ phase: String, since began: UInt64, fields: [String: Any] = [:]) {
+        var row = fields
+        row["phase"] = phase
+        row["wall_time"] = ISO8601DateFormatter().string(from: Date())
+        row["progress"] = tap.progress(since: began)
+        appendLine(o.out + "/capture-progress.jsonl", jsonLine(row))
+    }
+
+    /// Same reused kit, fresh host/graph and 1 ms pump as ringdownRun, but no PCM enqueue.
+    /// This isolates host lifecycle/drain starvation; it is NOT acoustic acceptance.
+    func diagnoseReusedHost(cycles: Int, defaultInput: String?, log: String) async throws {
+        var starved = 0, consecutive = 0, previousRecovery = false
+        var afterRecovery = 0, afterOther = 0, recoveryCycles = 0
+        for index in 0..<cycles {
+            if let defaultInput { try AudioDevices.requireDefaultInput(defaultInput) }
+            let began = nowNS()
+            let (host, _, _) = try makeHost()
+            do {
+                if let defaultInput { try AudioDevices.requireDefaultInput(defaultInput) }
+                var evs: [Ev] = []
+                tap.beginRun()
+                try await pump(host, until: nowNS() + 600_000_000, into: &evs)
+                recordProgress("diagnostic-preroll", since: began, fields: ["index": index])
+                tap.beginRun(); let measured = nowNS()
+                try await pump(host, until: measured + 300_000_000, into: &evs)
+                recordProgress("diagnostic-leadin", since: measured, fields: ["index": index])
+                try await pump(host, until: measured + 1_600_000_000, into: &evs)
+                let missing = tap.samples.count <= 120
+                let recoveries = RouteSetterRecoveries.drain()
+                if !recoveries.isEmpty { recoveryCycles += 1 }
+                if missing {
+                    starved += 1; consecutive += 1
+                    if previousRecovery { afterRecovery += 1 } else { afterOther += 1 }
+                } else { consecutive = 0 }
+                appendLine(log, jsonLine(["index": index, "status": "observed",
+                    "wall_time": ISO8601DateFormatter().string(from: Date()),
+                    "progress": tap.progress(since: measured), "starved": missing,
+                    "previous_cycle_recovery": previousRecovery, "route_setter_recoveries": recoveries]))
+                previousRecovery = !recoveries.isEmpty
+                if let defaultInput { try AudioDevices.requireDefaultInput(defaultInput) }
+                try host.close()
+                guard consecutive < 3 else { throw Fail(description: "three consecutive starved cycles; diagnostic stopped") }
+            } catch {
+                try? host.close()
+                appendLine(log, jsonLine(["index": index, "status": "failed", "error": String(describing: error),
+                    "route_setter_recoveries": RouteSetterRecoveries.drain()]))
+                throw error
+            }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        appendLine(log, jsonLine(["status": "diagnostic-complete", "cycles": cycles,
+            "starved_cycles": starved, "recovery_cycles": recoveryCycles,
+            "starved_after_recovery": afterRecovery, "starved_after_other": afterOther]))
+    }
+
     // MARK: calibration
 
     func calibrate() async throws {
@@ -372,6 +441,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         try await pump(host, until: nowNS() + 800_000_000, into: &evs) // settle
         tap.beginRun(); let tn0 = nowNS()
         try await pump(host, until: tn0 + 1_000_000_000, into: &evs)
+        recordProgress("calibration-noise", since: tn0)
         let times = tap.sampleTimes()
         let noise = wordFreqs.map { envelope(samples: tap.samples, times: times, freq: $0) }
         let nEnv2 = envelope(samples: tap.samples, times: times, freq: stimulusFreq)
@@ -379,6 +449,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         tap.beginRun(); let tt0 = nowNS()
         for f in wordFreqs { try tap.enqueue(tone(freq: f, ms: 450)) }
         try await pump(host, until: tt0 + 450_000_000 * UInt64(wordFreqs.count) + 500_000_000, into: &evs)
+        recordProgress("calibration-tones", since: tt0)
         let times2 = tap.sampleTimes()
         var snrs: [Double] = []
         thrWords = []
@@ -400,6 +471,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         tap.beginRun(); let ts0 = nowNS() + 300_000_000
         stim.schedule(atNS: ts0, ms: 800)
         try await pump(host, until: ts0 + 1_300_000_000, into: &evs)
+        recordProgress("calibration-stimulus", since: ts0 - 300_000_000)
         let sEnv = envelope(samples: tap.samples, times: tap.sampleTimes(), freq: stimulusFreq)
         let smid = sEnv.v.enumerated().filter { sEnv.t[$0.offset] > ts0 + 300_000_000 && sEnv.t[$0.offset] < ts0 + 700_000_000 }.map(\.element)
         stim.stop()
@@ -419,13 +491,14 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         let (host, _, _) = try makeHost()
         var evs: [Ev] = []
         try await pump(host, until: nowNS() + 600_000_000, into: &evs)
-        tap.beginRun()
+        tap.beginRun(); let measured = nowNS()
         try await pump(host, until: nowNS() + 300_000_000, into: &evs)
         let play = nowNS()
         try tap.enqueue(tone(freq: frequency, ms: 2000))
         try await pump(host, until: play + 700_000_000, into: &evs)
         let flush = nowNS(); tap.flush(); let flushed = nowNS()
         try await pump(host, until: flushed + 600_000_000, into: &evs)
+        recordProgress("ringdown", since: measured, fields: ["frequency_hz": frequency, "index": index])
         let e = envelope(samples: tap.samples, times: tap.sampleTimes(), freq: frequency)
         let ref = percentile((0..<e.v.count).filter { e.t[$0] >= flush - 100_000_000 && e.t[$0] < flush }.map { e.v[$0] }, 0.5)
         let noise = percentile((0..<e.v.count).filter { e.t[$0] < play }.map { e.v[$0] }, 0.99)
@@ -448,7 +521,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         let (host, backend, rec) = try makeHost(bargeMode: mode)
         var evs: [Ev] = []
         try await pump(host, until: nowNS() + 600_000_000, into: &evs) // pre-roll capture
-        tap.beginRun()
+        tap.beginRun(); let measured = nowNS()
         try await pump(host, until: nowNS() + 300_000_000, into: &evs) // quiet lead-in, scored as per-run noise
         let startAt = steps.first { $0["input"] as? String == "start" }?["at_ms"] as? Int ?? 0
         let hasPlay = steps.contains { $0["input"] as? String == "play" }
@@ -485,6 +558,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         let tailDeadline = mode == .duck ? max(nowNS() + 500_000_000, tAct + 3_500_000_000)
             : nowNS() + (hasPlay ? 1_500_000_000 : 300_000_000)
         try await pump(host, until: tailDeadline, into: &evs)
+        recordProgress(kind, since: measured, fields: ["index": index, "offset_ms": offset])
         let discarded = backend.discardedRecognitionUpdates
         // speech.position is reported every native tick while audio plays; the frozen
         // timeline lists one per transition, so collapse consecutive repeats.
@@ -637,6 +711,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
         let tRelease = nowNS(); host.finishCapture()
         try rec.receive?(.init(revision: 1, text: "ok", final: true, positionMS: 700))
         try host.pump(); drainEvents(host, into: &evs)
+        recordProgress("stimulus", since: tPress, fields: ["index": index])
         let env = envelope(samples: tap.samples, times: tap.sampleTimes(), freq: stimulusFreq)
         var r: [String: Any] = ["kind": "stimulus", "index": index]
         if let on = onsetTime(env, from: sched - 50_000_000, thr: thrStim) {
@@ -651,8 +726,10 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
 
 @main struct FaceAcousticMain {
     @MainActor static func main() async {
-        if CommandLine.arguments.contains("--diagnose-duplex-lifecycle") &&
-            (CommandLine.arguments.filter { $0 == "--diagnose-duplex-lifecycle" }.count != 1 ||
+        let diagnosticModes = ["--diagnose-duplex-lifecycle", "--diagnose-reused-host-lifecycle"]
+        let selectedDiagnostics = CommandLine.arguments.filter { diagnosticModes.contains($0) }
+        if !selectedDiagnostics.isEmpty &&
+            (selectedDiagnostics.count != 1 ||
              CommandLine.arguments.contains(where: { ["--permission-status", "--request-microphone-only", "--list-devices"].contains($0) })) {
             FileHandle.standardError.write(Data("conflicting lifecycle diagnostic modes\n".utf8))
             exit(2)
@@ -674,12 +751,12 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
             let devices = (try? AudioDevices.list().map { ["name": $0.name, "uid": $0.uid, "in": $0.hasInput, "out": $0.hasOutput] }) ?? []
             print(jsonLine(["devices": devices])); return
         }
-        if CommandLine.arguments.contains("--diagnose-duplex-lifecycle") {
+        if let diagnosticMode = selectedDiagnostics.first {
             // Exclusive diagnostic. Never calibrate, enqueue PCM, request consent,
             // or score a timeline. Capture samples are drained and discarded.
             do {
                 var args = Array(CommandLine.arguments.dropFirst())
-                args.removeAll { $0 == "--diagnose-duplex-lifecycle" }
+                args.removeAll { $0 == diagnosticMode }
                 var values: [String: String] = [:]
                 while !args.isEmpty {
                     let key = args.removeFirst()
@@ -707,7 +784,16 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                 }
                 try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
                 let log = out + "/lifecycle.jsonl"
-                appendLine(log, jsonLine(["status": "diagnostic-start", "cycles": count, "input_uid": input, "input_selection": defaultInput == nil ? "explicit" : "validated-system-default", "output_uid": output, "aec": false]))
+                appendLine(log, jsonLine(["status": "diagnostic-start", "mode": diagnosticMode, "cycles": count, "input_uid": input, "input_selection": defaultInput == nil ? "explicit" : "validated-system-default", "output_uid": output, "aec": false]))
+                if diagnosticMode == "--diagnose-reused-host-lifecycle" {
+                    var options = Options()
+                    options.inputUID = defaultInput == nil ? input : nil
+                    options.outputUID = output; options.out = out
+                    let harness = Harness(options)
+                    try await harness.diagnoseReusedHost(cycles: count, defaultInput: defaultInput, log: log)
+                    print("reused-host diagnostic complete (not acoustic acceptance)")
+                    return
+                }
                 for index in 0..<count {
                     // Match the measured harness's nil-input path without changing
                     // defaults or accepting a different physical microphone.
@@ -730,7 +816,7 @@ struct Fail: Swift.Error, CustomStringConvertible { let description: String }
                         guard capturedFrames > 0 else { throw Fail(description: "lifecycle produced no capture frames") }
                         if defaultInput != nil { try AudioDevices.requireDefaultInput(input) }
                         kit.stopCapture()
-                        appendLine(log, jsonLine(["index": index, "status": "stopped", "captured_frames": capturedFrames, "duration_ms": msBetween(began, nowNS())]))
+                        appendLine(log, jsonLine(["index": index, "status": "stopped", "captured_frames": capturedFrames, "duration_ms": msBetween(began, nowNS()), "route_setter_recoveries": RouteSetterRecoveries.drain()]))
                     } catch {
                         kit.stopCapture()
                         appendLine(log, jsonLine(["index": index, "status": "failed", "error": String(describing: error)]))
