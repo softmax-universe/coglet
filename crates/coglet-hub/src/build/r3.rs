@@ -55,8 +55,10 @@ impl R3Config {
                 .try_into()
                 .map_err(|_| Error::Denied)?;
             let raw = RawCiEvidence::fetch(&self.trust, self.run_id, self.run_attempt)
-                .map_err(|_| Error::Denied)?;
-            let files = raw.verified_files(&self.trust).map_err(|_| Error::Denied)?;
+                .map_err(|error| qualification_denied("fetch", error))?;
+            let files = raw
+                .verified_files(&self.trust)
+                .map_err(|error| qualification_denied("verify-files", error))?;
             let engine = files
                 .get("coglet-transform-gate")
                 .ok_or(Error::Denied)?
@@ -71,6 +73,26 @@ impl R3Config {
             )
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn qualification_denied(stage: &'static str, error: coglet_transform::QualificationError) -> Error {
+    use coglet_transform::QualificationError;
+    use std::io::Write;
+    let class = match error {
+        QualificationError::Transport => "Transport",
+        QualificationError::Identity => "Identity",
+        QualificationError::Run => "Run",
+        QualificationError::Jobs => "Jobs",
+        QualificationError::Artifact => "Artifact",
+        QualificationError::Mode => "Mode",
+        QualificationError::Limit => "Limit",
+    };
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "r3-ci qualification stage={stage} class={class}"
+    );
+    Error::Denied
 }
 
 #[derive(Clone)]
