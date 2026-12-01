@@ -281,9 +281,15 @@ final class ShellModel: ObservableObject {
                     let text = try await recognizer.transcribe(utterance)
                     guard ptt.operationID == utterance.operationID, ptt.state == .thinking else { continue }
                     await runtime.submitTranscript(text, generation: generation)
-                    if runtime.state == .error { message = runtime.errorMessage }
+                    // Per-turn outcome only; never the sticky shell `message`.
+                    // A live runtime fault still drives the menu via runtime.state.
+                    if runtime.state == .error { voiceTurn.turnFailed(runtime.errorMessage ?? "Local runtime error") }
+                    else { voiceTurn.turnDelivered() }
                     finishSpeechInput(operation: utterance.operationID)
-                } catch { message = error.localizedDescription; finishSpeechInput(operation: utterance.operationID) }
+                } catch {
+                    voiceTurn.turnFailed(error.localizedDescription)
+                    finishSpeechInput(operation: utterance.operationID)
+                }
             }
         }
     }
@@ -297,7 +303,11 @@ final class ShellModel: ObservableObject {
     }
     @Published var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown)
     @Published var loginItem: LoginItemStatus = .unknown
+    /// Sticky shell failure from an explicit user command (login item, link, copy).
     @Published var message: String?
+    /// Failure of the most recent voice turn; cleared when the next turn starts.
+    @Published private(set) var voiceTurn = VoiceTurnAttention()
+    var attentionMessage: String? { message ?? voiceTurn.failure }
     @Published var selectedTab: SettingsTab = .general {
         didSet {
             SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
@@ -370,6 +380,7 @@ final class ShellModel: ObservableObject {
                 if ptt.state == .thinking && talkState == .listening { cues.play(.submit) }
                 if ptt.state == .error { cues.play(.error) }
             }
+            if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
             talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
             onTalkChange?()
         }

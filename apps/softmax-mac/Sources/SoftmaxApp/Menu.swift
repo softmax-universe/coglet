@@ -85,6 +85,6 @@ struct SoftmaxMenuView: View {
 
 extension ShellModel {
     var menuPresentation: MenuPresentation {
-        MenuPresentation.resolve(activity: state, hasError: message != nil || runtime.state == .error, hubConnected: hubConnection?.state == .connected, updateAvailable: updates.updateAvailable)
+        MenuPresentation.resolve(activity: state, hasError: attentionMessage != nil || runtime.state == .error, hubConnected: hubConnection?.state == .connected, updateAvailable: updates.updateAvailable)
     }
 }
