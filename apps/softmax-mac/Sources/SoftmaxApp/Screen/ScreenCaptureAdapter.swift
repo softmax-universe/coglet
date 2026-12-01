@@ -446,12 +446,13 @@ public struct LiveActiveWindowMetadataProvider: ActiveWindowMetadataProvider, Se
             let mainScreen = NSScreen.main ?? NSScreen.screens.first
             let mainDisplayID = Self.displayID(for: mainScreen)
             let mainScale = Double(mainScreen?.backingScaleFactor ?? 1.0)
+            let mainCGBounds = CGDisplayBounds(CGDirectDisplayID(truncatingIfNeeded: mainDisplayID))
             let fallbackBounds = RectPx.clamped(
                 displayID: mainDisplayID,
-                x: Double(mainScreen?.frame.origin.x ?? 0),
-                y: Double(mainScreen?.frame.origin.y ?? 0),
-                width: Double(mainScreen?.frame.size.width ?? 1),
-                height: Double(mainScreen?.frame.size.height ?? 1),
+                x: Double(mainCGBounds.origin.x),
+                y: Double(mainCGBounds.origin.y),
+                width: Double(mainCGBounds.size.width > 0 ? mainCGBounds.size.width : (mainScreen?.frame.size.width ?? 1)),
+                height: Double(mainCGBounds.size.height > 0 ? mainCGBounds.size.height : (mainScreen?.frame.size.height ?? 1)),
                 scaleFactor: mainScale
             )
 
@@ -563,9 +564,42 @@ public struct LiveActiveWindowMetadataProvider: ActiveWindowMetadataProvider, Se
     }
 
     @MainActor
-    private static func screenContaining(rect: CGRect) -> NSScreen? {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        return NSScreen.screens.first { $0.frame.contains(center) }
+    private static func screenContaining(rect cgRect: CGRect) -> NSScreen? {
+        let screens = NSScreen.screens
+        let displayRects: [(displayID: UInt64, bounds: CGRect)] = screens.map { screen in
+            let id = displayID(for: screen)
+            return (displayID: id, bounds: CGDisplayBounds(CGDirectDisplayID(truncatingIfNeeded: id)))
+        }
+        guard let matchedID = displayIDContaining(cgRect: cgRect, displayBounds: displayRects) else {
+            return nil
+        }
+        return screens.first { displayID(for: $0) == matchedID }
+    }
+
+    /// Matches a CoreGraphics top-left `kCGWindowBounds` rectangle against CoreGraphics
+    /// `CGDisplayBounds` rectangles (both in global top-left coordinates).
+    internal static func displayIDContaining(
+        cgRect: CGRect,
+        displayBounds: [(displayID: UInt64, bounds: CGRect)]
+    ) -> UInt64? {
+        let center = CGPoint(x: cgRect.midX, y: cgRect.midY)
+        if let exact = displayBounds.first(where: { $0.bounds.contains(center) }) {
+            return exact.displayID
+        }
+        // Fallback for windows whose center lies slightly off-screen: largest intersection area.
+        var bestID: UInt64?
+        var bestArea: CGFloat = 0
+        for candidate in displayBounds {
+            let intersection = cgRect.intersection(candidate.bounds)
+            if !intersection.isNull && !intersection.isEmpty {
+                let area = intersection.width * intersection.height
+                if area > bestArea {
+                    bestArea = area
+                    bestID = candidate.displayID
+                }
+            }
+        }
+        return bestID
     }
 }
 
@@ -806,6 +840,7 @@ public actor ScreenCaptureAdapter {
 
     private var captureEnabled: Bool
     private var observedTCCGranted: Bool
+    private var revocationGeneration: UInt64 = 0
     private var captureTimestampsByCoglet: [String: [UInt64]] = [:]
     private var eventHandler: ScreenPerceptionEventHandler?
 
@@ -865,6 +900,7 @@ public actor ScreenCaptureAdapter {
         } else {
             let wasEnabled = captureEnabled
             captureEnabled = false
+            revocationGeneration &+= 1
             let purged = await frameStore.purge(reason: .policyDisabled)
             if wasEnabled || purged > 0 {
                 emitRevoked(.policyDisabled)
@@ -880,6 +916,7 @@ public actor ScreenCaptureAdapter {
         case .policyDisabled, .sessionClosed:
             captureEnabled = false
         }
+        revocationGeneration &+= 1
         _ = await frameStore.purge(reason: reason)
         emitRevoked(reason)
     }
@@ -934,6 +971,7 @@ public actor ScreenCaptureAdapter {
         guard permissionProvider.hasPermission() else {
             if observedTCCGranted {
                 observedTCCGranted = false
+                revocationGeneration &+= 1
                 _ = await frameStore.purge(reason: .tccRevoked)
                 emitRevoked(.tccRevoked)
             }
@@ -941,8 +979,20 @@ public actor ScreenCaptureAdapter {
         }
         observedTCCGranted = true
 
+        // Snapshot both adapter revocation generation and frameStore grant epoch BEFORE
+        // any suspension so a concurrent disable/TCC revocation/shutdown mid-settle
+        // cannot be bypassed via actor reentrancy.
+        let startRevocationGen = revocationGeneration
+        let startEpoch = await frameStore.currentGrantEpoch()
+        guard revocationGeneration == startRevocationGen, captureEnabled else {
+            throw ScreenPerceptionError.permissionDenied
+        }
+
         // Check active window privacy policy & self-window refusal before admitting capture.
         let meta = try await windowProvider.activeWindowMetadata()
+        guard revocationGeneration == startRevocationGen, captureEnabled, permissionProvider.hasPermission() else {
+            throw ScreenPerceptionError.permissionDenied
+        }
         if privateWindowPolicy.isPrivate(
             bundleID: meta.appBundleID,
             windowTitle: meta.windowTitle,
@@ -975,6 +1025,43 @@ public actor ScreenCaptureAdapter {
             return SettleSample(frame: payload, fingerprint: payload.fingerprint)
         }
 
+        // Re-verify authorization after settle suspension (closes actor-reentrancy race).
+        guard revocationGeneration == startRevocationGen, captureEnabled else {
+            throw ScreenPerceptionError.permissionDenied
+        }
+        guard permissionProvider.hasPermission() else {
+            if observedTCCGranted {
+                observedTCCGranted = false
+                revocationGeneration &+= 1
+                _ = await frameStore.purge(reason: .tccRevoked)
+                emitRevoked(.tccRevoked)
+            }
+            throw ScreenPerceptionError.permissionDenied
+        }
+
+        // Close window-switch-to-private TOCTOU when settle sampling waited > 0 ms.
+        if args.settleMs > 0 {
+            let postMeta = try await windowProvider.activeWindowMetadata()
+            guard revocationGeneration == startRevocationGen, captureEnabled, permissionProvider.hasPermission() else {
+                throw ScreenPerceptionError.permissionDenied
+            }
+            if privateWindowPolicy.isPrivate(
+                bundleID: postMeta.appBundleID,
+                windowTitle: postMeta.windowTitle,
+                explicitFlag: postMeta.isPrivateWindow
+            ) {
+                throw ScreenPerceptionError.permissionDenied
+            }
+            if args.scope == .activeWindow,
+               exclusionRegistry.shouldExclude(
+                windowID: postMeta.windowID ?? 0,
+                owningProcessID: postMeta.owningProcessID,
+                bundleIdentifier: postMeta.appBundleID
+               ) {
+                throw ScreenPerceptionError.permissionDenied
+            }
+        }
+
         let captured = settled.frame
         // Defense-in-depth: re-verify captured payload metadata is not private.
         if privateWindowPolicy.isPrivate(
@@ -991,8 +1078,18 @@ public actor ScreenCaptureAdapter {
             widthPx: captured.widthPx,
             heightPx: captured.heightPx,
             bounds: captured.bounds,
-            ownerID: ownerID
+            ownerID: ownerID,
+            expectedGrantEpoch: startEpoch
         )
+
+        // Final synchronous reentrancy gate before emitting `screen.frame_ready` so a
+        // revocation that arrived while awaiting `frameStore.store` never emits frame_ready
+        // after `screen.revoked`.
+        guard revocationGeneration == startRevocationGen,
+              captureEnabled,
+              permissionProvider.hasPermission() else {
+            throw ScreenPerceptionError.permissionDenied
+        }
 
         let boundedBundle = screenTruncateUTF8(captured.appBundleID, maxBytes: ScreenActiveWindowResult.maxTextBytes).text
         let boundedTitle = screenTruncateUTF8(captured.windowTitle, maxBytes: ScreenActiveWindowResult.maxTextBytes).text

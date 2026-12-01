@@ -80,6 +80,7 @@ public struct RectPx: Sendable, Equatable {
     }
 
     /// Clamps raw screen coordinates into valid `RectPx` integer bounds.
+    /// Clamps in `Double` before integer conversion so extreme finite values (e.g. `1e20`) never trap.
     public static func clamped(
         displayID: UInt64,
         x: Double,
@@ -88,16 +89,17 @@ public struct RectPx: Sendable, Equatable {
         height: Double,
         scaleFactor: Double
     ) -> RectPx {
-        let clampedX = clampInt64(x.isFinite ? Int64(x.rounded(.towardZero)) : 0, min: minCoordinate, max: maxCoordinate)
-        let clampedY = clampInt64(y.isFinite ? Int64(y.rounded(.towardZero)) : 0, min: minCoordinate, max: maxCoordinate)
-        let rawW = width.isFinite && width > 0 ? UInt64(width.rounded(.up)) : minDimension
-        let rawH = height.isFinite && height > 0 ? UInt64(height.rounded(.up)) : minDimension
-        let clampedW = max(minDimension, min(rawW, maxDimension))
-        let clampedH = max(minDimension, min(rawH, maxDimension))
-        let rawScale = scaleFactor.isFinite && scaleFactor > 0
-            ? UInt64((scaleFactor * 1000.0).rounded())
-            : minScaleMilli
-        let clampedScale = max(minScaleMilli, min(rawScale, maxScaleMilli))
+        let clampedX = clampDoubleToInt64(x, min: minCoordinate, max: maxCoordinate)
+        let clampedY = clampDoubleToInt64(y, min: minCoordinate, max: maxCoordinate)
+        let clampedW = clampDoubleToUInt64(width, min: minDimension, max: maxDimension, rounding: .up, fallback: minDimension)
+        let clampedH = clampDoubleToUInt64(height, min: minDimension, max: maxDimension, rounding: .up, fallback: minDimension)
+        let clampedScale = clampDoubleToUInt64(
+            scaleFactor.isFinite && scaleFactor > 0 ? scaleFactor * 1000.0 : .nan,
+            min: minScaleMilli,
+            max: maxScaleMilli,
+            rounding: .toNearestOrAwayFromZero,
+            fallback: minScaleMilli
+        )
         return try! RectPx(
             displayID: displayID,
             x: clampedX,
@@ -140,8 +142,26 @@ public struct RectPx: Sendable, Equatable {
         ])
     }
 
-    private static func clampInt64(_ value: Int64, min low: Int64, max high: Int64) -> Int64 {
-        Swift.max(low, Swift.min(value, high))
+    private static func clampDoubleToInt64(_ value: Double, min low: Int64, max high: Int64) -> Int64 {
+        guard value.isFinite else { return 0 }
+        let truncated = value.rounded(.towardZero)
+        if truncated <= Double(low) { return low }
+        if truncated >= Double(high) { return high }
+        return Int64(truncated)
+    }
+
+    private static func clampDoubleToUInt64(
+        _ value: Double,
+        min low: UInt64,
+        max high: UInt64,
+        rounding: FloatingPointRoundingRule,
+        fallback: UInt64
+    ) -> UInt64 {
+        guard value.isFinite, value > 0 else { return fallback }
+        let rounded = value.rounded(rounding)
+        if !rounded.isFinite || rounded >= Double(high) { return high }
+        if rounded <= Double(low) { return low }
+        return UInt64(rounded)
     }
 }
 
@@ -264,19 +284,25 @@ public actor PrivateFrameStore {
     }
 
     /// Stores encoded image bytes privately and returns an opaque handle safe for CBOR envelopes.
+    /// When `expectedGrantEpoch` is supplied, atomically fails `permissionDenied` if the store's
+    /// grant epoch rotated (e.g. via a concurrent purge/revocation during settle sampling).
     public func store(
         imageData: Data,
         mime: ScreenImageMime,
         widthPx: UInt64,
         heightPx: UInt64,
         bounds: RectPx,
-        ownerID: String
+        ownerID: String,
+        expectedGrantEpoch: UInt64? = nil
     ) throws -> StoredFrameHandle {
         guard !imageData.isEmpty,
               !ownerID.isEmpty,
               (1...Self.maxEdgePxCap).contains(widthPx),
               (1...Self.maxEdgePxCap).contains(heightPx) else {
             throw ScreenPerceptionError.invalidArguments
+        }
+        if let expectedGrantEpoch, expectedGrantEpoch != grantEpoch {
+            throw ScreenPerceptionError.permissionDenied
         }
 
         let now = clock.nowMs()

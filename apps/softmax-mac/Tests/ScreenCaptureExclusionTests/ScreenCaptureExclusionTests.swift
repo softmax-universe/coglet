@@ -1081,9 +1081,355 @@ final class ScreenCaptureExclusionTests: XCTestCase {
         XCTAssertTrue(shortResult.text.contains("ShortPage-1"))
         XCTAssertTrue(shortResult.text.contains("ShortPage-2"))
     }
+
+    // MARK: 8. Review Hardening & Reentrancy Regressions
+
+    func testMidSettleRevocationAndDisableCancelCaptureWithoutStoringOrEmittingFrameReady() async throws {
+        // Case A: setCaptureEnabled(false) runs mid-settle while capture() is suspended in settleSampler.
+        do {
+            let clock = HookedMonotonicClock(startMs: 5_000)
+            let spillDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("softmax-reentrancy-a-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: spillDir) }
+
+            let store = PrivateFrameStore(clock: clock, maxMemoryBytes: 1, spillDirectory: spillDir)
+            let events = EventRecorder()
+            let adapter = ScreenCaptureAdapter(
+                isCaptureEnabled: true,
+                frameStore: store,
+                permissionProvider: MockPermissionProvider(granted: true),
+                windowProvider: MockWindowMetadataProvider(
+                    metadata: ActiveWindowMetadata(
+                        displayID: 1,
+                        windowID: 400,
+                        owningProcessID: 4242,
+                        appBundleID: "com.apple.TextEdit",
+                        appName: "TextEdit",
+                        windowTitle: "Doc.txt",
+                        bounds: try sampleRect()
+                    )
+                ),
+                captureProvider: MockFrameCaptureProvider(payloads: [
+                    try samplePayload(fingerprint: 1),
+                    try samplePayload(fingerprint: 1)
+                ]),
+                clock: clock,
+                eventHandler: { events.record($0, $1) }
+            )
+
+            clock.setOnSleep {
+                await adapter.setCaptureEnabled(false)
+            }
+
+            do {
+                _ = try await adapter.capture(
+                    args: try ScreenCaptureArgs(scope: .activeDisplay, settleMs: 80, maxEdgePx: 1024),
+                    cogletID: "face",
+                    ownerID: "owner-1"
+                )
+                XCTFail("Expected permissionDenied when disabled mid-settle")
+            } catch let error as ScreenPerceptionError {
+                XCTAssertEqual(error, .permissionDenied)
+            }
+
+            let liveCount = await store.liveFrameCount()
+            let spilled = await store.spilledFileURLs()
+            XCTAssertEqual(liveCount, 0)
+            XCTAssertTrue(spilled.isEmpty)
+            XCTAssertEqual(events.all.map(\.0), ["screen.revoked"])
+            XCTAssertEqual(events.all.first?.1, ScreenRevokedEvent(reason: .policyDisabled).cborValue())
+        }
+
+        // Case B: handleRevocation(.tccRevoked) runs mid-settle while capture() is suspended.
+        do {
+            let clock = HookedMonotonicClock(startMs: 6_000)
+            let spillDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("softmax-reentrancy-b-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: spillDir) }
+
+            let store = PrivateFrameStore(clock: clock, maxMemoryBytes: 1, spillDirectory: spillDir)
+            let permissions = MockPermissionProvider(granted: true)
+            let events = EventRecorder()
+            let adapter = ScreenCaptureAdapter(
+                isCaptureEnabled: true,
+                frameStore: store,
+                permissionProvider: permissions,
+                windowProvider: MockWindowMetadataProvider(
+                    metadata: ActiveWindowMetadata(
+                        displayID: 1,
+                        windowID: 401,
+                        owningProcessID: 4242,
+                        appBundleID: "com.apple.TextEdit",
+                        appName: "TextEdit",
+                        windowTitle: "Doc.txt",
+                        bounds: try sampleRect()
+                    )
+                ),
+                captureProvider: MockFrameCaptureProvider(payloads: [
+                    try samplePayload(fingerprint: 2),
+                    try samplePayload(fingerprint: 2)
+                ]),
+                clock: clock,
+                eventHandler: { events.record($0, $1) }
+            )
+
+            clock.setOnSleep {
+                permissions.setGranted(false)
+                await adapter.handleRevocation(reason: .tccRevoked)
+            }
+
+            do {
+                _ = try await adapter.capture(
+                    args: try ScreenCaptureArgs(scope: .activeDisplay, settleMs: 80, maxEdgePx: 1024),
+                    cogletID: "face",
+                    ownerID: "owner-1"
+                )
+                XCTFail("Expected permissionDenied when TCC revoked mid-settle")
+            } catch let error as ScreenPerceptionError {
+                XCTAssertEqual(error, .permissionDenied)
+            }
+
+            let liveCount = await store.liveFrameCount()
+            let spilled = await store.spilledFileURLs()
+            XCTAssertEqual(liveCount, 0)
+            XCTAssertTrue(spilled.isEmpty)
+            XCTAssertEqual(events.all.map(\.0), ["screen.revoked"])
+            XCTAssertEqual(events.all.first?.1, ScreenRevokedEvent(reason: .tccRevoked).cborValue())
+        }
+
+        // Case C: PrivateFrameStore atomically rejects stale expectedGrantEpoch without writing a spill file.
+        do {
+            let clock = VirtualMonotonicClock()
+            let spillDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("softmax-stale-epoch-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: spillDir) }
+
+            let store = PrivateFrameStore(clock: clock, maxMemoryBytes: 1, spillDirectory: spillDir)
+            let staleEpoch = await store.currentGrantEpoch()
+            _ = await store.purge(reason: .tccRevoked)
+
+            do {
+                _ = try await store.store(
+                    imageData: Data(repeating: 0x55, count: 64),
+                    mime: .jpeg,
+                    widthPx: 640,
+                    heightPx: 480,
+                    bounds: try sampleRect(),
+                    ownerID: "owner-1",
+                    expectedGrantEpoch: staleEpoch
+                )
+                XCTFail("Expected permissionDenied for stale grant epoch")
+            } catch let error as ScreenPerceptionError {
+                XCTAssertEqual(error, .permissionDenied)
+            }
+            let liveCount = await store.liveFrameCount()
+            let spilled = await store.spilledFileURLs()
+            XCTAssertEqual(liveCount, 0)
+            XCTAssertTrue(spilled.isEmpty)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: spillDir.path))
+        }
+    }
+
+    func testWindowSwitchToPrivateMidSettleIsRefused() async throws {
+        let clock = HookedMonotonicClock(startMs: 7_000)
+        let windowProvider = MockWindowMetadataProvider(
+            metadata: ActiveWindowMetadata(
+                displayID: 1,
+                windowID: 500,
+                owningProcessID: 4242,
+                appBundleID: "com.apple.TextEdit",
+                appName: "TextEdit",
+                windowTitle: "Notes.txt",
+                bounds: try sampleRect()
+            )
+        )
+        let events = EventRecorder()
+        let adapter = ScreenCaptureAdapter(
+            isCaptureEnabled: true,
+            permissionProvider: MockPermissionProvider(granted: true),
+            windowProvider: windowProvider,
+            captureProvider: MockFrameCaptureProvider(payloads: [
+                try samplePayload(fingerprint: 9),
+                try samplePayload(fingerprint: 9)
+            ]),
+            clock: clock,
+            eventHandler: { events.record($0, $1) }
+        )
+
+        let privateMeta = ActiveWindowMetadata(
+            displayID: 1,
+            windowID: 501,
+            owningProcessID: 7777,
+            appBundleID: "com.1password.1password",
+            appName: "1Password",
+            windowTitle: "Vault",
+            bounds: try sampleRect()
+        )
+        clock.setOnSleep {
+            windowProvider.setMetadata(privateMeta)
+        }
+
+        do {
+            _ = try await adapter.capture(
+                args: try ScreenCaptureArgs(scope: .activeDisplay, settleMs: 80, maxEdgePx: 1024),
+                cogletID: "face",
+                ownerID: "owner-1"
+            )
+            XCTFail("Expected permissionDenied when frontmost window switches to private mid-settle")
+        } catch let error as ScreenPerceptionError {
+            XCTAssertEqual(error, .permissionDenied)
+        }
+
+        let liveCount = await adapter.frameStore.liveFrameCount()
+        XCTAssertEqual(liveCount, 0)
+        XCTAssertTrue(events.all.isEmpty)
+    }
+
+    func testCGDisplayCoordinateMatchingAcrossStackedMultiMonitorLayout() {
+        // CoreGraphics top-left global coordinates:
+        // Main laptop display at (0, 0, 1728, 1117), external display stacked ABOVE it at (0, -1440, 2560, 1440).
+        let displays: [(displayID: UInt64, bounds: CGRect)] = [
+            (displayID: 10, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117)),
+            (displayID: 20, bounds: CGRect(x: 0, y: -1440, width: 2560, height: 1440))
+        ]
+
+        // Window on upper external display (negative Y in CoreGraphics top-left coordinates).
+        let upperWindow = CGRect(x: 400, y: -1000, width: 1200, height: 700)
+        XCTAssertEqual(
+            LiveActiveWindowMetadataProvider.displayIDContaining(cgRect: upperWindow, displayBounds: displays),
+            20
+        )
+
+        // Window on lower main display (positive Y in CoreGraphics top-left coordinates).
+        let lowerWindow = CGRect(x: 100, y: 200, width: 800, height: 600)
+        XCTAssertEqual(
+            LiveActiveWindowMetadataProvider.displayIDContaining(cgRect: lowerWindow, displayBounds: displays),
+            10
+        )
+
+        // Window whose center is off-screen to the right of display 20 still resolves by intersection area.
+        let partiallyOffscreen = CGRect(x: 2400, y: -800, width: 600, height: 400)
+        XCTAssertEqual(
+            LiveActiveWindowMetadataProvider.displayIDContaining(cgRect: partiallyOffscreen, displayBounds: displays),
+            20
+        )
+    }
+
+    func testActiveDocumentReaderRejectsNonRegularFilesAndEnforcesFileSizeCeiling() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("softmax-doc-hardening-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Verify default file-size ceiling matches 64 MiB.
+        XCTAssertEqual(ActiveDocumentReader.maxDocumentFileSizeBytes, 64 * 1024 * 1024)
+
+        // 1. Non-regular file (POSIX FIFO) must fail unsupported immediately without blocking.
+        let fifoURL = tempDir.appendingPathComponent("named-pipe.txt")
+        XCTAssertEqual(mkfifo(fifoURL.path, 0o600), 0, "mkfifo should succeed in temp dir")
+
+        let reader = ActiveDocumentReader(
+            isGrantEnabled: true,
+            provider: MockDocumentProvider(
+                context: FrontmostDocumentContext(
+                    documentURL: fifoURL,
+                    windowTitle: "named-pipe.txt",
+                    appBundleID: "com.apple.TextEdit"
+                )
+            ),
+            maxFileSizeBytes: 2_048
+        )
+        let args = try ScreenDocumentArgs(maxBytes: 1_024, maxPages: 4)
+
+        do {
+            _ = try await reader.readDocument(args: args)
+            XCTFail("Expected unsupported for non-regular FIFO file")
+        } catch let error as ScreenPerceptionError {
+            XCTAssertEqual(error, .unsupported)
+        }
+
+        // 2. Oversized text file exceeding file-size ceiling fails resourceExhausted before hashing/reading.
+        let oversizedTxt = tempDir.appendingPathComponent("oversized.txt")
+        try String(repeating: "A", count: 4_096).write(to: oversizedTxt, atomically: true, encoding: .utf8)
+        do {
+            _ = try await reader.extractDocument(at: oversizedTxt, windowTitle: "oversized.txt", args: args)
+            XCTFail("Expected resourceExhausted when text file exceeds maxFileSizeBytes")
+        } catch let error as ScreenPerceptionError {
+            XCTAssertEqual(error, .resourceExhausted)
+        }
+
+        // 3. Regular text file within ceiling succeeds.
+        let withinCapTxt = tempDir.appendingPathComponent("small.txt")
+        try String(repeating: "B", count: 1_024).write(to: withinCapTxt, atomically: true, encoding: .utf8)
+        let ok = try await reader.extractDocument(at: withinCapTxt, windowTitle: "small.txt", args: args)
+        XCTAssertEqual(ok.text.utf8.count, 1_024)
+        XCTAssertFalse(ok.truncated)
+    }
+
+    func testRectPxClampedNeverTrapsOnExtremeFiniteOrNonFiniteDoubles() {
+        let huge = RectPx.clamped(
+            displayID: 1,
+            x: 1e20,
+            y: -1e20,
+            width: 1e20,
+            height: Double.greatestFiniteMagnitude,
+            scaleFactor: 1e20
+        )
+        XCTAssertEqual(huge.x, RectPx.maxCoordinate)
+        XCTAssertEqual(huge.y, RectPx.minCoordinate)
+        XCTAssertEqual(huge.width, RectPx.maxDimension)
+        XCTAssertEqual(huge.height, RectPx.maxDimension)
+        XCTAssertEqual(huge.scaleMilli, RectPx.maxScaleMilli)
+
+        let nonFinite = RectPx.clamped(
+            displayID: 2,
+            x: .nan,
+            y: -.infinity,
+            width: .infinity,
+            height: -50.0,
+            scaleFactor: .nan
+        )
+        XCTAssertEqual(nonFinite.x, 0)
+        XCTAssertEqual(nonFinite.y, 0)
+        XCTAssertEqual(nonFinite.width, RectPx.minDimension)
+        XCTAssertEqual(nonFinite.height, RectPx.minDimension)
+        XCTAssertEqual(nonFinite.scaleMilli, RectPx.minScaleMilli)
+    }
 }
 
 // MARK: - Thread-safe Test Helpers
+
+private final class HookedMonotonicClock: ScreenMonotonicClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var currentMs: UInt64
+    private var onSleep: (@Sendable () async -> Void)?
+
+    init(startMs: UInt64 = 1_000) {
+        self.currentMs = startMs
+    }
+
+    func setOnSleep(_ hook: (@Sendable () async -> Void)?) {
+        lock.withLock {
+            onSleep = hook
+        }
+    }
+
+    func nowMs() -> UInt64 {
+        lock.withLock { currentMs }
+    }
+
+    func sleep(milliseconds: UInt64) async throws {
+        let hook = lock.withLock { () -> (@Sendable () async -> Void)? in
+            currentMs &+= milliseconds
+            let currentHook = onSleep
+            onSleep = nil
+            return currentHook
+        }
+        if let hook {
+            await hook()
+        }
+    }
+}
 
 private final class LockedSequence<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()

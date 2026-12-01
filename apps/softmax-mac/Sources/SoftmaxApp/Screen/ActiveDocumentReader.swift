@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import ApplicationServices
 import CryptoKit
+import Darwin
 import PDFKit
 import UniformTypeIdentifiers
 import CogletTypes
@@ -204,20 +205,24 @@ public struct LiveFrontmostDocumentProvider: FrontmostDocumentProvider, Sendable
 /// extracts bounded UTF-8 text (PDF via `PDFKit`, or plain text / Markdown / CSV).
 /// Never enumerates or walks Desktop, Documents, Downloads, or any other folder.
 public actor ActiveDocumentReader {
-    public static let maxPDFFileSizeBytes: UInt64 = 64 * 1024 * 1024
+    public static let maxDocumentFileSizeBytes: UInt64 = 64 * 1024 * 1024
+    public static let maxPDFFileSizeBytes: UInt64 = maxDocumentFileSizeBytes
 
     private var grantEnabled: Bool
     private let provider: any FrontmostDocumentProvider
     private let privateWindowPolicy: PrivateWindowPolicy
+    private let maxFileSizeBytes: UInt64
 
     public init(
         isGrantEnabled: Bool = false,
         provider: any FrontmostDocumentProvider = LiveFrontmostDocumentProvider(),
-        privateWindowPolicy: PrivateWindowPolicy = .default
+        privateWindowPolicy: PrivateWindowPolicy = .default,
+        maxFileSizeBytes: UInt64 = ActiveDocumentReader.maxDocumentFileSizeBytes
     ) {
         self.grantEnabled = isGrantEnabled
         self.provider = provider
         self.privateWindowPolicy = privateWindowPolicy
+        self.maxFileSizeBytes = min(maxFileSizeBytes, Self.maxDocumentFileSizeBytes)
     }
 
     public func setGrantEnabled(_ enabled: Bool) {
@@ -264,16 +269,21 @@ public actor ActiveDocumentReader {
         }
 
         let standardized = url.standardizedFileURL
-        // Reject directories explicitly; never enumerate folder contents.
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDirectory)
-        if !exists {
-            // Distinguish permission denial on parent folder vs truly absent file.
-            try classifyStatError(at: standardized.path)
+        // Stat before opening: reject directories, FIFOs, sockets, and device nodes without blocking,
+        // and enforce the 64 MiB source file ceiling before hashing or reading.
+        var st = stat()
+        guard stat(standardized.path, &st) == 0 else {
+            throw mapErrno(errno)
+        }
+        let fileType = st.st_mode & S_IFMT
+        if fileType == S_IFDIR {
             throw ScreenPerceptionError.notFound
         }
-        guard !isDirectory.boolValue else {
-            throw ScreenPerceptionError.notFound
+        guard fileType == S_IFREG else {
+            throw ScreenPerceptionError.unsupported
+        }
+        guard UInt64(max(0, st.st_size)) <= maxFileSizeBytes else {
+            throw ScreenPerceptionError.resourceExhausted
         }
 
         let ext = standardized.pathExtension.lowercased()
@@ -296,22 +306,25 @@ public actor ActiveDocumentReader {
         title: String,
         args: ScreenDocumentArgs
     ) throws -> ScreenDocumentResult {
-        let attributes: [FileAttributeKey: Any]
-        do {
-            attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        } catch {
-            throw mapFileError(error)
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else {
+            throw mapErrno(errno)
         }
-        if let fileSize = (attributes[.size] as? NSNumber)?.uint64Value, fileSize > Self.maxPDFFileSizeBytes {
+        defer { close(fd) }
+
+        var fst = stat()
+        guard fstat(fd, &fst) == 0 else {
+            throw mapErrno(errno)
+        }
+        guard (fst.st_mode & S_IFMT) == S_IFREG else {
+            throw ScreenPerceptionError.unsupported
+        }
+        let expectedSize = UInt64(max(0, fst.st_size))
+        guard expectedSize <= maxFileSizeBytes else {
             throw ScreenPerceptionError.resourceExhausted
         }
 
-        let pdfData: Data
-        do {
-            pdfData = try Data(contentsOf: url, options: [.mappedIfSafe])
-        } catch {
-            throw mapFileError(error)
-        }
+        let pdfData = try readAllBounded(fd: fd, limit: maxFileSizeBytes)
 
         guard let document = PDFDocument(data: pdfData) else {
             throw ScreenPerceptionError.unsupported
@@ -368,13 +381,22 @@ public actor ActiveDocumentReader {
         title: String,
         args: ScreenDocumentArgs
     ) throws -> ScreenDocumentResult {
-        let handle: FileHandle
-        do {
-            handle = try FileHandle(forReadingFrom: url)
-        } catch {
-            throw mapFileError(error)
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else {
+            throw mapErrno(errno)
         }
-        defer { try? handle.close() }
+        defer { close(fd) }
+
+        var fst = stat()
+        guard fstat(fd, &fst) == 0 else {
+            throw mapErrno(errno)
+        }
+        guard (fst.st_mode & S_IFMT) == S_IFREG else {
+            throw ScreenPerceptionError.unsupported
+        }
+        guard UInt64(max(0, fst.st_size)) <= maxFileSizeBytes else {
+            throw ScreenPerceptionError.resourceExhausted
+        }
 
         let byteLimit = Int(min(args.maxBytes, ScreenDocumentArgs.maxBytesCap))
         var hasher = SHA256()
@@ -383,17 +405,30 @@ public actor ActiveDocumentReader {
         var totalFileBytes: UInt64 = 0
 
         let chunkSize = 32_768
-        do {
-            while let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty {
-                hasher.update(data: chunk)
-                totalFileBytes &+= UInt64(chunk.count)
-                if prefixBuffer.count < byteLimit + 4 {
-                    let needed = (byteLimit + 4) - prefixBuffer.count
-                    prefixBuffer.append(chunk.prefix(needed))
-                }
+        var chunk = [UInt8](repeating: 0, count: chunkSize)
+        while true {
+            let n = chunk.withUnsafeMutableBytes { buf -> ssize_t in
+                guard let base = buf.baseAddress else { return 0 }
+                return Darwin.read(fd, base, chunkSize)
             }
-        } catch {
-            throw mapFileError(error)
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw mapErrno(errno)
+            }
+            if n == 0 {
+                break
+            }
+            let count = Int(n)
+            totalFileBytes &+= UInt64(count)
+            if totalFileBytes > maxFileSizeBytes {
+                throw ScreenPerceptionError.resourceExhausted
+            }
+            let slice = Data(chunk[0..<count])
+            hasher.update(data: slice)
+            if prefixBuffer.count < byteLimit + 4 {
+                let needed = (byteLimit + 4) - prefixBuffer.count
+                prefixBuffer.append(slice.prefix(needed))
+            }
         }
 
         let docSHA256 = hasher.finalize().map { String(format: "%02x", $0) }.joined()
@@ -474,38 +509,39 @@ public actor ActiveDocumentReader {
         }
     }
 
-    private func classifyStatError(at path: String) throws {
-        var st = stat()
-        if stat(path, &st) != 0 {
-            let err = errno
-            if err == EACCES || err == EPERM {
-                throw ScreenPerceptionError.permissionDenied
+    private func readAllBounded(fd: Int32, limit: UInt64) throws -> Data {
+        var data = Data()
+        let chunkSize = 65_536
+        var chunk = [UInt8](repeating: 0, count: chunkSize)
+        while true {
+            let n = chunk.withUnsafeMutableBytes { buf -> ssize_t in
+                guard let base = buf.baseAddress else { return 0 }
+                return Darwin.read(fd, base, chunkSize)
             }
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw mapErrno(errno)
+            }
+            if n == 0 {
+                break
+            }
+            let count = Int(n)
+            if UInt64(data.count) + UInt64(count) > limit {
+                throw ScreenPerceptionError.resourceExhausted
+            }
+            data.append(contentsOf: chunk[0..<count])
         }
+        return data
     }
 
-    private func mapFileError(_ error: Swift.Error) -> ScreenPerceptionError {
-        let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain {
-            switch nsError.code {
-            case NSFileReadNoPermissionError:
-                return .permissionDenied
-            case NSFileReadNoSuchFileError:
-                return .notFound
-            default:
-                break
-            }
+    private func mapErrno(_ err: Int32) -> ScreenPerceptionError {
+        switch err {
+        case EACCES, EPERM:
+            return .permissionDenied
+        case ENOENT, ENOTDIR:
+            return .notFound
+        default:
+            return .unavailable
         }
-        if nsError.domain == NSPOSIXErrorDomain {
-            switch Int32(nsError.code) {
-            case EACCES, EPERM:
-                return .permissionDenied
-            case ENOENT, ENOTDIR:
-                return .notFound
-            default:
-                break
-            }
-        }
-        return .unavailable
     }
 }
