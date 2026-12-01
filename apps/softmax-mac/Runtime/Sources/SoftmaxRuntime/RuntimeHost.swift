@@ -3,7 +3,6 @@ import Combine
 import Darwin
 import CogletSurface
 import CogletTypes
-import CogletRuntime
 import class SoftmaxAppSurface.AppSurfaceAdapter
 import class SoftmaxAppSurface.AppSurfaceMailbox
 import class SoftmaxAppSurface.AppSurfaceConnection
@@ -54,11 +53,136 @@ private struct HostFailure: Swift.Error, CustomStringConvertible {
 }
 
 
-/// Every runtime pointer and SDK object is confined to this background actor.
-/// No ABI entry happens on MainActor or a real-time audio callback.
+/// S5a: the WAMR runtime executes ONLY in the bundled `Contents/Helpers/cogletd`
+/// child. A process-fatal guest/runtime fault kills the helper, never the app.
+/// The helper is spawned with a clean environment (no inherited secrets), a
+/// 0700 working directory and serves the unchanged surface protocol on a 0600
+/// Unix socket whose peer UID is kernel-authenticated on both ends.
+final class RuntimeHelperProcess: @unchecked Sendable {
+    let pid: pid_t
+    private var source: DispatchSourceProcess?
+    private var reaped = false
+    private let lock = NSLock()
+    private init(pid: pid_t) { self.pid = pid }
+
+    static func executable() throws -> URL {
+        #if COGLET_RUNTIME_TEST_HOOKS
+        if let path = ProcessInfo.processInfo.environment["COGLET_RUNTIME_HELPER"] { return URL(fileURLWithPath: path) }
+        #endif
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/cogletd")
+        guard FileManager.default.isExecutableFile(atPath: bundled.path) else { throw HostFailure("Bundled runtime helper missing") }
+        return bundled
+    }
+
+    /// Spawn with the inherited supervision lock as fd 3 (so an orphaned helper
+    /// keeps the directory fenced) and every other descriptor closed.
+    static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32,
+                      onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
+        var actions: posix_spawn_file_actions_t = nil
+        var attributes: posix_spawnattr_t = nil
+        guard posix_spawn_file_actions_init(&actions) == 0 else { throw HostFailure("helper spawn setup failed") }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        guard posix_spawnattr_init(&attributes) == 0 else { throw HostFailure("helper spawn setup failed") }
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Close every descriptor not named below; reset signal dispositions; own
+        // process group so terminal job control never targets the helper.
+        let flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP)
+        posix_spawnattr_setflags(&attributes, flags)
+        var none = sigset_t(); sigemptyset(&none); posix_spawnattr_setsigmask(&attributes, &none)
+        var all = sigset_t(); sigfillset(&all); posix_spawnattr_setsigdefault(&attributes, &all)
+        posix_spawnattr_setpgroup(&attributes, 0)
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        posix_spawn_file_actions_adddup2(&actions, 1, 2)
+        posix_spawn_file_actions_adddup2(&actions, lockFD, 3)
+        posix_spawn_file_actions_addchdir_np(&actions, root.path)
+        // Clean environment: no inherited ambient secrets, proxies or loader knobs.
+        let environment = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + NSHomeDirectory(),
+                           "TMPDIR=" + root.appendingPathComponent("tmp").path + "/", "LANG=C"]
+        let argv = [executable.path] + arguments
+        var cArgs = argv.map { strdup($0) } + [nil]
+        var cEnv = environment.map { strdup($0) } + [nil]
+        defer { cArgs.forEach { free($0) }; cEnv.forEach { free($0) } }
+        var pid: pid_t = 0
+        let status = posix_spawn(&pid, executable.path, &actions, &attributes, &cArgs, &cEnv)
+        guard status == 0 else { throw HostFailure("runtime helper spawn failed (\(status))") }
+        let helper = RuntimeHelperProcess(pid: pid)
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global(qos: .userInitiated))
+        source.setEventHandler { onExit(pid) }
+        helper.source = source
+        source.resume()
+        return helper
+    }
+    /// Non-blocking liveness; reaps a dead child exactly once.
+    var isAlive: Bool {
+        lock.lock(); defer { lock.unlock() }
+        if reaped { return false }
+        var status: Int32 = 0
+        let result = waitpid(pid, &status, WNOHANG)
+        if result == pid || (result < 0 && errno == ECHILD) { reaped = true; return false }
+        return true
+    }
+    /// SIGTERM -> bounded wait -> SIGKILL. Always reaps; never leaves an orphan.
+    func terminate(grace: TimeInterval = 2) {
+        source?.cancel(); source = nil
+        guard isAlive else { return }
+        _ = kill(pid, SIGTERM)
+        let deadline = Date().addingTimeInterval(grace)
+        while Date() < deadline {
+            if !isAlive { return }
+            usleep(5_000)
+        }
+        _ = kill(pid, SIGKILL)
+        lock.lock(); defer { lock.unlock() }
+        if !reaped { var status: Int32 = 0; while waitpid(pid, &status, 0) < 0 && errno == EINTR {}; reaped = true }
+    }
+    deinit { terminate(grace: 0.5) }
+}
+
+/// Byte-identical surface frames over the helper socket. send() keeps the
+/// embedded transport contract: false means retry the same bytes later.
+final class RuntimeHelperLink {
+    private let transport: SurfaceSocketTransport
+    init(socket path: String, profile: SurfaceContractProfile) throws {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw HostFailure("helper socket unavailable") }
+        var address = sockaddr_un(); address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { Darwin.close(fd); throw HostFailure("helper socket path too long") }
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in raw.copyBytes(from: bytes); raw[bytes.count] = 0 }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { Darwin.close(fd); throw HostFailure("helper socket not ready") }
+        do { transport = try SurfaceSocketTransport(authenticatedDescriptor: fd, runtimeUID: getuid(), contractProfile: profile) }
+        catch { Darwin.close(fd); throw error }
+    }
+    func send(_ bytes: [UInt8]) throws -> Bool {
+        guard try transport.flush() else { return false }
+        try transport.enqueue(bytes)
+        _ = try transport.flush()
+        return true
+    }
+    func receive() throws -> [UInt8]? { _ = try transport.flush(); return try transport.receive() }
+    func receive(within seconds: TimeInterval) throws -> [UInt8]? {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if let frame = try receive() { return frame }
+            usleep(1_000)
+        } while Date() < deadline
+        return nil
+    }
+    func close() { transport.close() }
+}
+
+/// Every helper handle and SDK object is confined to this background actor.
+/// No helper I/O happens on MainActor or a real-time audio callback.
 private actor RuntimeExecutor {
     let root: URL
-    private var link: EmbeddedSurfaceTransport?
+    private var link: RuntimeHelperLink?
+    private var helper: RuntimeHelperProcess?
+    private let onHelperExit: @Sendable (pid_t) -> Void
+    private var stopping = false
     private var session: SurfaceSession?
     private let sink: PendingFaceSink
     private var backend: RuntimeSurfaceBackend?
@@ -84,7 +208,15 @@ private actor RuntimeExecutor {
     }
     func diagnosticsForTesting() -> [String] { pumpDiagnostics }
     #endif
-    init(root: URL, output: RuntimeFaceOutput) { self.root = root; sink = PendingFaceSink(output: output) }
+    init(root: URL, output: RuntimeFaceOutput, onHelperExit: @escaping @Sendable (pid_t) -> Void) {
+        self.root = root; sink = PendingFaceSink(output: output); self.onHelperExit = onHelperExit
+    }
+    var helperPID: pid_t? { helper?.pid }
+    /// True only for an exit of the CURRENT helper that this actor did not request.
+    func claimUnexpectedExit(_ pid: pid_t) -> Bool {
+        guard let helper, helper.pid == pid, !stopping, !helper.isAlive else { return false }
+        return true
+    }
     private func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000 }
     private func log(_ message: String) {
         // Diagnostics never contain transcript/config/guest bytes.
@@ -95,14 +227,66 @@ private actor RuntimeExecutor {
         }
         if let file = try? FileHandle(forWritingTo: url) { defer { try? file.close() }; try? file.seekToEnd(); try? file.write(contentsOf: raw) }
     }
-    private func check(_ result: Int32, _ operation: String) throws {
+    private func requireHelper(_ operation: String) throws {
         #if COGLET_RUNTIME_TEST_HOOKS
-        tracePump("ABI \(operation) result=\(result)")
+        tracePump("helper check \(operation) alive=\(helper?.isAlive ?? false)")
         #endif
-        guard result == 0 else { throw HostFailure("\(operation) failed (\(result)); see runtime log") }
+        guard let helper, helper.isAlive else { throw HostFailure("\(operation) failed: runtime helper exited; see runtime log") }
     }
-    private func sendJSON(_ data: Data, _ call: (UnsafePointer<UInt8>?, Int) -> Int32) -> Int32 {
-        data.withUnsafeBytes { call($0.bindMemory(to: UInt8.self).baseAddress, data.count) }
+    private func writePrivate(_ data: Data, _ url: URL) throws {
+        try? FileManager.default.removeItem(at: url)
+        guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw HostFailure("Cannot write private runtime helper input")
+        }
+    }
+    /// Translate the unchanged installed runtime.json into the daemon's service
+    /// arguments: identical WAL, setup, native schedule, profile and catalog pin.
+    private func launchHelper(binding: URL, config: [String: Any], wal: String, profile: SurfaceContractProfile) throws {
+        let fm = FileManager.default
+        for directory in ["helper", "tmp"] {
+            try fm.createDirectory(at: root.appendingPathComponent(directory), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.appendingPathComponent(directory).path)
+        }
+        // The daemon creates the socket's 0700 parent and the 0600 socket itself.
+        // Production (~/Library/Application Support/Softmax/runtime/run/s) fits
+        // sun_path. Deep test roots fall back to a per-user, per-root private
+        // directory; the daemon refuses any parent not owned by us with 0700.
+        var socketDirectory = root.appendingPathComponent("run")
+        if socketDirectory.path.utf8.count > 96 {
+            var hash: UInt64 = 0xcbf29ce484222325
+            for byte in root.standardizedFileURL.path.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+            socketDirectory = URL(fileURLWithPath: "/tmp/cogletd-\(getuid())-\(String(hash, radix: 16))")
+        }
+        let socket = socketDirectory.appendingPathComponent("s")
+        try? fm.removeItem(at: socket) // we hold host.lock: any socket here is stale
+        guard var setup = config["setup"] as? [String: Any] else { throw HostFailure("Invalid installed runtime configuration") }
+        if let schedule = config["native_schedule"] { setup["native_schedule"] = schedule }
+        let setupURL = root.appendingPathComponent("helper/setup.json")
+        try writePrivate(try JSONSerialization.data(withJSONObject: setup, options: [.sortedKeys]), setupURL)
+        var arguments = ["--surface-service-socket", socket.path, binding.path, String(getuid()), wal, setupURL.path]
+        if let selected = setup["contract_profile"] as? String { arguments += ["--contract-profile", selected] }
+        if let catalog = config["trusted_extension_catalog"] as? [String: Any] {
+            guard let json = catalog["json"] as? String, let pin = catalog["sha256"] as? String, catalog.count == 2 else {
+                throw HostFailure("Invalid trusted extension catalog configuration")
+            }
+            let catalogURL = root.appendingPathComponent("helper/catalog.json")
+            try writePrivate(Data(json.utf8), catalogURL)
+            arguments += ["--trusted-extension-catalog", catalogURL.path, pin]
+        }
+        stopping = false
+        let child = try RuntimeHelperProcess.spawn(executable: try RuntimeHelperProcess.executable(), arguments: arguments,
+            root: root, log: root.appendingPathComponent("logs/cogletd.log"), lockFD: lockFD, onExit: onHelperExit)
+        helper = child
+        #if COGLET_RUNTIME_TEST_HOOKS
+        tracePump("helper spawned pid=\(child.pid)")
+        #endif
+        let deadline = Date().addingTimeInterval(30)
+        while true {
+            guard child.isAlive else { throw HostFailure("Runtime helper exited during startup; see runtime log") }
+            if let connected = try? RuntimeHelperLink(socket: socket.path, profile: profile) { link = connected; return }
+            guard Date() < deadline else { throw HostFailure("Runtime helper did not become ready") }
+            usleep(10_000)
+        }
     }
     func start(localReset: Bool, generation: UInt64, appMailbox: AppSurfaceMailbox? = nil,
                appCapture: AppSurfaceCapture? = nil) throws -> [InstalledCoglet] {
@@ -135,8 +319,7 @@ private actor RuntimeExecutor {
             let operationNames = provision.operationNames, operations = provision.operations
             let composite = RuntimeSurfaceBackend(face: sink, mailbox: provision.enablesApp ? appMailbox : nil)
             backend = composite
-            try check(sendJSON(binding, coglet_runtime_configure), "configure")
-            try check(sendJSON(configuration, coglet_runtime_start), "start")
+            try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal, profile: provision.profile)
             active = true
             let ledgerDir = root.appendingPathComponent("surface")
             // Provisioning is an explicit installer operation, never inferred from
@@ -161,15 +344,14 @@ private actor RuntimeExecutor {
             #if COGLET_RUNTIME_TEST_HOOKS
             tracePump("open begin")
             #endif
-            link = try EmbeddedSurfaceTransport(abi: .init(open: coglet_surface_open, send: coglet_surface_send, recv: coglet_surface_recv, close: coglet_surface_close), contractProfile: provision.profile)
             #if COGLET_RUNTIME_TEST_HOOKS
             tracePump("open complete; hello/selection begin")
             #endif
             // Bootstrap sends ONLY hello, then consumes its selection. Caps and
             // grants stay in the SDK until all native/token custody is installed.
             try surface.start()
-            guard let link, let hello = surface.drain().first, try link.send(hello), let selection = try link.receive() else {
-                throw HostFailure("Embedded surface negotiation unavailable")
+            guard let link, let hello = surface.drain().first, try link.send(hello), let selection = try link.receive(within: 10) else {
+                throw HostFailure("Helper surface negotiation unavailable")
             }
             try surface.receive(selection)
             #if COGLET_RUNTIME_TEST_HOOKS
@@ -244,7 +426,19 @@ private actor RuntimeExecutor {
             if iteration == 127 { tracePump("pump capped queued=\(queued.count) actions=\(sink.actions.map(\.id))") }
             #endif
         }
-        try check(coglet_runtime_status(), "runtime/guest")
+        try requireHelper("runtime/guest")
+    }
+    /// Over the helper socket guest output is asynchronous. After delivering an
+    /// observation, pump until output arrives and the link goes quiet (bounded).
+    private func pumpSettled(maxWait: TimeInterval = 5) throws {
+        let before = sink.actions.count
+        let deadline = Date().addingTimeInterval(maxWait)
+        try pump()
+        while sink.actions.count == before, Date() < deadline {
+            usleep(2_000)
+            try pump()
+        }
+        try pump()
     }
     func tick(generation expected: UInt64) throws -> [RuntimeAction] {
         guard generation == expected, let surface = session else { return [] }
@@ -279,18 +473,17 @@ private actor RuntimeExecutor {
             let utterance = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
             guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
-            try pump()
+            try pumpSettled()
             let actions = sink.actions; sink.actions = []; return actions
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
     func stop() throws {
         cleanup()
-        try check(coglet_runtime_status() == 1 ? 0 : -2, "stop")
         log("runtime stopped")
     }
     private func cleanup() {
         #if COGLET_RUNTIME_TEST_HOOKS
-        tracePump("cleanup begin active=\(active) generation=\(String(describing: generation)) status=\(coglet_runtime_status())")
+        tracePump("cleanup begin active=\(active) generation=\(String(describing: generation)) helper=\(String(describing: helper?.pid))")
         #endif
         backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []
         // Fence native effects first, then persist settled BACK CHANNEL receipts
@@ -303,23 +496,29 @@ private actor RuntimeExecutor {
         try? session?.close(); session = nil; token = nil; owner = nil; queued = []
         link?.close(); link = nil
         appConnection = nil; backend = nil
-        if active {
-            let result = coglet_runtime_stop()
-            #if COGLET_RUNTIME_TEST_HOOKS
-            tracePump("ABI stop result=\(result)")
-            #endif
-        }; active = false
+        // Graceful helper shutdown: SIGTERM -> bounded wait -> SIGKILL, reaped
+        // before the supervision lock is released (no orphaned daemon).
+        stopping = true
+        helper?.terminate(); helper = nil
+        active = false
         #if COGLET_RUNTIME_TEST_HOOKS
-        tracePump("cleanup end status=\(coglet_runtime_status())")
+        tracePump("cleanup end")
         #endif
         if lockFD >= 0 { _ = flock(lockFD, LOCK_UN); _ = Darwin.close(lockFD); lockFD = -1 }
     }
     #if COGLET_RUNTIME_TEST_HOOKS
-    func injectPanic() throws {
-        do { try check(coglet_runtime_test_panic(), "injected panic") }
-        catch { cleanup(); log("caught injected runtime panic"); throw error }
+    /// Real process-fatal fault: SIGKILL the live helper child. Recovery is
+    /// driven only by the exit monitor / socket EOF, never by this hook.
+    func killHelper() -> pid_t? {
+        guard let pid = helper?.pid else { return nil }
+        _ = kill(pid, SIGKILL)
+        return pid
     }
     #endif
+}
+
+private final class HelperExitRelay: @unchecked Sendable {
+    weak var host: RuntimeHost?
 }
 
 @MainActor public final class RuntimeHost: ObservableObject {
@@ -378,7 +577,27 @@ private actor RuntimeExecutor {
         self.directory = directory
         let stop = RuntimeOutputStop(); outputStop = stop
         let output = RuntimeFaceOutput { stop.stop() }; self.output = output
-        executor = RuntimeExecutor(root: directory, output: output)
+        let relay = HelperExitRelay(); exitRelay = relay
+        executor = RuntimeExecutor(root: directory, output: output) { pid in
+            Task { @MainActor in await relay.host?.helperExited(pid) }
+        }
+        relay.host = self
+    }
+    private let exitRelay: HelperExitRelay
+    /// Fault containment: a helper exit/crash this host did not request halts
+    /// speech/overlays immediately, then reaps the helper and reports `error`.
+    /// There is NO automatic relaunch; only explicit Restart reconciles.
+    func helperExited(_ pid: pid_t) async {
+        guard !isTerminating else { return }
+        let expected = generation
+        guard await executor.claimUnexpectedExit(pid), !isTerminating, generation == expected else { return }
+        // Fence output synchronously before any further await or callback.
+        cancelOutput()
+        generation &+= 1
+        detachAppSurface()
+        polling?.cancel(); polling = nil
+        try? await executor.stop()
+        fail(HostFailure("Runtime helper exited unexpectedly; use Restart runtime"))
     }
     public func start() async { await boot(localReset: false) }
     public func restart() async {
@@ -511,8 +730,8 @@ private actor RuntimeExecutor {
     }
     #if COGLET_RUNTIME_TEST_HOOKS
     public func diagnosticsForTesting() async -> [String] { await executor.diagnosticsForTesting() }
-    public func injectCaughtPanicForTesting() async {
-        do { try await executor.injectPanic() } catch { fail(error) }
-    }
+    /// SIGKILL the live `cogletd` child (a real process-fatal fault).
+    @discardableResult public func killHelperForTesting() async -> pid_t? { await executor.killHelper() }
+    public func helperPIDForTesting() async -> pid_t? { await executor.helperPID }
     #endif
 }

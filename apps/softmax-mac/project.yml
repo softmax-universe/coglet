@@ -54,6 +54,11 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/softmax-hub-link
+      - name: Bundle universal runtime helper (cogletd, out-of-process WAMR)
+        script: bash "$SRCROOT/scripts/build-runtime-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/cogletd"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cogletd
     settings:
       base:
         PRODUCT_NAME: Softmax

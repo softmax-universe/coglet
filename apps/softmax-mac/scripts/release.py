@@ -79,6 +79,24 @@ def sign_tree(app, identity, mode):
     run('codesign','--verify','--deep','--strict','--verbose=2',app)
 
 
+HELPERS = ('softmax-hub-link', 'cogletd')
+
+
+def verify_helpers(app):
+    # S5a: the local WAMR runtime executes only in Contents/Helpers/cogletd.
+    # Refuse an archive missing either universal helper; never fall back to an
+    # in-process runtime or a single-architecture developer build.
+    for name in HELPERS:
+        helper = app/'Contents/Helpers'/name
+        if not helper.is_file() or not os.access(helper, os.X_OK):
+            raise RuntimeError('Missing bundled helper: ' + name)
+        for arch in ('arm64', 'x86_64'):
+            run('lipo', helper, '-verify_arch', arch)
+    features = run(app/'Contents/Helpers/cogletd', '--features', capture=True)
+    if not features.startswith('engine=wamr '):
+        raise RuntimeError('Bundled cogletd lacks the WAMR engine')
+
+
 def notarize(path, temp):
     # ASC key is imported into a throwaway keychain profile; no key/password
     # appears in logs or artifacts.
@@ -155,6 +173,7 @@ def main():
             '-archivePath',archive,'CODE_SIGNING_ALLOWED=NO','SKIP_INSTALL=NO',
             'ARCHS=arm64 x86_64','ONLY_ACTIVE_ARCH=NO')
         app=archive/'Products/Applications/Softmax.app'
+        verify_helpers(app)
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)
