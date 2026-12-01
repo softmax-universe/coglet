@@ -171,9 +171,9 @@ current admission authority. Dispatch/cache hits still require
 Uncertain state requires actual-receipt reconciliation, never blind resending.
 Only the receiving runtime allocates delivery indexes; these APIs allocate none.
 
-This is **not** a production authority adapter or committed-outbox driver. It adds
-no authenticated record feed, receiver integration, deployment, or native replay
-qualification. `tests/recovery.rs` exercises real SQLite close/reopen at all five
+This section's recovery APIs are not themselves an authority adapter. The
+committed-outbox composition is `driver` (below). `tests/recovery.rs` exercises
+real SQLite close/reopen at all five
 progress stages, full-request/target/route/current-admission refusals, shared
 connection reservation/rate/cache safety and cache-hit dispatch revocation. Its
 confirmed-line fixture is synthetic, not a real authorized `hub.inbox` proof.
@@ -204,8 +204,23 @@ files) before/after reopening the gateway, and proves no repeated provider/secre
 lookup after restart. `COGLET_RETAIN_SYNTHETIC_ARTIFACTS=1` retains its synthetic
 artifact root and `retention-scan.json`; WAL/SHM paths in that manifest were scanned
 while live and may be removed by SQLite on final close. This is **not** a native
-`/data`, `/logs`, trace or Git retention scan, actual authorized `hub.inbox`
-confirmation, or a production committed-outbox driver qualification.
+`/data`, `/logs`, trace or Git retention scan or actual authorized `hub.inbox`
+confirmation.
+
+`driver` binds committed requests immutably to target/trace/step/router and a stable
+message ID, then admits, claims (current authorization before and inside the claim)
+and delivers through a host `Receiver`. Source sequence numbers are allocated only
+when a terminal reply becomes a delivery intent, and messages go out per router in
+strictly increasing sequence order: the first unconfirmed message holds back later
+ones, so an uncertain earlier request can never be overtaken and then refused.
+Current authorization is rechecked before a sequence number is allocated (a
+revoked coglet's reply stays unallocated and does not hold the router) and again
+before every delivery (a denial after allocation holds the router). This hold is
+deliberately fail-closed: a permanently conflicting or undeliverable allocated
+message blocks later messages for its router until an operator resolves it.
+Ambiguous outcomes stay `uncertain` across restart and are never resent.
+`tests/driver.rs` runs it over the real TCP pool and fixture AWS vault; the
+receiver's grant source there is a fixture, not a serialized runtime grant.
 
 Optional paid live smoke is ignored by default. Start
 `~/.hermes/plugins/pool-llm/bin/hermes-pool-llm serve`; explicitly set its local
