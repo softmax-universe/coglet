@@ -37,6 +37,11 @@ import SoftmaxCore
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
         session.onReady = { [weak self] in self?.warm.connected() }
+        // Monotonic actual milestones; the line holds only names and ms offsets.
+        session.onTiming = { [weak shell] line in shell?.voiceTimingDiagnostics = line }
+        shell.ptt.onMilestone = { [weak self] milestone in self?.session.mark(milestone) }
+        // Live upload rides the existing PTT/FaceAudioKit capture; no second engine.
+        shell.ptt.onLiveFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
         session.onAudio = { [weak self, weak shell] frames in
             guard let self, let shell else { return }
             if !shell.faceHost.speech.active { session.playbackBegan() }
@@ -110,6 +115,7 @@ import SoftmaxCore
     }
     func close() {
         enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
+        shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil
         warm.close(); session.close(); timer?.invalidate(); timer = nil
         pathMonitor?.cancel(); pathMonitor = nil
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }

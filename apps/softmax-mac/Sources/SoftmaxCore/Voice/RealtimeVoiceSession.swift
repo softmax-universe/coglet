@@ -17,6 +17,9 @@ import FoundationNetworking
     public var onFallback: ((Utterance) -> Void)?
     public var onReady: (() -> Void)?
     public var onTurnFinished: (() -> Void)?
+    /// Redacted one-line milestone diagnostics (names and millisecond offsets only).
+    public var onTiming: ((String) -> Void)?
+    public private(set) var timing: TurnTimingRecorder
     public let manager: RealtimeSessionManager
     private let sockets: SocketFactory
     private var openai: OpenAIRealtimeTransport?
@@ -45,10 +48,28 @@ import FoundationNetworking
     private var stoppingForBarge = false
     private var outputItem: String?
     private var calls: Set<String> = []
+    // Live capture upload. Audio is never uploaded before the same admission gate
+    // used for release-time submission. `uploadedSamples` is a contiguous source
+    // sample cursor from the first captured frame; release sends only the rest.
+    private var encoder: RealtimePCMEncoder?
+    private var liveOrigin: Double?
+    private var liveRate = 0.0
+    private var liveSamples = 0
+    private var uploadedSamples = 0
+    private var liveBuffer: [PCMFrame] = []
+    private var liveStopped = false
+    private static let maxLiveSamples = 24_000 * 120
     public private(set) var route: VoiceRoute = .localMac
-    public init(manager: RealtimeSessionManager, sockets: @escaping SocketFactory = { request, text, close in
+    public init(manager: RealtimeSessionManager, timing: TurnTimingRecorder = TurnTimingRecorder(),
+                sockets: @escaping SocketFactory = { request, text, close in
         URLSessionRealtimeSocket(request: request, onText: text, onClose: close)
-    }) { self.manager = manager; self.sockets = sockets }
+    }) { self.manager = manager; self.timing = timing; self.sockets = sockets }
+    /// Records a monotonic milestone once per turn and publishes the redacted line.
+    public func mark(_ milestone: TurnTimingRecorder.Milestone) {
+        let before = timing.marks
+        timing.mark(milestone)
+        if timing.marks != before { onTiming?(timing.diagnostics) }
+    }
     public func warm() {
         guard connecting == nil, !ready, !settingUp else { return }
         let current = generation
@@ -93,6 +114,7 @@ import FoundationNetworking
         // Expired grants/tokens are not reused simply because a socket is warm.
         if ready && !manager.tokenStillUsable(margin: 0) { close() }
         turn = operation; pending = nil; began = false; submitted = false; admittedSession = nil
+        resetLive()
         utteranceID = NativeIDs().next()
         admissionDeadline?.cancel()
         if requiresSessionAdmission && (manager.preferred == .openaiRealtime || manager.preferred == .geminiLive) {
@@ -125,17 +147,67 @@ import FoundationNetworking
         began = true
         _ = openai?.beginTurn(positionMs: 0, utterance: utteranceID) ?? gemini?.beginTurn(positionMs: 0, utterance: utteranceID)
     }
+    private func resetLive() {
+        encoder = nil; liveOrigin = nil; liveRate = 0; liveSamples = 0; uploadedSamples = 0
+        liveBuffer = []; liveStopped = false
+    }
+    private var mayUpload: Bool {
+        ready && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+            && (!requiresSessionAdmission || admittedSession != nil)
+    }
+    /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
+    /// key is still down. Frames wait (bounded) until the provider is ready and the
+    /// SDK admitted the session; a gap or rate change stops live upload and the
+    /// authoritative release utterance supplies the rest from the cursor.
+    public func liveFrame(_ frame: PCMFrame, operation: UInt64) {
+        guard turn == operation, !submitted, pending == nil, !liveStopped,
+              manager.preferred == .openaiRealtime || manager.preferred == .geminiLive,
+              frame.sampleRate.isFinite, frame.sampleRate > 0, !frame.samples.isEmpty else { return }
+        if liveOrigin == nil { liveOrigin = frame.timestamp; liveRate = frame.sampleRate }
+        let expected = liveOrigin! + Double(liveSamples) / liveRate
+        guard frame.sampleRate == liveRate, abs(frame.timestamp - expected) <= 1.5 / liveRate,
+              liveSamples + frame.samples.count <= Self.maxLiveSamples else {
+            liveStopped = true; liveBuffer = []; return
+        }
+        liveSamples += frame.samples.count
+        liveBuffer.append(frame)
+        flushLive()
+    }
+    private func flushLive() {
+        guard mayUpload, !liveBuffer.isEmpty else { return }
+        beginProviderTurn()
+        let frames = liveBuffer; liveBuffer = []
+        for frame in frames { upload(frame) }
+    }
+    private func upload(_ frame: PCMFrame) {
+        if encoder == nil { encoder = RealtimePCMEncoder(rate: route == .geminiLive ? 16_000 : 24_000) }
+        let data = encoder!.encode(frame)
+        uploadedSamples += frame.samples.count
+        mark(.firstUpload)
+        // Bounded wire frames, independent of the capture callback's size.
+        for offset in stride(from: 0, to: data.count, by: 4800) {
+            let chunk = data.subdata(in: offset..<min(data.count, offset + 4800))
+            openai?.appendAudio(chunk); gemini?.appendAudio(chunk)
+        }
+    }
     private func sendPending() {
         guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
-        self.pending = nil; submitted = true; beginProviderTurn()
-        var encoder = RealtimePCMEncoder(rate: route == .geminiLive ? 16_000 : 24_000)
+        // Live frames and the authoritative capture must share one origin, or the
+        // already-uploaded prefix is misaligned. Fail closed to the local path.
+        if let origin = liveOrigin, uploadedSamples > 0,
+           pending.frames.first.map({ abs($0.timestamp - origin) > 1.5 / max($0.sampleRate, 1) }) ?? true {
+            failed(reason: "live_audio_misaligned"); return
+        }
+        self.pending = nil; submitted = true; liveBuffer = []; beginProviderTurn()
+        // Release uploads only the not-yet-uploaded remainder: no duplicate audio.
+        var skip = uploadedSamples
         for frame in pending.frames {
-            // Bounded wire frames, independent of the capture callback's size.
-            let data = encoder.encode(frame)
-            for offset in stride(from: 0, to: data.count, by: 4800) {
-                let chunk = data.subdata(in: offset..<min(data.count, offset + 4800))
-                openai?.appendAudio(chunk); gemini?.appendAudio(chunk)
-            }
+            if skip >= frame.samples.count { skip -= frame.samples.count; continue }
+            let rest = skip == 0 ? frame
+                : PCMFrame(samples: Array(frame.samples.dropFirst(skip)), sampleRate: frame.sampleRate,
+                           timestamp: frame.timestamp + Double(skip) / frame.sampleRate)
+            skip = 0
+            upload(rest)
         }
         openai?.commitTurn(); gemini?.commitTurn()
     }
@@ -153,7 +225,7 @@ import FoundationNetworking
             settingUp = false; ready = true; deadline?.cancel(); deadline = nil
             onRoute?(route, nil); onReady?()
             let completion = openCompletion; openCompletion = nil; completion?(true)
-            beginProviderTurn(); sendPending()
+            beginProviderTurn(); flushLive(); sendPending()
         }
         guard turn != nil else { return } // No unsolicited output while prewarming.
         for event in output.events {
@@ -162,7 +234,7 @@ import FoundationNetworking
         }
         if output.providerInterrupted { onStopAudio?() }
         if let audio = output.audio {
-            outputItem = output.providerItem; rendering = true
+            outputItem = output.providerItem; rendering = true; mark(.firstAudio)
             do { try onAudio?(RealtimePCMEncoder.decode(audio)) }
             catch { failed(reason: "playback_unavailable"); return }
         }
@@ -177,6 +249,7 @@ import FoundationNetworking
     public func playbackBegan() { rendered = 0 }
     public func playbackEnded(cancelled: Bool) {
         if rendering && !stoppingForBarge { position(state: cancelled ? "stopped" : "finished") }
+        if !cancelled { mark(.playbackEnd) }
         if !cancelled { openai?.playbackFinished(); gemini?.playbackFinished() }
         rendering = false; outputItem = nil
     }
@@ -188,6 +261,7 @@ import FoundationNetworking
     public func interrupt() {
         // Caller samples/stops the renderer first; received bytes never count.
         stoppingForBarge = true
+        mark(.bargeIn)
         onStopAudio?()
         let interrupted = utteranceID.flatMap {
             openai?.bargeIn(utterance: $0, stream: stream) ?? gemini?.bargeIn(utterance: $0, stream: stream)
@@ -200,7 +274,7 @@ import FoundationNetworking
     public func openSpeechSession(id: String, route requested: String, completion: @escaping (Bool) -> Void) {
         guard requested == manager.preferred.rawValue, turn != nil, admittedSession == nil || admittedSession == id else { completion(false); return }
         admittedSession = id; admissionDeadline?.cancel(); admissionDeadline = nil
-        if ready { completion(true); sendPending() }
+        if ready { completion(true); flushLive(); sendPending() }
         else { openCompletion = completion; warm() }
     }
     public func closeSpeechSession(id: String) -> Bool {
@@ -223,6 +297,7 @@ import FoundationNetworking
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil
         ready = false; settingUp = false; turn = nil; pending = nil; began = false; calls.removeAll(); bridge = nil
+        resetLive()
         if rendering { onStopAudio?() }
         rendering = false; outputItem = nil; pendingBarge = nil; stream = NativeIDs().next()
         openai?.close(); gemini?.close(); openai = nil; gemini = nil
@@ -230,6 +305,7 @@ import FoundationNetworking
     private func failed(reason: String) {
         let retained = pending, operation = turn, hadSubmitted = submitted
         close(); route = manager.localSpeechAvailable ? .localMac : .text
+        liveStopped = true // the local path owns this capture; never restart live upload
         // Setup may fail WHILE the PTT key is down. Preserve that capture's
         // operation so its release reaches the explicit local fallback.
         if !hadSubmitted { turn = operation }

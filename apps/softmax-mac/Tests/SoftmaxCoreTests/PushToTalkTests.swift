@@ -99,6 +99,28 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         keys.send(.cancelled)
         XCTAssertEqual(ptt.state, .idle); XCTAssertEqual(audio.stops, 2)
     }
+    func testLiveFramesForwardOnlyWhileHeldAndFenceStaleFramesWithMilestones() async {
+        let (ptt, keys, audio, clock) = fixture()
+        var live: [(Double, UInt64)] = [], marks: [TurnTimingRecorder.Milestone] = []
+        ptt.onLiveFrame = { live.append(($0.timestamp, $1)) }
+        ptt.onMilestone = { marks.append($0) }
+        // Left in the bounded stream by an earlier capture; no consumer drained it.
+        audio.live.yield(PCMFrame(samples: [0.1], sampleRate: 24_000, timestamp: 9))
+        for _ in 0..<5 { await Task.yield() }
+        clock.time = 10; keys.send(.press)
+        audio.live.yield(PCMFrame(samples: [0.1], sampleRate: 24_000, timestamp: 9.5))  // stale
+        audio.live.yield(PCMFrame(samples: [0.2], sampleRate: 24_000, timestamp: 10.01))
+        audio.live.yield(PCMFrame(samples: [0.3], sampleRate: 24_000, timestamp: 10.02))
+        for _ in 0..<50 where live.count < 2 { await Task.yield() }
+        XCTAssertEqual(live.map(\.0), [10.01, 10.02])
+        XCTAssertEqual(live.map(\.1), [ptt.operationID, ptt.operationID])
+        clock.time = 11; keys.send(.release)
+        audio.live.yield(PCMFrame(samples: [0.4], sampleRate: 24_000, timestamp: 11.0)) // after key-up
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(live.count, 2, "frames after release belong to the authoritative drain only")
+        XCTAssertEqual(marks, [.keyDown, .captureStart, .keyUp])
+        ptt.shutdown()
+    }
     private func fixture() -> (PushToTalk, FakeKeys, FakeAudio, FakeClock) {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
@@ -199,7 +221,9 @@ private final class FakeKeys: PushToTalkKeySource {
 
 @MainActor
 private final class FakeAudio: AudioCapture {
-    let frames = AsyncStream<PCMFrame> { _ in }
+    let frames: AsyncStream<PCMFrame>
+    let live: AsyncStream<PCMFrame>.Continuation
+    init() { (frames, live) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(8)) }
     var inputLevel: Float { 0.5 }
     var stops = 0
     var starts = 0

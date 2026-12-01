@@ -23,6 +23,26 @@ work_done before the action outcome. The bridge supplies the verified completion
 as that provider call's function result, not an unrelated injected message or a
 second result after a started acknowledgment.
 
+## Live capture, timing and interruption (S1)
+
+- PushToTalk forwards the existing `AudioCapture.frames` (FaceAudioKit; no second
+  engine) to `RealtimeVoiceSession.liveFrame` only while the key is held. Frames
+  upload before release only when the provider is ready and the SDK admitted the
+  session; earlier frames wait in a bounded (120 s) buffer. Release uploads only
+  the authoritative drain's remainder after a contiguous sample cursor, then sends
+  exactly one commit. A gap/rate change stops live upload; a misaligned origin
+  fails closed to the local fallback and never commits.
+- `TurnTimingRecorder` is wired to real events (key_down, capture_start,
+  first_upload, key_up, first_audio, playback_end, barge_in) and published as a
+  redacted line (`ShellModel.voiceTimingDiagnostics`).
+- Portable tests cover live-before-release, admission gating, no duplicate bytes
+  (both routes), gap fill, timing, and interruption order (renderer stop/sample,
+  `response.cancel`, then `conversation.item.truncate` at rendered ms, drained
+  close, late-provider fence, then start/barge_in/position on the next press).
+- Limits: bytes already sent live cannot be recalled, so audio between the
+  capture poll and key-up (about one 20 ms poll) may exceed the trimmed
+  utterance. Not tested on macOS hardware, real providers or the full app target.
+
 ## Remaining blockers: not end-to-end completion proof
 
 - Face's pre-existing `intent.request` / `intent.report` application work route

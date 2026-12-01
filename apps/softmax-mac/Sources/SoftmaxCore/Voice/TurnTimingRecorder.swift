@@ -4,7 +4,7 @@ import Foundation
 /// only milestone names and millisecond offsets: no transcript, audio or token.
 public struct TurnTimingRecorder: Sendable {
     public enum Milestone: String, CaseIterable, Sendable {
-        case keyDown = "key_down", captureStart = "capture_start", keyUp = "key_up"
+        case keyDown = "key_down", captureStart = "capture_start", firstUpload = "first_upload", keyUp = "key_up"
         case firstAudio = "first_audio", playbackEnd = "playback_end", bargeIn = "barge_in"
     }
     private let clock: @Sendable () -> UInt64  // nanoseconds, monotonic

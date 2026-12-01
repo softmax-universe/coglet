@@ -144,6 +144,164 @@ import FoundationNetworking
         XCTAssertEqual(id, bargeID); XCTAssertEqual(played, 1200)
         s.close()
     }
+    // MARK: Live capture streaming, timing and interruption ordering
+
+    private func captureFrames(chunks: Int, size: Int = 480, start: Double = 100, rate: Double = 24_000) -> [PCMFrame] {
+        (0..<chunks).map { index in
+            PCMFrame(samples: (0..<size).map { Float(($0 + index * size) % 50) / 100 }, sampleRate: rate,
+                     timestamp: start + Double(index * size) / rate)
+        }
+    }
+    private func appended(_ h: SessionSocketHarness) -> Data {
+        h.socket.sent.compactMap { event -> Data? in
+            if event["type"] as? String == "input_audio_buffer.append" { return (event["audio"] as? String).flatMap { Data(base64Encoded: $0) } }
+            if let input = event["realtimeInput"] as? [String: Any], let audio = input["audio"] as? [String: Any] {
+                return (audio["data"] as? String).flatMap { Data(base64Encoded: $0) }
+            }
+            return nil
+        }.reduce(into: Data()) { $0 += $1 }
+    }
+    private func readyAdmitted(_ route: VoiceRoute) async -> (SessionSocketHarness, RealtimeVoiceSession) {
+        let h = SessionSocketHarness(), voice = session(h, route: route)
+        voice.requiresSessionAdmission = true
+        voice.begin(operation: 1); await settle(h)
+        h.receive?(route == .geminiLive ? "{\"setupComplete\":{}}" : "{\"type\":\"session.updated\"}")
+        return (h, voice)
+    }
+
+    func testLiveCaptureUploadsOnlyAfterAdmissionBeforeReleaseThenCommitsRemainderOnce() async throws {
+        for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+            let (h, voice) = await readyAdmitted(route)
+            let all = captureFrames(chunks: 10)
+            for frame in all.prefix(3) { voice.liveFrame(frame, operation: 1) }
+            XCTAssertEqual(appended(h).count, 0, "\(route): provider ready but SDK admission pending")
+            voice.openSpeechSession(id: String(repeating: "a", count: 32), route: route.rawValue) { _ in }
+            XCTAssertGreaterThan(appended(h).count, 0, "\(route): buffered frames upload on admission while key is held")
+            for frame in all[3..<7] { voice.liveFrame(frame, operation: 1) }
+            let beforeRelease = appended(h).count
+            XCTAssertFalse(h.socket.sent.contains { ["input_audio_buffer.commit", "response.create"].contains($0["type"] as? String ?? "") })
+            XCTAssertNil(h.socket.sent.first { ($0["realtimeInput"] as? [String: Any])?["activityEnd"] != nil })
+            // Release: authoritative utterance contains every captured frame, including live ones.
+            voice.submit(Utterance(operationID: 1, frames: all, startedAt: 100, endedAt: 100.2))
+            var reference = RealtimePCMEncoder(rate: route == .geminiLive ? 16_000 : 24_000)
+            let expected = all.reduce(into: Data()) { $0 += reference.encode($1) }
+            XCTAssertEqual(appended(h), expected, "\(route): no duplicate, dropped or reordered audio")
+            XCTAssertGreaterThan(appended(h).count, beforeRelease)
+            let commits = h.socket.sent.filter {
+                $0["type"] as? String == "input_audio_buffer.commit" || ($0["realtimeInput"] as? [String: Any])?["activityEnd"] != nil
+            }
+            XCTAssertEqual(commits.count, 1)
+            voice.submit(Utterance(operationID: 1, frames: all, startedAt: 100, endedAt: 100.2))
+            XCTAssertEqual(appended(h), expected, "second release cannot re-upload")
+            voice.close()
+        }
+    }
+    func testLiveGapStopsStreamingAndReleaseFillsFromCursorWithoutDuplicates() async {
+        let (h, voice) = await readyAdmitted(.openaiRealtime)
+        let all = captureFrames(chunks: 8)
+        voice.openSpeechSession(id: String(repeating: "b", count: 32), route: VoiceRoute.openaiRealtime.rawValue) { _ in }
+        voice.liveFrame(all[0], operation: 1); voice.liveFrame(all[1], operation: 1)
+        voice.liveFrame(all[4], operation: 1)  // bounded stream dropped 2 and 3
+        voice.liveFrame(all[5], operation: 1)  // never uploaded after a gap
+        voice.liveFrame(all[0], operation: 99) // stale operation
+        voice.submit(Utterance(operationID: 1, frames: all, startedAt: 100, endedAt: 100.2))
+        var reference = RealtimePCMEncoder(rate: 24_000)
+        XCTAssertEqual(appended(h), all.reduce(into: Data()) { $0 += reference.encode($1) })
+        voice.close()
+    }
+    func testLiveAudioIsNeverUploadedBeforeProviderReadyOrWithoutCloudRoute() async {
+        let h = SessionSocketHarness(), voice = session(h)
+        voice.begin(operation: 1); await settle(h)
+        for frame in captureFrames(chunks: 3) { voice.liveFrame(frame, operation: 1) }
+        XCTAssertEqual(appended(h).count, 0)
+        h.receive?("{\"type\":\"session.updated\"}")
+        XCTAssertGreaterThan(appended(h).count, 0, "ready flushes the bounded buffer")
+        voice.close()
+        let local = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .localMac, tokens: FakeTokens(result: .failure(URLError(.notConnectedToInternet)))), sockets: h.make)
+        local.begin(operation: 1); local.liveFrame(captureFrames(chunks: 1)[0], operation: 1)
+        XCTAssertEqual(h.requests, 1, "local route opens no provider socket")
+    }
+    func testMisalignedLiveOriginFailsClosedToLocalFallbackAndNeverCommits() async {
+        let (h, voice) = await readyAdmitted(.openaiRealtime)
+        var fallback: [Utterance] = []
+        voice.onFallback = { fallback.append($0) }
+        let all = captureFrames(chunks: 4)
+        voice.openSpeechSession(id: String(repeating: "c", count: 32), route: VoiceRoute.openaiRealtime.rawValue) { _ in }
+        voice.liveFrame(all[1], operation: 1)  // frame 0 was lost: wrong origin
+        voice.submit(Utterance(operationID: 1, frames: all, startedAt: 100, endedAt: 100.2))
+        XCTAssertFalse(h.socket.types.contains("input_audio_buffer.commit"))
+        XCTAssertEqual(fallback.count, 1)
+    }
+    func testActualMilestonesAreMonotonicRedactedAndShowUploadBeforeKeyUp() async throws {
+        final class Clock: @unchecked Sendable { var ns: UInt64 = 5_000_000_000 }
+        let c = Clock(), h = SessionSocketHarness()
+        let source = FakeTokens(result: .success(.init(route: .openaiRealtime, token: "ephemeral-secret", expiresAt: Date().addingTimeInterval(100), model: "test")))
+        let voice = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: source),
+                                         timing: TurnTimingRecorder(clock: { c.ns }), sockets: h.make)
+        var lines: [String] = []
+        voice.onTiming = { lines.append($0) }
+        voice.onAudio = { _ in }
+        voice.mark(.firstUpload); XCTAssertTrue(lines.isEmpty)
+        voice.mark(.keyDown); c.ns += 20_000_000; voice.mark(.captureStart)
+        voice.begin(operation: 1); await settle(h)
+        h.receive?("{\"type\":\"session.updated\"}")
+        c.ns += 100_000_000; voice.liveFrame(captureFrames(chunks: 1)[0], operation: 1)
+        c.ns += 600_000_000; voice.mark(.keyUp)
+        voice.submit(Utterance(operationID: 1, frames: captureFrames(chunks: 3), startedAt: 100, endedAt: 100.1))
+        c.ns += 300_000_000
+        let delta = try JSONSerialization.data(withJSONObject: ["type": "response.output_audio.delta", "item_id": "i", "delta": Data(count: 480).base64EncodedString()])
+        h.receive?(String(decoding: delta, as: UTF8.self))
+        c.ns += 400_000_000; voice.playbackEnded(cancelled: false)
+        XCTAssertEqual(voice.timing.diagnostics,
+            "key_down=0ms capture_start=20ms first_upload=120ms key_up=720ms first_audio=1020ms playback_end=1420ms")
+        XCTAssertEqual(lines.last, voice.timing.diagnostics)
+        XCTAssertFalse(lines.joined().contains("ephemeral-secret"))
+        voice.close()
+    }
+    func testInterruptionOrderingCancelsThenTruncatesAtRenderedMsAndFencesLateAudio() async throws {
+        let (h, voice) = await readyAdmitted(.openaiRealtime)
+        var order: [String] = []
+        voice.onEvent = { order.append("event:\(Self.name($0))") }
+        voice.onAudio = { _ in }
+        voice.onFence = { _ in order.append("fence") }
+        voice.openSpeechSession(id: String(repeating: "d", count: 32), route: VoiceRoute.openaiRealtime.rawValue) { _ in }
+        voice.submit(Utterance(operationID: 1, frames: captureFrames(chunks: 3), startedAt: 100, endedAt: 100.1))
+        let received = try JSONSerialization.data(withJSONObject: ["type": "response.output_audio.delta", "item_id": "item-1",
+            "delta": Data(count: 96_000).base64EncodedString()]) // 2000 ms received
+        h.receive?(String(decoding: received, as: UTF8.self))
+        voice.renderedFrames(12_000) // 500 ms actually rendered before the interruption
+        let callback = h.receive
+        voice.onStopAudio = {
+            order.append("stop_audio"); voice.renderedFrames(14_400) // final sample inside the stop path: 600 ms
+        }
+        let sentBefore = h.socket.sent.count; order = []
+        voice.interrupt()
+        let after = h.socket.sent.dropFirst(sentBefore).compactMap { $0["type"] as? String }
+        XCTAssertEqual(after, ["response.cancel", "conversation.item.truncate"])
+        let truncate = h.socket.sent.last { $0["type"] as? String == "conversation.item.truncate" }
+        XCTAssertEqual(truncate?["audio_end_ms"] as? Int, 600, "rendered, not received (2000 ms) or earlier sampled (500 ms)")
+        XCTAssertEqual(truncate?["item_id"] as? String, "item-1")
+        XCTAssertTrue(h.socket.drained, "queued cancel/truncate drain before socket close")
+        XCTAssertEqual(order.first, "stop_audio", "renderer stops/samples before any provider cancellation event")
+        XCTAssertTrue(order.contains("fence"))
+        let count = h.socket.sent.count, events = order.count
+        callback?(String(decoding: received, as: UTF8.self))
+        callback?("{\"type\":\"response.done\"}")
+        XCTAssertEqual(h.socket.sent.count, count); XCTAssertEqual(order.count, events, "old generation is fenced")
+        // The next press reports start, then barge_in(played_ms), then stopped position, in that order.
+        order = []; voice.onStopAudio = nil
+        voice.begin(operation: 2)
+        XCTAssertEqual(order, ["event:start", "event:barge_in", "event:position"])
+        voice.close()
+    }
+    private static func name(_ event: SpeechSessionEvent) -> String {
+        switch event {
+        case .start: return "start"
+        case .bargeIn: return "barge_in"
+        case .position: return "position"
+        default: return "other"
+        }
+    }
     func testProcessTokenRequestCorrelatesReceiptOverActualPipes() async throws {
         guard FileManager.default.isExecutableFile(atPath: "/usr/bin/python3") else { throw XCTSkip("Python fixture unavailable") }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("s1-token-test-" + UUID().uuidString)
