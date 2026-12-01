@@ -1,0 +1,693 @@
+{
+  "entries": {
+    "macos.automation": [],
+    "macos.step": [
+      "macos.gui"
+    ]
+  },
+  "namespace": "macos",
+  "operations": {
+    "macos.apps": {
+      "direction": "read",
+      "entry": "macos.automation",
+      "input": "https://softmax.com/schemas/macos/v1#macos-empty",
+      "output": "https://softmax.com/schemas/macos/v1#macos-apps-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "macos.interrupted": {
+      "direction": "event",
+      "entry": "macos.step",
+      "input": "https://softmax.com/schemas/macos/v1#macos-interrupted",
+      "resources": [],
+      "single_owner": true
+    },
+    "macos.script": {
+      "direction": "action",
+      "entry": "macos.automation",
+      "input": "https://softmax.com/schemas/macos/v1#macos-script",
+      "output": "https://softmax.com/schemas/macos/v1#macos-script-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "macos.step": {
+      "direction": "action",
+      "entry": "macos.step",
+      "input": "https://softmax.com/schemas/macos/v1#macos-step-args",
+      "output": "https://softmax.com/schemas/macos/v1#macos-empty",
+      "resources": [
+        "macos.gui"
+      ],
+      "single_owner": true
+    }
+  },
+  "rules": {
+    "macos-app": {
+      "fields": [
+        {
+          "name": "bundle_id",
+          "optional": false,
+          "type": {
+            "name": "macos-bundle-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 256,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "running",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "has_adapter",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "supports_scripting",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "macos-apps-result": {
+      "fields": [
+        {
+          "name": "apps",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "macos-app",
+              "op": "ref"
+            },
+            "max": 512,
+            "min": 0,
+            "op": "array"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "macos-bundle-id": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 256,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "macos-empty": {
+      "fields": [],
+      "op": "record"
+    },
+    "macos-interrupted": {
+      "fields": [
+        {
+          "name": "action_id",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "op": "regexp",
+                "pattern": "^[0-9a-f]{32}$"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "reason",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "user_escape"
+              },
+              {
+                "op": "literal",
+                "value": "focus_lost"
+              },
+              {
+                "op": "literal",
+                "value": "tcc_revoked"
+              },
+              {
+                "op": "literal",
+                "value": "kill"
+              }
+            ],
+            "op": "union"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "macos-milli": {
+      "max": 10000,
+      "min": 0,
+      "op": "range"
+    },
+    "macos-script": {
+      "items": [
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "applescript"
+              }
+            },
+            {
+              "name": "target_bundle_id",
+              "optional": false,
+              "type": {
+                "name": "macos-bundle-id",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "script",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 8192,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "args",
+              "optional": true,
+              "type": {
+                "name": "macos-script-args",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "shortcut"
+              }
+            },
+            {
+              "name": "shortcut_name",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "args",
+              "optional": true,
+              "type": {
+                "name": "macos-script-args",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        }
+      ],
+      "op": "union"
+    },
+    "macos-script-args": {
+      "item": {
+        "items": [
+          {
+            "name": "tstr",
+            "op": "primitive"
+          },
+          {
+            "max": 1024,
+            "min": 0,
+            "op": "size"
+          }
+        ],
+        "op": "intersection"
+      },
+      "max": 16,
+      "min": 0,
+      "op": "array"
+    },
+    "macos-script-result": {
+      "fields": [
+        {
+          "name": "exit_status",
+          "optional": false,
+          "type": {
+            "max": 255,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "output",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 65536,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "truncated",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "macos-step-args": {
+      "items": [
+        {
+          "fields": [
+            {
+              "name": "target_bundle_id",
+              "optional": false,
+              "type": {
+                "name": "macos-bundle-id",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "description",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "op": "literal",
+                    "value": "click"
+                  },
+                  {
+                    "op": "literal",
+                    "value": "double_click"
+                  }
+                ],
+                "op": "union"
+              }
+            },
+            {
+              "name": "display_id",
+              "optional": false,
+              "type": {
+                "max": 18446744073709551615,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "x_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "y_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "target_bundle_id",
+              "optional": false,
+              "type": {
+                "name": "macos-bundle-id",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "description",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "type"
+              }
+            },
+            {
+              "name": "text",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 1024,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "target_bundle_id",
+              "optional": false,
+              "type": {
+                "name": "macos-bundle-id",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "description",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "key_chord"
+              }
+            },
+            {
+              "name": "chord",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 64,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "target_bundle_id",
+              "optional": false,
+              "type": {
+                "name": "macos-bundle-id",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "description",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "scroll"
+              }
+            },
+            {
+              "name": "display_id",
+              "optional": false,
+              "type": {
+                "max": 18446744073709551615,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "x_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "y_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "delta_milli",
+              "optional": false,
+              "type": {
+                "max": 10000,
+                "min": -10000,
+                "op": "range"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "target_bundle_id",
+              "optional": false,
+              "type": {
+                "name": "macos-bundle-id",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "description",
+              "optional": false,
+              "type": {
+                "items": [
+                  {
+                    "name": "tstr",
+                    "op": "primitive"
+                  },
+                  {
+                    "max": 256,
+                    "min": 1,
+                    "op": "size"
+                  }
+                ],
+                "op": "intersection"
+              }
+            },
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "drag"
+              }
+            },
+            {
+              "name": "display_id",
+              "optional": false,
+              "type": {
+                "max": 18446744073709551615,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "x_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "y_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "to_x_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "to_y_milli",
+              "optional": false,
+              "type": {
+                "name": "macos-milli",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        }
+      ],
+      "op": "union"
+    }
+  },
+  "schemas": {
+    "https://softmax.com/schemas/macos/v1#macos-apps-result": "macos-apps-result",
+    "https://softmax.com/schemas/macos/v1#macos-empty": "macos-empty",
+    "https://softmax.com/schemas/macos/v1#macos-interrupted": "macos-interrupted",
+    "https://softmax.com/schemas/macos/v1#macos-script": "macos-script",
+    "https://softmax.com/schemas/macos/v1#macos-script-result": "macos-script-result",
+    "https://softmax.com/schemas/macos/v1#macos-step-args": "macos-step-args"
+  },
+  "version": 1
+}

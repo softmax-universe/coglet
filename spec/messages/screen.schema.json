@@ -1,0 +1,388 @@
+{
+  "$defs": {
+    "screen": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/screen-empty"
+        },
+        {
+          "$ref": "#/$defs/screen-active-window"
+        },
+        {
+          "$ref": "#/$defs/screen-capture-args"
+        },
+        {
+          "$ref": "#/$defs/screen-capture-result"
+        },
+        {
+          "$ref": "#/$defs/screen-document-args"
+        },
+        {
+          "$ref": "#/$defs/screen-document-result"
+        },
+        {
+          "$ref": "#/$defs/screen-frame-ready"
+        },
+        {
+          "$ref": "#/$defs/screen-revoked"
+        }
+      ]
+    },
+    "screen-active-window": {
+      "additionalProperties": false,
+      "properties": {
+        "app_bundle_id": {
+          "$ref": "#/$defs/screen-text"
+        },
+        "app_name": {
+          "$ref": "#/$defs/screen-text"
+        },
+        "bounds": {
+          "$ref": "#/$defs/screen-rect"
+        },
+        "display_id": {
+          "$ref": "#/$defs/screen-display-id"
+        },
+        "has_document_url": {
+          "type": "boolean"
+        },
+        "private_window": {
+          "type": "boolean"
+        },
+        "window_title": {
+          "$ref": "#/$defs/screen-text"
+        }
+      },
+      "required": [
+        "display_id",
+        "app_bundle_id",
+        "app_name",
+        "window_title",
+        "bounds",
+        "has_document_url",
+        "private_window"
+      ],
+      "type": "object"
+    },
+    "screen-capture-args": {
+      "additionalProperties": false,
+      "properties": {
+        "max_edge_px": {
+          "maximum": 2560,
+          "minimum": 512,
+          "type": "integer"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "const": "active_display"
+            },
+            {
+              "const": "active_window"
+            },
+            {
+              "const": "cursor_display"
+            }
+          ]
+        },
+        "settle_ms": {
+          "maximum": 250,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scope",
+        "settle_ms",
+        "max_edge_px"
+      ],
+      "type": "object"
+    },
+    "screen-capture-result": {
+      "additionalProperties": false,
+      "properties": {
+        "app_bundle_id": {
+          "$ref": "#/$defs/screen-text"
+        },
+        "bounds": {
+          "$ref": "#/$defs/screen-rect"
+        },
+        "expires_ms": {
+          "$ref": "#/$defs/screen-expires-ms"
+        },
+        "frame_id": {
+          "$ref": "#/$defs/screen-frame-id"
+        },
+        "height_px": {
+          "maximum": 2560,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mime": {
+          "$ref": "#/$defs/screen-mime"
+        },
+        "sha256": {
+          "$ref": "#/$defs/screen-sha256"
+        },
+        "width_px": {
+          "maximum": 2560,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "window_title": {
+          "$ref": "#/$defs/screen-text"
+        }
+      },
+      "required": [
+        "frame_id",
+        "sha256",
+        "mime",
+        "width_px",
+        "height_px",
+        "bounds",
+        "app_bundle_id",
+        "window_title",
+        "expires_ms"
+      ],
+      "type": "object"
+    },
+    "screen-display-id": {
+      "maximum": 18446744073709551615,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "screen-document-args": {
+      "additionalProperties": false,
+      "properties": {
+        "max_bytes": {
+          "maximum": 65536,
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "max_pages": {
+          "maximum": 32,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_bytes",
+        "max_pages"
+      ],
+      "type": "object"
+    },
+    "screen-document-result": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_sha256": {
+          "$ref": "#/$defs/screen-sha256"
+        },
+        "mime": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "page_count": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 65536,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/screen-text"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "doc_sha256",
+        "mime",
+        "title",
+        "page_count",
+        "truncated",
+        "text"
+      ],
+      "type": "object"
+    },
+    "screen-empty": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "screen-expires-ms": {
+      "maximum": 300000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "screen-frame-id": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^[0-9a-f]{32}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
+    "screen-frame-ready": {
+      "additionalProperties": false,
+      "properties": {
+        "app_bundle_id": {
+          "$ref": "#/$defs/screen-text"
+        },
+        "bounds": {
+          "$ref": "#/$defs/screen-rect"
+        },
+        "expires_ms": {
+          "$ref": "#/$defs/screen-expires-ms"
+        },
+        "frame_id": {
+          "$ref": "#/$defs/screen-frame-id"
+        },
+        "sha256": {
+          "$ref": "#/$defs/screen-sha256"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "const": "ptt"
+            },
+            {
+              "const": "action"
+            }
+          ]
+        }
+      },
+      "required": [
+        "frame_id",
+        "sha256",
+        "trigger",
+        "bounds",
+        "app_bundle_id",
+        "expires_ms"
+      ],
+      "type": "object"
+    },
+    "screen-mime": {
+      "anyOf": [
+        {
+          "const": "image/jpeg"
+        },
+        {
+          "const": "image/png"
+        }
+      ]
+    },
+    "screen-rect": {
+      "additionalProperties": false,
+      "properties": {
+        "display_id": {
+          "$ref": "#/$defs/screen-display-id"
+        },
+        "height": {
+          "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "scale_milli": {
+          "maximum": 4000,
+          "minimum": 1000,
+          "type": "integer"
+        },
+        "width": {
+          "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "x": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "display_id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "scale_milli"
+      ],
+      "type": "object"
+    },
+    "screen-revoked": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "const": "tcc_revoked"
+            },
+            {
+              "const": "policy_disabled"
+            },
+            {
+              "const": "session_closed"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    "screen-sha256": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
+    "screen-text": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 256,
+          "minLength": 0,
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://coglet.dev/spec/messages/screen.schema.json",
+  "$ref": "#/$defs/screen",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

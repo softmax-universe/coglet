@@ -1,0 +1,16 @@
+; ADR-0049 product extension (macos); provisioned only through an ADR-0022 trusted
+; catalog (apps/softmax-mac/Resources/Catalogs/macos.catalog.v1.json). Self-contained
+; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
+; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
+macos = macos-empty / macos-apps-result / macos-script / macos-script-result / macos-step-args / macos-interrupted
+macos-empty = {}
+macos-bundle-id = tstr .size (1..256)
+macos-milli = 0..10000
+macos-app = {bundle_id: macos-bundle-id, name: tstr .size (0..256), running: bool, has_adapter: bool, supports_scripting: bool}
+macos-apps-result = {apps: [0*512 macos-app]}
+macos-script-args = [0*16 tstr .size (0..1024)]
+macos-script = {kind: "applescript", target_bundle_id: macos-bundle-id, script: tstr .size (1..8192), ? args: macos-script-args} / {kind: "shortcut", shortcut_name: tstr .size (1..256), ? args: macos-script-args}
+macos-script-result = {exit_status: 0..255, output: tstr .size (0..65536), truncated: bool}
+; One supervised GUI step; display-relative milli coordinates, never floats or raw pixels.
+macos-step-args = {target_bundle_id: macos-bundle-id, description: tstr .size (1..256), kind: "click" / "double_click", display_id: 0..18446744073709551615, x_milli: macos-milli, y_milli: macos-milli} / {target_bundle_id: macos-bundle-id, description: tstr .size (1..256), kind: "type", text: tstr .size (1..1024)} / {target_bundle_id: macos-bundle-id, description: tstr .size (1..256), kind: "key_chord", chord: tstr .size (1..64)} / {target_bundle_id: macos-bundle-id, description: tstr .size (1..256), kind: "scroll", display_id: 0..18446744073709551615, x_milli: macos-milli, y_milli: macos-milli, delta_milli: -10000..10000} / {target_bundle_id: macos-bundle-id, description: tstr .size (1..256), kind: "drag", display_id: 0..18446744073709551615, x_milli: macos-milli, y_milli: macos-milli, to_x_milli: macos-milli, to_y_milli: macos-milli}
+macos-interrupted = {action_id: tstr .regexp "^[0-9a-f]{32}$", reason: "user_escape" / "focus_lost" / "tcc_revoked" / "kill"}
