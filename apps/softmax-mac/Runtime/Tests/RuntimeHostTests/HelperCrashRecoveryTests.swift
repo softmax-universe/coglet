@@ -28,7 +28,8 @@ final class HelperCrashRecoveryTests: XCTestCase {
 
         await host.start()
         XCTAssertEqual(host.state, .running, String(describing: host.errorMessage))
-        let first = try XCTUnwrap(await host.helperPIDForTesting())
+        let firstPID = await host.helperPIDForTesting()
+        let first = try XCTUnwrap(firstPID)
         // Private runtime directory and socket modes.
         let mode = { (path: String) -> Int in
             (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int ?? -1
@@ -51,9 +52,12 @@ final class HelperCrashRecoveryTests: XCTestCase {
         XCTAssertEqual(captureHalts, 1, "active microphone capture must halt exactly once")
         XCTAssertTrue(host.coglets.allSatisfy { $0.status == .error })
         // The helper is reaped (no zombie/orphan) and the app process is alive.
-        XCTAssertEqual(kill(first, 0), -1)
-        XCTAssertEqual(errno, ESRCH)
-        XCTAssertNil(await host.helperPIDForTesting())
+        let probe = kill(first, 0), probeErrno = errno
+        XCTAssertEqual(probe, -1)
+        XCTAssertEqual(probeErrno, ESRCH)
+        let faultedPID = await host.helperPIDForTesting()
+        XCTAssertNil(faultedPID)
+        XCTAssertEqual(captureHalts, 1, "no second capture halt after containment")
 
         // No fake recovery: polling or speech does not resurrect the runtime.
         try await Task.sleep(for: .milliseconds(300))
@@ -66,7 +70,8 @@ final class HelperCrashRecoveryTests: XCTestCase {
         // Explicit Restart reconciles over a fresh helper and fresh authority.
         await host.restart()
         XCTAssertEqual(host.state, .running, String(describing: host.errorMessage))
-        let second = try XCTUnwrap(await host.helperPIDForTesting())
+        let secondPID = await host.helperPIDForTesting()
+        let second = try XCTUnwrap(secondPID)
         XCTAssertNotEqual(second, first)
         await host.submitTranscript("After restart", generation: host.generation)
         XCTAssertEqual(host.state, .running)
@@ -75,7 +80,9 @@ final class HelperCrashRecoveryTests: XCTestCase {
         // Clean shutdown terminates and reaps the helper: no orphan.
         await host.stopForTermination()
         XCTAssertEqual(kill(second, 0), -1)
-        XCTAssertNil(await host.helperPIDForTesting())
+        let stoppedPID = await host.helperPIDForTesting()
+        XCTAssertNil(stoppedPID)
+        XCTAssertEqual(captureHalts, 1, "clean shutdown is not a fault")
         #else
         XCTFail("Native acceptance must enable COGLET_RUNTIME_TEST_HOOKS")
         #endif

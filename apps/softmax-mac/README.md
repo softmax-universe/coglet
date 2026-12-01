@@ -99,8 +99,10 @@ monitor/socket EOF halts speech and overlays, reaps the child and reports
 `error` with no automatic relaunch. Restart closes all links, spawns a fresh
 helper, reopens the WAL and establishes fresh surface authority (WAL/ledger
 recovery stays fail-closed). Quit sends SIGTERM, waits briefly, then SIGKILLs
-and reaps, so no daemon is orphaned. `HelperCrashRecoveryTests` proves this
-with a real SIGKILL.
+and reaps, so no daemon is orphaned. If `Softmax.app` itself dies without Quit,
+the next launch reclaims the stale helper recorded in `helper/cogletd.pid` (only
+a same-user `cogletd` already reparented to launchd) before taking `host.lock`.
+`HelperCrashRecoveryTests` proves the crash path with a real SIGKILL.
 
 `scripts/build-runtime-xcframework.sh` (at repository root) generates the C header
 with pinned cbindgen, builds aarch64/x86_64 Apple static libraries, creates one

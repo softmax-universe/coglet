@@ -233,6 +233,34 @@ private actor RuntimeExecutor {
         #endif
         guard let helper, helper.isAlive else { throw HostFailure("\(operation) failed: runtime helper exited; see runtime log") }
     }
+    /// A Softmax.app that died without Quit (crash, SIGKILL) leaves its helper
+    /// orphaned and still holding host.lock as fd 3. Reclaim it only when the
+    /// recorded pid is a `cogletd` owned by this user AND reparented to launchd,
+    /// so a second live app instance never kills a supervised helper.
+    private func reclaimOrphanedHelper() -> Bool {
+        let pidURL = root.appendingPathComponent("helper/cogletd.pid")
+        guard let text = try? String(contentsOf: pidURL, encoding: .utf8),
+              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1, helper?.pid != pid else { return false }
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0,
+              info.kp_eproc.e_ppid == 1, info.kp_eproc.e_ucred.cr_uid == getuid() else { return false }
+        var path = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
+              URL(fileURLWithPath: String(cString: path)).lastPathComponent == "cogletd" else { return false }
+        log("reclaiming orphaned runtime helper")
+        _ = kill(pid, SIGTERM)
+        var deadline = Date().addingTimeInterval(2)
+        while kill(pid, 0) == 0, Date() < deadline { usleep(5_000) }
+        if kill(pid, 0) == 0 {
+            _ = kill(pid, SIGKILL)
+            deadline = Date().addingTimeInterval(2)
+            while kill(pid, 0) == 0, Date() < deadline { usleep(5_000) }
+        }
+        try? FileManager.default.removeItem(at: pidURL)
+        return kill(pid, 0) != 0
+    }
     private func writePrivate(_ data: Data, _ url: URL) throws {
         try? FileManager.default.removeItem(at: url)
         guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
@@ -277,6 +305,7 @@ private actor RuntimeExecutor {
         let child = try RuntimeHelperProcess.spawn(executable: try RuntimeHelperProcess.executable(), arguments: arguments,
             root: root, log: root.appendingPathComponent("logs/cogletd.log"), lockFD: lockFD, onExit: onHelperExit)
         helper = child
+        try? writePrivate(Data("\(child.pid)\n".utf8), root.appendingPathComponent("helper/cogletd.pid"))
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("helper spawned pid=\(child.pid)")
         #endif
@@ -298,6 +327,7 @@ private actor RuntimeExecutor {
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.createDirectory(at: root.appendingPathComponent("logs"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         lockFD = Darwin.open(root.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        if lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) != 0 { _ = reclaimOrphanedHelper() }
         guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else { cleanup(); throw HostFailure("Runtime directory already supervised") }
         do {
             let binding = try Data(contentsOf: root.appendingPathComponent("binding.json"))
@@ -499,7 +529,11 @@ private actor RuntimeExecutor {
         // Graceful helper shutdown: SIGTERM -> bounded wait -> SIGKILL, reaped
         // before the supervision lock is released (no orphaned daemon).
         stopping = true
-        helper?.terminate(); helper = nil
+        if let helper {
+            helper.terminate()
+            try? FileManager.default.removeItem(at: root.appendingPathComponent("helper/cogletd.pid"))
+        }
+        helper = nil
         active = false
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("cleanup end")
@@ -531,8 +565,9 @@ private final class HelperExitRelay: @unchecked Sendable {
     public private(set) var generation: UInt64 = 0
     public private(set) var isTerminating = false
     public var onAction: ((RuntimeAction) -> Void)?
-    /// Invoked synchronously when the helper dies unexpectedly, after output is
-    /// fenced: the app halts active microphone capture before any await.
+    /// Invoked synchronously when the runtime faults (helper exit/crash, socket
+    /// EOF, guest trap), after output is fenced and before any await: the app
+    /// halts active microphone capture. Fires once per running incarnation.
     public var onHelperFault: (() -> Void)?
     public var onStopOutput: (() -> Void)? {
         get { outputStop.callback }
@@ -594,9 +629,8 @@ private final class HelperExitRelay: @unchecked Sendable {
         guard !isTerminating else { return }
         let expected = generation
         guard await executor.claimUnexpectedExit(pid), !isTerminating, generation == expected else { return }
-        // Fence output synchronously before any further await or callback.
-        cancelOutput()
-        onHelperFault?()
+        // Fence output and capture synchronously before any further await.
+        haltForFault()
         generation &+= 1
         detachAppSurface()
         polling?.cancel(); polling = nil
@@ -646,7 +680,7 @@ private final class HelperExitRelay: @unchecked Sendable {
                 try await executor.finishAppStartup(generation: expected)
                 guard !isTerminating, generation == expected else { return }
             } else { appMailbox = nil }
-            state = .running; errorMessage = nil
+            state = .running; errorMessage = nil; faultHalted = false
             if automaticallyPolls {
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
@@ -700,7 +734,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             try refreshAppSurface()
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
             if generation == expected { deliver(received) }
-        } catch { if generation == expected { detachAppSurface(); try? await executor.stop(); fail(error) } }
+        } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
     }
     public func poll() async {
         guard !isTerminating, state == .running, !busy else { return }
@@ -709,7 +743,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             try refreshAppSurface()
             let received = try await executor.tick(generation: expected)
             if generation == expected { deliver(received) }
-        } catch { if generation == expected { detachAppSurface(); try? await executor.stop(); fail(error) } }
+        } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
     }
     private func deliver(_ received: [RuntimeAction]) {
         guard !isTerminating else { return }
@@ -725,9 +759,18 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func complete(_ action: RuntimeAction, error: String? = nil) { output.complete(action, error: error) }
     /// Synchronous local off-switch; SDK reconciliation follows on its actor.
     public func cancelOutput() { output.suspend() }
+    /// Every runtime fault (helper exit, socket EOF, guest trap) stops speech,
+    /// overlays and microphone capture exactly once per running incarnation.
+    private var faultHalted = false
+    private func haltForFault() {
+        cancelOutput()
+        guard !faultHalted else { return }
+        faultHalted = true
+        onHelperFault?()
+    }
     private func fail(_ error: any Swift.Error) {
         detachAppSurface()
-        cancelOutput()
+        haltForFault()
         state = .error; errorMessage = String(describing: error)
         coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .error) }
         polling?.cancel(); polling = nil
