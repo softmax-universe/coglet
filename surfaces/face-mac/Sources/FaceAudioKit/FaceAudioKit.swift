@@ -188,19 +188,17 @@ private final class GraphLifetime: @unchecked Sendable {
         RouteStageTrace.emit("after-output-selection", running: engine.isRunning,
                              output: { configuration.outputUID == nil ? nil : self.engine.outputNode.audioUnit })
         let input = engine.inputNode
-        RouteStageTrace.emit("after-input-node", running: engine.isRunning,
-                             input: { input.audioUnit })
-        try input.setVoiceProcessingEnabled(configuration.echoCancellation)
-        RouteStageTrace.emit("after-voice-processing", running: engine.isRunning,
-                             input: { input.audioUnit })
-        if configuration.echoCancellation && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
-            throw FaceAudioError.aecUnavailable
-        }
-        let deviceFormat = input.outputFormat(forBus: 0)
         func trace(_ stage: String) {
             RouteStageTrace.emit(stage, running: engine.isRunning, input: { input.audioUnit },
                                  output: { configuration.outputUID == nil ? nil : self.engine.outputNode.audioUnit })
         }
+        trace("after-input-node")
+        try input.setVoiceProcessingEnabled(configuration.echoCancellation)
+        trace("after-voice-processing")
+        if configuration.echoCancellation && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
+            throw FaceAudioError.aecUnavailable
+        }
+        let deviceFormat = input.outputFormat(forBus: 0)
         trace("after-input-format")
         let tap = try AudioCallbacks.tap(capture: capture, format: deviceFormat)
         guard let speechFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else {
