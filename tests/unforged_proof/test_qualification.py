@@ -81,9 +81,30 @@ class LocalQualificationTests(unittest.TestCase):
 
     def test_no_effects_requires_pins_before_execution(self):
         instance=object.__new__(q.Qualification)
+        instance.source_audit=None;instance.c={'source':'a'*40}
         with patch('no_effects_policy.check',side_effect=ValueError('source audit differs')),patch.object(q.Qualification,'hosted_replay_matches_recorded_step_trees') as execute:
             with self.assertRaisesRegex(ValueError,'source audit'):instance.hosted_replay_has_no_live_effects()
             execute.assert_not_called()
+    def test_no_effects_passes_operator_delta_audit_to_check(self):
+        instance=object.__new__(q.Qualification)
+        audit={'verdict':'approve'};instance.source_audit=audit;instance.c={'source':'a'*40}
+        with patch('no_effects_policy.check',side_effect=ValueError('source audit delta differs')) as check,\
+             patch.object(q.Qualification,'hosted_replay_matches_recorded_step_trees') as execute:
+            with self.assertRaisesRegex(ValueError,'source audit'):instance.hosted_replay_has_no_live_effects()
+            check.assert_called_once_with(audit,'a'*40);execute.assert_not_called()
+    def test_source_audit_config_requires_matching_pin_before_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);audit=root/'audit.json';audit.write_bytes(b'{}')
+            config={'source':'a'*40,'endpoint':'b'*64,'image':'native@sha256:'+'c'*64,
+                    'source_audit':str(audit),'source_audit_sha256':'0'*64}
+            for n in ('driver','bridge','daemon','proof'):
+                config[n]=sys.executable;config[n+'_sha256']=q.digest(Path(sys.executable).resolve().read_bytes())
+            for broken in ({'source_audit_sha256':'0'*64},{'source_audit_sha256':'yes'},{'source_audit':str(root/'missing')}):
+                with self.subTest(broken=broken),self.assertRaises(q.Unavailable):
+                    q.Qualification({**config,**broken},root/'out')
+                self.assertFalse((root/'out').exists())
+            half=dict(config);half.pop('source_audit_sha256')
+            with self.assertRaisesRegex(q.Unavailable,'closed operator'):q.Qualification(half,root/'out')
     def test_empty_or_non_effectful_oracle_refuses(self):
         for trace in ({'records':[]},{'records':[{'llm_requests':[],'actions':[]}]}):
             with self.assertRaises(q.Unavailable):q.require_effects(trace,'llm_requests')
