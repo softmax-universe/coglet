@@ -107,8 +107,7 @@ fn embedded_ir_fails_closed_on_floats_bytes_unknown_fields_and_milli_range() {
     };
     validate_with_schema(&ir, "screen-frame-ready", &frame(text(&"0".repeat(64)))).unwrap();
     assert!(
-        validate_with_schema(&ir, "screen-frame-ready", &frame(Value::Bytes(vec![0; 32])))
-            .is_err()
+        validate_with_schema(&ir, "screen-frame-ready", &frame(Value::Bytes(vec![0; 32]))).is_err()
     );
 
     let ir = rules("macos");
@@ -123,6 +122,8 @@ fn embedded_ir_fails_closed_on_floats_bytes_unknown_fields_and_milli_range() {
         ])
     };
     validate_with_schema(&ir, "macos-step-args", &step(Value::Integer(10000.into()))).unwrap();
-    assert!(validate_with_schema(&ir, "macos-step-args", &step(Value::Integer(10001.into()))).is_err());
+    assert!(
+        validate_with_schema(&ir, "macos-step-args", &step(Value::Integer(10001.into()))).is_err()
+    );
     assert!(validate_with_schema(&ir, "macos-step-args", &step(Value::Float(0.25))).is_err());
 }
