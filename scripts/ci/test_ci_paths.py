@@ -106,14 +106,16 @@ class PathClassificationTests(unittest.TestCase):
             self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, base, ""))
             self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, "deadbeef", head))
 
-    def test_reusable_workflows_isolate_concurrency_groups_by_caller_and_mode(self):
-        # dependency-mirror.yml invokes rust.yml and conformance.yml via workflow_call
-        # on the same pull_request event; their concurrency groups must include both
-        # github.workflow and inputs.bundle-mode so a caller never cancels the required run.
-        for name in ("rust.yml", "conformance.yml"):
+    def test_reusable_workflows_isolate_concurrency_groups_by_callee_caller_and_mode(self):
+        # dependency-mirror.yml invokes rust.yml and conformance.yml in parallel via
+        # workflow_call on the same pull_request event; inside reusable workflows
+        # github.workflow is the caller's name ("dependency-mirror"), so each callee
+        # must include its own fixed prefix plus github.workflow and inputs.bundle-mode
+        # so parallel callees never cancel each other or the required direct runs.
+        for callee, name in (("rust", "rust.yml"), ("conformance", "conformance.yml")):
             text = (ROOT / ".github/workflows" / name).read_text()
             self.assertIn(
-                "group: ${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}",
+                f"group: {callee}-${{{{ github.workflow }}}}-${{{{ inputs.bundle-mode || 'normal' }}}}-${{{{ github.event.pull_request.number || github.sha }}}}",
                 text,
                 name,
             )
