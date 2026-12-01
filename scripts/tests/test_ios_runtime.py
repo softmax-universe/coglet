@@ -1,6 +1,7 @@
 """Source admission regressions; native archive/link execution is a separate CI gate."""
 from pathlib import Path
 import os
+import plistlib
 import subprocess
 import tempfile
 import unittest
@@ -42,6 +43,33 @@ class IOSRuntimeAdmissionTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('fault-injection hooks', result.stderr)
             self.assertFalse(output.exists())
+
+
+    def test_ios_wamr_build_fails_closed_on_exec_memory_without_map_jit(self):
+        source = (ROOT / 'crates/coglet-engine-wamr/build.rs').read_text()
+        self.assertIn('pinned os_mmap exec protection', source)
+        self.assertIn('pinned os_mprotect exec protection', source)
+        self.assertIn('if (prot & MMAP_PROT_EXEC)\\n        return NULL;', source)
+        self.assertIn('if (prot & MMAP_PROT_EXEC)\\n        return -1;', source)
+
+    def test_privacy_manifest_declares_required_reason_apis(self):
+        manifest_path = ROOT / 'crates/coglet-runtime/ios/PrivacyInfo.xcprivacy'
+        self.assertTrue(manifest_path.is_file(), 'iOS privacy manifest is missing')
+        manifest = plistlib.loads(manifest_path.read_bytes())
+        self.assertIs(manifest['NSPrivacyTracking'], False)
+        self.assertEqual(manifest['NSPrivacyTrackingDomains'], [])
+        self.assertEqual(manifest['NSPrivacyCollectedDataTypes'], [])
+        apis = {
+            entry['NSPrivacyAccessedAPICategory']: entry['NSPrivacyAccessedAPITypeReasons']
+            for entry in manifest['NSPrivacyAccessedAPITypes']
+        }
+        self.assertEqual(
+            apis,
+            {
+                'NSPrivacyAccessedAPICategorySystemBootTime': ['35F9.1'],
+                'NSPrivacyAccessedAPICategoryFileTimestamp': ['C617.1'],
+            },
+        )
 
 
 if __name__ == '__main__':

@@ -20,10 +20,10 @@ def dependencies(target, embedded):
 
 for target in ("aarch64-apple-ios", "aarch64-apple-ios-sim", "aarch64-apple-darwin", "x86_64-apple-darwin"):
     embedded = dependencies(target, True)
-    forbidden = embedded & {"coglet-proto", "iroh", "n0-dns-resolver", "system-configuration", "netdev"}
+    forbidden = embedded & {"coglet-proto", "iroh", "n0-dns-resolver", "system-configuration", "netdev", "tokio"}
     if forbidden:
-        raise SystemExit(f"{target}: embedded transport leakage: {sorted(forbidden)}")
+        raise SystemExit(f"{target}: embedded transport/async leakage: {sorted(forbidden)}")
     daemon = dependencies(target, False)
-    if not {"coglet-proto", "iroh"} <= daemon:
+    if not {"coglet-proto", "iroh", "tokio"} <= daemon:
         raise SystemExit(f"{target}: default device transport unexpectedly removed")
-    print(f"{target}: embedded graph isolated; default device graph retains iroh/proto")
+    print(f"{target}: embedded graph isolated; default device graph retains iroh/proto/tokio")

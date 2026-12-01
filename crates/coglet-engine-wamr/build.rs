@@ -56,22 +56,50 @@ fn main() {
     // Upstream marks EVERY Apple-arm64 mapping MAP_JIT, including the
     // interpreter's PROT_NONE/RW linear memory. Hardened hosts correctly refuse
     // that authority without allow-jit. Data is not executable: preserve the
-    // existing Darwin guard and reserve MAP_JIT for explicit executable maps.
-    // This qualifies only our interpreter build, not a RW-to-RX JIT lifecycle.
+    // existing Darwin guard and reserve MAP_JIT for explicit executable maps on
+    // macOS. On iOS, omit MAP_JIT and fail closed on any MMAP_PROT_EXEC request
+    // in both os_mmap and os_mprotect so executable pages are never requested.
+    let target = env::var("TARGET").unwrap();
+    let is_ios = target == "aarch64-apple-ios" || target == "aarch64-apple-ios-sim";
     let mapping = source.join("core/shared/platform/common/posix/posix_memmap.c");
-    let mapping_source = fs::read_to_string(&mapping).unwrap();
+    let mut mapping_source = fs::read_to_string(&mapping).unwrap();
     let before = "    int map_flags = MAP_ANONYMOUS | MAP_PRIVATE | MAP_JIT;";
     assert_eq!(
         mapping_source.matches(before).count(),
         1,
         "pinned Darwin mapping"
     );
-    fs::write(
-        &mapping,
-        mapping_source.replace(before,
-            "    int map_flags = MAP_ANONYMOUS | MAP_PRIVATE;\n    if (prot & MMAP_PROT_EXEC)\n        map_flags |= MAP_JIT;"),
-    ).unwrap();
-    let target = env::var("TARGET").unwrap();
+    mapping_source = mapping_source.replace(
+        before,
+        if is_ios {
+            "    int map_flags = MAP_ANONYMOUS | MAP_PRIVATE;"
+        } else {
+            "    int map_flags = MAP_ANONYMOUS | MAP_PRIVATE;\n    if (prot & MMAP_PROT_EXEC)\n        map_flags |= MAP_JIT;"
+        },
+    );
+    if is_ios {
+        let mmap_exec = "    if (prot & MMAP_PROT_EXEC)\n        map_prot |= PROT_EXEC;\n\n#if defined(BUILD_TARGET_X86_64)";
+        assert_eq!(
+            mapping_source.matches(mmap_exec).count(),
+            1,
+            "pinned os_mmap exec protection"
+        );
+        mapping_source = mapping_source.replace(
+            mmap_exec,
+            "    if (prot & MMAP_PROT_EXEC)\n        return NULL;\n\n#if defined(BUILD_TARGET_X86_64)",
+        );
+        let mprotect_exec = "    if (prot & MMAP_PROT_EXEC)\n        map_prot |= PROT_EXEC;\n\n    return mprotect(addr, request_size, map_prot);";
+        assert_eq!(
+            mapping_source.matches(mprotect_exec).count(),
+            1,
+            "pinned os_mprotect exec protection"
+        );
+        mapping_source = mapping_source.replace(
+            mprotect_exec,
+            "    if (prot & MMAP_PROT_EXEC)\n        return -1;\n\n    return mprotect(addr, request_size, map_prot);",
+        );
+    }
+    fs::write(&mapping, mapping_source).unwrap();
     let (platform, arch) = match target.as_str() {
         "x86_64-unknown-linux-gnu" => ("linux", "X86_64"),
         "aarch64-unknown-linux-gnu" => ("linux", "AARCH64"),
