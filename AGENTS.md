@@ -9,9 +9,17 @@ Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are
   `Cargo.toml`, CI workflows, and `conformance/` layout. Later cards work in their
   own crate or directory; any necessary shared-file edit must be minimal and
   rebased on current main. Coordinate with the shared-file owner before editing.
-- Spec changes require an ADR (Ground rule 4). Stop implementation, copy
-  [the ADR template](docs/adr/0000-template.md) to `docs/adr/NNNN-short-title.md`,
-  and submit and link the ADR PR before proceeding with the spec change.
+- **ADRs only for breaking frozen contracts (Ground rule 4).** File an ADR in
+  `docs/adr/NNNN-short-title.md` **only** when making a breaking change to a
+  frozen wire protocol, Wasm ABI, or security/privacy boundary. Do **not** file
+  ADRs for test harnesses, fixture clocks, local thresholds, refactors, or
+  implementation details — document those in the PR description or code comments.
+  When an ADR is genuinely needed, it may land in the same PR unless cross-repo
+  coordination requires freezing the contract first.
+- **Keep qualification ledgers out of code branches.** Record test runs,
+  verification logs, and qualification evidence in PR comments or Kanban card
+  attachments rather than adding trailing ledger commits that invalidate
+  exact-head CI and review.
 - Merging goes through the merge queue on `main`. Once a PR has green CI and its
   independent review, run `gh pr merge <n>` (it enqueues; the queue sets the merge method). Do not
   update the branch from `main` to "catch up": the queue tests the merged

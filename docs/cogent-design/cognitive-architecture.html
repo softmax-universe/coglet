@@ -277,21 +277,21 @@ the table below.</em></p>
 </tr>
 <tr>
 <td>router</td>
+<td><code>feature.request</code></td>
+<td><code>FeatureRequest</code></td>
+<td>optimizer</td>
+<td>their runtime's router</td>
+</tr>
+<tr>
+<td>router, optimizer</td>
 <td><code>feature.update</code></td>
 <td><code>FeatureUpdate</code></td>
 <td>Face</td>
 <td>their runtime's router</td>
 </tr>
 <tr>
-<td>router</td>
-<td><code>ticket.submit</code>, <code>.answer</code>, <code>.amend</code>, <code>.cancel</code>, <code>.replay</code></td>
-<td>ticket requests</td>
-<td>factory</td>
-<td>the routers of their hubs</td>
-</tr>
-<tr>
 <td>optimizer</td>
-<td><code>ticket.submit</code>, <code>.replay</code></td>
+<td><code>ticket.submit</code>, <code>.answer</code>, <code>.amend</code>, <code>.cancel</code>, <code>.replay</code></td>
 <td>ticket requests</td>
 <td>factory</td>
 <td>the routers of their hubs</td>
@@ -300,11 +300,11 @@ the table below.</em></p>
 <td>factory</td>
 <td><code>ticket.receipt</code>, <code>.update</code>, <code>.result</code></td>
 <td>ticket reports</td>
-<td>the submitter</td>
+<td>optimizer</td>
 <td>the routers of their hubs</td>
 </tr>
 <tr>
-<td>router, optimizer</td>
+<td>optimizer</td>
 <td><code>patch</code></td>
 <td>a <code>Candidate</code></td>
 <td>any coglet</td>
@@ -532,15 +532,17 @@ straight to the speech provider; it does not pass through Softmax infrastructure
   <span class="na">state</span>     <span class="ty">&quot;received&quot; | &quot;building&quot; | &quot;shipped&quot; | &quot;failed&quot;</span>
   <span class="na">summary</span>   <span class="ty">str</span>                 <span class="sd">One or two plain sentences Face can say aloud.</span></pre></div>
 <blockquote>
-<p><strong>Not settled:</strong> whether the router or the optimizer files tickets with
-the factory and applies the patches. Both are written below as able to; only
-one may end up doing it.</p>
+<p><strong>Settled (2026-12-01):</strong> The <strong>optimizer</strong> owns filing tickets with the
+factory (<code>ticket.submit</code> / <code>.answer</code> / <code>.amend</code> / <code>.cancel</code> / <code>.replay</code>) and
+applying or rolling back the resulting patches through the target coglet's
+manage port. The <strong>router</strong> handles real-time fast-loop routing, presence, and
+forwarding <code>feature.request</code>s and <code>feature.update</code>s.</p>
 </blockquote>
 <h2 id="factorycoglet">FactoryCoglet<a class="headerlink" href="#factorycoglet" title="Permanent link">#</a></h2>
 <p>Takes tickets and produces artifacts: a new skill, a changed coglet. It tests
 its work, for example against a local simulator of the target app, before it
-reports. It does not apply its own output; it returns a patch and the router
-or the optimizer applies it. The scheduler that does the work is reached
+reports. It does not apply its own output; it returns a patch and the optimizer
+applies it. The scheduler that does the work is reached
 through a factory adapter, so it can be replaced.</p>
 <h3 id="factorycoglet_1"><code>FactoryCoglet</code><a class="headerlink" href="#factorycoglet_1" title="Permanent link">#</a></h3>
 <div class="codehilite idl"><pre><span class="nc">FactoryCoglet</span>
@@ -713,21 +715,31 @@ attempt at one ticket revision.</p>
   <span class="na">error</span>      <span class="ty">Error?</span></pre></div>
 <h2 id="optimizercoglet">OptimizerCoglet<a class="headerlink" href="#optimizercoglet" title="Permanent link">#</a></h2>
 <p>The other half of a hub. It watches how its hub's router routes and decides,
-files tickets with the factory to make it better, and patches the router's
-policy, and its own and other coglets' where it is granted. It has no messages
-of its own: it reads through the manage port and files ordinary tickets.</p>
+receives forwarded feature requests that need new capabilities, <strong>files tickets
+with the factory</strong>, and <strong>applies (or rolls back) the resulting patches</strong> to the
+router's policy and any other coglets it is granted. It reads through the manage
+port, files ordinary tickets, and sends <code>FeatureUpdate</code> notices when shipped.</p>
 <h3 id="optimizercoglet_1"><code>OptimizerCoglet</code><a class="headerlink" href="#optimizercoglet_1" title="Permanent link">#</a></h3>
 <div class="codehilite idl"><pre><span class="nc">OptimizerCoglet</span>
   <span class="kw">subscribes</span>  <span class="op">(nothing)</span>
-  <span class="kw">needs</span>       <span class="op">llm.complete, ticket.submit, ticket.replay, memory.write, memory.query</span>
+  <span class="kw">needs</span>       <span class="op">llm.complete, feature.update, ticket.submit, ticket.answer, ticket.amend,</span>
+              <span class="sd">ticket.cancel, ticket.replay, memory.write, memory.query</span>
   <span class="kw">owns</span>        <span class="op">(nothing)</span>
 
+  <span class="kw">provides</span>  <span class="op">feature.request</span>     <span class="ty">FeatureRequest</span>  <span class="rt">addressed</span>
+            <span class="sd">Receive feature requests forwarded by the router; file a ticket with the factory.</span>
   <span class="kw">provides</span>  <span class="op">memory.result</span>       <span class="ty">MemoryResult</span>    <span class="rt">addressed</span>
   <span class="kw">provides</span>  <span class="op">ticket.receipt</span>      <span class="ty">TicketReceipt</span>   <span class="rt">addressed</span>
   <span class="kw">provides</span>  <span class="op">ticket.update</span>       <span class="ty">TicketUpdate</span>    <span class="rt">addressed</span>
+            <span class="sd">Pass progress on via FeatureUpdate.</span>
   <span class="kw">provides</span>  <span class="op">ticket.result</span>       <span class="ty">TicketResult</span>    <span class="rt">addressed</span>
-            <span class="sd">On `done`, apply the candidate through the target coglet&#x27;s manage port.</span>
+            <span class="sd">On `done`, apply the candidate through the target coglet&#x27;s manage port (with probation</span>
+            <span class="sd">and rollback), then send a FeatureUpdate.</span>
+  <span class="kw">calls</span>     <span class="op">feature.update</span>      <span class="ty">FeatureUpdate</span>   <span class="rt">addressed</span>
   <span class="kw">calls</span>     <span class="op">ticket.submit</span>       <span class="ty">TicketSubmit</span>    <span class="rt">bound</span>
+  <span class="kw">calls</span>     <span class="op">ticket.answer</span>       <span class="ty">TicketAnswer</span>    <span class="rt">bound</span>
+  <span class="kw">calls</span>     <span class="op">ticket.amend</span>        <span class="ty">TicketAmend</span>     <span class="rt">bound</span>
+  <span class="kw">calls</span>     <span class="op">ticket.cancel</span>       <span class="ty">TicketCancel</span>    <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">ticket.replay</span>       <span class="ty">TicketReplay</span>    <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">memory.write</span>        <span class="ty">MemoryWrite</span>     <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">memory.query</span>        <span class="ty">MemoryQuery</span>     <span class="rt">bound</span></pre></div>
@@ -782,8 +794,8 @@ coglets on them, and carries messages and manage operations such as <code>patch<
 between coglets and to the routers of other hubs. It is also <strong>smart</strong>: it is
 the cogent's <strong>fast loop</strong> and <strong>attention</strong>
 (<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>). It answers what
-present coglets send, takes feature requests from Face, checks memory, files
-tickets with the factory, applies the patches that come back, and tells Face.
+present coglets send, takes feature requests from Face, checks memory, forwards
+requests requiring new capabilities to its hub's <strong>optimizer</strong>, and tells Face.
 It holds presence: it decides where the cogent is present, holds what absent
 coglets send until their check-in, and reads those check-ins
 (<a href="../adr/0036-distributed-cogent-and-presence.md">ADR-0036</a>).</p>
@@ -793,25 +805,15 @@ messages, so one can replace another by patch.</p>
 <h3 id="routercoglet_1"><code>RouterCoglet</code><a class="headerlink" href="#routercoglet_1" title="Permanent link">#</a></h3>
 <div class="codehilite idl"><pre><span class="nc">RouterCoglet</span>
   <span class="kw">subscribes</span>  <span class="op">presence.changed</span>
-  <span class="kw">needs</span>       <span class="op">llm.complete, deliver, install, feature.update, ticket.submit, ticket.answer, ticket.amend,</span>
-              <span class="sd">ticket.cancel, ticket.replay, memory.write, memory.query, presence.get,</span>
-              <span class="sd">presence.set</span>
+  <span class="kw">needs</span>       <span class="op">llm.complete, deliver, install, feature.request, feature.update,</span>
+              <span class="sd">memory.write, memory.query, presence.get, presence.set</span>
   <span class="kw">owns</span>        <span class="op">(nothing)</span>
 
   <span class="kw">provides</span>  <span class="op">feature.request</span>     <span class="ty">FeatureRequest</span>  <span class="rt">bound</span>
-            <span class="sd">Ask memory. If the ability exists, patch it in. If not, file a ticket.</span>
-  <span class="kw">provides</span>  <span class="op">ticket.receipt</span>      <span class="ty">TicketReceipt</span>   <span class="rt">addressed</span>
-  <span class="kw">provides</span>  <span class="op">ticket.update</span>       <span class="ty">TicketUpdate</span>    <span class="rt">addressed</span>
-            <span class="sd">Pass progress on to Face.</span>
-  <span class="kw">provides</span>  <span class="op">ticket.result</span>       <span class="ty">TicketResult</span>    <span class="rt">addressed</span>
-            <span class="sd">On `done`, apply the candidate to the target coglet through its manage port, then</span>
-            <span class="sd">send a FeatureUpdate.</span>
+            <span class="sd">Ask memory. If a new capability is needed, forward to the hub&#x27;s optimizer.</span>
+  <span class="kw">calls</span>     <span class="op">feature.request</span>     <span class="ty">FeatureRequest</span>  <span class="rt">addressed</span>
+            <span class="sd">Forward to the hub&#x27;s optimizer to file a factory ticket.</span>
   <span class="kw">calls</span>     <span class="op">feature.update</span>      <span class="ty">FeatureUpdate</span>   <span class="rt">addressed</span>
-  <span class="kw">calls</span>     <span class="op">ticket.submit</span>       <span class="ty">TicketSubmit</span>    <span class="rt">bound</span>
-  <span class="kw">calls</span>     <span class="op">ticket.answer</span>       <span class="ty">TicketAnswer</span>    <span class="rt">bound</span>
-  <span class="kw">calls</span>     <span class="op">ticket.amend</span>        <span class="ty">TicketAmend</span>     <span class="rt">bound</span>
-  <span class="kw">calls</span>     <span class="op">ticket.cancel</span>       <span class="ty">TicketCancel</span>    <span class="rt">bound</span>
-  <span class="kw">calls</span>     <span class="op">ticket.replay</span>       <span class="ty">TicketReplay</span>    <span class="rt">bound</span>
   <span class="kw">provides</span>  <span class="op">memory.result</span>       <span class="ty">MemoryResult</span>    <span class="rt">addressed</span>
   <span class="kw">calls</span>     <span class="op">memory.write</span>        <span class="ty">MemoryWrite</span>     <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">memory.query</span>        <span class="ty">MemoryQuery</span>     <span class="rt">bound</span>
@@ -822,7 +824,8 @@ messages, so one can replace another by patch.</p>
   <span class="kw">calls</span>     <span class="op">presence.get</span>        <span class="ty">(none)</span>          <span class="rt">bound</span>
             <span class="sd">Read the current presence and its revision before changing it.</span>
   <span class="kw">calls</span>     <span class="op">presence.set</span>        <span class="ty">PresenceChange</span>  <span class="rt">bound</span></pre></div>
-<p>It also uses the manage port's <code>patch</code> on the coglets it is granted.</p>
+<p>The router carries manage-port <code>patch</code> operations issued by the optimizer (and
+never files factory tickets or initiates policy patches on its own).</p>
 <p>It is a coglet like the others: it has a policy, memory and a
 manage port, so it can be patched and watched the same way. What passes
 between it and a runtime is listed under
