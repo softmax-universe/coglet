@@ -31,6 +31,8 @@ else
   lipo "$staging" -verify_arch arm64
   lipo "$staging" -verify_arch x86_64
 fi
-"$staging" --features | grep -q '^engine=wamr ' || { echo 'cogletd lacks the WAMR engine' >&2; exit 1; }
+# Capture first: `grep -q` under pipefail would SIGPIPE the helper and fail.
+features="$("$staging" --features)"
+[[ "$features" == "engine=wamr "* ]] || { echo "cogletd lacks the WAMR engine: $features" >&2; exit 1; }
 chmod 755 "$staging"
 mv -f "$staging" "$destination"
