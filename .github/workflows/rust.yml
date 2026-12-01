@@ -217,13 +217,17 @@ jobs:
           release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        with:
+          key: rust-factory
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: ${{ inputs.bundle-mode != 'proof' }}
       - name: Factory guest and real/mock runtime database qualification
         run: bash coglets/factory/check.sh
 
-  rust-core:
+  r3-aggregate:
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
     if: always() && needs.source.outputs.run-rust == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
@@ -244,12 +248,11 @@ jobs:
           mode: ${{ inputs.bundle-mode || 'normal' }}
           release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
       - name: Install pinned toolchain
-        run: |
-          rustup show active-toolchain
-          rustup target add wasm32-unknown-unknown
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo build --workspace --locked
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        with:
+          key: rust-r3-aggregate
       - uses: actions/download-artifact@v4
         with:
           pattern: transform-native-*-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
@@ -266,6 +269,32 @@ jobs:
       - name: R3 publication runtime raw-state cross-architecture aggregation (required)
         if: needs.source.outputs.r3-required == 'true'
         run: python3 crates/coglet-hub/check_r3.py --aggregate "$RUNNER_TEMP/r3-runtime-pair"
+
+  rust-core:
+    needs: [source]
+    if: needs.source.outputs.run-rust == 'true'
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Scope is reported by source; manifests retain this actual checkout.
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: ./.github/actions/dependency-restore
+        with:
+          job: rust
+          mode: ${{ inputs.bundle-mode || 'normal' }}
+          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+      - name: Install pinned toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        with:
+          key: rust-core
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo build --workspace --locked
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
         run: scripts/ci/cargo-test --workspace --locked
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
@@ -352,7 +381,7 @@ jobs:
           job: rust
   rust:
     # Preserve the required context; fail closed on any unexpected skip/cancel/failure.
-    needs: [source, transform-native, transform-publication, transform-runtime-arm, rust-core, factory]
+    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, factory]
     if: always()
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
@@ -365,6 +394,7 @@ jobs:
               test '${{ needs.transform-native.result }}' = 'success'
               test '${{ needs.transform-publication.result }}' = 'success'
               test '${{ needs.transform-runtime-arm.result }}' = 'success'
+              test '${{ needs.r3-aggregate.result }}' = 'success'
               test '${{ needs.rust-core.result }}' = 'success'
               test '${{ needs.factory.result }}' = 'success'
               ;;
@@ -372,6 +402,7 @@ jobs:
               test '${{ needs.transform-native.result }}' = 'skipped'
               test '${{ needs.transform-publication.result }}' = 'skipped'
               test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
+              test '${{ needs.r3-aggregate.result }}' = 'skipped'
               test '${{ needs.rust-core.result }}' = 'skipped'
               test '${{ needs.factory.result }}' = 'skipped'
               ;;
