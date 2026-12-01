@@ -26,7 +26,7 @@ Build the coglet framework as cleanly factored pieces in the right repos:
    - **coglet:** Face (Mac adapter and face coglet), SDKs used by two or more products (Rust, Python, Swift, Go), the simulator and the visualizer.
    - **mindister:** the game adapter, the Java adapter SDK and Java codegen (which pin coglet releases), the avatar coglet and Mindister's router config.
    - **babybear:** the pod bodies.
-4. **Spec changes go through an ADR** (`docs/adr/NNNN-*.md`). A card that needs a spec change stops, files the ADR as a PR, and links it.
+4. **ADRs only for breaking frozen contracts** (`docs/adr/NNNN-*.md`). File an ADR **only** for breaking changes to a frozen wire protocol, Wasm ABI, or security/privacy boundary. Ordinary test harnesses, fixture clocks, local thresholds, refactors, and implementation details do **not** require an ADR. Qualification ledgers belong in PR comments or Kanban attachments, not trailing commits that invalidate exact-head CI.
 5. **WAMR first, behind an `Engine` trait.** Wasmtime comes later as a conformance check; both engines must reach identical state hashes.
 6. **Done when** names tests. Every card:
    - opens a PR to `softmax-universe/coglet` main with green CI;
@@ -51,6 +51,9 @@ Build the coglet framework as cleanly factored pieces in the right repos:
 | Coglet storage | A plain filesystem (`/code`, `/data`, `/logs`), no Git repository inside a coglet. Coglets process events, accept patches and let their manager tail their logs. Git comes later as a Gitlet. ADR-0031, David 2026-11-25. |
 | Manage port | The interface a coglet's manager uses is the **manage port** (`manage.*`), everywhere. It replaces the debug port, the `debug.*` methods and the name "back channel". ADR-0031, David 2026-11-25. |
 | Mac test host | Real-Mac proofs run on the Mac mini, not the MacBook Pro. David 2026-11-24. |
+| Ticket & patch ownership | The **Optimizer** files Factory tickets (`ticket.submit`) and applies/rolls back `manage.patch`es; the **Router** handles real-time fast-loop routing/presence and forwards `feature.request`s. David 2026-12-01. |
+| ADR-0020 wire/crate rename | Stages 2.1–2.6 (flag-day wire/crate rename of `hub`/`surface`) are dropped/deferred; use `router`/`adapter` in prose and new APIs without churning existing wire/crate identifiers. David 2026-12-01. |
+| ADR & ledger ceremony | ADRs are required only for breaking changes to frozen wire protocols, Wasm ABI, or security/privacy boundaries; qualification evidence lives in PR comments/attachments rather than trailing ledger commits. David 2026-12-01. |
 
 ## Repo layout (`softmax-universe/coglet`)
 
