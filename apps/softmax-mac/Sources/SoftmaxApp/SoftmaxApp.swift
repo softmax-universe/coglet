@@ -128,7 +128,8 @@ struct SoftmaxApp: App {
             SoftmaxWindowRoot {
                 SoftmaxMenuView(model: delegate.model, showFace: { delegate.showFace() },
                     showChat: { delegate.showConversation(voice: $0) }, settings: { delegate.showSettings() },
-                    about: { delegate.showAbout() }, quit: { delegate.quit() }, searchCommands: { delegate.showCommands() })
+                    about: { delegate.showAbout() }, quit: { delegate.quit() }, searchCommands: { delegate.showCommands() },
+                    dismissOverlay: { delegate.dismissOverlay() })
             }
             .onAppear { delegate.model.menuBarOpen = true }
             .onDisappear { delegate.model.menuBarOpen = false }
@@ -397,6 +398,21 @@ final class ShellModel: ObservableObject {
     @Published var orbEnabled: Bool = false {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
     }
+    @Published var overlayVisible: Bool = false
+    private var overlayAdapterStorage: OverlayAdapter?
+    var overlayAdapter: OverlayAdapter {
+        if let existing = overlayAdapterStorage { return existing }
+        let adapter = OverlayAdapter()
+        adapter.onVisibilityChanged = { [weak self] visible in
+            if self?.overlayVisible != visible { self?.overlayVisible = visible }
+        }
+        overlayAdapterStorage = adapter
+        return adapter
+    }
+    func shutdownOverlayIfInitialized() {
+        overlayAdapterStorage?.shutdown()
+        overlayVisible = false
+    }
     private let orbPreferences = OrbPreferences()
     private var updateSubscription: AnyCancellable?
 
@@ -603,7 +619,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #endif
         if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
         model.hubConnection?.stop()
+        model.shutdownOverlayIfInitialized()
         face.hide(); model.ptt.shutdown()
+    }
+    func dismissOverlay() {
+        model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
