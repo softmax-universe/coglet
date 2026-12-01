@@ -10,6 +10,8 @@ import SoftmaxRuntime
 final class FaceHost: ObservableObject {
     let driver: any FaceDriver
     let speech: FaceSpeechSink
+    let observedPlayback: ObservedFacePlayback
+    private var realtimeToken: UUID?
     @Published var revision = 0
     @Published var compact = false
     @Published var demo = false
@@ -22,7 +24,8 @@ final class FaceHost: ObservableObject {
     private weak var shell: ShellModel?
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver()) {
         self.shell = shell; self.driver = driver
-        speech = FaceSpeechSink(device: EngineFacePlayback())
+        observedPlayback = ObservedFacePlayback(device: EngineFacePlayback())
+        speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
         driver.onChange = { [weak self] in self?.revision &+= 1 }
@@ -33,6 +36,12 @@ final class FaceHost: ObservableObject {
         playback.onFinish = { [weak self] in
             guard let self else { return }
             driver.setState(.idle)
+        }
+        // Preserve RuntimeSpeechPlayback's receipt owner on the shared sink.
+        let runtimeResult = playback.onResult
+        playback.onResult = { [weak shell] cancelled in
+            shell?.realtimeVoice?.session.playbackEnded(cancelled: cancelled)
+            runtimeResult?(cancelled)
         }
         runtimeSpeech.willBegin = { [weak self] in self?.stopDemo() }
     }
@@ -60,6 +69,17 @@ final class FaceHost: ObservableObject {
         shell?.stopFacePlayback = { [weak self] in self?.playback.stop() }
         return token
     }
+    func enqueueRealtime(_ frames: [PCMFrame]) throws {
+        if realtimeToken == nil { realtimeToken = beginSpeech() }
+        guard let token = realtimeToken else { return }
+        for frame in frames { try speech.enqueue(frame, token: token) }
+    }
+    func finishRealtime() {
+        guard let token = realtimeToken else { return }
+        realtimeToken = nil
+        try? speech.finish(token: token)
+    }
+    func stopRealtime() { realtimeToken = nil; playback.stop() }
     func startDemo() {
         shell?.runtime.cancelOutput(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
     }

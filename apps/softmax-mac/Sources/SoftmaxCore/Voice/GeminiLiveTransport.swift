@@ -11,8 +11,8 @@ import FoundationNetworking
     public static let outputRate = 24_000
     public static let endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained"
 
-    public static func request(token: String) -> URLRequest {
-        var components = URLComponents(string: endpoint)!
+    public static func request(token: String, endpoint override: URL? = nil) -> URLRequest {
+        var components = URLComponents(url: override ?? URL(string: endpoint)!, resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "access_token", value: token)]
         return URLRequest(url: components.url!)
     }
@@ -43,8 +43,8 @@ import FoundationNetworking
         ] as [String: Any]])
     }
 
-    public func beginTurn(positionMs: Int) -> SpeechSessionEvent {
-        let id = ids.next()
+    public func beginTurn(positionMs: Int, utterance: String? = nil) -> SpeechSessionEvent {
+        let id = utterance ?? ids.next()
         tracker.start(id)
         send(["realtimeInput": ["activityStart": [:] as [String: Any]]])
         return .start(utterance: id, positionMs: positionMs)
@@ -73,6 +73,7 @@ import FoundationNetworking
         return event
     }
     public func rendered(frames: Int) { ledger.rendered(frames: frames) }
+    public func playbackFinished() { ledger.finish() }
 
     public func toolResult(call nativeCall: String, output: [String: Any]) {
         guard let entry = calls[nativeCall] else { return }
@@ -86,6 +87,8 @@ import FoundationNetworking
     public func receive(_ text: String) -> ProviderOutput {
         var out = ProviderOutput()
         guard let message = jsonObject(text) else { return out }
+        out.ready = message["setupComplete"] != nil
+        out.failed = message["error"] != nil
         if let content = message["serverContent"] as? [String: Any] {
             if let input = (content["inputTranscription"] as? [String: Any])?["text"] as? String,
                let e = tracker.partial(delta: input) { out.events.append(e) }
@@ -104,6 +107,7 @@ import FoundationNetworking
             if content["interrupted"] as? Bool == true { out.providerInterrupted = true }
             if content["turnComplete"] as? Bool == true {
                 if let e = tracker.end(final: nil, positionMs: ledger.streamPositionMs) { out.events.append(e) }
+                out.outputFinished = true
                 outputTurn += 1
             }
         }

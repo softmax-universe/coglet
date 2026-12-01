@@ -99,6 +99,9 @@ public struct ProviderOutput: Equatable, Sendable {
     public var providerItem: String?
     /// Provider cut its own output (Gemini `interrupted`).
     public var providerInterrupted = false
+    public var ready = false
+    public var outputFinished = false
+    public var failed = false
     public init() {}
 }
 

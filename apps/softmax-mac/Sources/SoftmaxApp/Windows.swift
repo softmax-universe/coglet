@@ -169,6 +169,17 @@ struct SettingsView: View {
                         case .audio:
                             MicrophoneControls(model: model, window: "settings", route: "audio", idPrefix: "settings.audio")
                             Text("Default system input · voice processing and echo cancellation enabled.")
+                            Picker("Voice route", selection: $model.preferredVoiceRoute) {
+                                Text("On-device Mac speech").tag(VoiceRoute.localMac)
+                                Text("OpenAI Realtime · sends PTT audio").tag(VoiceRoute.openaiRealtime)
+                                Text("Gemini Live · sends PTT audio").tag(VoiceRoute.geminiLive)
+                                Text("Text only").tag(VoiceRoute.text)
+                            }
+                            Text("Active: \(model.voiceRouteLabel)")
+                            if let reason = model.voiceRouteReason {
+                                Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
+                            }
+                            Text("Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
                             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                                 window: "settings", route: "audio", isOn: $model.startSound, failure: model.appControlFailure)
                         case .hub:
@@ -184,7 +195,7 @@ struct SettingsView: View {
                             }, registry: model.appControls, failure: model.appControlFailure)
                         case .updates: UpdatesView(updates: model.updates, registry: model.appControls, failure: model.appControlFailure)
                         case .privacy:
-                            Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). Runtime speech delivery is a separate integration.")
+                            Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). A selected cloud voice receives that audio after release. Prewarming connects the provider but never opens the microphone.")
                             Text("Microphone: \(model.permissions.microphone.rawValue)")
                             Text("Input Monitoring: \(model.permissions.inputMonitoring.rawValue)")
                             CogletButton("Microphone Settings", id: "settings.privacy.microphone_settings",

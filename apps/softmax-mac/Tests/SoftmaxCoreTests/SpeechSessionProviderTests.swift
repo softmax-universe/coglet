@@ -36,7 +36,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
 
     // MARK: OpenAI Realtime normalization
 
-    func testOpenAIEventsNormalizeToSpeechEnvelopes() {
+    func testOpenAIEventsNormalizeToSpeechEnvelopes() async {
         let socket = FakeSocket()
         let t = OpenAIRealtimeTransport(session: session, ids: ids())
         t.attach(socket, instructions: "be brief", voice: "marin")
@@ -79,7 +79,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(item["type"] as? String, "function_call_output")
     }
 
-    func testOpenAIBargeInTruncatesAtExactHeardPlayedMs() {
+    func testOpenAIBargeInTruncatesAtExactHeardPlayedMs() async {
         let socket = FakeSocket()
         let t = OpenAIRealtimeTransport(session: session, ids: ids())
         t.attach(socket, instructions: "", voice: nil)
@@ -101,7 +101,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
 
     // MARK: Gemini Live normalization
 
-    func testGeminiEventsNormalizeToSpeechEnvelopes() {
+    func testGeminiEventsNormalizeToSpeechEnvelopes() async {
         let socket = FakeSocket()
         let t = GeminiLiveTransport(session: session, ids: ids())
         t.attach(socket, model: "gemini-live-2.5-flash-preview", instructions: "brief")
@@ -133,7 +133,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(t.receive(json(["serverContent": ["interrupted": true]])).providerInterrupted)
     }
 
-    func testGeminiScreenFrameSeamRefusesWithoutGrant() {
+    func testGeminiScreenFrameSeamRefusesWithoutGrant() async {
         let socket = FakeSocket()
         let t = GeminiLiveTransport(session: session, ids: ids())
         t.attach(socket, model: "m", instructions: "")
@@ -145,7 +145,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
 
     // MARK: WarmEars
 
-    func testWarmEarsNeverOpensMicrophoneAndTearsDown() {
+    func testWarmEarsNeverOpensMicrophoneAndTearsDown() async {
         let mic = FakeMic()
         var clock = 0.0
         var connects = 0
@@ -172,7 +172,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(warm.micOpenDuringPrewarm, 1)
     }
 
-    func testTurnTimingRecorderIsMonotonicAndRedacted() {
+    func testTurnTimingRecorderIsMonotonicAndRedacted() async {
         final class Clock: @unchecked Sendable { var ns: UInt64 = 1_000_000_000 }
         let c = Clock()
         var r = TurnTimingRecorder(clock: { c.ns })
@@ -212,7 +212,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
 
     // MARK: Face work routing back into the live session
 
-    func testFaceWorkBridgeAcksOnceAndInjectsReportOnce() {
+    func testFaceWorkBridgeAcksOnceAndInjectsReportOnce() async {
         let socket = FakeSocket()
         let t = OpenAIRealtimeTransport(session: session, ids: ids())
         t.attach(socket, instructions: "", voice: nil)

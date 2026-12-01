@@ -42,7 +42,8 @@ import FoundationNetworking
         let task = self.task, previous = sendChain
         sendChain = Task {
             await previous?.value
-            try? await task.send(.string(text))
+            do { try await task.send(.string(text)) }
+            catch { onClose() }
         }
     }
     public func close() { task.cancel(with: .normalClosure, reason: nil) }
@@ -80,8 +81,8 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
 /// VAD disabled); barge-in truncates the item at exactly the heard `played_ms`.
 @MainActor public final class OpenAIRealtimeTransport {
     public static let sampleRate = 24_000
-    public static func request(token: String, model: String) -> URLRequest {
-        var components = URLComponents(string: "wss://api.openai.com/v1/realtime")!
+    public static func request(token: String, model: String, endpoint: URL? = nil) -> URLRequest {
+        var components = URLComponents(url: endpoint ?? URL(string: "wss://api.openai.com/v1/realtime")!, resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "model", value: model)]
         var request = URLRequest(url: components.url!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -115,8 +116,8 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
 
     /// PTT press: a new native utterance. The microphone is opened by the
     /// caller (PushToTalk/FaceAudioKit), never by this transport.
-    public func beginTurn(positionMs: Int) -> SpeechSessionEvent {
-        let id = ids.next()
+    public func beginTurn(positionMs: Int, utterance: String? = nil) -> SpeechSessionEvent {
+        let id = utterance ?? ids.next()
         tracker.start(id)
         send(["type": "input_audio_buffer.clear"])
         return .start(utterance: id, positionMs: positionMs)
@@ -145,6 +146,7 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     }
 
     public func rendered(frames: Int) { ledger.rendered(frames: frames) }
+    public func playbackFinished() { ledger.finish() }
 
     /// Reply to a Face tool call (`started` ack or later result).
     public func toolResult(call nativeCall: String, output: [String: Any], respond: Bool) {
@@ -167,6 +169,9 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         var out = ProviderOutput()
         guard let event = jsonObject(text), let type = event["type"] as? String else { return out }
         switch type {
+        case "session.updated": out.ready = true
+        case "error": out.failed = true
+        case "response.done": out.outputFinished = true
         case "conversation.item.input_audio_transcription.delta":
             if let delta = event["delta"] as? String, let e = tracker.partial(delta: delta) { out.events.append(e) }
         case "conversation.item.input_audio_transcription.completed":

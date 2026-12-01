@@ -62,6 +62,7 @@ struct SoftmaxMenuView: View {
             HStack { MenuTemplate(state: presentation ?? model.menuPresentation); Text((presentation ?? model.menuPresentation).label).fontWeight(.semibold) }
             Text("Push-to-talk: \(model.hotkeyName)")
             Text(model.hubStatus)
+            Text("Voice: \(model.voiceRouteLabel)")
             if let name = model.hubConnection?.pairing?.name { Text(name) }
             Text(model.testing ? "Local runtime: not connected" : "Local runtime: \(model.runtime.state.rawValue)")
             if model.updates.updateAvailable || presentation == .update { Text("Update available · install from Updates") }

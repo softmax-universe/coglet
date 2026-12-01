@@ -19,6 +19,7 @@ public struct InstalledCoglet: Identifiable, Sendable {
 }
 public struct RuntimeAction: Sendable, Equatable {
     public let capability: String
+    public let arguments: CBORValue
     public let text: String?
     public let expression: String?
     public let stream: String?
@@ -33,6 +34,7 @@ public struct RuntimeAction: Sendable, Equatable {
     let ticket = UUID()
     init(action: CBORValue, epoch: UInt64) {
         capability = action["capability"]!.hostText!
+        arguments = action["args"] ?? .map([])
         text = action["args"]?["text"]?.hostText
         expression = action["args"]?["expression"]?.hostText
         stream = action["args"]?["stream"]?.hostText
@@ -283,6 +285,15 @@ private actor RuntimeExecutor {
             let actions = sink.actions; sink.actions = []; return actions
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
+    func speechObservation(kind: String, payload: CBORValue, generation expected: UInt64, outputEpoch: UInt64) throws -> (Bool, [RuntimeAction]) {
+        guard generation == expected, let session, let token else { return (false, []) }
+        try pump()
+        guard sink.output.resume(ifCurrent: outputEpoch) else { return (false, []) }
+        guard try session.publishObservation(token, kind: kind, payload: payload) else { return (false, []) }
+        try pump()
+        let actions = sink.actions; sink.actions = []
+        return (true, actions)
+    }
     func stop() throws {
         cleanup()
         try check(coglet_runtime_status() == 1 ? 0 : -2, "stop")
@@ -478,6 +489,19 @@ private actor RuntimeExecutor {
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
             if generation == expected { deliver(received) }
         } catch { if generation == expected { detachAppSurface(); try? await executor.stop(); fail(error) } }
+    }
+    /// Uses the installed SDK operation/grant set; missing speech.session/work
+    /// support is unavailable, never permission for a direct native executor.
+    public func submitSpeechObservation(kind: String, payload: CBORValue, generation expected: UInt64) async -> Bool {
+        guard !isTerminating, state == .running, !busy, generation == expected else { return false }
+        let epoch = output.epoch
+        do {
+            try refreshAppSurface()
+            let (accepted, received) = try await executor.speechObservation(kind: kind, payload: payload,
+                generation: expected, outputEpoch: epoch)
+            guard generation == expected else { return false }
+            deliver(received); return accepted
+        } catch { return false }
     }
     public func poll() async {
         guard !isTerminating, state == .running, !busy else { return }

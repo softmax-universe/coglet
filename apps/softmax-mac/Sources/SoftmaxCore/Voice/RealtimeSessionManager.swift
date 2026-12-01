@@ -17,8 +17,9 @@ public struct EphemeralRealtimeToken: Equatable, Sendable {
     public var token: String
     public var expiresAt: Date
     public var model: String
-    public init(route: VoiceRoute, token: String, expiresAt: Date, model: String) {
-        self.route = route; self.token = token; self.expiresAt = expiresAt; self.model = model
+    public var url: String?
+    public init(route: VoiceRoute, token: String, expiresAt: Date, model: String, url: String? = nil) {
+        self.route = route; self.token = token; self.expiresAt = expiresAt; self.model = model; self.url = url
     }
 }
 
