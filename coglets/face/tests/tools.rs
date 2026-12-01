@@ -70,6 +70,32 @@ fn report(call: u32, status: &str, summary: &str) -> Event {
         correlation_id: "f".repeat(32),
     }
 }
+fn work_event(kind: &str, seq: u64, call: u32, payload: Vec<(&str, Value)>) -> Event {
+    let mut map: BTreeMap<String, Value> = BTreeMap::from([
+        ("turn".into(), Value::Text("c".repeat(32))),
+        ("call".into(), Value::Text(format!("{call:032x}"))),
+        ("epoch".into(), Value::Integer(3.into())),
+    ]);
+    for (k, v) in payload {
+        map.insert(k.into(), v);
+    }
+    Event {
+        source: format!("surface:{}", "b".repeat(64)),
+        kind: kind.into(),
+        seq,
+        logical_time: 100,
+        payload: map,
+        correlation_id: "d".repeat(32),
+    }
+}
+fn work_intent(seq: u64, call: u32, name: &str, args: Value) -> Event {
+    work_event(
+        "speech.work_intent",
+        seq,
+        call,
+        vec![("name", Value::Text(name.into())), ("arguments", args)],
+    )
+}
 fn arg<'a>(a: &'a Action, k: &str) -> &'a Value {
     &a.args[k]
 }
@@ -99,7 +125,7 @@ fn provider_tool_calls_normalize_to_allowlisted_tools() {
 }
 
 #[test]
-fn slow_work_gets_started_ack_and_report_is_injected_once() {
+fn tool_call_gets_one_instant_started_ack_and_is_never_executed_twice() {
     let mut h = Memory::default();
     let args = map(&[("app", "mail"), ("request", "draft a reply")]);
     run(&mut h, 1, &[tool_call(1, 7, "do", args.clone())]).unwrap();
@@ -119,27 +145,116 @@ fn slow_work_gets_started_ack_and_report_is_injected_once() {
     run(&mut h, 2, &[tool_call(2, 7, "do", args)]).unwrap();
     assert_eq!(h.actions.len(), 2);
 
-    // Unknown report and bogus status are dropped; matching report injected once.
+    // The provider already has its one result: the report frees the slot and
+    // emits nothing (a second tool_result would violate the speech profile).
+    run(&mut h, 3, &[report(7, "succeeded", "drafted")]).unwrap();
+    assert_eq!(h.actions.len(), 2);
+    let state = String::from_utf8(h.files[STATE_PATH].clone()).unwrap();
+    assert!(!state.contains("pending"), "{state}");
+}
+
+#[test]
+fn work_intent_report_becomes_exactly_one_work_result() {
+    let mut h = Memory::default();
+    let args = map(&[("app", "mail"), ("request", "draft a reply")]);
+    run(&mut h, 1, &[work_intent(1, 7, "do", args.clone())]).unwrap();
+    assert_eq!(h.actions.len(), 1);
+    assert_eq!(h.actions[0].capability, "intent.request");
+    assert_eq!(
+        arg(&h.actions[0], "call"),
+        &Value::Text(format!("{:032x}", 7))
+    );
+
+    // Identical repeat: no second dispatch.
+    run(&mut h, 2, &[work_intent(2, 7, "do", args)]).unwrap();
+    assert_eq!(h.actions.len(), 1);
+
+    // Unknown report and bogus status are dropped.
     run(
         &mut h,
         3,
         &[report(99, "succeeded", "x"), report(7, "maybe", "x")],
     )
     .unwrap();
-    assert_eq!(h.actions.len(), 2);
+    assert_eq!(h.actions.len(), 1);
+
+    // Failure is reported as failure with the report's own summary.
     run(&mut h, 4, &[report(7, "failed", "mail app offline")]).unwrap();
-    let inject = &h.actions[2];
-    assert_eq!(inject.capability, "speech.session_inject");
-    assert_eq!(arg(inject, "status"), &Value::Text("failed".into()));
-    assert_eq!(
-        arg(inject, "summary"),
-        &Value::Text("mail app offline".into())
-    );
-    assert_eq!(arg(inject, "session"), &Value::Text("e".repeat(32)));
+    assert_eq!(h.actions.len(), 2);
+    let result = &h.actions[1];
+    assert_eq!(result.capability, "speech.work_result");
+    assert_eq!(arg(result, "turn"), &Value::Text("c".repeat(32)));
+    assert_eq!(arg(result, "epoch"), &Value::Integer(3.into()));
+    assert_eq!(arg(result, "status"), &Value::Text("failed".into()));
+    let (_, expected) = tools::report_value("failed", Some("mail app offline"));
+    assert_eq!(arg(result, "value"), &expected);
+    let Value::Map(error) = arg(result, "value") else {
+        panic!("error map")
+    };
+    let keys: Vec<_> = error.iter().filter_map(|(k, _)| k.as_text()).collect();
+    assert_eq!(keys, ["code", "message", "retryable"]);
+
+    // A late duplicate report is not injected again.
     run(&mut h, 5, &[report(7, "succeeded", "late")]).unwrap();
-    assert_eq!(h.actions.len(), 3);
+    assert_eq!(h.actions.len(), 2);
     let state = String::from_utf8(h.files[STATE_PATH].clone()).unwrap();
     assert!(!state.contains("pending"), "{state}");
+}
+
+#[test]
+fn succeeded_report_carries_only_its_summary_and_cancel_frees_the_slot() {
+    let mut h = Memory::default();
+    run(
+        &mut h,
+        1,
+        &[
+            work_intent(1, 1, "remember", map(&[("note", "milk")])),
+            work_intent(2, 2, "ask", map(&[("question", "what's next?")])),
+        ],
+    )
+    .unwrap();
+    assert_eq!(h.actions.len(), 2);
+    run(&mut h, 2, &[report(1, "succeeded", "saved")]).unwrap();
+    let result = h.actions.last().unwrap();
+    assert_eq!(arg(result, "status"), &Value::Text("succeeded".into()));
+    assert_eq!(
+        arg(result, "value"),
+        &Value::Map(vec![
+            (
+                Value::Text("status".into()),
+                Value::Text("succeeded".into())
+            ),
+            (Value::Text("summary".into()), Value::Text("saved".into())),
+        ])
+    );
+    // Barge-in fenced call 2: the adapter's work_done(cancelled) frees it and
+    // a late report produces no result.
+    let cancelled = work_event(
+        "speech.work_done",
+        3,
+        2,
+        vec![
+            ("status", Value::Text("cancelled".into())),
+            ("value", tools::error_value("cancelled")),
+        ],
+    );
+    run(&mut h, 3, &[cancelled]).unwrap();
+    run(&mut h, 4, &[report(2, "succeeded", "too late")]).unwrap();
+    assert_eq!(h.actions.len(), 3);
+    // Malformed work is refused with a typed failure, never routed.
+    run(
+        &mut h,
+        5,
+        &[work_intent(5, 5, "shell", map(&[("cmd", "rm")]))],
+    )
+    .unwrap();
+    let refused = h.actions.last().unwrap();
+    assert_eq!(refused.capability, "speech.work_result");
+    assert_eq!(arg(refused, "status"), &Value::Text("failed".into()));
+    assert_eq!(
+        arg(refused, "value"),
+        &tools::error_value("invalid_argument")
+    );
 }
 
 #[test]

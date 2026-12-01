@@ -4,10 +4,11 @@
 //! `remember`. The adapter normalizes it into `speech.tool_call`; neither the
 //! name nor the arguments confer authority. The Face only turns an allowlisted,
 //! well-formed call into ONE ordinary `intent.request` action (router policy
-//! decides), answers the provider at once with `{status: "started"}` so the
-//! voice never blocks on slow work, and later injects the matching
-//! `intent.report` back into the live session. It never claims an outcome that
-//! a report did not contain.
+//! decides). On the plain `speech.tool_call` path it answers the provider at
+//! once with `{status: "started"}` so the voice never blocks on slow work; on
+//! the `speech.work` path (ADR-0010) the matching `intent.report` becomes the
+//! single `speech.work_result`, which the adapter injects into the live
+//! session. It never claims an outcome that a report did not contain.
 use ciborium::Value;
 use std::collections::BTreeMap;
 
@@ -124,8 +125,51 @@ pub fn started_value(tool: &FaceTool) -> Value {
     ])
 }
 
+/// Common `error` (spec common.cddl): `{code, message, retryable}`.
 pub fn error_value(code: &str) -> Value {
-    map(&[("code", Value::Text(code.into()))])
+    let (message, retryable) = match code {
+        "invalid_argument" => (
+            "tool call refused: unknown tool or malformed arguments",
+            false,
+        ),
+        "resource_exhausted" => ("too much work already in flight", true),
+        "cancelled" => ("work was cancelled", false),
+        "unavailable" => ("work needs the user", true),
+        _ => ("work failed", false),
+    };
+    map(&[
+        ("code", Value::Text(code.into())),
+        ("message", Value::Text(message.into())),
+        ("retryable", Value::Bool(retryable)),
+    ])
+}
+
+/// Map an `intent.report` to a `speech.work_result` `(status, value)`. Only a
+/// `succeeded` report yields a success value; anything else is a failure whose
+/// error message is the report's own summary (never narrated as success).
+pub fn report_value(status: &str, summary: Option<&str>) -> (&'static str, Value) {
+    let summary = summary.map(str::trim).filter(|s| !s.is_empty());
+    if status == "succeeded" {
+        let mut entries = vec![("status", Value::Text("succeeded".into()))];
+        if let Some(summary) = summary {
+            entries.push(("summary", Value::Text(summary.into())));
+        }
+        return ("succeeded", map(&entries));
+    }
+    let code = match status {
+        "cancelled" => "cancelled",
+        "needs_help" => "unavailable",
+        _ => "internal",
+    };
+    let mut error = error_value(code);
+    if let (Some(summary), Value::Map(entries)) = (summary, &mut error) {
+        for (k, v) in entries.iter_mut() {
+            if k.as_text() == Some("message") {
+                *v = Value::Text(summary.into());
+            }
+        }
+    }
+    ("failed", error)
 }
 
 /// Report statuses an `intent.report` may carry; anything else is dropped.

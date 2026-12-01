@@ -30,11 +30,21 @@ struct State {
     /// before router speech existed.
     #[serde(default, skip_serializing_if = "is_zero")]
     inbox_cursor: u64,
-    /// Provider tool calls acknowledged as `started` and routed as
-    /// `intent.request`, keyed by call ID -> session ID. Bounded by
+    /// Provider calls routed as `intent.request`, keyed by call ID. Bounded by
     /// [`tools::MAX_PENDING`]; absent in states written before S1.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pending: BTreeMap<String, String>,
+    pending: BTreeMap<String, Pending>,
+}
+/// Where a routed call's `intent.report` goes.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+enum Pending {
+    /// `speech.tool_call`: already answered `started` (one result per call),
+    /// so the report only frees the slot.
+    Session { session: String },
+    /// `speech.work_intent` (ADR-0010): the report becomes the one
+    /// `speech.work_result` for this exact `(turn, call, epoch)` tuple.
+    Work { turn: String, epoch: u64 },
 }
 fn is_zero(n: &u64) -> bool {
     *n == 0
@@ -238,10 +248,27 @@ fn emit_action<H: Host>(
     })
 }
 
-/// `speech.tool_call` -> one `intent.request` + instant `started` ack;
-/// `intent.report` for a pending call -> `speech.session_inject` into the
-/// live provider session. Malformed/unknown calls get a typed error result and
-/// are never routed. Reports for unknown calls are dropped (no invented work).
+fn epoch(payload: &BTreeMap<String, Value>) -> Result<u64, HostError> {
+    payload
+        .get("epoch")
+        .and_then(Value::as_integer)
+        .and_then(|v| u64::try_from(v).ok())
+        .filter(|n| *n > 0)
+        .ok_or(HostError::InvalidArgument)
+}
+
+/// Provider tool routing (ADR-0049 §1 S1, spec/capabilities/speech.md):
+/// - `speech.tool_call` -> one `intent.request` + an instant `started`
+///   `speech.tool_result` (the provider gets exactly one result per call, so a
+///   later report only frees the slot).
+/// - `speech.work_intent` (bounded speech-to-agent work, ADR-0010) -> one
+///   `intent.request`; the matching `intent.report` becomes the single
+///   `speech.work_result`, which the adapter injects into the live provider
+///   session (it may say "working" meanwhile, never an outcome).
+/// - `speech.work_done` (fenced cancellation on barge-in/close) frees the slot.
+///
+/// Malformed/unknown calls get a typed failure and are never routed. Reports
+/// for unknown calls are dropped (no invented work).
 fn route_tools<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
@@ -271,30 +298,71 @@ fn route_tools<H: Host>(
                         ("value".to_owned(), value),
                     ])
                 };
-                let tool = event
-                    .payload
-                    .get("arguments")
-                    .and_then(|args| tools::normalize(name, args));
-                let Some(tool) = tool else {
-                    let args = result(false, tools::error_value("invalid_argument"));
-                    emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
-                    continue;
+                let args = match admit(state, name, event.payload.get("arguments")) {
+                    Ok(tool) => {
+                        state.pending.insert(
+                            call.into(),
+                            Pending::Session {
+                                session: session.into(),
+                            },
+                        );
+                        emit_action(
+                            ctx,
+                            own,
+                            "intent.request",
+                            tool.intent_args(call),
+                            &event.correlation_id,
+                        )?;
+                        result(true, tools::started_value(&tool))
+                    }
+                    Err(code) => result(false, tools::error_value(code)),
                 };
-                if state.pending.len() >= tools::MAX_PENDING {
-                    let args = result(false, tools::error_value("resource_exhausted"));
-                    emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
-                    continue;
-                }
-                state.pending.insert(call.into(), session.into());
-                emit_action(
-                    ctx,
-                    own,
-                    "intent.request",
-                    tool.intent_args(call),
-                    &event.correlation_id,
-                )?;
-                let args = result(true, tools::started_value(&tool));
                 emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
+            }
+            "speech.work_intent" => {
+                if !valid_source(&event.source) {
+                    return Err(HostError::InvalidArgument);
+                }
+                let turn = text(&event.payload, "turn")?;
+                let call = text(&event.payload, "call")?;
+                let name = text(&event.payload, "name")?;
+                let epoch = epoch(&event.payload)?;
+                if !hex_id(turn, 32) || !hex_id(call, 32) {
+                    return Err(HostError::InvalidArgument);
+                }
+                if state.pending.contains_key(call) {
+                    continue; // Identical repeat: no second dispatch/result.
+                }
+                match admit(state, name, event.payload.get("arguments")) {
+                    Ok(tool) => {
+                        state.pending.insert(
+                            call.into(),
+                            Pending::Work {
+                                turn: turn.into(),
+                                epoch,
+                            },
+                        );
+                        emit_action(
+                            ctx,
+                            own,
+                            "intent.request",
+                            tool.intent_args(call),
+                            &event.correlation_id,
+                        )?;
+                    }
+                    Err(code) => {
+                        let value = tools::error_value(code);
+                        let args = work_result(turn, call, epoch, "failed", value);
+                        emit_action(ctx, own, "speech.work_result", args, &event.correlation_id)?;
+                    }
+                }
+            }
+            "speech.work_done" => {
+                // Adapter-fenced cancellation (barge-in, close, revoke) or the
+                // terminal echo of our own result: the call is finished.
+                if let Some(call) = event.payload.get("call").and_then(Value::as_text) {
+                    state.pending.remove(call);
+                }
             }
             "intent.report" => {
                 let (Some(call), Some(status)) = (
@@ -307,35 +375,64 @@ fn route_tools<H: Host>(
                 ) else {
                     continue;
                 };
-                let Some(session) = state.pending.remove(call) else {
+                let Some(pending) = state.pending.remove(call) else {
                     continue;
                 };
-                let mut args = BTreeMap::from([
-                    ("session".to_owned(), Value::Text(session)),
-                    ("call".to_owned(), Value::Text(call.into())),
-                    ("status".to_owned(), Value::Text(status.into())),
-                ]);
-                // Only the report's own summary is injected, bounded; never a
+                let Pending::Work { turn, epoch } = pending else {
+                    continue; // tool_call path already got its one result.
+                };
+                // Only the report's own summary is carried, bounded; never a
                 // predicted effect.
-                if let Some(summary) = event.payload.get("summary").and_then(Value::as_text) {
-                    let mut end = summary.len().min(MAX_TEXT_BYTES);
-                    while !summary.is_char_boundary(end) {
-                        end -= 1;
-                    }
-                    args.insert("summary".into(), Value::Text(summary[..end].into()));
-                }
-                emit_action(
-                    ctx,
-                    own,
-                    "speech.session_inject",
-                    args,
-                    &event.correlation_id,
-                )?;
+                let summary =
+                    event
+                        .payload
+                        .get("summary")
+                        .and_then(Value::as_text)
+                        .map(|summary| {
+                            let mut end = summary.len().min(MAX_TEXT_BYTES);
+                            while !summary.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            &summary[..end]
+                        });
+                let (status, value) = tools::report_value(status, summary);
+                let args = work_result(&turn, call, epoch, status, value);
+                emit_action(ctx, own, "speech.work_result", args, &event.correlation_id)?;
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+fn admit(
+    state: &State,
+    name: &str,
+    arguments: Option<&Value>,
+) -> Result<tools::FaceTool, &'static str> {
+    let tool = arguments
+        .and_then(|args| tools::normalize(name, args))
+        .ok_or("invalid_argument")?;
+    if state.pending.len() >= tools::MAX_PENDING {
+        return Err("resource_exhausted");
+    }
+    Ok(tool)
+}
+
+fn work_result(
+    turn: &str,
+    call: &str,
+    epoch: u64,
+    status: &str,
+    value: Value,
+) -> BTreeMap<String, Value> {
+    BTreeMap::from([
+        ("turn".to_owned(), Value::Text(turn.into())),
+        ("call".to_owned(), Value::Text(call.into())),
+        ("epoch".to_owned(), Value::Integer(epoch.into())),
+        ("status".to_owned(), Value::Text(status.into())),
+        ("value".to_owned(), value),
+    ])
 }
 
 #[coglet]
