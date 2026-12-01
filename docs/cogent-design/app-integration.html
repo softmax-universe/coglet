@@ -367,10 +367,22 @@ then carries its skills as scripts.</p>
 <td><code>BlenderCoglet</code></td>
 </tr>
 <tr>
-<td>Chrome</td>
-<td>an extension</td>
-<td><code>navigate</code>, <code>click</code>, <code>type</code>, <code>run_script</code></td>
+<td>Chrome / Chromium</td>
+<td>a signed MV3 extension + Native Messaging host (<code>SoftmaxBrowserHost</code>)</td>
+<td><code>browser.open</code>, <code>browser.snapshot</code>, <code>browser.extract</code>, <code>browser.batch</code>, <code>browser.commit</code> (task tab groups, toolbar kill switch)</td>
 <td><code>BrowserCoglet</code></td>
+</tr>
+<tr>
+<td>SaaS &amp; local tools</td>
+<td>a generic MCP / Composio bridge (<code>SoftmaxMCPHost</code>)</td>
+<td><code>mcp.catalog</code>, <code>mcp.call</code>, <code>mcp.write_call</code> (vault-leased secrets, write approval tiers)</td>
+<td><code>AppCoglet</code> / domain coglets</td>
+</tr>
+<tr>
+<td>Unadapted Mac apps</td>
+<td><code>macos.automation</code> / <code>macos.step</code> fallback</td>
+<td>allowlisted <code>macos.script</code> (AppleScript / Shortcuts), then single-step user-confirmed <code>macos.step</code> with instant <code>Escape</code> kill switch</td>
+<td><code>AppCoglet</code> / <code>Face</code></td>
 </tr>
 <tr>
 <td>Minecraft</td>
@@ -392,6 +404,10 @@ then carries its skills as scripts.</p>
 </tr>
 </tbody>
 </table></div>
+<p>Concrete contracts for the signed-in Chromium bridge, MCP/Composio adapter,
+and supervised macOS fallback hierarchy live in
+<a href="../../spec/capabilities/browser-mcp-macos.md">spec/capabilities/browser-mcp-macos.md</a>
+and <a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049</a>.</p>
 <p>The verbs in this table are examples, not a catalog. An app can also offer more
 than one adapter, for example one for a player and one for a game master.</p>
 </main>
