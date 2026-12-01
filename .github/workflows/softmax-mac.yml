@@ -21,16 +21,16 @@ jobs:
           fetch-depth: 0
       - name: Test Mac path selection
         run: python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac_paths.py' -v
-      - name: Select native build (always on main and in the merge queue)
+      - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)
         id: paths
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           build=true
-          if [[ "$EVENT_NAME" == pull_request ]]; then
+          if [[ ("$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group) && -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
             build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
           fi
           echo "macos=$build" >> "$GITHUB_OUTPUT"
