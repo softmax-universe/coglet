@@ -99,15 +99,30 @@ def r3_required(repo, selected, *, boundary=R3_BOUNDARY):
 
 
 if __name__ == "__main__":
+    import importlib.util
+
     sha, scope = select_source(Path.cwd(), os.environ["SOURCE_EVENT"], os.environ["SOURCE_RUN_SHA"], os.environ.get("SOURCE_PR_HEAD", ""))
     required = profile_required(Path.cwd(), sha)
     r3 = r3_required(Path.cwd(), sha)
+    paths_spec = importlib.util.spec_from_file_location("ci_paths", Path(__file__).with_name("ci_paths.py"))
+    assert paths_spec is not None and paths_spec.loader is not None
+    ci_paths = importlib.util.module_from_spec(paths_spec)
+    paths_spec.loader.exec_module(ci_paths)
+    run_rust = ci_paths.should_run(
+        "rust",
+        os.environ["SOURCE_EVENT"],
+        Path.cwd(),
+        os.environ.get("SOURCE_BASE_SHA", ""),
+        os.environ.get("SOURCE_HEAD_SHA", ""),
+        os.environ.get("SOURCE_BUNDLE_MODE", ""),
+    )
     r3_status = "required" if r3 else f"NOT EXECUTED/QUALIFIED (selected source predates {R3_BOUNDARY})"
     profile_status = "required" if required else f"not applicable (selected source predates {PROFILE_BOUNDARY}); not executed or qualified"
     print(f"Required Rust source: {sha} ({scope})")
+    print(f"Rust legs required by changed paths: {run_rust}")
     print(f"Selected-profile qualification: {profile_status}")
     print(f"R3 publication/runtime qualification: {r3_status}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        output.write(f"sha={sha}\nscope={scope}\nprofile-required={str(required).lower()}\nprofile-boundary={PROFILE_BOUNDARY}\nr3-required={str(r3).lower()}\nr3-boundary={R3_BOUNDARY}\n")
+        output.write(f"sha={sha}\nscope={scope}\nrun-rust={str(run_rust).lower()}\nprofile-required={str(required).lower()}\nprofile-boundary={PROFILE_BOUNDARY}\nr3-required={str(r3).lower()}\nr3-boundary={R3_BOUNDARY}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        summary.write(f"## Required Rust source\n\n- Event SHA: `{os.environ['SOURCE_RUN_SHA']}`\n- PR head: `{os.environ.get('SOURCE_PR_HEAD', '')}`\n- Actual selected checkout: `{sha}`\n- Scope: **{scope}**\n- Selected-profile generation boundary: `{PROFILE_BOUNDARY}`\n- Selected-profile qualification: **{profile_status}**\n- R3 generation boundary: `{R3_BOUNDARY}`\n- R3 publication/runtime qualification: **{r3_status}**\n\nBoth native architectures and the Rust aggregate use this SHA. Merge-integration-only artifacts do **not** qualify the PR head for transform publication. Manifest checkout identities and the publication verifier remain authoritative.\n")
+        summary.write(f"## Required Rust source\n\n- Event SHA: `{os.environ['SOURCE_RUN_SHA']}`\n- PR head: `{os.environ.get('SOURCE_PR_HEAD', '')}`\n- Actual selected checkout: `{sha}`\n- Scope: **{scope}**\n- Rust legs required by changed paths: **{str(run_rust).lower()}**\n- Selected-profile generation boundary: `{PROFILE_BOUNDARY}`\n- Selected-profile qualification: **{profile_status}**\n- R3 generation boundary: `{R3_BOUNDARY}`\n- R3 publication/runtime qualification: **{r3_status}**\n\nBoth native architectures and the Rust aggregate use this SHA. Merge-integration-only artifacts do **not** qualify the PR head for transform publication. Manifest checkout identities and the publication verifier remain authoritative.\n")

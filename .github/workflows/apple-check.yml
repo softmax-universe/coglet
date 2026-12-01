@@ -10,21 +10,36 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-check-${{ github.ref }}
-  cancel-in-progress: true
+  group: apple-check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   apple-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          python3 scripts/ci/test_ci_paths.py -v
+          echo "run=$(python3 scripts/ci/ci_paths.py apple-check)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/dependency-restore
+        if: steps.paths.outputs.run == 'true'
         with:
           job: rust
       - name: Install pinned toolchain
+        if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
+        if: steps.paths.outputs.run == 'true'
         with:
           key: apple-check
       - name: Type-check every workspace crate for aarch64-apple-darwin
+        if: steps.paths.outputs.run == 'true'
         run: scripts/ci/apple-check aarch64-apple-darwin
