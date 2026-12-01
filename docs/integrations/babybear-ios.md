@@ -1,7 +1,9 @@
 # Baby Bear iOS embedded-runtime rollout
 
 Owner: `t_01a2084e0e33453d`. This is the integration plan and evidence boundary,
-not a completed product rollout.
+not a completed product rollout. For broader App Store policy, signing, privacy
+manifest, and lifecycle readiness across iOS apps, see the
+[iOS App Store readiness plan](../design/ios-app-store-plan.md).
 
 ## Producer boundary
 

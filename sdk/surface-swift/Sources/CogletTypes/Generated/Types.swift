@@ -28,6 +28,36 @@ internal enum GeneratedSchema {
         "abi::action-rejection": .intersection([.reference("common::action-accept"), .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "accepted", optional: false, node: .literal(.boolean(false))), .init(name: "error", optional: false, node: .reference("common::error"))])]),
         "abi::trace": .record([.init(name: "version", optional: false, node: .literal(.text("1.0"))), .init(name: "trace_id", optional: false, node: .reference("common::correlation-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "initial_effect_ids", optional: false, node: .reference("abi::effect-ledger")), .init(name: "initial_actions", optional: false, node: .boundedArray(0, nil, .reference("common::action"))), .init(name: "initial_inbox_wakes", optional: false, node: .boundedArray(0, nil, .reference("common::uint64"))), .init(name: "initial_hash", optional: false, node: .reference("abi::hash")), .init(name: "initial_files", optional: false, node: .reference("abi::snapshot")), .init(name: "code_hash", optional: false, node: .reference("abi::hash")), .init(name: "manifest_hash", optional: false, node: .reference("abi::hash")), .init(name: "final_hash", optional: false, node: .reference("abi::hash")), .init(name: "trailing_boundary", optional: false, node: .union([.reference("abi::boundary-record"), .literal(.null)])), .init(name: "initial_timers", optional: false, node: .boundedArray(0, nil, .reference("abi::timer-request"))), .init(name: "initial_llm_requests", optional: false, node: .boundedArray(0, nil, .reference("abi::llm-request"))), .init(name: "records", optional: false, node: .boundedArray(0, nil, .reference("abi::step-record"))), .init(name: "blobs", optional: false, node: .boundedMap(0, nil, .text, .reference("abi::hex")))]),
         "abi::manifest": .record([.init(name: "version", optional: false, node: .literal(.text("1.0"))), .init(name: "id", optional: false, node: .reference("common::coglet-id")), .init(name: "subscriptions", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "required_capabilities", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "exclusive_outputs", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "budgets", optional: false, node: .reference("abi::budgets"))]),
+        "browser::browser": .union([.reference("browser::browser-empty"), .reference("browser::browser-tabs-result"), .reference("browser::browser-open"), .reference("browser::browser-snapshot-args"), .reference("browser::browser-snapshot-result"), .reference("browser::browser-extract-args"), .reference("browser::browser-extract-result"), .reference("browser::browser-batch"), .reference("browser::browser-batch-result"), .reference("browser::browser-eval"), .reference("browser::browser-eval-result"), .reference("browser::browser-screenshot"), .reference("browser::browser-screenshot-result"), .reference("browser::browser-keep"), .reference("browser::browser-tab"), .reference("browser::browser-commit"), .reference("browser::browser-commit-result"), .reference("browser::browser-navigated"), .reference("browser::browser-stopped")]),
+        "browser::browser-empty": .record([]),
+        "browser::browser-tab-id": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "browser::browser-nav-seq": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "browser::browser-url": .intersection([.text, .size(1, 2048)]),
+        "browser::browser-title": .intersection([.text, .size(0, 256)]),
+        "browser::browser-ref": .intersection([.text, .size(1, 32)]),
+        "browser::browser-milli": .range(.unsigned(0), .unsigned(10000)),
+        "browser::browser-tab-info": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "url", optional: false, node: .reference("browser::browser-url")), .init(name: "title", optional: false, node: .reference("browser::browser-title")), .init(name: "active", optional: false, node: .boolean), .init(name: "group_id", optional: true, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "owned", optional: false, node: .boolean)]),
+        "browser::browser-tabs-result": .record([.init(name: "connected", optional: false, node: .boolean), .init(name: "browser", optional: false, node: .intersection([.text, .size(0, 64)])), .init(name: "tabs", optional: false, node: .boundedArray(0, 128, .reference("browser::browser-tab-info")))]),
+        "browser::browser-open": .record([.init(name: "url", optional: false, node: .reference("browser::browser-url")), .init(name: "tab_id", optional: true, node: .reference("browser::browser-tab-id")), .init(name: "task_label", optional: true, node: .intersection([.text, .size(1, 64)]))]),
+        "browser::browser-snapshot-args": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "query", optional: true, node: .intersection([.text, .size(1, 128)])), .init(name: "max_nodes", optional: false, node: .range(.unsigned(32), .unsigned(512)))]),
+        "browser::browser-node": .record([.init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "role", optional: false, node: .intersection([.text, .size(1, 64)])), .init(name: "name", optional: false, node: .reference("browser::browser-title")), .init(name: "value", optional: true, node: .intersection([.text, .size(0, 1024)])), .init(name: "interactive", optional: false, node: .boolean), .init(name: "disabled", optional: false, node: .boolean)]),
+        "browser::browser-snapshot-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url")), .init(name: "title", optional: false, node: .reference("browser::browser-title")), .init(name: "nodes", optional: false, node: .boundedArray(0, 512, .reference("browser::browser-node"))), .init(name: "truncated", optional: false, node: .boolean)]),
+        "browser::browser-extract-args": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "mode", optional: false, node: .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))])), .init(name: "max_bytes", optional: false, node: .range(.unsigned(1024), .unsigned(65536)))]),
+        "browser::browser-extract-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)]),
+        "browser::browser-step": .union([.record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]), .record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]), .record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]), .record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]), .record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]), .record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]), .record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))])]),
+        "browser::browser-batch": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "steps", optional: false, node: .boundedArray(1, 20, .reference("browser::browser-step")))]),
+        "browser::browser-batch-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "completed", optional: false, node: .range(.unsigned(0), .unsigned(20))), .init(name: "stop", optional: false, node: .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))])), .init(name: "snapshot", optional: false, node: .reference("browser::browser-snapshot-result"))]),
+        "browser::browser-eval": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "read_only", optional: false, node: .literal(.boolean(true)))]),
+        "browser::browser-eval-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "json", optional: false, node: .intersection([.text, .size(0, 32768)]))]),
+        "browser::browser-screenshot": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "save_artifact", optional: false, node: .boolean)]),
+        "browser::browser-screenshot-result": .record([.init(name: "frame_id", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{32}$")])), .init(name: "sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")])), .init(name: "mime", optional: false, node: .union([.literal(.text("image/jpeg")), .literal(.text("image/png"))])), .init(name: "width_px", optional: false, node: .range(.unsigned(1), .unsigned(8192))), .init(name: "height_px", optional: false, node: .range(.unsigned(1), .unsigned(8192))), .init(name: "expires_ms", optional: false, node: .range(.unsigned(0), .unsigned(300000)))]),
+        "browser::browser-keep": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "why", optional: false, node: .union([.literal(.text("result")), .literal(.text("waiting"))]))]),
+        "browser::browser-tab": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id"))]),
+        "browser::browser-sensitive-step": .union([.reference("browser::browser-step"), .record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]), .record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))])]),
+        "browser::browser-commit": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "step", optional: false, node: .reference("browser::browser-sensitive-step")), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "confirm_mode", optional: false, node: .union([.literal(.text("person")), .literal(.text("preapproved"))]))]),
+        "browser::browser-commit-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url"))]),
+        "browser::browser-navigated": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url"))]),
+        "browser::browser-stopped": .record([.init(name: "reason", optional: false, node: .union([.literal(.text("user_toolbar_stop")), .literal(.text("extension_disconnected")), .literal(.text("browser_closed"))]))]),
         "common::common": .union([.reference("common::event"), .reference("common::action"), .reference("common::action-accept"), .reference("common::action-outcome"), .reference("common::error"), .reference("common::version-offer"), .reference("common::version-selection")]),
         "common::uint64": .range(.unsigned(0), .unsigned(18446744073709551615)),
         "common::profile-int": .union([.range(.negative(-9223372036854775808), .negative(-1)), .reference("common::uint64")]),
@@ -220,12 +250,85 @@ internal enum GeneratedSchema {
         "hub::manage-log-type": .literal(.text("log")),
         "hub::manage-log": .record([.init(name: "type", optional: false, node: .reference("hub::manage-log-type")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "offset", optional: false, node: .reference("common::uint64")), .init(name: "hex", optional: false, node: .reference("hub::hub-chunk-hex"))]),
         "hub::hub-frame": .union([.reference("hub::hub-request"), .reference("hub::hub-success"), .reference("hub::hub-failure"), .reference("hub::hub-credit"), .reference("hub::hub-chunk"), .reference("hub::hub-end"), .reference("hub::manage-log")]),
+        "macos::macos": .union([.reference("macos::macos-empty"), .reference("macos::macos-apps-result"), .reference("macos::macos-script"), .reference("macos::macos-script-result"), .reference("macos::macos-step-args"), .reference("macos::macos-interrupted")]),
+        "macos::macos-empty": .record([]),
+        "macos::macos-bundle-id": .intersection([.text, .size(1, 256)]),
+        "macos::macos-milli": .range(.unsigned(0), .unsigned(10000)),
+        "macos::macos-app": .record([.init(name: "bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "name", optional: false, node: .intersection([.text, .size(0, 256)])), .init(name: "running", optional: false, node: .boolean), .init(name: "has_adapter", optional: false, node: .boolean), .init(name: "supports_scripting", optional: false, node: .boolean)]),
+        "macos::macos-apps-result": .record([.init(name: "apps", optional: false, node: .boundedArray(0, 512, .reference("macos::macos-app")))]),
+        "macos::macos-script-args": .boundedArray(0, 16, .intersection([.text, .size(0, 1024)])),
+        "macos::macos-script": .union([.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])]),
+        "macos::macos-script-result": .record([.init(name: "exit_status", optional: false, node: .range(.unsigned(0), .unsigned(255))), .init(name: "output", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)]),
+        "macos::macos-step-args": .union([.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))])]),
+        "macos::macos-interrupted": .record([.init(name: "action_id", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{32}$")])), .init(name: "reason", optional: false, node: .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))]))]),
+        "mcp::mcp": .union([.reference("mcp::mcp-empty"), .reference("mcp::mcp-catalog-args"), .reference("mcp::mcp-catalog-result"), .reference("mcp::mcp-accounts-result"), .reference("mcp::mcp-call"), .reference("mcp::mcp-write-call"), .reference("mcp::mcp-call-result"), .reference("mcp::mcp-catalog-changed")]),
+        "mcp::mcp-empty": .record([]),
+        "mcp::mcp-server": .intersection([.text, .size(1, 64)]),
+        "mcp::mcp-tool": .intersection([.text, .size(1, 128)]),
+        "mcp::mcp-account": .intersection([.text, .size(1, 128)]),
+        "mcp::mcp-revision": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "mcp::mcp-cursor": .intersection([.text, .size(1, 512)]),
+        "mcp::mcp-catalog-args": .record([.init(name: "server", optional: true, node: .reference("mcp::mcp-server")), .init(name: "cursor", optional: true, node: .reference("mcp::mcp-cursor")), .init(name: "limit", optional: false, node: .range(.unsigned(1), .unsigned(64)))]),
+        "mcp::mcp-tool-info": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "effect", optional: false, node: .union([.literal(.text("read")), .literal(.text("write"))])), .init(name: "approval", optional: false, node: .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account"))), .init(name: "schema_sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")]))]),
+        "mcp::mcp-catalog-result": .record([.init(name: "revision", optional: false, node: .reference("mcp::mcp-revision")), .init(name: "tools", optional: false, node: .boundedArray(0, 64, .reference("mcp::mcp-tool-info"))), .init(name: "next_cursor", optional: true, node: .reference("mcp::mcp-cursor"))]),
+        "mcp::mcp-account-info": .record([.init(name: "id", optional: false, node: .reference("mcp::mcp-account")), .init(name: "label", optional: false, node: .intersection([.text, .size(0, 128)]))]),
+        "mcp::mcp-server-info": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "kind", optional: false, node: .union([.literal(.text("composio")), .literal(.text("local_stdio")), .literal(.text("remote_http"))])), .init(name: "status", optional: false, node: .union([.literal(.text("connected")), .literal(.text("unreachable")), .literal(.text("unconfigured"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account-info")))]),
+        "mcp::mcp-accounts-result": .record([.init(name: "servers", optional: false, node: .boundedArray(0, 64, .reference("mcp::mcp-server-info")))]),
+        "mcp::mcp-call": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "account", optional: true, node: .reference("mcp::mcp-account")), .init(name: "args_json", optional: false, node: .intersection([.text, .size(2, 65536)]))]),
+        "mcp::mcp-write-call": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "account", optional: true, node: .reference("mcp::mcp-account")), .init(name: "args_json", optional: false, node: .intersection([.text, .size(2, 65536)])), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)]))]),
+        "mcp::mcp-call-result": .record([.init(name: "is_error", optional: false, node: .boolean), .init(name: "result_json", optional: false, node: .intersection([.text, .size(0, 65536)]))]),
+        "mcp::mcp-catalog-changed": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "revision", optional: false, node: .reference("mcp::mcp-revision")), .init(name: "added_reads", optional: false, node: .range(.unsigned(0), .unsigned(4096))), .init(name: "added_writes", optional: false, node: .range(.unsigned(0), .unsigned(4096)))]),
+        "overlay::overlay": .union([.reference("overlay::overlay-empty"), .reference("overlay::overlay-state-result"), .reference("overlay::overlay-point"), .reference("overlay::overlay-highlight"), .reference("overlay::overlay-card"), .reference("overlay::overlay-sketch"), .reference("overlay::overlay-figure"), .reference("overlay::overlay-parts-result"), .reference("overlay::overlay-edit"), .reference("overlay::overlay-target"), .reference("overlay::overlay-action"), .reference("overlay::overlay-dismissed")]),
+        "overlay::overlay-empty": .record([]),
+        "overlay::overlay-id": .intersection([.text, .size(1, 64)]),
+        "overlay::overlay-display-id": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "overlay::overlay-milli": .range(.unsigned(0), .unsigned(10000)),
+        "overlay::overlay-extent": .range(.unsigned(1), .unsigned(10000)),
+        "overlay::overlay-label": .intersection([.text, .size(1, 128)]),
+        "overlay::overlay-stream": .intersection([.text, .regexp("^[0-9a-f]{32}$")]),
+        "overlay::overlay-say-index": .range(.unsigned(0), .unsigned(65535)),
+        "overlay::overlay-rect-milli": .record([.init(name: "x", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "y", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "w", optional: false, node: .reference("overlay::overlay-extent")), .init(name: "h", optional: false, node: .reference("overlay::overlay-extent"))]),
+        "overlay::overlay-rect": .record([.init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "x", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "y", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "width", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "height", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "scale_milli", optional: false, node: .range(.unsigned(1000), .unsigned(4000)))]),
+        "overlay::overlay-kind": .union([.literal(.text("point")), .literal(.text("highlight")), .literal(.text("card")), .literal(.text("sketch")), .literal(.text("figure"))]),
+        "overlay::overlay-item": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .reference("overlay::overlay-kind")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds", optional: false, node: .reference("overlay::overlay-rect")), .init(name: "part_count", optional: false, node: .range(.unsigned(0), .unsigned(2048)))]),
+        "overlay::overlay-state-result": .record([.init(name: "visible", optional: false, node: .boolean), .init(name: "paused", optional: false, node: .boolean), .init(name: "display_ids", optional: false, node: .boundedArray(0, 16, .reference("overlay::overlay-display-id"))), .init(name: "items", optional: false, node: .boundedArray(0, 64, .reference("overlay::overlay-item")))]),
+        "overlay::overlay-point": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "x_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "y_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "label", optional: true, node: .reference("overlay::overlay-label")), .init(name: "duration_ms", optional: false, node: .range(.unsigned(500), .unsigned(30000))), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))]),
+        "overlay::overlay-tone": .union([.literal(.text("ink")), .literal(.text("mint")), .literal(.text("amber")), .literal(.text("coral")), .literal(.text("sky")), .literal(.text("violet")), .literal(.text("grey"))]),
+        "overlay::overlay-highlight": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "rect_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "style", optional: false, node: .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))])), .init(name: "tone", optional: false, node: .reference("overlay::overlay-tone")), .init(name: "label", optional: true, node: .reference("overlay::overlay-label")), .init(name: "anchor_window", optional: true, node: .intersection([.text, .size(1, 256)])), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))]),
+        "overlay::overlay-card-action": .record([.init(name: "action_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "label", optional: false, node: .reference("overlay::overlay-label"))]),
+        "overlay::overlay-card": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "x_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "y_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "title", optional: false, node: .reference("overlay::overlay-label")), .init(name: "markdown", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "pinnable", optional: false, node: .boolean), .init(name: "actions", optional: true, node: .boundedArray(0, 4, .reference("overlay::overlay-card-action")))]),
+        "overlay::overlay-sketch": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "format", optional: false, node: .union([.literal(.text("marks_v1")), .literal(.text("script_v1"))])), .init(name: "source", optional: false, node: .intersection([.text, .size(1, 32768)])), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index")), .init(name: "sound_cues", optional: false, node: .boolean)]),
+        "overlay::overlay-figure-part": .record([.init(name: "part_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .intersection([.text, .size(1, 64)])), .init(name: "recipe_json", optional: false, node: .intersection([.text, .size(1, 8192)]))]),
+        "overlay::overlay-figure": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "title", optional: true, node: .reference("overlay::overlay-label")), .init(name: "parts", optional: false, node: .boundedArray(1, 32, .reference("overlay::overlay-figure-part"))), .init(name: "interactive", optional: false, node: .boolean), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))]),
+        "overlay::overlay-parts-result": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "part_ids", optional: false, node: .boundedArray(0, 2048, .reference("overlay::overlay-id")))]),
+        "overlay::overlay-param-value": .union([.literal(.null), .boolean, .range(.negative(-2147483648), .unsigned(2147483647)), .intersection([.text, .size(0, 256)])]),
+        "overlay::overlay-param": .record([.init(name: "name", optional: false, node: .intersection([.text, .size(1, 32)])), .init(name: "value", optional: false, node: .reference("overlay::overlay-param-value"))]),
+        "overlay::overlay-edit": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "op", optional: false, node: .union([.literal(.text("recolor")), .literal(.text("move")), .literal(.text("scale")), .literal(.text("erase")), .literal(.text("redraw")), .literal(.text("add")), .literal(.text("highlight")), .literal(.text("undo"))])), .init(name: "target_part", optional: true, node: .reference("overlay::overlay-id")), .init(name: "params", optional: false, node: .boundedArray(0, 16, .reference("overlay::overlay-param")))]),
+        "overlay::overlay-target": .record([.init(name: "id", optional: true, node: .reference("overlay::overlay-id"))]),
+        "overlay::overlay-action": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "action_id", optional: false, node: .reference("overlay::overlay-id"))]),
+        "overlay::overlay-dismissed": .record([.init(name: "id", optional: true, node: .reference("overlay::overlay-id")), .init(name: "reason", optional: false, node: .union([.literal(.text("user_escape")), .literal(.text("user_close")), .literal(.text("expired")), .literal(.text("window_closed")), .literal(.text("kill"))]))]),
         "sandbox::sandbox-entry": .reference("sandbox::sandbox-profile"),
         "sandbox::gridbot-state": .record([.init(name: "x", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "y", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "goal_x", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "goal_y", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "width", optional: false, node: .range(.unsigned(2), .unsigned(64))), .init(name: "height", optional: false, node: .range(.unsigned(2), .unsigned(64))), .init(name: "steps", optional: false, node: .range(.unsigned(0), .unsigned(10000))), .init(name: "done", optional: false, node: .boolean), .init(name: "state_hash", optional: false, node: .intersection([.text, .regexp("[0-9a-f]{64}")]))]),
         "sandbox::gridbot-move": .record([.init(name: "direction", optional: false, node: .union([.literal(.text("north")), .literal(.text("south")), .literal(.text("east")), .literal(.text("west"))]))]),
         "sandbox::cartpole-state": .record([.init(name: "x", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "velocity", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "angle", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "angular_velocity", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "steps", optional: false, node: .range(.unsigned(0), .unsigned(10000))), .init(name: "done", optional: false, node: .boolean), .init(name: "state_hash", optional: false, node: .intersection([.text, .regexp("[0-9a-f]{64}")]))]),
         "sandbox::cartpole-force": .record([.init(name: "direction", optional: false, node: .union([.literal(.text("left")), .literal(.text("right"))]))]),
         "sandbox::sandbox-profile": .union([.reference("sandbox::gridbot-state"), .reference("sandbox::gridbot-move"), .reference("sandbox::cartpole-state"), .reference("sandbox::cartpole-force")]),
+        "screen::screen": .union([.reference("screen::screen-empty"), .reference("screen::screen-active-window"), .reference("screen::screen-capture-args"), .reference("screen::screen-capture-result"), .reference("screen::screen-document-args"), .reference("screen::screen-document-result"), .reference("screen::screen-frame-ready"), .reference("screen::screen-revoked")]),
+        "screen::screen-empty": .record([]),
+        "screen::screen-display-id": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "screen::screen-frame-id": .intersection([.text, .regexp("^[0-9a-f]{32}$")]),
+        "screen::screen-sha256": .intersection([.text, .regexp("^[0-9a-f]{64}$")]),
+        "screen::screen-text": .intersection([.text, .size(0, 256)]),
+        "screen::screen-mime": .union([.literal(.text("image/jpeg")), .literal(.text("image/png"))]),
+        "screen::screen-expires-ms": .range(.unsigned(0), .unsigned(300000)),
+        "screen::screen-rect": .record([.init(name: "display_id", optional: false, node: .reference("screen::screen-display-id")), .init(name: "x", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "y", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "width", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "height", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "scale_milli", optional: false, node: .range(.unsigned(1000), .unsigned(4000)))]),
+        "screen::screen-active-window": .record([.init(name: "display_id", optional: false, node: .reference("screen::screen-display-id")), .init(name: "app_bundle_id", optional: false, node: .reference("screen::screen-text")), .init(name: "app_name", optional: false, node: .reference("screen::screen-text")), .init(name: "window_title", optional: false, node: .reference("screen::screen-text")), .init(name: "bounds", optional: false, node: .reference("screen::screen-rect")), .init(name: "has_document_url", optional: false, node: .boolean), .init(name: "private_window", optional: false, node: .boolean)]),
+        "screen::screen-capture-args": .record([.init(name: "scope", optional: false, node: .union([.literal(.text("active_display")), .literal(.text("active_window")), .literal(.text("cursor_display"))])), .init(name: "settle_ms", optional: false, node: .range(.unsigned(0), .unsigned(250))), .init(name: "max_edge_px", optional: false, node: .range(.unsigned(512), .unsigned(2560)))]),
+        "screen::screen-capture-result": .record([.init(name: "frame_id", optional: false, node: .reference("screen::screen-frame-id")), .init(name: "sha256", optional: false, node: .reference("screen::screen-sha256")), .init(name: "mime", optional: false, node: .reference("screen::screen-mime")), .init(name: "width_px", optional: false, node: .range(.unsigned(1), .unsigned(2560))), .init(name: "height_px", optional: false, node: .range(.unsigned(1), .unsigned(2560))), .init(name: "bounds", optional: false, node: .reference("screen::screen-rect")), .init(name: "app_bundle_id", optional: false, node: .reference("screen::screen-text")), .init(name: "window_title", optional: false, node: .reference("screen::screen-text")), .init(name: "expires_ms", optional: false, node: .reference("screen::screen-expires-ms"))]),
+        "screen::screen-document-args": .record([.init(name: "max_bytes", optional: false, node: .range(.unsigned(1024), .unsigned(65536))), .init(name: "max_pages", optional: false, node: .range(.unsigned(1), .unsigned(32)))]),
+        "screen::screen-document-result": .record([.init(name: "doc_sha256", optional: false, node: .reference("screen::screen-sha256")), .init(name: "mime", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "title", optional: false, node: .reference("screen::screen-text")), .init(name: "page_count", optional: false, node: .range(.unsigned(0), .unsigned(1000000))), .init(name: "truncated", optional: false, node: .boolean), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 65536)]))]),
+        "screen::screen-frame-ready": .record([.init(name: "frame_id", optional: false, node: .reference("screen::screen-frame-id")), .init(name: "sha256", optional: false, node: .reference("screen::screen-sha256")), .init(name: "trigger", optional: false, node: .union([.literal(.text("ptt")), .literal(.text("action"))])), .init(name: "bounds", optional: false, node: .reference("screen::screen-rect")), .init(name: "app_bundle_id", optional: false, node: .reference("screen::screen-text")), .init(name: "expires_ms", optional: false, node: .reference("screen::screen-expires-ms"))]),
+        "screen::screen-revoked": .record([.init(name: "reason", optional: false, node: .union([.literal(.text("tcc_revoked")), .literal(.text("policy_disabled")), .literal(.text("session_closed"))]))]),
         "speech::speech-entry": .reference("speech::speech-profile"),
         "speech::speech-start": .record([.init(name: "utterance", optional: false, node: .reference("common::correlation-id")), .init(name: "position_ms", optional: false, node: .reference("common::uint64"))]),
         "speech::speech-partial": .record([.init(name: "utterance", optional: false, node: .reference("common::correlation-id")), .init(name: "revision", optional: false, node: .range(.unsigned(1), .unsigned(18446744073709551615))), .init(name: "text", optional: false, node: .intersection([.text, .regexp("^[\\s\\S]{0,16384}$")]))]),
@@ -315,6 +418,36 @@ internal enum GeneratedSchema {
         "action-rejection": .intersection([.reference("common::action-accept"), .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "accepted", optional: false, node: .literal(.boolean(false))), .init(name: "error", optional: false, node: .reference("common::error"))])]),
         "trace": .record([.init(name: "version", optional: false, node: .literal(.text("1.0"))), .init(name: "trace_id", optional: false, node: .reference("common::correlation-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "initial_effect_ids", optional: false, node: .reference("abi::effect-ledger")), .init(name: "initial_actions", optional: false, node: .boundedArray(0, nil, .reference("common::action"))), .init(name: "initial_inbox_wakes", optional: false, node: .boundedArray(0, nil, .reference("common::uint64"))), .init(name: "initial_hash", optional: false, node: .reference("abi::hash")), .init(name: "initial_files", optional: false, node: .reference("abi::snapshot")), .init(name: "code_hash", optional: false, node: .reference("abi::hash")), .init(name: "manifest_hash", optional: false, node: .reference("abi::hash")), .init(name: "final_hash", optional: false, node: .reference("abi::hash")), .init(name: "trailing_boundary", optional: false, node: .union([.reference("abi::boundary-record"), .literal(.null)])), .init(name: "initial_timers", optional: false, node: .boundedArray(0, nil, .reference("abi::timer-request"))), .init(name: "initial_llm_requests", optional: false, node: .boundedArray(0, nil, .reference("abi::llm-request"))), .init(name: "records", optional: false, node: .boundedArray(0, nil, .reference("abi::step-record"))), .init(name: "blobs", optional: false, node: .boundedMap(0, nil, .text, .reference("abi::hex")))]),
         "manifest": .record([.init(name: "version", optional: false, node: .literal(.text("1.0"))), .init(name: "id", optional: false, node: .reference("common::coglet-id")), .init(name: "subscriptions", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "required_capabilities", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "exclusive_outputs", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "budgets", optional: false, node: .reference("abi::budgets"))]),
+        "browser": .union([.reference("browser::browser-empty"), .reference("browser::browser-tabs-result"), .reference("browser::browser-open"), .reference("browser::browser-snapshot-args"), .reference("browser::browser-snapshot-result"), .reference("browser::browser-extract-args"), .reference("browser::browser-extract-result"), .reference("browser::browser-batch"), .reference("browser::browser-batch-result"), .reference("browser::browser-eval"), .reference("browser::browser-eval-result"), .reference("browser::browser-screenshot"), .reference("browser::browser-screenshot-result"), .reference("browser::browser-keep"), .reference("browser::browser-tab"), .reference("browser::browser-commit"), .reference("browser::browser-commit-result"), .reference("browser::browser-navigated"), .reference("browser::browser-stopped")]),
+        "browser-empty": .record([]),
+        "browser-tab-id": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "browser-nav-seq": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "browser-url": .intersection([.text, .size(1, 2048)]),
+        "browser-title": .intersection([.text, .size(0, 256)]),
+        "browser-ref": .intersection([.text, .size(1, 32)]),
+        "browser-milli": .range(.unsigned(0), .unsigned(10000)),
+        "browser-tab-info": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "url", optional: false, node: .reference("browser::browser-url")), .init(name: "title", optional: false, node: .reference("browser::browser-title")), .init(name: "active", optional: false, node: .boolean), .init(name: "group_id", optional: true, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "owned", optional: false, node: .boolean)]),
+        "browser-tabs-result": .record([.init(name: "connected", optional: false, node: .boolean), .init(name: "browser", optional: false, node: .intersection([.text, .size(0, 64)])), .init(name: "tabs", optional: false, node: .boundedArray(0, 128, .reference("browser::browser-tab-info")))]),
+        "browser-open": .record([.init(name: "url", optional: false, node: .reference("browser::browser-url")), .init(name: "tab_id", optional: true, node: .reference("browser::browser-tab-id")), .init(name: "task_label", optional: true, node: .intersection([.text, .size(1, 64)]))]),
+        "browser-snapshot-args": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "query", optional: true, node: .intersection([.text, .size(1, 128)])), .init(name: "max_nodes", optional: false, node: .range(.unsigned(32), .unsigned(512)))]),
+        "browser-node": .record([.init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "role", optional: false, node: .intersection([.text, .size(1, 64)])), .init(name: "name", optional: false, node: .reference("browser::browser-title")), .init(name: "value", optional: true, node: .intersection([.text, .size(0, 1024)])), .init(name: "interactive", optional: false, node: .boolean), .init(name: "disabled", optional: false, node: .boolean)]),
+        "browser-snapshot-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url")), .init(name: "title", optional: false, node: .reference("browser::browser-title")), .init(name: "nodes", optional: false, node: .boundedArray(0, 512, .reference("browser::browser-node"))), .init(name: "truncated", optional: false, node: .boolean)]),
+        "browser-extract-args": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "mode", optional: false, node: .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))])), .init(name: "max_bytes", optional: false, node: .range(.unsigned(1024), .unsigned(65536)))]),
+        "browser-extract-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)]),
+        "browser-step": .union([.record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]), .record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]), .record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]), .record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]), .record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]), .record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]), .record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))])]),
+        "browser-batch": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "steps", optional: false, node: .boundedArray(1, 20, .reference("browser::browser-step")))]),
+        "browser-batch-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "completed", optional: false, node: .range(.unsigned(0), .unsigned(20))), .init(name: "stop", optional: false, node: .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))])), .init(name: "snapshot", optional: false, node: .reference("browser::browser-snapshot-result"))]),
+        "browser-eval": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "read_only", optional: false, node: .literal(.boolean(true)))]),
+        "browser-eval-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "json", optional: false, node: .intersection([.text, .size(0, 32768)]))]),
+        "browser-screenshot": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "save_artifact", optional: false, node: .boolean)]),
+        "browser-screenshot-result": .record([.init(name: "frame_id", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{32}$")])), .init(name: "sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")])), .init(name: "mime", optional: false, node: .union([.literal(.text("image/jpeg")), .literal(.text("image/png"))])), .init(name: "width_px", optional: false, node: .range(.unsigned(1), .unsigned(8192))), .init(name: "height_px", optional: false, node: .range(.unsigned(1), .unsigned(8192))), .init(name: "expires_ms", optional: false, node: .range(.unsigned(0), .unsigned(300000)))]),
+        "browser-keep": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "why", optional: false, node: .union([.literal(.text("result")), .literal(.text("waiting"))]))]),
+        "browser-tab": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id"))]),
+        "browser-sensitive-step": .union([.reference("browser::browser-step"), .record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]), .record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))])]),
+        "browser-commit": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "step", optional: false, node: .reference("browser::browser-sensitive-step")), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "confirm_mode", optional: false, node: .union([.literal(.text("person")), .literal(.text("preapproved"))]))]),
+        "browser-commit-result": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url"))]),
+        "browser-navigated": .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url"))]),
+        "browser-stopped": .record([.init(name: "reason", optional: false, node: .union([.literal(.text("user_toolbar_stop")), .literal(.text("extension_disconnected")), .literal(.text("browser_closed"))]))]),
         "common": .union([.reference("common::event"), .reference("common::action"), .reference("common::action-accept"), .reference("common::action-outcome"), .reference("common::error"), .reference("common::version-offer"), .reference("common::version-selection")]),
         "uint64": .range(.unsigned(0), .unsigned(18446744073709551615)),
         "profile-int": .union([.range(.negative(-9223372036854775808), .negative(-1)), .reference("common::uint64")]),
@@ -507,12 +640,85 @@ internal enum GeneratedSchema {
         "manage-log-type": .literal(.text("log")),
         "manage-log": .record([.init(name: "type", optional: false, node: .reference("hub::manage-log-type")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "offset", optional: false, node: .reference("common::uint64")), .init(name: "hex", optional: false, node: .reference("hub::hub-chunk-hex"))]),
         "hub-frame": .union([.reference("hub::hub-request"), .reference("hub::hub-success"), .reference("hub::hub-failure"), .reference("hub::hub-credit"), .reference("hub::hub-chunk"), .reference("hub::hub-end"), .reference("hub::manage-log")]),
+        "macos": .union([.reference("macos::macos-empty"), .reference("macos::macos-apps-result"), .reference("macos::macos-script"), .reference("macos::macos-script-result"), .reference("macos::macos-step-args"), .reference("macos::macos-interrupted")]),
+        "macos-empty": .record([]),
+        "macos-bundle-id": .intersection([.text, .size(1, 256)]),
+        "macos-milli": .range(.unsigned(0), .unsigned(10000)),
+        "macos-app": .record([.init(name: "bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "name", optional: false, node: .intersection([.text, .size(0, 256)])), .init(name: "running", optional: false, node: .boolean), .init(name: "has_adapter", optional: false, node: .boolean), .init(name: "supports_scripting", optional: false, node: .boolean)]),
+        "macos-apps-result": .record([.init(name: "apps", optional: false, node: .boundedArray(0, 512, .reference("macos::macos-app")))]),
+        "macos-script-args": .boundedArray(0, 16, .intersection([.text, .size(0, 1024)])),
+        "macos-script": .union([.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])]),
+        "macos-script-result": .record([.init(name: "exit_status", optional: false, node: .range(.unsigned(0), .unsigned(255))), .init(name: "output", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)]),
+        "macos-step-args": .union([.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]), .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))])]),
+        "macos-interrupted": .record([.init(name: "action_id", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{32}$")])), .init(name: "reason", optional: false, node: .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))]))]),
+        "mcp": .union([.reference("mcp::mcp-empty"), .reference("mcp::mcp-catalog-args"), .reference("mcp::mcp-catalog-result"), .reference("mcp::mcp-accounts-result"), .reference("mcp::mcp-call"), .reference("mcp::mcp-write-call"), .reference("mcp::mcp-call-result"), .reference("mcp::mcp-catalog-changed")]),
+        "mcp-empty": .record([]),
+        "mcp-server": .intersection([.text, .size(1, 64)]),
+        "mcp-tool": .intersection([.text, .size(1, 128)]),
+        "mcp-account": .intersection([.text, .size(1, 128)]),
+        "mcp-revision": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "mcp-cursor": .intersection([.text, .size(1, 512)]),
+        "mcp-catalog-args": .record([.init(name: "server", optional: true, node: .reference("mcp::mcp-server")), .init(name: "cursor", optional: true, node: .reference("mcp::mcp-cursor")), .init(name: "limit", optional: false, node: .range(.unsigned(1), .unsigned(64)))]),
+        "mcp-tool-info": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "effect", optional: false, node: .union([.literal(.text("read")), .literal(.text("write"))])), .init(name: "approval", optional: false, node: .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account"))), .init(name: "schema_sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")]))]),
+        "mcp-catalog-result": .record([.init(name: "revision", optional: false, node: .reference("mcp::mcp-revision")), .init(name: "tools", optional: false, node: .boundedArray(0, 64, .reference("mcp::mcp-tool-info"))), .init(name: "next_cursor", optional: true, node: .reference("mcp::mcp-cursor"))]),
+        "mcp-account-info": .record([.init(name: "id", optional: false, node: .reference("mcp::mcp-account")), .init(name: "label", optional: false, node: .intersection([.text, .size(0, 128)]))]),
+        "mcp-server-info": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "kind", optional: false, node: .union([.literal(.text("composio")), .literal(.text("local_stdio")), .literal(.text("remote_http"))])), .init(name: "status", optional: false, node: .union([.literal(.text("connected")), .literal(.text("unreachable")), .literal(.text("unconfigured"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account-info")))]),
+        "mcp-accounts-result": .record([.init(name: "servers", optional: false, node: .boundedArray(0, 64, .reference("mcp::mcp-server-info")))]),
+        "mcp-call": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "account", optional: true, node: .reference("mcp::mcp-account")), .init(name: "args_json", optional: false, node: .intersection([.text, .size(2, 65536)]))]),
+        "mcp-write-call": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "account", optional: true, node: .reference("mcp::mcp-account")), .init(name: "args_json", optional: false, node: .intersection([.text, .size(2, 65536)])), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)]))]),
+        "mcp-call-result": .record([.init(name: "is_error", optional: false, node: .boolean), .init(name: "result_json", optional: false, node: .intersection([.text, .size(0, 65536)]))]),
+        "mcp-catalog-changed": .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "revision", optional: false, node: .reference("mcp::mcp-revision")), .init(name: "added_reads", optional: false, node: .range(.unsigned(0), .unsigned(4096))), .init(name: "added_writes", optional: false, node: .range(.unsigned(0), .unsigned(4096)))]),
+        "overlay": .union([.reference("overlay::overlay-empty"), .reference("overlay::overlay-state-result"), .reference("overlay::overlay-point"), .reference("overlay::overlay-highlight"), .reference("overlay::overlay-card"), .reference("overlay::overlay-sketch"), .reference("overlay::overlay-figure"), .reference("overlay::overlay-parts-result"), .reference("overlay::overlay-edit"), .reference("overlay::overlay-target"), .reference("overlay::overlay-action"), .reference("overlay::overlay-dismissed")]),
+        "overlay-empty": .record([]),
+        "overlay-id": .intersection([.text, .size(1, 64)]),
+        "overlay-display-id": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "overlay-milli": .range(.unsigned(0), .unsigned(10000)),
+        "overlay-extent": .range(.unsigned(1), .unsigned(10000)),
+        "overlay-label": .intersection([.text, .size(1, 128)]),
+        "overlay-stream": .intersection([.text, .regexp("^[0-9a-f]{32}$")]),
+        "overlay-say-index": .range(.unsigned(0), .unsigned(65535)),
+        "overlay-rect-milli": .record([.init(name: "x", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "y", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "w", optional: false, node: .reference("overlay::overlay-extent")), .init(name: "h", optional: false, node: .reference("overlay::overlay-extent"))]),
+        "overlay-rect": .record([.init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "x", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "y", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "width", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "height", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "scale_milli", optional: false, node: .range(.unsigned(1000), .unsigned(4000)))]),
+        "overlay-kind": .union([.literal(.text("point")), .literal(.text("highlight")), .literal(.text("card")), .literal(.text("sketch")), .literal(.text("figure"))]),
+        "overlay-item": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .reference("overlay::overlay-kind")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds", optional: false, node: .reference("overlay::overlay-rect")), .init(name: "part_count", optional: false, node: .range(.unsigned(0), .unsigned(2048)))]),
+        "overlay-state-result": .record([.init(name: "visible", optional: false, node: .boolean), .init(name: "paused", optional: false, node: .boolean), .init(name: "display_ids", optional: false, node: .boundedArray(0, 16, .reference("overlay::overlay-display-id"))), .init(name: "items", optional: false, node: .boundedArray(0, 64, .reference("overlay::overlay-item")))]),
+        "overlay-point": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "x_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "y_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "label", optional: true, node: .reference("overlay::overlay-label")), .init(name: "duration_ms", optional: false, node: .range(.unsigned(500), .unsigned(30000))), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))]),
+        "overlay-tone": .union([.literal(.text("ink")), .literal(.text("mint")), .literal(.text("amber")), .literal(.text("coral")), .literal(.text("sky")), .literal(.text("violet")), .literal(.text("grey"))]),
+        "overlay-highlight": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "rect_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "style", optional: false, node: .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))])), .init(name: "tone", optional: false, node: .reference("overlay::overlay-tone")), .init(name: "label", optional: true, node: .reference("overlay::overlay-label")), .init(name: "anchor_window", optional: true, node: .intersection([.text, .size(1, 256)])), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))]),
+        "overlay-card-action": .record([.init(name: "action_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "label", optional: false, node: .reference("overlay::overlay-label"))]),
+        "overlay-card": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "x_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "y_milli", optional: false, node: .reference("overlay::overlay-milli")), .init(name: "title", optional: false, node: .reference("overlay::overlay-label")), .init(name: "markdown", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "pinnable", optional: false, node: .boolean), .init(name: "actions", optional: true, node: .boundedArray(0, 4, .reference("overlay::overlay-card-action")))]),
+        "overlay-sketch": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "format", optional: false, node: .union([.literal(.text("marks_v1")), .literal(.text("script_v1"))])), .init(name: "source", optional: false, node: .intersection([.text, .size(1, 32768)])), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index")), .init(name: "sound_cues", optional: false, node: .boolean)]),
+        "overlay-figure-part": .record([.init(name: "part_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .intersection([.text, .size(1, 64)])), .init(name: "recipe_json", optional: false, node: .intersection([.text, .size(1, 8192)]))]),
+        "overlay-figure": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "title", optional: true, node: .reference("overlay::overlay-label")), .init(name: "parts", optional: false, node: .boundedArray(1, 32, .reference("overlay::overlay-figure-part"))), .init(name: "interactive", optional: false, node: .boolean), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))]),
+        "overlay-parts-result": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "part_ids", optional: false, node: .boundedArray(0, 2048, .reference("overlay::overlay-id")))]),
+        "overlay-param-value": .union([.literal(.null), .boolean, .range(.negative(-2147483648), .unsigned(2147483647)), .intersection([.text, .size(0, 256)])]),
+        "overlay-param": .record([.init(name: "name", optional: false, node: .intersection([.text, .size(1, 32)])), .init(name: "value", optional: false, node: .reference("overlay::overlay-param-value"))]),
+        "overlay-edit": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "op", optional: false, node: .union([.literal(.text("recolor")), .literal(.text("move")), .literal(.text("scale")), .literal(.text("erase")), .literal(.text("redraw")), .literal(.text("add")), .literal(.text("highlight")), .literal(.text("undo"))])), .init(name: "target_part", optional: true, node: .reference("overlay::overlay-id")), .init(name: "params", optional: false, node: .boundedArray(0, 16, .reference("overlay::overlay-param")))]),
+        "overlay-target": .record([.init(name: "id", optional: true, node: .reference("overlay::overlay-id"))]),
+        "overlay-action": .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "action_id", optional: false, node: .reference("overlay::overlay-id"))]),
+        "overlay-dismissed": .record([.init(name: "id", optional: true, node: .reference("overlay::overlay-id")), .init(name: "reason", optional: false, node: .union([.literal(.text("user_escape")), .literal(.text("user_close")), .literal(.text("expired")), .literal(.text("window_closed")), .literal(.text("kill"))]))]),
         "sandbox-entry": .reference("sandbox::sandbox-profile"),
         "gridbot-state": .record([.init(name: "x", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "y", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "goal_x", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "goal_y", optional: false, node: .range(.unsigned(0), .unsigned(63))), .init(name: "width", optional: false, node: .range(.unsigned(2), .unsigned(64))), .init(name: "height", optional: false, node: .range(.unsigned(2), .unsigned(64))), .init(name: "steps", optional: false, node: .range(.unsigned(0), .unsigned(10000))), .init(name: "done", optional: false, node: .boolean), .init(name: "state_hash", optional: false, node: .intersection([.text, .regexp("[0-9a-f]{64}")]))]),
         "gridbot-move": .record([.init(name: "direction", optional: false, node: .union([.literal(.text("north")), .literal(.text("south")), .literal(.text("east")), .literal(.text("west"))]))]),
         "cartpole-state": .record([.init(name: "x", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "velocity", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "angle", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "angular_velocity", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "steps", optional: false, node: .range(.unsigned(0), .unsigned(10000))), .init(name: "done", optional: false, node: .boolean), .init(name: "state_hash", optional: false, node: .intersection([.text, .regexp("[0-9a-f]{64}")]))]),
         "cartpole-force": .record([.init(name: "direction", optional: false, node: .union([.literal(.text("left")), .literal(.text("right"))]))]),
         "sandbox-profile": .union([.reference("sandbox::gridbot-state"), .reference("sandbox::gridbot-move"), .reference("sandbox::cartpole-state"), .reference("sandbox::cartpole-force")]),
+        "screen": .union([.reference("screen::screen-empty"), .reference("screen::screen-active-window"), .reference("screen::screen-capture-args"), .reference("screen::screen-capture-result"), .reference("screen::screen-document-args"), .reference("screen::screen-document-result"), .reference("screen::screen-frame-ready"), .reference("screen::screen-revoked")]),
+        "screen-empty": .record([]),
+        "screen-display-id": .range(.unsigned(0), .unsigned(18446744073709551615)),
+        "screen-frame-id": .intersection([.text, .regexp("^[0-9a-f]{32}$")]),
+        "screen-sha256": .intersection([.text, .regexp("^[0-9a-f]{64}$")]),
+        "screen-text": .intersection([.text, .size(0, 256)]),
+        "screen-mime": .union([.literal(.text("image/jpeg")), .literal(.text("image/png"))]),
+        "screen-expires-ms": .range(.unsigned(0), .unsigned(300000)),
+        "screen-rect": .record([.init(name: "display_id", optional: false, node: .reference("screen::screen-display-id")), .init(name: "x", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "y", optional: false, node: .range(.negative(-2147483648), .unsigned(2147483647))), .init(name: "width", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "height", optional: false, node: .range(.unsigned(1), .unsigned(32768))), .init(name: "scale_milli", optional: false, node: .range(.unsigned(1000), .unsigned(4000)))]),
+        "screen-active-window": .record([.init(name: "display_id", optional: false, node: .reference("screen::screen-display-id")), .init(name: "app_bundle_id", optional: false, node: .reference("screen::screen-text")), .init(name: "app_name", optional: false, node: .reference("screen::screen-text")), .init(name: "window_title", optional: false, node: .reference("screen::screen-text")), .init(name: "bounds", optional: false, node: .reference("screen::screen-rect")), .init(name: "has_document_url", optional: false, node: .boolean), .init(name: "private_window", optional: false, node: .boolean)]),
+        "screen-capture-args": .record([.init(name: "scope", optional: false, node: .union([.literal(.text("active_display")), .literal(.text("active_window")), .literal(.text("cursor_display"))])), .init(name: "settle_ms", optional: false, node: .range(.unsigned(0), .unsigned(250))), .init(name: "max_edge_px", optional: false, node: .range(.unsigned(512), .unsigned(2560)))]),
+        "screen-capture-result": .record([.init(name: "frame_id", optional: false, node: .reference("screen::screen-frame-id")), .init(name: "sha256", optional: false, node: .reference("screen::screen-sha256")), .init(name: "mime", optional: false, node: .reference("screen::screen-mime")), .init(name: "width_px", optional: false, node: .range(.unsigned(1), .unsigned(2560))), .init(name: "height_px", optional: false, node: .range(.unsigned(1), .unsigned(2560))), .init(name: "bounds", optional: false, node: .reference("screen::screen-rect")), .init(name: "app_bundle_id", optional: false, node: .reference("screen::screen-text")), .init(name: "window_title", optional: false, node: .reference("screen::screen-text")), .init(name: "expires_ms", optional: false, node: .reference("screen::screen-expires-ms"))]),
+        "screen-document-args": .record([.init(name: "max_bytes", optional: false, node: .range(.unsigned(1024), .unsigned(65536))), .init(name: "max_pages", optional: false, node: .range(.unsigned(1), .unsigned(32)))]),
+        "screen-document-result": .record([.init(name: "doc_sha256", optional: false, node: .reference("screen::screen-sha256")), .init(name: "mime", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "title", optional: false, node: .reference("screen::screen-text")), .init(name: "page_count", optional: false, node: .range(.unsigned(0), .unsigned(1000000))), .init(name: "truncated", optional: false, node: .boolean), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 65536)]))]),
+        "screen-frame-ready": .record([.init(name: "frame_id", optional: false, node: .reference("screen::screen-frame-id")), .init(name: "sha256", optional: false, node: .reference("screen::screen-sha256")), .init(name: "trigger", optional: false, node: .union([.literal(.text("ptt")), .literal(.text("action"))])), .init(name: "bounds", optional: false, node: .reference("screen::screen-rect")), .init(name: "app_bundle_id", optional: false, node: .reference("screen::screen-text")), .init(name: "expires_ms", optional: false, node: .reference("screen::screen-expires-ms"))]),
+        "screen-revoked": .record([.init(name: "reason", optional: false, node: .union([.literal(.text("tcc_revoked")), .literal(.text("policy_disabled")), .literal(.text("session_closed"))]))]),
         "speech-entry": .reference("speech::speech-profile"),
         "speech-start": .record([.init(name: "utterance", optional: false, node: .reference("common::correlation-id")), .init(name: "position_ms", optional: false, node: .reference("common::uint64"))]),
         "speech-partial": .record([.init(name: "utterance", optional: false, node: .reference("common::correlation-id")), .init(name: "revision", optional: false, node: .range(.unsigned(1), .unsigned(18446744073709551615))), .init(name: "text", optional: false, node: .intersection([.text, .regexp("^[\\s\\S]{0,16384}$")]))]),
@@ -593,6 +799,24 @@ internal enum GeneratedSchema {
         "@AbiStepRecordVariant2": .record([.init(name: "version", optional: false, node: .literal(.text("1.0"))), .init(name: "trace_id", optional: false, node: .reference("common::correlation-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "step", optional: false, node: .reference("common::uint64")), .init(name: "logical_time", optional: false, node: .reference("common::uint64")), .init(name: "seed", optional: false, node: .reference("common::uint64")), .init(name: "previous", optional: false, node: .union([.reference("abi::hash"), .literal(.null)])), .init(name: "code_hash", optional: false, node: .reference("abi::hash")), .init(name: "manifest_hash", optional: false, node: .reference("abi::hash")), .init(name: "before_hash", optional: false, node: .reference("abi::hash")), .init(name: "input_hash", optional: false, node: .reference("abi::hash")), .init(name: "output_hash", optional: false, node: .reference("abi::hash")), .init(name: "record_hash", optional: false, node: .reference("abi::hash")), .init(name: "engine", optional: false, node: .reference("abi::engine")), .init(name: "budgets", optional: false, node: .reference("abi::budgets")), .init(name: "grants", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "events", optional: false, node: .boundedArray(1, nil, .reference("common::event"))), .init(name: "boundary", optional: false, node: .boundedArray(0, nil, .reference("abi::boundary-change"))), .init(name: "calls", optional: false, node: .boundedArray(0, nil, .reference("abi::call"))), .init(name: "actions", optional: false, node: .boundedArray(0, nil, .reference("common::action"))), .init(name: "timers", optional: false, node: .boundedArray(0, nil, .reference("abi::timer-request"))), .init(name: "llm_requests", optional: false, node: .boundedArray(0, nil, .reference("abi::llm-request"))), .init(name: "logs", optional: false, node: .boundedArray(0, nil, .reference("abi::log-entry"))), .init(name: "input_files", optional: false, node: .reference("abi::snapshot")), .init(name: "output_files", optional: false, node: .reference("abi::snapshot")), .init(name: "usage", optional: false, node: .reference("abi::usage")), .init(name: "status", optional: false, node: .literal(.text("aborted"))), .init(name: "failure", optional: false, node: .reference("abi::failure"))]),
         "@AbiBoundaryRecordPrevious": .union([.reference("abi::hash"), .literal(.null)]),
         "@AbiTraceTrailingBoundary": .union([.reference("abi::boundary-record"), .literal(.null)]),
+        "@BrowserBrowserExtractArgsMode": .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))]),
+        "@BrowserBrowserStepVariant1": .record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]),
+        "@BrowserBrowserStepVariant2": .record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]),
+        "@BrowserBrowserStepVariant3": .record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]),
+        "@BrowserBrowserStepVariant4": .record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]),
+        "@BrowserBrowserStepVariant5": .record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]),
+        "@BrowserBrowserStepVariant6": .record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]),
+        "@BrowserBrowserStepVariant7": .record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]),
+        "@BrowserBrowserStepVariant8": .record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]),
+        "@BrowserBrowserStepVariant9": .record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))]),
+        "@BrowserBrowserBatchResultStop": .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))]),
+        "@BrowserBrowserScreenshotResultMime": .union([.literal(.text("image/jpeg")), .literal(.text("image/png"))]),
+        "@BrowserBrowserKeepWhy": .union([.literal(.text("result")), .literal(.text("waiting"))]),
+        "@BrowserBrowserSensitiveStepVariant2": .record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]),
+        "@BrowserBrowserSensitiveStepVariant3": .record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]),
+        "@BrowserBrowserSensitiveStepVariant4": .record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))]),
+        "@BrowserBrowserCommitConfirmMode": .union([.literal(.text("person")), .literal(.text("preapproved"))]),
+        "@BrowserBrowserStoppedReason": .union([.literal(.text("user_toolbar_stop")), .literal(.text("extension_disconnected")), .literal(.text("browser_closed"))]),
         "@CommonActionAcceptVariant1": .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "accepted", optional: false, node: .literal(.boolean(true)))]),
         "@CommonActionAcceptVariant2": .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "accepted", optional: false, node: .literal(.boolean(false))), .init(name: "error", optional: false, node: .reference("common::error"))]),
         "@CommonActionOutcomeVariant1": .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "status", optional: false, node: .literal(.text("succeeded"))), .init(name: "result", optional: false, node: .reference("common::profile-map"))]),
@@ -610,8 +834,27 @@ internal enum GeneratedSchema {
         "@DatabaseDbBoundaryRecordPrevious": .union([.reference("abi::hash"), .literal(.null)]),
         "@ExpressionSetExpressionExpression": .union([.literal(.text("neutral")), .literal(.text("listening")), .literal(.text("thinking")), .literal(.text("speaking")), .literal(.text("happy")), .literal(.text("concerned"))]),
         "@ExpressionExpressionStateExpression": .union([.literal(.text("neutral")), .literal(.text("listening")), .literal(.text("thinking")), .literal(.text("speaking")), .literal(.text("happy")), .literal(.text("concerned"))]),
+        "@MacosMacosScriptVariant1": .record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]),
+        "@MacosMacosScriptVariant2": .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]),
+        "@MacosMacosStepArgsVariant1": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]),
+        "@MacosMacosStepArgsVariant2": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]),
+        "@MacosMacosStepArgsVariant3": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]),
+        "@MacosMacosStepArgsVariant4": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]),
+        "@MacosMacosStepArgsVariant5": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))]),
+        "@MacosMacosInterruptedReason": .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))]),
+        "@McpMcpToolInfoEffect": .union([.literal(.text("read")), .literal(.text("write"))]),
+        "@McpMcpToolInfoApproval": .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))]),
+        "@McpMcpServerInfoKind": .union([.literal(.text("composio")), .literal(.text("local_stdio")), .literal(.text("remote_http"))]),
+        "@McpMcpServerInfoStatus": .union([.literal(.text("connected")), .literal(.text("unreachable")), .literal(.text("unconfigured"))]),
+        "@OverlayOverlayHighlightStyle": .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))]),
+        "@OverlayOverlaySketchFormat": .union([.literal(.text("marks_v1")), .literal(.text("script_v1"))]),
+        "@OverlayOverlayEditOp": .union([.literal(.text("recolor")), .literal(.text("move")), .literal(.text("scale")), .literal(.text("erase")), .literal(.text("redraw")), .literal(.text("add")), .literal(.text("highlight")), .literal(.text("undo"))]),
+        "@OverlayOverlayDismissedReason": .union([.literal(.text("user_escape")), .literal(.text("user_close")), .literal(.text("expired")), .literal(.text("window_closed")), .literal(.text("kill"))]),
         "@SandboxGridbotMoveDirection": .union([.literal(.text("north")), .literal(.text("south")), .literal(.text("east")), .literal(.text("west"))]),
         "@SandboxCartpoleForceDirection": .union([.literal(.text("left")), .literal(.text("right"))]),
+        "@ScreenScreenCaptureArgsScope": .union([.literal(.text("active_display")), .literal(.text("active_window")), .literal(.text("cursor_display"))]),
+        "@ScreenScreenFrameReadyTrigger": .union([.literal(.text("ptt")), .literal(.text("action"))]),
+        "@ScreenScreenRevokedReason": .union([.literal(.text("tcc_revoked")), .literal(.text("policy_disabled")), .literal(.text("session_closed"))]),
         "@SpeechSpeechPositionState": .union([.literal(.text("playing")), .literal(.text("ducked")), .literal(.text("stopped")), .literal(.text("finished"))]),
         "@SpeechSpeechBargeInReflex": .union([.literal(.text("stopped")), .literal(.text("ducked"))]),
         "@SpeechBackchannelCue": .union([.literal(.text("ack")), .literal(.text("thinking")), .literal(.text("agree"))]),
@@ -679,6 +922,24 @@ internal enum GeneratedSchema {
         "@StepRecordVariant2": .record([.init(name: "version", optional: false, node: .literal(.text("1.0"))), .init(name: "trace_id", optional: false, node: .reference("common::correlation-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "step", optional: false, node: .reference("common::uint64")), .init(name: "logical_time", optional: false, node: .reference("common::uint64")), .init(name: "seed", optional: false, node: .reference("common::uint64")), .init(name: "previous", optional: false, node: .union([.reference("abi::hash"), .literal(.null)])), .init(name: "code_hash", optional: false, node: .reference("abi::hash")), .init(name: "manifest_hash", optional: false, node: .reference("abi::hash")), .init(name: "before_hash", optional: false, node: .reference("abi::hash")), .init(name: "input_hash", optional: false, node: .reference("abi::hash")), .init(name: "output_hash", optional: false, node: .reference("abi::hash")), .init(name: "record_hash", optional: false, node: .reference("abi::hash")), .init(name: "engine", optional: false, node: .reference("abi::engine")), .init(name: "budgets", optional: false, node: .reference("abi::budgets")), .init(name: "grants", optional: false, node: .boundedArray(0, nil, .reference("common::capability-name"))), .init(name: "events", optional: false, node: .boundedArray(1, nil, .reference("common::event"))), .init(name: "boundary", optional: false, node: .boundedArray(0, nil, .reference("abi::boundary-change"))), .init(name: "calls", optional: false, node: .boundedArray(0, nil, .reference("abi::call"))), .init(name: "actions", optional: false, node: .boundedArray(0, nil, .reference("common::action"))), .init(name: "timers", optional: false, node: .boundedArray(0, nil, .reference("abi::timer-request"))), .init(name: "llm_requests", optional: false, node: .boundedArray(0, nil, .reference("abi::llm-request"))), .init(name: "logs", optional: false, node: .boundedArray(0, nil, .reference("abi::log-entry"))), .init(name: "input_files", optional: false, node: .reference("abi::snapshot")), .init(name: "output_files", optional: false, node: .reference("abi::snapshot")), .init(name: "usage", optional: false, node: .reference("abi::usage")), .init(name: "status", optional: false, node: .literal(.text("aborted"))), .init(name: "failure", optional: false, node: .reference("abi::failure"))]),
         "@BoundaryRecordPrevious": .union([.reference("abi::hash"), .literal(.null)]),
         "@TraceTrailingBoundary": .union([.reference("abi::boundary-record"), .literal(.null)]),
+        "@BrowserExtractArgsMode": .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))]),
+        "@BrowserStepVariant1": .record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]),
+        "@BrowserStepVariant2": .record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]),
+        "@BrowserStepVariant3": .record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]),
+        "@BrowserStepVariant4": .record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]),
+        "@BrowserStepVariant5": .record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]),
+        "@BrowserStepVariant6": .record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]),
+        "@BrowserStepVariant7": .record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]),
+        "@BrowserStepVariant8": .record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]),
+        "@BrowserStepVariant9": .record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))]),
+        "@BrowserBatchResultStop": .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))]),
+        "@BrowserScreenshotResultMime": .union([.literal(.text("image/jpeg")), .literal(.text("image/png"))]),
+        "@BrowserKeepWhy": .union([.literal(.text("result")), .literal(.text("waiting"))]),
+        "@BrowserSensitiveStepVariant2": .record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]),
+        "@BrowserSensitiveStepVariant3": .record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]),
+        "@BrowserSensitiveStepVariant4": .record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))]),
+        "@BrowserCommitConfirmMode": .union([.literal(.text("person")), .literal(.text("preapproved"))]),
+        "@BrowserStoppedReason": .union([.literal(.text("user_toolbar_stop")), .literal(.text("extension_disconnected")), .literal(.text("browser_closed"))]),
         "@ActionAcceptVariant1": .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "accepted", optional: false, node: .literal(.boolean(true)))]),
         "@ActionAcceptVariant2": .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "accepted", optional: false, node: .literal(.boolean(false))), .init(name: "error", optional: false, node: .reference("common::error"))]),
         "@ActionOutcomeVariant1": .record([.init(name: "id", optional: false, node: .reference("common::action-id")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "status", optional: false, node: .literal(.text("succeeded"))), .init(name: "result", optional: false, node: .reference("common::profile-map"))]),
@@ -696,8 +957,27 @@ internal enum GeneratedSchema {
         "@DbBoundaryRecordPrevious": .union([.reference("abi::hash"), .literal(.null)]),
         "@SetExpressionExpression": .union([.literal(.text("neutral")), .literal(.text("listening")), .literal(.text("thinking")), .literal(.text("speaking")), .literal(.text("happy")), .literal(.text("concerned"))]),
         "@ExpressionStateExpression": .union([.literal(.text("neutral")), .literal(.text("listening")), .literal(.text("thinking")), .literal(.text("speaking")), .literal(.text("happy")), .literal(.text("concerned"))]),
+        "@MacosScriptVariant1": .record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]),
+        "@MacosScriptVariant2": .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]),
+        "@MacosStepArgsVariant1": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]),
+        "@MacosStepArgsVariant2": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]),
+        "@MacosStepArgsVariant3": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]),
+        "@MacosStepArgsVariant4": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]),
+        "@MacosStepArgsVariant5": .record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))]),
+        "@MacosInterruptedReason": .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))]),
+        "@McpToolInfoEffect": .union([.literal(.text("read")), .literal(.text("write"))]),
+        "@McpToolInfoApproval": .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))]),
+        "@McpServerInfoKind": .union([.literal(.text("composio")), .literal(.text("local_stdio")), .literal(.text("remote_http"))]),
+        "@McpServerInfoStatus": .union([.literal(.text("connected")), .literal(.text("unreachable")), .literal(.text("unconfigured"))]),
+        "@OverlayHighlightStyle": .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))]),
+        "@OverlaySketchFormat": .union([.literal(.text("marks_v1")), .literal(.text("script_v1"))]),
+        "@OverlayEditOp": .union([.literal(.text("recolor")), .literal(.text("move")), .literal(.text("scale")), .literal(.text("erase")), .literal(.text("redraw")), .literal(.text("add")), .literal(.text("highlight")), .literal(.text("undo"))]),
+        "@OverlayDismissedReason": .union([.literal(.text("user_escape")), .literal(.text("user_close")), .literal(.text("expired")), .literal(.text("window_closed")), .literal(.text("kill"))]),
         "@GridbotMoveDirection": .union([.literal(.text("north")), .literal(.text("south")), .literal(.text("east")), .literal(.text("west"))]),
         "@CartpoleForceDirection": .union([.literal(.text("left")), .literal(.text("right"))]),
+        "@ScreenCaptureArgsScope": .union([.literal(.text("active_display")), .literal(.text("active_window")), .literal(.text("cursor_display"))]),
+        "@ScreenFrameReadyTrigger": .union([.literal(.text("ptt")), .literal(.text("action"))]),
+        "@ScreenRevokedReason": .union([.literal(.text("tcc_revoked")), .literal(.text("policy_disabled")), .literal(.text("session_closed"))]),
         "@SpeechPositionState": .union([.literal(.text("playing")), .literal(.text("ducked")), .literal(.text("stopped")), .literal(.text("finished"))]),
         "@SpeechBargeInReflex": .union([.literal(.text("stopped")), .literal(.text("ducked"))]),
         "@BackchannelCue": .union([.literal(.text("ack")), .literal(.text("thinking")), .literal(.text("agree"))]),
@@ -752,12 +1032,14 @@ internal enum GeneratedSchema {
         "@AbiCallVariant5Op": .union([.literal(.text("timer")), .literal(.text("emit")), .literal(.text("llm")), .literal(.text("log"))]),
         "@AbiStepRecordVariant1Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@AbiStepRecordVariant2Previous": .union([.reference("abi::hash"), .literal(.null)]),
+        "@BrowserBrowserStepVariant1Kind": .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))]),
         "@CommonActionOutcomeVariant2Status": .union([.literal(.text("failed")), .literal(.text("cancelled")), .literal(.text("expired"))]),
         "@DatabaseDbOutcomeVariant2Status": .union([.literal(.text("failed")), .literal(.text("cancelled"))]),
         "@DatabaseDbStepRecordVariant1Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@DatabaseDbStepRecordVariant1CallsItem": .union([.reference("abi::call"), .reference("database::db-host-call")]),
         "@DatabaseDbStepRecordVariant2Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@DatabaseDbStepRecordVariant2CallsItem": .union([.reference("abi::call"), .reference("database::db-host-call")]),
+        "@MacosMacosStepArgsVariant1Kind": .union([.literal(.text("click")), .literal(.text("double_click"))]),
         "@Surface02S02CallVariant5Op": .union([.literal(.text("timer")), .literal(.text("emit")), .literal(.text("llm")), .literal(.text("log"))]),
         "@Surface02S02StepRecordVariant1Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@Surface02S02StepRecordVariant2Previous": .union([.reference("abi::hash"), .literal(.null)]),
@@ -768,12 +1050,14 @@ internal enum GeneratedSchema {
         "@CallVariant5Op": .union([.literal(.text("timer")), .literal(.text("emit")), .literal(.text("llm")), .literal(.text("log"))]),
         "@StepRecordVariant1Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@StepRecordVariant2Previous": .union([.reference("abi::hash"), .literal(.null)]),
+        "@BrowserStepVariant1Kind": .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))]),
         "@ActionOutcomeVariant2Status": .union([.literal(.text("failed")), .literal(.text("cancelled")), .literal(.text("expired"))]),
         "@DbOutcomeVariant2Status": .union([.literal(.text("failed")), .literal(.text("cancelled"))]),
         "@DbStepRecordVariant1Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@DbStepRecordVariant1CallsItem": .union([.reference("abi::call"), .reference("database::db-host-call")]),
         "@DbStepRecordVariant2Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@DbStepRecordVariant2CallsItem": .union([.reference("abi::call"), .reference("database::db-host-call")]),
+        "@MacosStepArgsVariant1Kind": .union([.literal(.text("click")), .literal(.text("double_click"))]),
         "@S02CallVariant5Op": .union([.literal(.text("timer")), .literal(.text("emit")), .literal(.text("llm")), .literal(.text("log"))]),
         "@S02StepRecordVariant1Previous": .union([.reference("abi::hash"), .literal(.null)]),
         "@S02StepRecordVariant2Previous": .union([.reference("abi::hash"), .literal(.null)]),
@@ -811,6 +1095,36 @@ internal enum GeneratedSchema {
         case "abi::action-rejection": typed = try AbiActionRejection.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "abi::trace": typed = try AbiTrace.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "abi::manifest": typed = try AbiManifest.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser": typed = try BrowserBrowser.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-empty": typed = try BrowserBrowserEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-tab-id": typed = try BrowserBrowserTabId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-nav-seq": typed = try BrowserBrowserNavSeq.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-url": typed = try BrowserBrowserUrl.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-title": typed = try BrowserBrowserTitle.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-ref": typed = try BrowserBrowserRef.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-milli": typed = try BrowserBrowserMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-tab-info": typed = try BrowserBrowserTabInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-tabs-result": typed = try BrowserBrowserTabsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-open": typed = try BrowserBrowserOpen.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-snapshot-args": typed = try BrowserBrowserSnapshotArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-node": typed = try BrowserBrowserNode.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-snapshot-result": typed = try BrowserBrowserSnapshotResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-extract-args": typed = try BrowserBrowserExtractArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-extract-result": typed = try BrowserBrowserExtractResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-step": typed = try BrowserBrowserStep.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-batch": typed = try BrowserBrowserBatch.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-batch-result": typed = try BrowserBrowserBatchResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-eval": typed = try BrowserBrowserEval.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-eval-result": typed = try BrowserBrowserEvalResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-screenshot": typed = try BrowserBrowserScreenshot.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-screenshot-result": typed = try BrowserBrowserScreenshotResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-keep": typed = try BrowserBrowserKeep.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-tab": typed = try BrowserBrowserTab.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-sensitive-step": typed = try BrowserBrowserSensitiveStep.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-commit": typed = try BrowserBrowserCommit.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-commit-result": typed = try BrowserBrowserCommitResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-navigated": typed = try BrowserBrowserNavigated.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser::browser-stopped": typed = try BrowserBrowserStopped.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "common::common": typed = try CommonCommon.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "common::uint64": typed = try CommonUint64.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "common::profile-int": typed = try CommonProfileInt.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -1003,12 +1317,85 @@ internal enum GeneratedSchema {
         case "hub::manage-log-type": typed = try HubManageLogType.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::manage-log": typed = try HubManageLog.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::hub-frame": typed = try HubHubFrame.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos": typed = try MacosMacos.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-empty": typed = try MacosMacosEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-bundle-id": typed = try MacosMacosBundleId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-milli": typed = try MacosMacosMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-app": typed = try MacosMacosApp.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-apps-result": typed = try MacosMacosAppsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-script-args": typed = try MacosMacosScriptArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-script": typed = try MacosMacosScript.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-script-result": typed = try MacosMacosScriptResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-step-args": typed = try MacosMacosStepArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos::macos-interrupted": typed = try MacosMacosInterrupted.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp": typed = try McpMcp.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-empty": typed = try McpMcpEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-server": typed = try McpMcpServer.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-tool": typed = try McpMcpTool.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-account": typed = try McpMcpAccount.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-revision": typed = try McpMcpRevision.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-cursor": typed = try McpMcpCursor.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-catalog-args": typed = try McpMcpCatalogArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-tool-info": typed = try McpMcpToolInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-catalog-result": typed = try McpMcpCatalogResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-account-info": typed = try McpMcpAccountInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-server-info": typed = try McpMcpServerInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-accounts-result": typed = try McpMcpAccountsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-call": typed = try McpMcpCall.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-write-call": typed = try McpMcpWriteCall.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-call-result": typed = try McpMcpCallResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp::mcp-catalog-changed": typed = try McpMcpCatalogChanged.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay": typed = try OverlayOverlay.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-empty": typed = try OverlayOverlayEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-id": typed = try OverlayOverlayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-display-id": typed = try OverlayOverlayDisplayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-milli": typed = try OverlayOverlayMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-extent": typed = try OverlayOverlayExtent.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-label": typed = try OverlayOverlayLabel.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-stream": typed = try OverlayOverlayStream.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-say-index": typed = try OverlayOverlaySayIndex.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-rect-milli": typed = try OverlayOverlayRectMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-rect": typed = try OverlayOverlayRect.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-kind": typed = try OverlayOverlayKind.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-item": typed = try OverlayOverlayItem.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-state-result": typed = try OverlayOverlayStateResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-point": typed = try OverlayOverlayPoint.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-tone": typed = try OverlayOverlayTone.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-highlight": typed = try OverlayOverlayHighlight.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-card-action": typed = try OverlayOverlayCardAction.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-card": typed = try OverlayOverlayCard.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-sketch": typed = try OverlayOverlaySketch.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-figure-part": typed = try OverlayOverlayFigurePart.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-figure": typed = try OverlayOverlayFigure.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-parts-result": typed = try OverlayOverlayPartsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-param-value": typed = try OverlayOverlayParamValue.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-param": typed = try OverlayOverlayParam.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-edit": typed = try OverlayOverlayEdit.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-target": typed = try OverlayOverlayTarget.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-action": typed = try OverlayOverlayAction.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-dismissed": typed = try OverlayOverlayDismissed.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox::sandbox-entry": typed = try SandboxSandboxEntry.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox::gridbot-state": typed = try SandboxGridbotState.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox::gridbot-move": typed = try SandboxGridbotMove.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox::cartpole-state": typed = try SandboxCartpoleState.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox::cartpole-force": typed = try SandboxCartpoleForce.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox::sandbox-profile": typed = try SandboxSandboxProfile.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen": typed = try ScreenScreen.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-empty": typed = try ScreenScreenEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-display-id": typed = try ScreenScreenDisplayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-frame-id": typed = try ScreenScreenFrameId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-sha256": typed = try ScreenScreenSha256.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-text": typed = try ScreenScreenText.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-mime": typed = try ScreenScreenMime.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-expires-ms": typed = try ScreenScreenExpiresMs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-rect": typed = try ScreenScreenRect.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-active-window": typed = try ScreenScreenActiveWindow.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-capture-args": typed = try ScreenScreenCaptureArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-capture-result": typed = try ScreenScreenCaptureResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-document-args": typed = try ScreenScreenDocumentArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-document-result": typed = try ScreenScreenDocumentResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-frame-ready": typed = try ScreenScreenFrameReady.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen::screen-revoked": typed = try ScreenScreenRevoked.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "speech::speech-entry": typed = try SpeechSpeechEntry.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "speech::speech-start": typed = try SpeechSpeechStart.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "speech::speech-partial": typed = try SpeechSpeechPartial.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -1098,6 +1485,36 @@ internal enum GeneratedSchema {
         case "action-rejection": typed = try ActionRejection.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "trace": typed = try Trace.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "manifest": typed = try Manifest.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser": typed = try Browser.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-empty": typed = try BrowserEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-tab-id": typed = try BrowserTabId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-nav-seq": typed = try BrowserNavSeq.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-url": typed = try BrowserUrl.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-title": typed = try BrowserTitle.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-ref": typed = try BrowserRef.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-milli": typed = try BrowserMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-tab-info": typed = try BrowserTabInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-tabs-result": typed = try BrowserTabsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-open": typed = try BrowserOpen.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-snapshot-args": typed = try BrowserSnapshotArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-node": typed = try BrowserNode.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-snapshot-result": typed = try BrowserSnapshotResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-extract-args": typed = try BrowserExtractArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-extract-result": typed = try BrowserExtractResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-step": typed = try BrowserStep.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-batch": typed = try BrowserBatch.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-batch-result": typed = try BrowserBatchResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-eval": typed = try BrowserEval.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-eval-result": typed = try BrowserEvalResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-screenshot": typed = try BrowserScreenshot.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-screenshot-result": typed = try BrowserScreenshotResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-keep": typed = try BrowserKeep.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-tab": typed = try BrowserTab.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-sensitive-step": typed = try BrowserSensitiveStep.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-commit": typed = try BrowserCommit.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-commit-result": typed = try BrowserCommitResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-navigated": typed = try BrowserNavigated.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "browser-stopped": typed = try BrowserStopped.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "common": typed = try Common.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "uint64": typed = try Uint64.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "profile-int": typed = try ProfileInt.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -1290,12 +1707,85 @@ internal enum GeneratedSchema {
         case "manage-log-type": typed = try ManageLogType.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "manage-log": typed = try ManageLog.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub-frame": typed = try HubFrame.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos": typed = try Macos.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-empty": typed = try MacosEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-bundle-id": typed = try MacosBundleId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-milli": typed = try MacosMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-app": typed = try MacosApp.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-apps-result": typed = try MacosAppsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-script-args": typed = try MacosScriptArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-script": typed = try MacosScript.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-script-result": typed = try MacosScriptResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-step-args": typed = try MacosStepArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "macos-interrupted": typed = try MacosInterrupted.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp": typed = try Mcp.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-empty": typed = try McpEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-server": typed = try McpServer.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-tool": typed = try McpTool.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-account": typed = try McpAccount.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-revision": typed = try McpRevision.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-cursor": typed = try McpCursor.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-catalog-args": typed = try McpCatalogArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-tool-info": typed = try McpToolInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-catalog-result": typed = try McpCatalogResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-account-info": typed = try McpAccountInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-server-info": typed = try McpServerInfo.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-accounts-result": typed = try McpAccountsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-call": typed = try McpCall.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-write-call": typed = try McpWriteCall.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-call-result": typed = try McpCallResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "mcp-catalog-changed": typed = try McpCatalogChanged.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay": typed = try Overlay.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-empty": typed = try OverlayEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-id": typed = try OverlayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-display-id": typed = try OverlayDisplayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-milli": typed = try OverlayMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-extent": typed = try OverlayExtent.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-label": typed = try OverlayLabel.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-stream": typed = try OverlayStream.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-say-index": typed = try OverlaySayIndex.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-rect-milli": typed = try OverlayRectMilli.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-rect": typed = try OverlayRect.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-kind": typed = try OverlayKind.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-item": typed = try OverlayItem.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-state-result": typed = try OverlayStateResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-point": typed = try OverlayPoint.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-tone": typed = try OverlayTone.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-highlight": typed = try OverlayHighlight.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-card-action": typed = try OverlayCardAction.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-card": typed = try OverlayCard.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-sketch": typed = try OverlaySketch.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-figure-part": typed = try OverlayFigurePart.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-figure": typed = try OverlayFigure.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-parts-result": typed = try OverlayPartsResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-param-value": typed = try OverlayParamValue.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-param": typed = try OverlayParam.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-edit": typed = try OverlayEdit.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-target": typed = try OverlayTarget.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-action": typed = try OverlayAction.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-dismissed": typed = try OverlayDismissed.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox-entry": typed = try SandboxEntry.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "gridbot-state": typed = try GridbotState.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "gridbot-move": typed = try GridbotMove.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "cartpole-state": typed = try CartpoleState.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "cartpole-force": typed = try CartpoleForce.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "sandbox-profile": typed = try SandboxProfile.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen": typed = try Screen.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-empty": typed = try ScreenEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-display-id": typed = try ScreenDisplayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-frame-id": typed = try ScreenFrameId.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-sha256": typed = try ScreenSha256.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-text": typed = try ScreenText.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-mime": typed = try ScreenMime.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-expires-ms": typed = try ScreenExpiresMs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-rect": typed = try ScreenRect.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-active-window": typed = try ScreenActiveWindow.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-capture-args": typed = try ScreenCaptureArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-capture-result": typed = try ScreenCaptureResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-document-args": typed = try ScreenDocumentArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-document-result": typed = try ScreenDocumentResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-frame-ready": typed = try ScreenFrameReady.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "screen-revoked": typed = try ScreenRevoked.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "speech-entry": typed = try SpeechEntry.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "speech-start": typed = try SpeechStart.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "speech-partial": typed = try SpeechPartial.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -2190,6 +2680,980 @@ public struct AbiManifest: CBORMessage, Sendable {
         entries.append(.init("required_capabilities", try self.`required_capabilities`.cborValue(depth: depth + 1)))
         entries.append(.init("exclusive_outputs", try self.`exclusive_outputs`.cborValue(depth: depth + 1)))
         entries.append(.init("budgets", try self.`budgets`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowser: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser"
+    case variant1(BrowserBrowserEmpty)
+    case variant2(BrowserBrowserTabsResult)
+    case variant3(BrowserBrowserOpen)
+    case variant4(BrowserBrowserSnapshotArgs)
+    case variant5(BrowserBrowserSnapshotResult)
+    case variant6(BrowserBrowserExtractArgs)
+    case variant7(BrowserBrowserExtractResult)
+    case variant8(BrowserBrowserBatch)
+    case variant9(BrowserBrowserBatchResult)
+    case variant10(BrowserBrowserEval)
+    case variant11(BrowserBrowserEvalResult)
+    case variant12(BrowserBrowserScreenshot)
+    case variant13(BrowserBrowserScreenshotResult)
+    case variant14(BrowserBrowserKeep)
+    case variant15(BrowserBrowserTab)
+    case variant16(BrowserBrowserCommit)
+    case variant17(BrowserBrowserCommitResult)
+    case variant18(BrowserBrowserNavigated)
+    case variant19(BrowserBrowserStopped)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("browser::browser-empty"), cborValue)) != nil {
+            self = .variant1(try BrowserBrowserEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-tabs-result"), cborValue)) != nil {
+            self = .variant2(try BrowserBrowserTabsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-open"), cborValue)) != nil {
+            self = .variant3(try BrowserBrowserOpen.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-snapshot-args"), cborValue)) != nil {
+            self = .variant4(try BrowserBrowserSnapshotArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-snapshot-result"), cborValue)) != nil {
+            self = .variant5(try BrowserBrowserSnapshotResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-extract-args"), cborValue)) != nil {
+            self = .variant6(try BrowserBrowserExtractArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-extract-result"), cborValue)) != nil {
+            self = .variant7(try BrowserBrowserExtractResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-batch"), cborValue)) != nil {
+            self = .variant8(try BrowserBrowserBatch.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-batch-result"), cborValue)) != nil {
+            self = .variant9(try BrowserBrowserBatchResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-eval"), cborValue)) != nil {
+            self = .variant10(try BrowserBrowserEval.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-eval-result"), cborValue)) != nil {
+            self = .variant11(try BrowserBrowserEvalResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot"), cborValue)) != nil {
+            self = .variant12(try BrowserBrowserScreenshot.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), cborValue)) != nil {
+            self = .variant13(try BrowserBrowserScreenshotResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-keep"), cborValue)) != nil {
+            self = .variant14(try BrowserBrowserKeep.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-tab"), cborValue)) != nil {
+            self = .variant15(try BrowserBrowserTab.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-commit"), cborValue)) != nil {
+            self = .variant16(try BrowserBrowserCommit.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-commit-result"), cborValue)) != nil {
+            self = .variant17(try BrowserBrowserCommitResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-navigated"), cborValue)) != nil {
+            self = .variant18(try BrowserBrowserNavigated.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-stopped"), cborValue)) != nil {
+            self = .variant19(try BrowserBrowserStopped.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-tabs-result"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-open"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-snapshot-args"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-snapshot-result"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-extract-args"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-extract-result"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-batch"), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-batch-result"), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-eval"), value)
+        case .variant11(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-eval-result"), value)
+        case .variant12(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot"), value)
+        case .variant13(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), value)
+        case .variant14(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-keep"), value)
+        case .variant15(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-tab"), value)
+        case .variant16(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-commit"), value)
+        case .variant17(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-commit-result"), value)
+        case .variant18(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-navigated"), value)
+        case .variant19(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-stopped"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias BrowserBrowserTabId = Swift.UInt64
+
+public typealias BrowserBrowserNavSeq = Swift.UInt64
+
+public typealias BrowserBrowserUrl = CBORValue
+
+public typealias BrowserBrowserTitle = CBORValue
+
+public typealias BrowserBrowserRef = CBORValue
+
+public typealias BrowserBrowserMilli = Swift.UInt64
+
+public struct BrowserBrowserTabInfo: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-tab-info"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `url`: BrowserBrowserUrl
+    public var `title`: BrowserBrowserTitle
+    public var `active`: Swift.Bool
+    public var `group_id`: Swift.UInt64?
+    public var `owned`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `url`: BrowserBrowserUrl, `title`: BrowserBrowserTitle, `active`: Swift.Bool, `group_id`: Swift.UInt64? = nil, `owned`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`url` = `url`
+        self.`title` = `title`
+        self.`active` = `active`
+        self.`group_id` = `group_id`
+        self.`owned` = `owned`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+        self.`title` = try BrowserBrowserTitle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`active` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "active")), depth: depth + 1)
+        self.`group_id` = try CBORCodec.field(entries, "group_id").map { try Swift.UInt64.init(cborValue: $0, depth: depth + 1) }
+        self.`owned` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "owned")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("active", try self.`active`.cborValue(depth: depth + 1)))
+        if let v = self.`group_id` { entries.append(.init("group_id", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("owned", try self.`owned`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserTabsResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-tabs-result"
+    public var `connected`: Swift.Bool
+    public var `browser`: CBORValue
+    public var `tabs`: [BrowserBrowserTabInfo]
+    public init(`connected`: Swift.Bool, `browser`: CBORValue, `tabs`: [BrowserBrowserTabInfo]) {
+        self.`connected` = `connected`
+        self.`browser` = `browser`
+        self.`tabs` = `tabs`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`connected` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "connected")), depth: depth + 1)
+        self.`browser` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "browser")), depth: depth + 1)
+        self.`tabs` = try [BrowserBrowserTabInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tabs")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("connected", try self.`connected`.cborValue(depth: depth + 1)))
+        entries.append(.init("browser", try self.`browser`.cborValue(depth: depth + 1)))
+        entries.append(.init("tabs", try self.`tabs`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserOpen: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-open"
+    public var `url`: BrowserBrowserUrl
+    public var `tab_id`: BrowserBrowserTabId?
+    public var `task_label`: CBORValue?
+    public init(`url`: BrowserBrowserUrl, `tab_id`: BrowserBrowserTabId? = nil, `task_label`: CBORValue? = nil) {
+        self.`url` = `url`
+        self.`tab_id` = `tab_id`
+        self.`task_label` = `task_label`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+        self.`tab_id` = try CBORCodec.field(entries, "tab_id").map { try BrowserBrowserTabId.init(cborValue: $0, depth: depth + 1) }
+        self.`task_label` = try CBORCodec.field(entries, "task_label").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        if let v = self.`tab_id` { entries.append(.init("tab_id", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`task_label` { entries.append(.init("task_label", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserSnapshotArgs: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-snapshot-args"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `query`: CBORValue?
+    public var `max_nodes`: Swift.UInt64
+    public init(`tab_id`: BrowserBrowserTabId, `query`: CBORValue? = nil, `max_nodes`: Swift.UInt64) {
+        self.`tab_id` = `tab_id`
+        self.`query` = `query`
+        self.`max_nodes` = `max_nodes`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`query` = try CBORCodec.field(entries, "query").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+        self.`max_nodes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_nodes")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        if let v = self.`query` { entries.append(.init("query", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("max_nodes", try self.`max_nodes`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserNode: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-node"
+    public var `ref`: BrowserBrowserRef
+    public var `role`: CBORValue
+    public var `name`: BrowserBrowserTitle
+    public var `value`: CBORValue?
+    public var `interactive`: Swift.Bool
+    public var `disabled`: Swift.Bool
+    public init(`ref`: BrowserBrowserRef, `role`: CBORValue, `name`: BrowserBrowserTitle, `value`: CBORValue? = nil, `interactive`: Swift.Bool, `disabled`: Swift.Bool) {
+        self.`ref` = `ref`
+        self.`role` = `role`
+        self.`name` = `name`
+        self.`value` = `value`
+        self.`interactive` = `interactive`
+        self.`disabled` = `disabled`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`role` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "role")), depth: depth + 1)
+        self.`name` = try BrowserBrowserTitle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "name")), depth: depth + 1)
+        self.`value` = try CBORCodec.field(entries, "value").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+        self.`interactive` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "interactive")), depth: depth + 1)
+        self.`disabled` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "disabled")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("role", try self.`role`.cborValue(depth: depth + 1)))
+        entries.append(.init("name", try self.`name`.cborValue(depth: depth + 1)))
+        if let v = self.`value` { entries.append(.init("value", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("interactive", try self.`interactive`.cborValue(depth: depth + 1)))
+        entries.append(.init("disabled", try self.`disabled`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserSnapshotResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-snapshot-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `url`: BrowserBrowserUrl
+    public var `title`: BrowserBrowserTitle
+    public var `nodes`: [BrowserBrowserNode]
+    public var `truncated`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `url`: BrowserBrowserUrl, `title`: BrowserBrowserTitle, `nodes`: [BrowserBrowserNode], `truncated`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`url` = `url`
+        self.`title` = `title`
+        self.`nodes` = `nodes`
+        self.`truncated` = `truncated`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+        self.`title` = try BrowserBrowserTitle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`nodes` = try [BrowserBrowserNode].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nodes")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("nodes", try self.`nodes`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserExtractArgs: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-extract-args"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `mode`: BrowserBrowserExtractArgsMode
+    public var `max_bytes`: Swift.UInt64
+    public init(`tab_id`: BrowserBrowserTabId, `mode`: BrowserBrowserExtractArgsMode, `max_bytes`: Swift.UInt64) {
+        self.`tab_id` = `tab_id`
+        self.`mode` = `mode`
+        self.`max_bytes` = `max_bytes`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`mode` = try BrowserBrowserExtractArgsMode.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mode")), depth: depth + 1)
+        self.`max_bytes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_bytes")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("mode", try self.`mode`.cborValue(depth: depth + 1)))
+        entries.append(.init("max_bytes", try self.`max_bytes`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserExtractResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-extract-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `text`: CBORValue
+    public var `truncated`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `text`: CBORValue, `truncated`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`text` = `text`
+        self.`truncated` = `truncated`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserStep: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-step"
+    case variant1(BrowserBrowserStepVariant1)
+    case variant2(BrowserBrowserStepVariant2)
+    case variant3(BrowserBrowserStepVariant3)
+    case variant4(BrowserBrowserStepVariant4)
+    case variant5(BrowserBrowserStepVariant5)
+    case variant6(BrowserBrowserStepVariant6)
+    case variant7(BrowserBrowserStepVariant7)
+    case variant8(BrowserBrowserStepVariant8)
+    case variant9(BrowserBrowserStepVariant9)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), cborValue)) != nil {
+            self = .variant1(try BrowserBrowserStepVariant1.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]), cborValue)) != nil {
+            self = .variant2(try BrowserBrowserStepVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]), cborValue)) != nil {
+            self = .variant3(try BrowserBrowserStepVariant3.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]), cborValue)) != nil {
+            self = .variant4(try BrowserBrowserStepVariant4.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]), cborValue)) != nil {
+            self = .variant5(try BrowserBrowserStepVariant5.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]), cborValue)) != nil {
+            self = .variant6(try BrowserBrowserStepVariant6.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]), cborValue)) != nil {
+            self = .variant7(try BrowserBrowserStepVariant7.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]), cborValue)) != nil {
+            self = .variant8(try BrowserBrowserStepVariant8.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))]), cborValue)) != nil {
+            self = .variant9(try BrowserBrowserStepVariant9.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserBatch: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-batch"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `steps`: [BrowserBrowserStep]
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `steps`: [BrowserBrowserStep]) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`steps` = `steps`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`steps` = try [BrowserBrowserStep].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "steps")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("steps", try self.`steps`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserBatchResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-batch-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `completed`: Swift.UInt64
+    public var `stop`: BrowserBrowserBatchResultStop
+    public var `snapshot`: BrowserBrowserSnapshotResult
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `completed`: Swift.UInt64, `stop`: BrowserBrowserBatchResultStop, `snapshot`: BrowserBrowserSnapshotResult) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`completed` = `completed`
+        self.`stop` = `stop`
+        self.`snapshot` = `snapshot`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`completed` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "completed")), depth: depth + 1)
+        self.`stop` = try BrowserBrowserBatchResultStop.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "stop")), depth: depth + 1)
+        self.`snapshot` = try BrowserBrowserSnapshotResult.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "snapshot")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("completed", try self.`completed`.cborValue(depth: depth + 1)))
+        entries.append(.init("stop", try self.`stop`.cborValue(depth: depth + 1)))
+        entries.append(.init("snapshot", try self.`snapshot`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserEval: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-eval"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `script`: CBORValue
+    public var `read_only`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `script`: CBORValue, `read_only`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`script` = `script`
+        self.`read_only` = `read_only`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
+        self.`read_only` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "read_only")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
+        entries.append(.init("read_only", try self.`read_only`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserEvalResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-eval-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `json`: CBORValue
+    public init(`tab_id`: BrowserBrowserTabId, `json`: CBORValue) {
+        self.`tab_id` = `tab_id`
+        self.`json` = `json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("json", try self.`json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserScreenshot: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-screenshot"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `save_artifact`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `save_artifact`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`save_artifact` = `save_artifact`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`save_artifact` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "save_artifact")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("save_artifact", try self.`save_artifact`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserScreenshotResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-screenshot-result"
+    public var `frame_id`: CBORValue
+    public var `sha256`: CBORValue
+    public var `mime`: BrowserBrowserScreenshotResultMime
+    public var `width_px`: Swift.UInt64
+    public var `height_px`: Swift.UInt64
+    public var `expires_ms`: Swift.UInt64
+    public init(`frame_id`: CBORValue, `sha256`: CBORValue, `mime`: BrowserBrowserScreenshotResultMime, `width_px`: Swift.UInt64, `height_px`: Swift.UInt64, `expires_ms`: Swift.UInt64) {
+        self.`frame_id` = `frame_id`
+        self.`sha256` = `sha256`
+        self.`mime` = `mime`
+        self.`width_px` = `width_px`
+        self.`height_px` = `height_px`
+        self.`expires_ms` = `expires_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`frame_id` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "frame_id")), depth: depth + 1)
+        self.`sha256` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sha256")), depth: depth + 1)
+        self.`mime` = try BrowserBrowserScreenshotResultMime.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mime")), depth: depth + 1)
+        self.`width_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width_px")), depth: depth + 1)
+        self.`height_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height_px")), depth: depth + 1)
+        self.`expires_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("frame_id", try self.`frame_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("sha256", try self.`sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("mime", try self.`mime`.cborValue(depth: depth + 1)))
+        entries.append(.init("width_px", try self.`width_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("height_px", try self.`height_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_ms", try self.`expires_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserKeep: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-keep"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `why`: BrowserBrowserKeepWhy
+    public init(`tab_id`: BrowserBrowserTabId, `why`: BrowserBrowserKeepWhy) {
+        self.`tab_id` = `tab_id`
+        self.`why` = `why`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`why` = try BrowserBrowserKeepWhy.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "why")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("why", try self.`why`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserTab: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-tab"
+    public var `tab_id`: BrowserBrowserTabId
+    public init(`tab_id`: BrowserBrowserTabId) {
+        self.`tab_id` = `tab_id`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserSensitiveStep: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-sensitive-step"
+    case variant1(BrowserBrowserStep)
+    case variant2(BrowserBrowserSensitiveStepVariant2)
+    case variant3(BrowserBrowserSensitiveStepVariant3)
+    case variant4(BrowserBrowserSensitiveStepVariant4)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("browser::browser-step"), cborValue)) != nil {
+            self = .variant1(try BrowserBrowserStep.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), cborValue)) != nil {
+            self = .variant2(try BrowserBrowserSensitiveStepVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]), cborValue)) != nil {
+            self = .variant3(try BrowserBrowserSensitiveStepVariant3.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))]), cborValue)) != nil {
+            self = .variant4(try BrowserBrowserSensitiveStepVariant4.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-step"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserCommit: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-commit"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `step`: BrowserBrowserSensitiveStep
+    public var `summary`: CBORValue
+    public var `confirm_mode`: BrowserBrowserCommitConfirmMode
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `step`: BrowserBrowserSensitiveStep, `summary`: CBORValue, `confirm_mode`: BrowserBrowserCommitConfirmMode) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`step` = `step`
+        self.`summary` = `summary`
+        self.`confirm_mode` = `confirm_mode`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`step` = try BrowserBrowserSensitiveStep.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "step")), depth: depth + 1)
+        self.`summary` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "summary")), depth: depth + 1)
+        self.`confirm_mode` = try BrowserBrowserCommitConfirmMode.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "confirm_mode")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("step", try self.`step`.cborValue(depth: depth + 1)))
+        entries.append(.init("summary", try self.`summary`.cborValue(depth: depth + 1)))
+        entries.append(.init("confirm_mode", try self.`confirm_mode`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserCommitResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-commit-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `url`: BrowserBrowserUrl
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `url`: BrowserBrowserUrl) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`url` = `url`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserNavigated: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-navigated"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `url`: BrowserBrowserUrl
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `url`: BrowserBrowserUrl) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`url` = `url`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStopped: CBORMessage, Sendable {
+    public static let schemaRule = "browser::browser-stopped"
+    public var `reason`: BrowserBrowserStoppedReason
+    public init(`reason`: BrowserBrowserStoppedReason) {
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`reason` = try BrowserBrowserStoppedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -7000,6 +8464,1660 @@ public indirect enum HubHubFrame: CBORMessage, Sendable {
     }
 }
 
+public indirect enum MacosMacos: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos"
+    case variant1(MacosMacosEmpty)
+    case variant2(MacosMacosAppsResult)
+    case variant3(MacosMacosScript)
+    case variant4(MacosMacosScriptResult)
+    case variant5(MacosMacosStepArgs)
+    case variant6(MacosMacosInterrupted)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("macos::macos-empty"), cborValue)) != nil {
+            self = .variant1(try MacosMacosEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-apps-result"), cborValue)) != nil {
+            self = .variant2(try MacosMacosAppsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-script"), cborValue)) != nil {
+            self = .variant3(try MacosMacosScript.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-script-result"), cborValue)) != nil {
+            self = .variant4(try MacosMacosScriptResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-step-args"), cborValue)) != nil {
+            self = .variant5(try MacosMacosStepArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-interrupted"), cborValue)) != nil {
+            self = .variant6(try MacosMacosInterrupted.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-apps-result"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-script"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-script-result"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-step-args"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-interrupted"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias MacosMacosBundleId = CBORValue
+
+public typealias MacosMacosMilli = Swift.UInt64
+
+public struct MacosMacosApp: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-app"
+    public var `bundle_id`: MacosMacosBundleId
+    public var `name`: CBORValue
+    public var `running`: Swift.Bool
+    public var `has_adapter`: Swift.Bool
+    public var `supports_scripting`: Swift.Bool
+    public init(`bundle_id`: MacosMacosBundleId, `name`: CBORValue, `running`: Swift.Bool, `has_adapter`: Swift.Bool, `supports_scripting`: Swift.Bool) {
+        self.`bundle_id` = `bundle_id`
+        self.`name` = `name`
+        self.`running` = `running`
+        self.`has_adapter` = `has_adapter`
+        self.`supports_scripting` = `supports_scripting`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bundle_id")), depth: depth + 1)
+        self.`name` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "name")), depth: depth + 1)
+        self.`running` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "running")), depth: depth + 1)
+        self.`has_adapter` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "has_adapter")), depth: depth + 1)
+        self.`supports_scripting` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "supports_scripting")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("bundle_id", try self.`bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("name", try self.`name`.cborValue(depth: depth + 1)))
+        entries.append(.init("running", try self.`running`.cborValue(depth: depth + 1)))
+        entries.append(.init("has_adapter", try self.`has_adapter`.cborValue(depth: depth + 1)))
+        entries.append(.init("supports_scripting", try self.`supports_scripting`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosAppsResult: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-apps-result"
+    public var `apps`: [MacosMacosApp]
+    public init(`apps`: [MacosMacosApp]) {
+        self.`apps` = `apps`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`apps` = try [MacosMacosApp].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "apps")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("apps", try self.`apps`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias MacosMacosScriptArgs = [CBORValue]
+
+public indirect enum MacosMacosScript: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-script"
+    case variant1(MacosMacosScriptVariant1)
+    case variant2(MacosMacosScriptVariant2)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
+            self = .variant1(try MacosMacosScriptVariant1.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
+            self = .variant2(try MacosMacosScriptVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosScriptResult: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-script-result"
+    public var `exit_status`: Swift.UInt64
+    public var `output`: CBORValue
+    public var `truncated`: Swift.Bool
+    public init(`exit_status`: Swift.UInt64, `output`: CBORValue, `truncated`: Swift.Bool) {
+        self.`exit_status` = `exit_status`
+        self.`output` = `output`
+        self.`truncated` = `truncated`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`exit_status` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "exit_status")), depth: depth + 1)
+        self.`output` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "output")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("exit_status", try self.`exit_status`.cborValue(depth: depth + 1)))
+        entries.append(.init("output", try self.`output`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum MacosMacosStepArgs: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-step-args"
+    case variant1(MacosMacosStepArgsVariant1)
+    case variant2(MacosMacosStepArgsVariant2)
+    case variant3(MacosMacosStepArgsVariant3)
+    case variant4(MacosMacosStepArgsVariant4)
+    case variant5(MacosMacosStepArgsVariant5)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]), cborValue)) != nil {
+            self = .variant1(try MacosMacosStepArgsVariant1.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]), cborValue)) != nil {
+            self = .variant2(try MacosMacosStepArgsVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]), cborValue)) != nil {
+            self = .variant3(try MacosMacosStepArgsVariant3.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]), cborValue)) != nil {
+            self = .variant4(try MacosMacosStepArgsVariant4.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))]), cborValue)) != nil {
+            self = .variant5(try MacosMacosStepArgsVariant5.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosInterrupted: CBORMessage, Sendable {
+    public static let schemaRule = "macos::macos-interrupted"
+    public var `action_id`: CBORValue
+    public var `reason`: MacosMacosInterruptedReason
+    public init(`action_id`: CBORValue, `reason`: MacosMacosInterruptedReason) {
+        self.`action_id` = `action_id`
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`action_id` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "action_id")), depth: depth + 1)
+        self.`reason` = try MacosMacosInterruptedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("action_id", try self.`action_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpMcp: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp"
+    case variant1(McpMcpEmpty)
+    case variant2(McpMcpCatalogArgs)
+    case variant3(McpMcpCatalogResult)
+    case variant4(McpMcpAccountsResult)
+    case variant5(McpMcpCall)
+    case variant6(McpMcpWriteCall)
+    case variant7(McpMcpCallResult)
+    case variant8(McpMcpCatalogChanged)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-empty"), cborValue)) != nil {
+            self = .variant1(try McpMcpEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-catalog-args"), cborValue)) != nil {
+            self = .variant2(try McpMcpCatalogArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-catalog-result"), cborValue)) != nil {
+            self = .variant3(try McpMcpCatalogResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-accounts-result"), cborValue)) != nil {
+            self = .variant4(try McpMcpAccountsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-call"), cborValue)) != nil {
+            self = .variant5(try McpMcpCall.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-write-call"), cborValue)) != nil {
+            self = .variant6(try McpMcpWriteCall.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-call-result"), cborValue)) != nil {
+            self = .variant7(try McpMcpCallResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-catalog-changed"), cborValue)) != nil {
+            self = .variant8(try McpMcpCatalogChanged.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-catalog-args"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-catalog-result"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-accounts-result"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-call"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-write-call"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-call-result"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-catalog-changed"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias McpMcpServer = CBORValue
+
+public typealias McpMcpTool = CBORValue
+
+public typealias McpMcpAccount = CBORValue
+
+public typealias McpMcpRevision = Swift.UInt64
+
+public typealias McpMcpCursor = CBORValue
+
+public struct McpMcpCatalogArgs: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-catalog-args"
+    public var `server`: McpMcpServer?
+    public var `cursor`: McpMcpCursor?
+    public var `limit`: Swift.UInt64
+    public init(`server`: McpMcpServer? = nil, `cursor`: McpMcpCursor? = nil, `limit`: Swift.UInt64) {
+        self.`server` = `server`
+        self.`cursor` = `cursor`
+        self.`limit` = `limit`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try CBORCodec.field(entries, "server").map { try McpMcpServer.init(cborValue: $0, depth: depth + 1) }
+        self.`cursor` = try CBORCodec.field(entries, "cursor").map { try McpMcpCursor.init(cborValue: $0, depth: depth + 1) }
+        self.`limit` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "limit")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        if let v = self.`server` { entries.append(.init("server", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`cursor` { entries.append(.init("cursor", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("limit", try self.`limit`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpToolInfo: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-tool-info"
+    public var `server`: McpMcpServer
+    public var `tool`: McpMcpTool
+    public var `effect`: McpMcpToolInfoEffect
+    public var `approval`: McpMcpToolInfoApproval
+    public var `accounts`: [McpMcpAccount]
+    public var `schema_sha256`: CBORValue
+    public init(`server`: McpMcpServer, `tool`: McpMcpTool, `effect`: McpMcpToolInfoEffect, `approval`: McpMcpToolInfoApproval, `accounts`: [McpMcpAccount], `schema_sha256`: CBORValue) {
+        self.`server` = `server`
+        self.`tool` = `tool`
+        self.`effect` = `effect`
+        self.`approval` = `approval`
+        self.`accounts` = `accounts`
+        self.`schema_sha256` = `schema_sha256`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`tool` = try McpMcpTool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tool")), depth: depth + 1)
+        self.`effect` = try McpMcpToolInfoEffect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "effect")), depth: depth + 1)
+        self.`approval` = try McpMcpToolInfoApproval.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "approval")), depth: depth + 1)
+        self.`accounts` = try [McpMcpAccount].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "accounts")), depth: depth + 1)
+        self.`schema_sha256` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "schema_sha256")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("tool", try self.`tool`.cborValue(depth: depth + 1)))
+        entries.append(.init("effect", try self.`effect`.cborValue(depth: depth + 1)))
+        entries.append(.init("approval", try self.`approval`.cborValue(depth: depth + 1)))
+        entries.append(.init("accounts", try self.`accounts`.cborValue(depth: depth + 1)))
+        entries.append(.init("schema_sha256", try self.`schema_sha256`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpCatalogResult: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-catalog-result"
+    public var `revision`: McpMcpRevision
+    public var `tools`: [McpMcpToolInfo]
+    public var `next_cursor`: McpMcpCursor?
+    public init(`revision`: McpMcpRevision, `tools`: [McpMcpToolInfo], `next_cursor`: McpMcpCursor? = nil) {
+        self.`revision` = `revision`
+        self.`tools` = `tools`
+        self.`next_cursor` = `next_cursor`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`revision` = try McpMcpRevision.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "revision")), depth: depth + 1)
+        self.`tools` = try [McpMcpToolInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tools")), depth: depth + 1)
+        self.`next_cursor` = try CBORCodec.field(entries, "next_cursor").map { try McpMcpCursor.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("revision", try self.`revision`.cborValue(depth: depth + 1)))
+        entries.append(.init("tools", try self.`tools`.cborValue(depth: depth + 1)))
+        if let v = self.`next_cursor` { entries.append(.init("next_cursor", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpAccountInfo: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-account-info"
+    public var `id`: McpMcpAccount
+    public var `label`: CBORValue
+    public init(`id`: McpMcpAccount, `label`: CBORValue) {
+        self.`id` = `id`
+        self.`label` = `label`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try McpMcpAccount.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`label` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "label")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("label", try self.`label`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpServerInfo: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-server-info"
+    public var `server`: McpMcpServer
+    public var `kind`: McpMcpServerInfoKind
+    public var `status`: McpMcpServerInfoStatus
+    public var `accounts`: [McpMcpAccountInfo]
+    public init(`server`: McpMcpServer, `kind`: McpMcpServerInfoKind, `status`: McpMcpServerInfoStatus, `accounts`: [McpMcpAccountInfo]) {
+        self.`server` = `server`
+        self.`kind` = `kind`
+        self.`status` = `status`
+        self.`accounts` = `accounts`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`kind` = try McpMcpServerInfoKind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`status` = try McpMcpServerInfoStatus.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "status")), depth: depth + 1)
+        self.`accounts` = try [McpMcpAccountInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "accounts")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("status", try self.`status`.cborValue(depth: depth + 1)))
+        entries.append(.init("accounts", try self.`accounts`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpAccountsResult: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-accounts-result"
+    public var `servers`: [McpMcpServerInfo]
+    public init(`servers`: [McpMcpServerInfo]) {
+        self.`servers` = `servers`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`servers` = try [McpMcpServerInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "servers")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("servers", try self.`servers`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpCall: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-call"
+    public var `server`: McpMcpServer
+    public var `tool`: McpMcpTool
+    public var `account`: McpMcpAccount?
+    public var `args_json`: CBORValue
+    public init(`server`: McpMcpServer, `tool`: McpMcpTool, `account`: McpMcpAccount? = nil, `args_json`: CBORValue) {
+        self.`server` = `server`
+        self.`tool` = `tool`
+        self.`account` = `account`
+        self.`args_json` = `args_json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`tool` = try McpMcpTool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tool")), depth: depth + 1)
+        self.`account` = try CBORCodec.field(entries, "account").map { try McpMcpAccount.init(cborValue: $0, depth: depth + 1) }
+        self.`args_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "args_json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("tool", try self.`tool`.cborValue(depth: depth + 1)))
+        if let v = self.`account` { entries.append(.init("account", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("args_json", try self.`args_json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpWriteCall: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-write-call"
+    public var `server`: McpMcpServer
+    public var `tool`: McpMcpTool
+    public var `account`: McpMcpAccount?
+    public var `args_json`: CBORValue
+    public var `summary`: CBORValue
+    public init(`server`: McpMcpServer, `tool`: McpMcpTool, `account`: McpMcpAccount? = nil, `args_json`: CBORValue, `summary`: CBORValue) {
+        self.`server` = `server`
+        self.`tool` = `tool`
+        self.`account` = `account`
+        self.`args_json` = `args_json`
+        self.`summary` = `summary`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`tool` = try McpMcpTool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tool")), depth: depth + 1)
+        self.`account` = try CBORCodec.field(entries, "account").map { try McpMcpAccount.init(cborValue: $0, depth: depth + 1) }
+        self.`args_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "args_json")), depth: depth + 1)
+        self.`summary` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "summary")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("tool", try self.`tool`.cborValue(depth: depth + 1)))
+        if let v = self.`account` { entries.append(.init("account", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("args_json", try self.`args_json`.cborValue(depth: depth + 1)))
+        entries.append(.init("summary", try self.`summary`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpCallResult: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-call-result"
+    public var `is_error`: Swift.Bool
+    public var `result_json`: CBORValue
+    public init(`is_error`: Swift.Bool, `result_json`: CBORValue) {
+        self.`is_error` = `is_error`
+        self.`result_json` = `result_json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`is_error` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "is_error")), depth: depth + 1)
+        self.`result_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "result_json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("is_error", try self.`is_error`.cborValue(depth: depth + 1)))
+        entries.append(.init("result_json", try self.`result_json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpMcpCatalogChanged: CBORMessage, Sendable {
+    public static let schemaRule = "mcp::mcp-catalog-changed"
+    public var `server`: McpMcpServer
+    public var `revision`: McpMcpRevision
+    public var `added_reads`: Swift.UInt64
+    public var `added_writes`: Swift.UInt64
+    public init(`server`: McpMcpServer, `revision`: McpMcpRevision, `added_reads`: Swift.UInt64, `added_writes`: Swift.UInt64) {
+        self.`server` = `server`
+        self.`revision` = `revision`
+        self.`added_reads` = `added_reads`
+        self.`added_writes` = `added_writes`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`revision` = try McpMcpRevision.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "revision")), depth: depth + 1)
+        self.`added_reads` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "added_reads")), depth: depth + 1)
+        self.`added_writes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "added_writes")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("revision", try self.`revision`.cborValue(depth: depth + 1)))
+        entries.append(.init("added_reads", try self.`added_reads`.cborValue(depth: depth + 1)))
+        entries.append(.init("added_writes", try self.`added_writes`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlay: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay"
+    case variant1(OverlayOverlayEmpty)
+    case variant2(OverlayOverlayStateResult)
+    case variant3(OverlayOverlayPoint)
+    case variant4(OverlayOverlayHighlight)
+    case variant5(OverlayOverlayCard)
+    case variant6(OverlayOverlaySketch)
+    case variant7(OverlayOverlayFigure)
+    case variant8(OverlayOverlayPartsResult)
+    case variant9(OverlayOverlayEdit)
+    case variant10(OverlayOverlayTarget)
+    case variant11(OverlayOverlayAction)
+    case variant12(OverlayOverlayDismissed)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-empty"), cborValue)) != nil {
+            self = .variant1(try OverlayOverlayEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-state-result"), cborValue)) != nil {
+            self = .variant2(try OverlayOverlayStateResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-point"), cborValue)) != nil {
+            self = .variant3(try OverlayOverlayPoint.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-highlight"), cborValue)) != nil {
+            self = .variant4(try OverlayOverlayHighlight.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-card"), cborValue)) != nil {
+            self = .variant5(try OverlayOverlayCard.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-sketch"), cborValue)) != nil {
+            self = .variant6(try OverlayOverlaySketch.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-figure"), cborValue)) != nil {
+            self = .variant7(try OverlayOverlayFigure.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-parts-result"), cborValue)) != nil {
+            self = .variant8(try OverlayOverlayPartsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-edit"), cborValue)) != nil {
+            self = .variant9(try OverlayOverlayEdit.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-target"), cborValue)) != nil {
+            self = .variant10(try OverlayOverlayTarget.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-action"), cborValue)) != nil {
+            self = .variant11(try OverlayOverlayAction.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-dismissed"), cborValue)) != nil {
+            self = .variant12(try OverlayOverlayDismissed.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-state-result"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-point"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-highlight"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-card"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-sketch"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-figure"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-parts-result"), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-edit"), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-target"), value)
+        case .variant11(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-action"), value)
+        case .variant12(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-dismissed"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias OverlayOverlayId = CBORValue
+
+public typealias OverlayOverlayDisplayId = Swift.UInt64
+
+public typealias OverlayOverlayMilli = Swift.UInt64
+
+public typealias OverlayOverlayExtent = Swift.UInt64
+
+public typealias OverlayOverlayLabel = CBORValue
+
+public typealias OverlayOverlayStream = CBORValue
+
+public typealias OverlayOverlaySayIndex = Swift.UInt64
+
+public struct OverlayOverlayRectMilli: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-rect-milli"
+    public var `x`: OverlayOverlayMilli
+    public var `y`: OverlayOverlayMilli
+    public var `w`: OverlayOverlayExtent
+    public var `h`: OverlayOverlayExtent
+    public init(`x`: OverlayOverlayMilli, `y`: OverlayOverlayMilli, `w`: OverlayOverlayExtent, `h`: OverlayOverlayExtent) {
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`w` = `w`
+        self.`h` = `h`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`x` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x")), depth: depth + 1)
+        self.`y` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y")), depth: depth + 1)
+        self.`w` = try OverlayOverlayExtent.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "w")), depth: depth + 1)
+        self.`h` = try OverlayOverlayExtent.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "h")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("x", try self.`x`.cborValue(depth: depth + 1)))
+        entries.append(.init("y", try self.`y`.cborValue(depth: depth + 1)))
+        entries.append(.init("w", try self.`w`.cborValue(depth: depth + 1)))
+        entries.append(.init("h", try self.`h`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayRect: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-rect"
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `x`: Swift.Int64
+    public var `y`: Swift.Int64
+    public var `width`: Swift.UInt64
+    public var `height`: Swift.UInt64
+    public var `scale_milli`: Swift.UInt64
+    public init(`display_id`: OverlayOverlayDisplayId, `x`: Swift.Int64, `y`: Swift.Int64, `width`: Swift.UInt64, `height`: Swift.UInt64, `scale_milli`: Swift.UInt64) {
+        self.`display_id` = `display_id`
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`scale_milli` = `scale_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x")), depth: depth + 1)
+        self.`y` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y")), depth: depth + 1)
+        self.`width` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width")), depth: depth + 1)
+        self.`height` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height")), depth: depth + 1)
+        self.`scale_milli` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "scale_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x", try self.`x`.cborValue(depth: depth + 1)))
+        entries.append(.init("y", try self.`y`.cborValue(depth: depth + 1)))
+        entries.append(.init("width", try self.`width`.cborValue(depth: depth + 1)))
+        entries.append(.init("height", try self.`height`.cborValue(depth: depth + 1)))
+        entries.append(.init("scale_milli", try self.`scale_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlayKind: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("point")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("highlight")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("card")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("sketch")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("figure")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("point")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("highlight")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("card")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("sketch")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("figure")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayItem: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-item"
+    public var `id`: OverlayOverlayId
+    public var `kind`: OverlayOverlayKind
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `bounds`: OverlayOverlayRect
+    public var `part_count`: Swift.UInt64
+    public init(`id`: OverlayOverlayId, `kind`: OverlayOverlayKind, `display_id`: OverlayOverlayDisplayId, `bounds`: OverlayOverlayRect, `part_count`: Swift.UInt64) {
+        self.`id` = `id`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`bounds` = `bounds`
+        self.`part_count` = `part_count`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`kind` = try OverlayOverlayKind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`bounds` = try OverlayOverlayRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`part_count` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_count")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("part_count", try self.`part_count`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayStateResult: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-state-result"
+    public var `visible`: Swift.Bool
+    public var `paused`: Swift.Bool
+    public var `display_ids`: [OverlayOverlayDisplayId]
+    public var `items`: [OverlayOverlayItem]
+    public init(`visible`: Swift.Bool, `paused`: Swift.Bool, `display_ids`: [OverlayOverlayDisplayId], `items`: [OverlayOverlayItem]) {
+        self.`visible` = `visible`
+        self.`paused` = `paused`
+        self.`display_ids` = `display_ids`
+        self.`items` = `items`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`visible` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "visible")), depth: depth + 1)
+        self.`paused` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "paused")), depth: depth + 1)
+        self.`display_ids` = try [OverlayOverlayDisplayId].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_ids")), depth: depth + 1)
+        self.`items` = try [OverlayOverlayItem].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "items")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("visible", try self.`visible`.cborValue(depth: depth + 1)))
+        entries.append(.init("paused", try self.`paused`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_ids", try self.`display_ids`.cborValue(depth: depth + 1)))
+        entries.append(.init("items", try self.`items`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayPoint: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-point"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `x_milli`: OverlayOverlayMilli
+    public var `y_milli`: OverlayOverlayMilli
+    public var `label`: OverlayOverlayLabel?
+    public var `duration_ms`: Swift.UInt64
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `x_milli`: OverlayOverlayMilli, `y_milli`: OverlayOverlayMilli, `label`: OverlayOverlayLabel? = nil, `duration_ms`: Swift.UInt64, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`label` = `label`
+        self.`duration_ms` = `duration_ms`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`label` = try CBORCodec.field(entries, "label").map { try OverlayOverlayLabel.init(cborValue: $0, depth: depth + 1) }
+        self.`duration_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "duration_ms")), depth: depth + 1)
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        if let v = self.`label` { entries.append(.init("label", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("duration_ms", try self.`duration_ms`.cborValue(depth: depth + 1)))
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlayTone: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-tone"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    case variant6(Swift.String)
+    case variant7(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("ink")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("mint")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("amber")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("coral")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("sky")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("violet")), cborValue)) != nil {
+            self = .variant6(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("grey")), cborValue)) != nil {
+            self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("ink")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("mint")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("amber")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("coral")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("sky")), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("violet")), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("grey")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayHighlight: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-highlight"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `rect_milli`: OverlayOverlayRectMilli
+    public var `style`: OverlayOverlayHighlightStyle
+    public var `tone`: OverlayOverlayTone
+    public var `label`: OverlayOverlayLabel?
+    public var `anchor_window`: CBORValue?
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `rect_milli`: OverlayOverlayRectMilli, `style`: OverlayOverlayHighlightStyle, `tone`: OverlayOverlayTone, `label`: OverlayOverlayLabel? = nil, `anchor_window`: CBORValue? = nil, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`rect_milli` = `rect_milli`
+        self.`style` = `style`
+        self.`tone` = `tone`
+        self.`label` = `label`
+        self.`anchor_window` = `anchor_window`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`rect_milli` = try OverlayOverlayRectMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "rect_milli")), depth: depth + 1)
+        self.`style` = try OverlayOverlayHighlightStyle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "style")), depth: depth + 1)
+        self.`tone` = try OverlayOverlayTone.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tone")), depth: depth + 1)
+        self.`label` = try CBORCodec.field(entries, "label").map { try OverlayOverlayLabel.init(cborValue: $0, depth: depth + 1) }
+        self.`anchor_window` = try CBORCodec.field(entries, "anchor_window").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("rect_milli", try self.`rect_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("style", try self.`style`.cborValue(depth: depth + 1)))
+        entries.append(.init("tone", try self.`tone`.cborValue(depth: depth + 1)))
+        if let v = self.`label` { entries.append(.init("label", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`anchor_window` { entries.append(.init("anchor_window", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayCardAction: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-card-action"
+    public var `action_id`: OverlayOverlayId
+    public var `label`: OverlayOverlayLabel
+    public init(`action_id`: OverlayOverlayId, `label`: OverlayOverlayLabel) {
+        self.`action_id` = `action_id`
+        self.`label` = `label`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`action_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "action_id")), depth: depth + 1)
+        self.`label` = try OverlayOverlayLabel.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "label")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("action_id", try self.`action_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("label", try self.`label`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayCard: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-card"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `x_milli`: OverlayOverlayMilli
+    public var `y_milli`: OverlayOverlayMilli
+    public var `title`: OverlayOverlayLabel
+    public var `markdown`: CBORValue
+    public var `pinnable`: Swift.Bool
+    public var `actions`: [OverlayOverlayCardAction]?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `x_milli`: OverlayOverlayMilli, `y_milli`: OverlayOverlayMilli, `title`: OverlayOverlayLabel, `markdown`: CBORValue, `pinnable`: Swift.Bool, `actions`: [OverlayOverlayCardAction]? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`title` = `title`
+        self.`markdown` = `markdown`
+        self.`pinnable` = `pinnable`
+        self.`actions` = `actions`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`title` = try OverlayOverlayLabel.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`markdown` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "markdown")), depth: depth + 1)
+        self.`pinnable` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "pinnable")), depth: depth + 1)
+        self.`actions` = try CBORCodec.field(entries, "actions").map { try [OverlayOverlayCardAction].init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("markdown", try self.`markdown`.cborValue(depth: depth + 1)))
+        entries.append(.init("pinnable", try self.`pinnable`.cborValue(depth: depth + 1)))
+        if let v = self.`actions` { entries.append(.init("actions", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlaySketch: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-sketch"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `bounds_milli`: OverlayOverlayRectMilli
+    public var `format`: OverlayOverlaySketchFormat
+    public var `source`: CBORValue
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public var `sound_cues`: Swift.Bool
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `bounds_milli`: OverlayOverlayRectMilli, `format`: OverlayOverlaySketchFormat, `source`: CBORValue, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil, `sound_cues`: Swift.Bool) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`bounds_milli` = `bounds_milli`
+        self.`format` = `format`
+        self.`source` = `source`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+        self.`sound_cues` = `sound_cues`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`bounds_milli` = try OverlayOverlayRectMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds_milli")), depth: depth + 1)
+        self.`format` = try OverlayOverlaySketchFormat.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "format")), depth: depth + 1)
+        self.`source` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "source")), depth: depth + 1)
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+        self.`sound_cues` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sound_cues")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds_milli", try self.`bounds_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("format", try self.`format`.cborValue(depth: depth + 1)))
+        entries.append(.init("source", try self.`source`.cborValue(depth: depth + 1)))
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("sound_cues", try self.`sound_cues`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayFigurePart: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-figure-part"
+    public var `part_id`: OverlayOverlayId
+    public var `kind`: CBORValue
+    public var `recipe_json`: CBORValue
+    public init(`part_id`: OverlayOverlayId, `kind`: CBORValue, `recipe_json`: CBORValue) {
+        self.`part_id` = `part_id`
+        self.`kind` = `kind`
+        self.`recipe_json` = `recipe_json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`part_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_id")), depth: depth + 1)
+        self.`kind` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`recipe_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "recipe_json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("part_id", try self.`part_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("recipe_json", try self.`recipe_json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayFigure: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-figure"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `bounds_milli`: OverlayOverlayRectMilli
+    public var `title`: OverlayOverlayLabel?
+    public var `parts`: [OverlayOverlayFigurePart]
+    public var `interactive`: Swift.Bool
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `bounds_milli`: OverlayOverlayRectMilli, `title`: OverlayOverlayLabel? = nil, `parts`: [OverlayOverlayFigurePart], `interactive`: Swift.Bool, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`bounds_milli` = `bounds_milli`
+        self.`title` = `title`
+        self.`parts` = `parts`
+        self.`interactive` = `interactive`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`bounds_milli` = try OverlayOverlayRectMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds_milli")), depth: depth + 1)
+        self.`title` = try CBORCodec.field(entries, "title").map { try OverlayOverlayLabel.init(cborValue: $0, depth: depth + 1) }
+        self.`parts` = try [OverlayOverlayFigurePart].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "parts")), depth: depth + 1)
+        self.`interactive` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "interactive")), depth: depth + 1)
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds_milli", try self.`bounds_milli`.cborValue(depth: depth + 1)))
+        if let v = self.`title` { entries.append(.init("title", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("parts", try self.`parts`.cborValue(depth: depth + 1)))
+        entries.append(.init("interactive", try self.`interactive`.cborValue(depth: depth + 1)))
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayPartsResult: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-parts-result"
+    public var `id`: OverlayOverlayId
+    public var `part_ids`: [OverlayOverlayId]
+    public init(`id`: OverlayOverlayId, `part_ids`: [OverlayOverlayId]) {
+        self.`id` = `id`
+        self.`part_ids` = `part_ids`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`part_ids` = try [OverlayOverlayId].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_ids")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("part_ids", try self.`part_ids`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlayParamValue: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-param-value"
+    case variant1(CBORValue)
+    case variant2(Swift.Bool)
+    case variant3(Swift.Int64)
+    case variant4(CBORValue)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.null), cborValue)) != nil {
+            self = .variant1(try CBORValue.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.boolean, cborValue)) != nil {
+            self = .variant2(try Swift.Bool.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.range(.negative(-2147483648), .unsigned(2147483647)), cborValue)) != nil {
+            self = .variant3(try Swift.Int64.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.intersection([.text, .size(0, 256)]), cborValue)) != nil {
+            self = .variant4(try CBORValue.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.null), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.boolean, value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.range(.negative(-2147483648), .unsigned(2147483647)), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.intersection([.text, .size(0, 256)]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayParam: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-param"
+    public var `name`: CBORValue
+    public var `value`: OverlayOverlayParamValue
+    public init(`name`: CBORValue, `value`: OverlayOverlayParamValue) {
+        self.`name` = `name`
+        self.`value` = `value`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`name` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "name")), depth: depth + 1)
+        self.`value` = try OverlayOverlayParamValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "value")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("name", try self.`name`.cborValue(depth: depth + 1)))
+        entries.append(.init("value", try self.`value`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayEdit: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-edit"
+    public var `id`: OverlayOverlayId
+    public var `op`: OverlayOverlayEditOp
+    public var `target_part`: OverlayOverlayId?
+    public var `params`: [OverlayOverlayParam]
+    public init(`id`: OverlayOverlayId, `op`: OverlayOverlayEditOp, `target_part`: OverlayOverlayId? = nil, `params`: [OverlayOverlayParam]) {
+        self.`id` = `id`
+        self.`op` = `op`
+        self.`target_part` = `target_part`
+        self.`params` = `params`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`op` = try OverlayOverlayEditOp.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "op")), depth: depth + 1)
+        self.`target_part` = try CBORCodec.field(entries, "target_part").map { try OverlayOverlayId.init(cborValue: $0, depth: depth + 1) }
+        self.`params` = try [OverlayOverlayParam].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "params")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("op", try self.`op`.cborValue(depth: depth + 1)))
+        if let v = self.`target_part` { entries.append(.init("target_part", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("params", try self.`params`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayTarget: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-target"
+    public var `id`: OverlayOverlayId?
+    public init(`id`: OverlayOverlayId? = nil) {
+        self.`id` = `id`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try CBORCodec.field(entries, "id").map { try OverlayOverlayId.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        if let v = self.`id` { entries.append(.init("id", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayAction: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-action"
+    public var `id`: OverlayOverlayId
+    public var `action_id`: OverlayOverlayId
+    public init(`id`: OverlayOverlayId, `action_id`: OverlayOverlayId) {
+        self.`id` = `id`
+        self.`action_id` = `action_id`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`action_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "action_id")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("action_id", try self.`action_id`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayOverlayDismissed: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-dismissed"
+    public var `id`: OverlayOverlayId?
+    public var `reason`: OverlayOverlayDismissedReason
+    public init(`id`: OverlayOverlayId? = nil, `reason`: OverlayOverlayDismissedReason) {
+        self.`id` = `id`
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try CBORCodec.field(entries, "id").map { try OverlayOverlayId.init(cborValue: $0, depth: depth + 1) }
+        self.`reason` = try OverlayOverlayDismissedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        if let v = self.`id` { entries.append(.init("id", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public typealias SandboxSandboxEntry = SandboxSandboxProfile
 
 public struct SandboxGridbotState: CBORMessage, Sendable {
@@ -7189,6 +10307,450 @@ public indirect enum SandboxSandboxProfile: CBORMessage, Sendable {
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("sandbox::cartpole-force"), value)
         }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenScreen: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen"
+    case variant1(ScreenScreenEmpty)
+    case variant2(ScreenScreenActiveWindow)
+    case variant3(ScreenScreenCaptureArgs)
+    case variant4(ScreenScreenCaptureResult)
+    case variant5(ScreenScreenDocumentArgs)
+    case variant6(ScreenScreenDocumentResult)
+    case variant7(ScreenScreenFrameReady)
+    case variant8(ScreenScreenRevoked)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("screen::screen-empty"), cborValue)) != nil {
+            self = .variant1(try ScreenScreenEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-active-window"), cborValue)) != nil {
+            self = .variant2(try ScreenScreenActiveWindow.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-capture-args"), cborValue)) != nil {
+            self = .variant3(try ScreenScreenCaptureArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-capture-result"), cborValue)) != nil {
+            self = .variant4(try ScreenScreenCaptureResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-document-args"), cborValue)) != nil {
+            self = .variant5(try ScreenScreenDocumentArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-document-result"), cborValue)) != nil {
+            self = .variant6(try ScreenScreenDocumentResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-frame-ready"), cborValue)) != nil {
+            self = .variant7(try ScreenScreenFrameReady.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-revoked"), cborValue)) != nil {
+            self = .variant8(try ScreenScreenRevoked.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-active-window"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-capture-args"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-capture-result"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-document-args"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-document-result"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-frame-ready"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-revoked"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias ScreenScreenDisplayId = Swift.UInt64
+
+public typealias ScreenScreenFrameId = CBORValue
+
+public typealias ScreenScreenSha256 = CBORValue
+
+public typealias ScreenScreenText = CBORValue
+
+public indirect enum ScreenScreenMime: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-mime"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("image/jpeg")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("image/png")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/jpeg")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/png")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias ScreenScreenExpiresMs = Swift.UInt64
+
+public struct ScreenScreenRect: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-rect"
+    public var `display_id`: ScreenScreenDisplayId
+    public var `x`: Swift.Int64
+    public var `y`: Swift.Int64
+    public var `width`: Swift.UInt64
+    public var `height`: Swift.UInt64
+    public var `scale_milli`: Swift.UInt64
+    public init(`display_id`: ScreenScreenDisplayId, `x`: Swift.Int64, `y`: Swift.Int64, `width`: Swift.UInt64, `height`: Swift.UInt64, `scale_milli`: Swift.UInt64) {
+        self.`display_id` = `display_id`
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`scale_milli` = `scale_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`display_id` = try ScreenScreenDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x")), depth: depth + 1)
+        self.`y` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y")), depth: depth + 1)
+        self.`width` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width")), depth: depth + 1)
+        self.`height` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height")), depth: depth + 1)
+        self.`scale_milli` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "scale_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x", try self.`x`.cborValue(depth: depth + 1)))
+        entries.append(.init("y", try self.`y`.cborValue(depth: depth + 1)))
+        entries.append(.init("width", try self.`width`.cborValue(depth: depth + 1)))
+        entries.append(.init("height", try self.`height`.cborValue(depth: depth + 1)))
+        entries.append(.init("scale_milli", try self.`scale_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenActiveWindow: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-active-window"
+    public var `display_id`: ScreenScreenDisplayId
+    public var `app_bundle_id`: ScreenScreenText
+    public var `app_name`: ScreenScreenText
+    public var `window_title`: ScreenScreenText
+    public var `bounds`: ScreenScreenRect
+    public var `has_document_url`: Swift.Bool
+    public var `private_window`: Swift.Bool
+    public init(`display_id`: ScreenScreenDisplayId, `app_bundle_id`: ScreenScreenText, `app_name`: ScreenScreenText, `window_title`: ScreenScreenText, `bounds`: ScreenScreenRect, `has_document_url`: Swift.Bool, `private_window`: Swift.Bool) {
+        self.`display_id` = `display_id`
+        self.`app_bundle_id` = `app_bundle_id`
+        self.`app_name` = `app_name`
+        self.`window_title` = `window_title`
+        self.`bounds` = `bounds`
+        self.`has_document_url` = `has_document_url`
+        self.`private_window` = `private_window`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`display_id` = try ScreenScreenDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`app_bundle_id` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_bundle_id")), depth: depth + 1)
+        self.`app_name` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_name")), depth: depth + 1)
+        self.`window_title` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "window_title")), depth: depth + 1)
+        self.`bounds` = try ScreenScreenRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`has_document_url` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "has_document_url")), depth: depth + 1)
+        self.`private_window` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "private_window")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_bundle_id", try self.`app_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_name", try self.`app_name`.cborValue(depth: depth + 1)))
+        entries.append(.init("window_title", try self.`window_title`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("has_document_url", try self.`has_document_url`.cborValue(depth: depth + 1)))
+        entries.append(.init("private_window", try self.`private_window`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenCaptureArgs: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-capture-args"
+    public var `scope`: ScreenScreenCaptureArgsScope
+    public var `settle_ms`: Swift.UInt64
+    public var `max_edge_px`: Swift.UInt64
+    public init(`scope`: ScreenScreenCaptureArgsScope, `settle_ms`: Swift.UInt64, `max_edge_px`: Swift.UInt64) {
+        self.`scope` = `scope`
+        self.`settle_ms` = `settle_ms`
+        self.`max_edge_px` = `max_edge_px`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`scope` = try ScreenScreenCaptureArgsScope.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "scope")), depth: depth + 1)
+        self.`settle_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "settle_ms")), depth: depth + 1)
+        self.`max_edge_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_edge_px")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("scope", try self.`scope`.cborValue(depth: depth + 1)))
+        entries.append(.init("settle_ms", try self.`settle_ms`.cborValue(depth: depth + 1)))
+        entries.append(.init("max_edge_px", try self.`max_edge_px`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenCaptureResult: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-capture-result"
+    public var `frame_id`: ScreenScreenFrameId
+    public var `sha256`: ScreenScreenSha256
+    public var `mime`: ScreenScreenMime
+    public var `width_px`: Swift.UInt64
+    public var `height_px`: Swift.UInt64
+    public var `bounds`: ScreenScreenRect
+    public var `app_bundle_id`: ScreenScreenText
+    public var `window_title`: ScreenScreenText
+    public var `expires_ms`: ScreenScreenExpiresMs
+    public init(`frame_id`: ScreenScreenFrameId, `sha256`: ScreenScreenSha256, `mime`: ScreenScreenMime, `width_px`: Swift.UInt64, `height_px`: Swift.UInt64, `bounds`: ScreenScreenRect, `app_bundle_id`: ScreenScreenText, `window_title`: ScreenScreenText, `expires_ms`: ScreenScreenExpiresMs) {
+        self.`frame_id` = `frame_id`
+        self.`sha256` = `sha256`
+        self.`mime` = `mime`
+        self.`width_px` = `width_px`
+        self.`height_px` = `height_px`
+        self.`bounds` = `bounds`
+        self.`app_bundle_id` = `app_bundle_id`
+        self.`window_title` = `window_title`
+        self.`expires_ms` = `expires_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`frame_id` = try ScreenScreenFrameId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "frame_id")), depth: depth + 1)
+        self.`sha256` = try ScreenScreenSha256.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sha256")), depth: depth + 1)
+        self.`mime` = try ScreenScreenMime.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mime")), depth: depth + 1)
+        self.`width_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width_px")), depth: depth + 1)
+        self.`height_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height_px")), depth: depth + 1)
+        self.`bounds` = try ScreenScreenRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`app_bundle_id` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_bundle_id")), depth: depth + 1)
+        self.`window_title` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "window_title")), depth: depth + 1)
+        self.`expires_ms` = try ScreenScreenExpiresMs.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("frame_id", try self.`frame_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("sha256", try self.`sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("mime", try self.`mime`.cborValue(depth: depth + 1)))
+        entries.append(.init("width_px", try self.`width_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("height_px", try self.`height_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_bundle_id", try self.`app_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("window_title", try self.`window_title`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_ms", try self.`expires_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenDocumentArgs: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-document-args"
+    public var `max_bytes`: Swift.UInt64
+    public var `max_pages`: Swift.UInt64
+    public init(`max_bytes`: Swift.UInt64, `max_pages`: Swift.UInt64) {
+        self.`max_bytes` = `max_bytes`
+        self.`max_pages` = `max_pages`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`max_bytes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_bytes")), depth: depth + 1)
+        self.`max_pages` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_pages")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("max_bytes", try self.`max_bytes`.cborValue(depth: depth + 1)))
+        entries.append(.init("max_pages", try self.`max_pages`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenDocumentResult: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-document-result"
+    public var `doc_sha256`: ScreenScreenSha256
+    public var `mime`: CBORValue
+    public var `title`: ScreenScreenText
+    public var `page_count`: Swift.UInt64
+    public var `truncated`: Swift.Bool
+    public var `text`: CBORValue
+    public init(`doc_sha256`: ScreenScreenSha256, `mime`: CBORValue, `title`: ScreenScreenText, `page_count`: Swift.UInt64, `truncated`: Swift.Bool, `text`: CBORValue) {
+        self.`doc_sha256` = `doc_sha256`
+        self.`mime` = `mime`
+        self.`title` = `title`
+        self.`page_count` = `page_count`
+        self.`truncated` = `truncated`
+        self.`text` = `text`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`doc_sha256` = try ScreenScreenSha256.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "doc_sha256")), depth: depth + 1)
+        self.`mime` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mime")), depth: depth + 1)
+        self.`title` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`page_count` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "page_count")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("doc_sha256", try self.`doc_sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("mime", try self.`mime`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("page_count", try self.`page_count`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenFrameReady: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-frame-ready"
+    public var `frame_id`: ScreenScreenFrameId
+    public var `sha256`: ScreenScreenSha256
+    public var `trigger`: ScreenScreenFrameReadyTrigger
+    public var `bounds`: ScreenScreenRect
+    public var `app_bundle_id`: ScreenScreenText
+    public var `expires_ms`: ScreenScreenExpiresMs
+    public init(`frame_id`: ScreenScreenFrameId, `sha256`: ScreenScreenSha256, `trigger`: ScreenScreenFrameReadyTrigger, `bounds`: ScreenScreenRect, `app_bundle_id`: ScreenScreenText, `expires_ms`: ScreenScreenExpiresMs) {
+        self.`frame_id` = `frame_id`
+        self.`sha256` = `sha256`
+        self.`trigger` = `trigger`
+        self.`bounds` = `bounds`
+        self.`app_bundle_id` = `app_bundle_id`
+        self.`expires_ms` = `expires_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`frame_id` = try ScreenScreenFrameId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "frame_id")), depth: depth + 1)
+        self.`sha256` = try ScreenScreenSha256.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sha256")), depth: depth + 1)
+        self.`trigger` = try ScreenScreenFrameReadyTrigger.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "trigger")), depth: depth + 1)
+        self.`bounds` = try ScreenScreenRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`app_bundle_id` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_bundle_id")), depth: depth + 1)
+        self.`expires_ms` = try ScreenScreenExpiresMs.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("frame_id", try self.`frame_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("sha256", try self.`sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("trigger", try self.`trigger`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_bundle_id", try self.`app_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_ms", try self.`expires_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenScreenRevoked: CBORMessage, Sendable {
+    public static let schemaRule = "screen::screen-revoked"
+    public var `reason`: ScreenScreenRevokedReason
+    public init(`reason`: ScreenScreenRevokedReason) {
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`reason` = try ScreenScreenRevokedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
     }
@@ -10498,6 +14060,980 @@ public struct Manifest: CBORMessage, Sendable {
         entries.append(.init("required_capabilities", try self.`required_capabilities`.cborValue(depth: depth + 1)))
         entries.append(.init("exclusive_outputs", try self.`exclusive_outputs`.cborValue(depth: depth + 1)))
         entries.append(.init("budgets", try self.`budgets`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum Browser: CBORMessage, Sendable {
+    public static let schemaRule = "browser"
+    case variant1(BrowserBrowserEmpty)
+    case variant2(BrowserBrowserTabsResult)
+    case variant3(BrowserBrowserOpen)
+    case variant4(BrowserBrowserSnapshotArgs)
+    case variant5(BrowserBrowserSnapshotResult)
+    case variant6(BrowserBrowserExtractArgs)
+    case variant7(BrowserBrowserExtractResult)
+    case variant8(BrowserBrowserBatch)
+    case variant9(BrowserBrowserBatchResult)
+    case variant10(BrowserBrowserEval)
+    case variant11(BrowserBrowserEvalResult)
+    case variant12(BrowserBrowserScreenshot)
+    case variant13(BrowserBrowserScreenshotResult)
+    case variant14(BrowserBrowserKeep)
+    case variant15(BrowserBrowserTab)
+    case variant16(BrowserBrowserCommit)
+    case variant17(BrowserBrowserCommitResult)
+    case variant18(BrowserBrowserNavigated)
+    case variant19(BrowserBrowserStopped)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("browser::browser-empty"), cborValue)) != nil {
+            self = .variant1(try BrowserBrowserEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-tabs-result"), cborValue)) != nil {
+            self = .variant2(try BrowserBrowserTabsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-open"), cborValue)) != nil {
+            self = .variant3(try BrowserBrowserOpen.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-snapshot-args"), cborValue)) != nil {
+            self = .variant4(try BrowserBrowserSnapshotArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-snapshot-result"), cborValue)) != nil {
+            self = .variant5(try BrowserBrowserSnapshotResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-extract-args"), cborValue)) != nil {
+            self = .variant6(try BrowserBrowserExtractArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-extract-result"), cborValue)) != nil {
+            self = .variant7(try BrowserBrowserExtractResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-batch"), cborValue)) != nil {
+            self = .variant8(try BrowserBrowserBatch.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-batch-result"), cborValue)) != nil {
+            self = .variant9(try BrowserBrowserBatchResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-eval"), cborValue)) != nil {
+            self = .variant10(try BrowserBrowserEval.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-eval-result"), cborValue)) != nil {
+            self = .variant11(try BrowserBrowserEvalResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot"), cborValue)) != nil {
+            self = .variant12(try BrowserBrowserScreenshot.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), cborValue)) != nil {
+            self = .variant13(try BrowserBrowserScreenshotResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-keep"), cborValue)) != nil {
+            self = .variant14(try BrowserBrowserKeep.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-tab"), cborValue)) != nil {
+            self = .variant15(try BrowserBrowserTab.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-commit"), cborValue)) != nil {
+            self = .variant16(try BrowserBrowserCommit.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-commit-result"), cborValue)) != nil {
+            self = .variant17(try BrowserBrowserCommitResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-navigated"), cborValue)) != nil {
+            self = .variant18(try BrowserBrowserNavigated.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("browser::browser-stopped"), cborValue)) != nil {
+            self = .variant19(try BrowserBrowserStopped.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-tabs-result"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-open"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-snapshot-args"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-snapshot-result"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-extract-args"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-extract-result"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-batch"), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-batch-result"), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-eval"), value)
+        case .variant11(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-eval-result"), value)
+        case .variant12(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot"), value)
+        case .variant13(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), value)
+        case .variant14(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-keep"), value)
+        case .variant15(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-tab"), value)
+        case .variant16(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-commit"), value)
+        case .variant17(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-commit-result"), value)
+        case .variant18(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-navigated"), value)
+        case .variant19(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-stopped"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "browser-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias BrowserTabId = Swift.UInt64
+
+public typealias BrowserNavSeq = Swift.UInt64
+
+public typealias BrowserUrl = CBORValue
+
+public typealias BrowserTitle = CBORValue
+
+public typealias BrowserRef = CBORValue
+
+public typealias BrowserMilli = Swift.UInt64
+
+public struct BrowserTabInfo: CBORMessage, Sendable {
+    public static let schemaRule = "browser-tab-info"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `url`: BrowserBrowserUrl
+    public var `title`: BrowserBrowserTitle
+    public var `active`: Swift.Bool
+    public var `group_id`: Swift.UInt64?
+    public var `owned`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `url`: BrowserBrowserUrl, `title`: BrowserBrowserTitle, `active`: Swift.Bool, `group_id`: Swift.UInt64? = nil, `owned`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`url` = `url`
+        self.`title` = `title`
+        self.`active` = `active`
+        self.`group_id` = `group_id`
+        self.`owned` = `owned`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+        self.`title` = try BrowserBrowserTitle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`active` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "active")), depth: depth + 1)
+        self.`group_id` = try CBORCodec.field(entries, "group_id").map { try Swift.UInt64.init(cborValue: $0, depth: depth + 1) }
+        self.`owned` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "owned")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("active", try self.`active`.cborValue(depth: depth + 1)))
+        if let v = self.`group_id` { entries.append(.init("group_id", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("owned", try self.`owned`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserTabsResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-tabs-result"
+    public var `connected`: Swift.Bool
+    public var `browser`: CBORValue
+    public var `tabs`: [BrowserBrowserTabInfo]
+    public init(`connected`: Swift.Bool, `browser`: CBORValue, `tabs`: [BrowserBrowserTabInfo]) {
+        self.`connected` = `connected`
+        self.`browser` = `browser`
+        self.`tabs` = `tabs`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`connected` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "connected")), depth: depth + 1)
+        self.`browser` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "browser")), depth: depth + 1)
+        self.`tabs` = try [BrowserBrowserTabInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tabs")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("connected", try self.`connected`.cborValue(depth: depth + 1)))
+        entries.append(.init("browser", try self.`browser`.cborValue(depth: depth + 1)))
+        entries.append(.init("tabs", try self.`tabs`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserOpen: CBORMessage, Sendable {
+    public static let schemaRule = "browser-open"
+    public var `url`: BrowserBrowserUrl
+    public var `tab_id`: BrowserBrowserTabId?
+    public var `task_label`: CBORValue?
+    public init(`url`: BrowserBrowserUrl, `tab_id`: BrowserBrowserTabId? = nil, `task_label`: CBORValue? = nil) {
+        self.`url` = `url`
+        self.`tab_id` = `tab_id`
+        self.`task_label` = `task_label`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+        self.`tab_id` = try CBORCodec.field(entries, "tab_id").map { try BrowserBrowserTabId.init(cborValue: $0, depth: depth + 1) }
+        self.`task_label` = try CBORCodec.field(entries, "task_label").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        if let v = self.`tab_id` { entries.append(.init("tab_id", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`task_label` { entries.append(.init("task_label", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserSnapshotArgs: CBORMessage, Sendable {
+    public static let schemaRule = "browser-snapshot-args"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `query`: CBORValue?
+    public var `max_nodes`: Swift.UInt64
+    public init(`tab_id`: BrowserBrowserTabId, `query`: CBORValue? = nil, `max_nodes`: Swift.UInt64) {
+        self.`tab_id` = `tab_id`
+        self.`query` = `query`
+        self.`max_nodes` = `max_nodes`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`query` = try CBORCodec.field(entries, "query").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+        self.`max_nodes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_nodes")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        if let v = self.`query` { entries.append(.init("query", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("max_nodes", try self.`max_nodes`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserNode: CBORMessage, Sendable {
+    public static let schemaRule = "browser-node"
+    public var `ref`: BrowserBrowserRef
+    public var `role`: CBORValue
+    public var `name`: BrowserBrowserTitle
+    public var `value`: CBORValue?
+    public var `interactive`: Swift.Bool
+    public var `disabled`: Swift.Bool
+    public init(`ref`: BrowserBrowserRef, `role`: CBORValue, `name`: BrowserBrowserTitle, `value`: CBORValue? = nil, `interactive`: Swift.Bool, `disabled`: Swift.Bool) {
+        self.`ref` = `ref`
+        self.`role` = `role`
+        self.`name` = `name`
+        self.`value` = `value`
+        self.`interactive` = `interactive`
+        self.`disabled` = `disabled`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`role` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "role")), depth: depth + 1)
+        self.`name` = try BrowserBrowserTitle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "name")), depth: depth + 1)
+        self.`value` = try CBORCodec.field(entries, "value").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+        self.`interactive` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "interactive")), depth: depth + 1)
+        self.`disabled` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "disabled")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("role", try self.`role`.cborValue(depth: depth + 1)))
+        entries.append(.init("name", try self.`name`.cborValue(depth: depth + 1)))
+        if let v = self.`value` { entries.append(.init("value", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("interactive", try self.`interactive`.cborValue(depth: depth + 1)))
+        entries.append(.init("disabled", try self.`disabled`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserSnapshotResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-snapshot-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `url`: BrowserBrowserUrl
+    public var `title`: BrowserBrowserTitle
+    public var `nodes`: [BrowserBrowserNode]
+    public var `truncated`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `url`: BrowserBrowserUrl, `title`: BrowserBrowserTitle, `nodes`: [BrowserBrowserNode], `truncated`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`url` = `url`
+        self.`title` = `title`
+        self.`nodes` = `nodes`
+        self.`truncated` = `truncated`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+        self.`title` = try BrowserBrowserTitle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`nodes` = try [BrowserBrowserNode].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nodes")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("nodes", try self.`nodes`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserExtractArgs: CBORMessage, Sendable {
+    public static let schemaRule = "browser-extract-args"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `mode`: BrowserExtractArgsMode
+    public var `max_bytes`: Swift.UInt64
+    public init(`tab_id`: BrowserBrowserTabId, `mode`: BrowserExtractArgsMode, `max_bytes`: Swift.UInt64) {
+        self.`tab_id` = `tab_id`
+        self.`mode` = `mode`
+        self.`max_bytes` = `max_bytes`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`mode` = try BrowserExtractArgsMode.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mode")), depth: depth + 1)
+        self.`max_bytes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_bytes")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("mode", try self.`mode`.cborValue(depth: depth + 1)))
+        entries.append(.init("max_bytes", try self.`max_bytes`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserExtractResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-extract-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `text`: CBORValue
+    public var `truncated`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `text`: CBORValue, `truncated`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`text` = `text`
+        self.`truncated` = `truncated`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserStep: CBORMessage, Sendable {
+    public static let schemaRule = "browser-step"
+    case variant1(BrowserStepVariant1)
+    case variant2(BrowserStepVariant2)
+    case variant3(BrowserStepVariant3)
+    case variant4(BrowserStepVariant4)
+    case variant5(BrowserStepVariant5)
+    case variant6(BrowserStepVariant6)
+    case variant7(BrowserStepVariant7)
+    case variant8(BrowserStepVariant8)
+    case variant9(BrowserStepVariant9)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), cborValue)) != nil {
+            self = .variant1(try BrowserStepVariant1.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]), cborValue)) != nil {
+            self = .variant2(try BrowserStepVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]), cborValue)) != nil {
+            self = .variant3(try BrowserStepVariant3.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]), cborValue)) != nil {
+            self = .variant4(try BrowserStepVariant4.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]), cborValue)) != nil {
+            self = .variant5(try BrowserStepVariant5.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]), cborValue)) != nil {
+            self = .variant6(try BrowserStepVariant6.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]), cborValue)) != nil {
+            self = .variant7(try BrowserStepVariant7.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]), cborValue)) != nil {
+            self = .variant8(try BrowserStepVariant8.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))]), cborValue)) != nil {
+            self = .variant9(try BrowserStepVariant9.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("hover")), .literal(.text("check"))])), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 4096)]))]), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("select"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "option", optional: false, node: .intersection([.text, .size(1, 256)]))]), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "ref", optional: true, node: .reference("browser::browser-ref")), .init(name: "dy_px", optional: false, node: .range(.negative(-100000), .unsigned(100000)))]), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("press_key"))), .init(name: "key", optional: false, node: .intersection([.text, .size(1, 64)]))]), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("wait_for"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "timeout_ms", optional: false, node: .range(.unsigned(0), .unsigned(10000)))]), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("dismiss_banner")))]), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("click_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli"))]), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("drag_at"))), .init(name: "x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "y_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_x_milli", optional: false, node: .reference("browser::browser-milli")), .init(name: "to_y_milli", optional: false, node: .reference("browser::browser-milli"))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBatch: CBORMessage, Sendable {
+    public static let schemaRule = "browser-batch"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `steps`: [BrowserBrowserStep]
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `steps`: [BrowserBrowserStep]) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`steps` = `steps`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`steps` = try [BrowserBrowserStep].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "steps")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("steps", try self.`steps`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBatchResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-batch-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `completed`: Swift.UInt64
+    public var `stop`: BrowserBatchResultStop
+    public var `snapshot`: BrowserBrowserSnapshotResult
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `completed`: Swift.UInt64, `stop`: BrowserBatchResultStop, `snapshot`: BrowserBrowserSnapshotResult) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`completed` = `completed`
+        self.`stop` = `stop`
+        self.`snapshot` = `snapshot`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`completed` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "completed")), depth: depth + 1)
+        self.`stop` = try BrowserBatchResultStop.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "stop")), depth: depth + 1)
+        self.`snapshot` = try BrowserBrowserSnapshotResult.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "snapshot")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("completed", try self.`completed`.cborValue(depth: depth + 1)))
+        entries.append(.init("stop", try self.`stop`.cborValue(depth: depth + 1)))
+        entries.append(.init("snapshot", try self.`snapshot`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserEval: CBORMessage, Sendable {
+    public static let schemaRule = "browser-eval"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `script`: CBORValue
+    public var `read_only`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `script`: CBORValue, `read_only`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`script` = `script`
+        self.`read_only` = `read_only`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
+        self.`read_only` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "read_only")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
+        entries.append(.init("read_only", try self.`read_only`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserEvalResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-eval-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `json`: CBORValue
+    public init(`tab_id`: BrowserBrowserTabId, `json`: CBORValue) {
+        self.`tab_id` = `tab_id`
+        self.`json` = `json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("json", try self.`json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserScreenshot: CBORMessage, Sendable {
+    public static let schemaRule = "browser-screenshot"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `save_artifact`: Swift.Bool
+    public init(`tab_id`: BrowserBrowserTabId, `save_artifact`: Swift.Bool) {
+        self.`tab_id` = `tab_id`
+        self.`save_artifact` = `save_artifact`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`save_artifact` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "save_artifact")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("save_artifact", try self.`save_artifact`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserScreenshotResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-screenshot-result"
+    public var `frame_id`: CBORValue
+    public var `sha256`: CBORValue
+    public var `mime`: BrowserScreenshotResultMime
+    public var `width_px`: Swift.UInt64
+    public var `height_px`: Swift.UInt64
+    public var `expires_ms`: Swift.UInt64
+    public init(`frame_id`: CBORValue, `sha256`: CBORValue, `mime`: BrowserScreenshotResultMime, `width_px`: Swift.UInt64, `height_px`: Swift.UInt64, `expires_ms`: Swift.UInt64) {
+        self.`frame_id` = `frame_id`
+        self.`sha256` = `sha256`
+        self.`mime` = `mime`
+        self.`width_px` = `width_px`
+        self.`height_px` = `height_px`
+        self.`expires_ms` = `expires_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`frame_id` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "frame_id")), depth: depth + 1)
+        self.`sha256` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sha256")), depth: depth + 1)
+        self.`mime` = try BrowserScreenshotResultMime.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mime")), depth: depth + 1)
+        self.`width_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width_px")), depth: depth + 1)
+        self.`height_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height_px")), depth: depth + 1)
+        self.`expires_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("frame_id", try self.`frame_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("sha256", try self.`sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("mime", try self.`mime`.cborValue(depth: depth + 1)))
+        entries.append(.init("width_px", try self.`width_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("height_px", try self.`height_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_ms", try self.`expires_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserKeep: CBORMessage, Sendable {
+    public static let schemaRule = "browser-keep"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `why`: BrowserKeepWhy
+    public init(`tab_id`: BrowserBrowserTabId, `why`: BrowserKeepWhy) {
+        self.`tab_id` = `tab_id`
+        self.`why` = `why`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`why` = try BrowserKeepWhy.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "why")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("why", try self.`why`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserTab: CBORMessage, Sendable {
+    public static let schemaRule = "browser-tab"
+    public var `tab_id`: BrowserBrowserTabId
+    public init(`tab_id`: BrowserBrowserTabId) {
+        self.`tab_id` = `tab_id`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserSensitiveStep: CBORMessage, Sendable {
+    public static let schemaRule = "browser-sensitive-step"
+    case variant1(BrowserBrowserStep)
+    case variant2(BrowserSensitiveStepVariant2)
+    case variant3(BrowserSensitiveStepVariant3)
+    case variant4(BrowserSensitiveStepVariant4)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("browser::browser-step"), cborValue)) != nil {
+            self = .variant1(try BrowserBrowserStep.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), cborValue)) != nil {
+            self = .variant2(try BrowserSensitiveStepVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]), cborValue)) != nil {
+            self = .variant3(try BrowserSensitiveStepVariant3.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))]), cborValue)) != nil {
+            self = .variant4(try BrowserSensitiveStepVariant4.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("browser::browser-step"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("submit"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref"))]), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("accept_dialog")))]), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("upload"))), .init(name: "ref", optional: false, node: .reference("browser::browser-ref")), .init(name: "path", optional: false, node: .intersection([.text, .size(1, 1024)]))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserCommit: CBORMessage, Sendable {
+    public static let schemaRule = "browser-commit"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `step`: BrowserBrowserSensitiveStep
+    public var `summary`: CBORValue
+    public var `confirm_mode`: BrowserCommitConfirmMode
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `step`: BrowserBrowserSensitiveStep, `summary`: CBORValue, `confirm_mode`: BrowserCommitConfirmMode) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`step` = `step`
+        self.`summary` = `summary`
+        self.`confirm_mode` = `confirm_mode`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`step` = try BrowserBrowserSensitiveStep.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "step")), depth: depth + 1)
+        self.`summary` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "summary")), depth: depth + 1)
+        self.`confirm_mode` = try BrowserCommitConfirmMode.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "confirm_mode")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("step", try self.`step`.cborValue(depth: depth + 1)))
+        entries.append(.init("summary", try self.`summary`.cborValue(depth: depth + 1)))
+        entries.append(.init("confirm_mode", try self.`confirm_mode`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserCommitResult: CBORMessage, Sendable {
+    public static let schemaRule = "browser-commit-result"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `url`: BrowserBrowserUrl
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `url`: BrowserBrowserUrl) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`url` = `url`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserNavigated: CBORMessage, Sendable {
+    public static let schemaRule = "browser-navigated"
+    public var `tab_id`: BrowserBrowserTabId
+    public var `nav_seq`: BrowserBrowserNavSeq
+    public var `url`: BrowserBrowserUrl
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `url`: BrowserBrowserUrl) {
+        self.`tab_id` = `tab_id`
+        self.`nav_seq` = `nav_seq`
+        self.`url` = `url`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
+        self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
+        self.`url` = try BrowserBrowserUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStopped: CBORMessage, Sendable {
+    public static let schemaRule = "browser-stopped"
+    public var `reason`: BrowserStoppedReason
+    public init(`reason`: BrowserStoppedReason) {
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`reason` = try BrowserStoppedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -15308,6 +19844,1660 @@ public indirect enum HubFrame: CBORMessage, Sendable {
     }
 }
 
+public indirect enum Macos: CBORMessage, Sendable {
+    public static let schemaRule = "macos"
+    case variant1(MacosMacosEmpty)
+    case variant2(MacosMacosAppsResult)
+    case variant3(MacosMacosScript)
+    case variant4(MacosMacosScriptResult)
+    case variant5(MacosMacosStepArgs)
+    case variant6(MacosMacosInterrupted)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("macos::macos-empty"), cborValue)) != nil {
+            self = .variant1(try MacosMacosEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-apps-result"), cborValue)) != nil {
+            self = .variant2(try MacosMacosAppsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-script"), cborValue)) != nil {
+            self = .variant3(try MacosMacosScript.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-script-result"), cborValue)) != nil {
+            self = .variant4(try MacosMacosScriptResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-step-args"), cborValue)) != nil {
+            self = .variant5(try MacosMacosStepArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("macos::macos-interrupted"), cborValue)) != nil {
+            self = .variant6(try MacosMacosInterrupted.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-apps-result"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-script"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-script-result"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-step-args"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("macos::macos-interrupted"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "macos-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias MacosBundleId = CBORValue
+
+public typealias MacosMilli = Swift.UInt64
+
+public struct MacosApp: CBORMessage, Sendable {
+    public static let schemaRule = "macos-app"
+    public var `bundle_id`: MacosMacosBundleId
+    public var `name`: CBORValue
+    public var `running`: Swift.Bool
+    public var `has_adapter`: Swift.Bool
+    public var `supports_scripting`: Swift.Bool
+    public init(`bundle_id`: MacosMacosBundleId, `name`: CBORValue, `running`: Swift.Bool, `has_adapter`: Swift.Bool, `supports_scripting`: Swift.Bool) {
+        self.`bundle_id` = `bundle_id`
+        self.`name` = `name`
+        self.`running` = `running`
+        self.`has_adapter` = `has_adapter`
+        self.`supports_scripting` = `supports_scripting`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bundle_id")), depth: depth + 1)
+        self.`name` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "name")), depth: depth + 1)
+        self.`running` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "running")), depth: depth + 1)
+        self.`has_adapter` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "has_adapter")), depth: depth + 1)
+        self.`supports_scripting` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "supports_scripting")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("bundle_id", try self.`bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("name", try self.`name`.cborValue(depth: depth + 1)))
+        entries.append(.init("running", try self.`running`.cborValue(depth: depth + 1)))
+        entries.append(.init("has_adapter", try self.`has_adapter`.cborValue(depth: depth + 1)))
+        entries.append(.init("supports_scripting", try self.`supports_scripting`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosAppsResult: CBORMessage, Sendable {
+    public static let schemaRule = "macos-apps-result"
+    public var `apps`: [MacosMacosApp]
+    public init(`apps`: [MacosMacosApp]) {
+        self.`apps` = `apps`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`apps` = try [MacosMacosApp].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "apps")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("apps", try self.`apps`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias MacosScriptArgs = [CBORValue]
+
+public indirect enum MacosScript: CBORMessage, Sendable {
+    public static let schemaRule = "macos-script"
+    case variant1(MacosScriptVariant1)
+    case variant2(MacosScriptVariant2)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
+            self = .variant1(try MacosScriptVariant1.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
+            self = .variant2(try MacosScriptVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosScriptResult: CBORMessage, Sendable {
+    public static let schemaRule = "macos-script-result"
+    public var `exit_status`: Swift.UInt64
+    public var `output`: CBORValue
+    public var `truncated`: Swift.Bool
+    public init(`exit_status`: Swift.UInt64, `output`: CBORValue, `truncated`: Swift.Bool) {
+        self.`exit_status` = `exit_status`
+        self.`output` = `output`
+        self.`truncated` = `truncated`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`exit_status` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "exit_status")), depth: depth + 1)
+        self.`output` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "output")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("exit_status", try self.`exit_status`.cborValue(depth: depth + 1)))
+        entries.append(.init("output", try self.`output`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum MacosStepArgs: CBORMessage, Sendable {
+    public static let schemaRule = "macos-step-args"
+    case variant1(MacosStepArgsVariant1)
+    case variant2(MacosStepArgsVariant2)
+    case variant3(MacosStepArgsVariant3)
+    case variant4(MacosStepArgsVariant4)
+    case variant5(MacosStepArgsVariant5)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]), cborValue)) != nil {
+            self = .variant1(try MacosStepArgsVariant1.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]), cborValue)) != nil {
+            self = .variant2(try MacosStepArgsVariant2.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]), cborValue)) != nil {
+            self = .variant3(try MacosStepArgsVariant3.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]), cborValue)) != nil {
+            self = .variant4(try MacosStepArgsVariant4.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))]), cborValue)) != nil {
+            self = .variant5(try MacosStepArgsVariant5.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .union([.literal(.text("click")), .literal(.text("double_click"))])), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli"))]), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("type"))), .init(name: "text", optional: false, node: .intersection([.text, .size(1, 1024)]))]), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("key_chord"))), .init(name: "chord", optional: false, node: .intersection([.text, .size(1, 64)]))]), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("scroll"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "delta_milli", optional: false, node: .range(.negative(-10000), .unsigned(10000)))]), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.record([.init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "description", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "kind", optional: false, node: .literal(.text("drag"))), .init(name: "display_id", optional: false, node: .range(.unsigned(0), .unsigned(18446744073709551615))), .init(name: "x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "y_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_x_milli", optional: false, node: .reference("macos::macos-milli")), .init(name: "to_y_milli", optional: false, node: .reference("macos::macos-milli"))]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosInterrupted: CBORMessage, Sendable {
+    public static let schemaRule = "macos-interrupted"
+    public var `action_id`: CBORValue
+    public var `reason`: MacosInterruptedReason
+    public init(`action_id`: CBORValue, `reason`: MacosInterruptedReason) {
+        self.`action_id` = `action_id`
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`action_id` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "action_id")), depth: depth + 1)
+        self.`reason` = try MacosInterruptedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("action_id", try self.`action_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum Mcp: CBORMessage, Sendable {
+    public static let schemaRule = "mcp"
+    case variant1(McpMcpEmpty)
+    case variant2(McpMcpCatalogArgs)
+    case variant3(McpMcpCatalogResult)
+    case variant4(McpMcpAccountsResult)
+    case variant5(McpMcpCall)
+    case variant6(McpMcpWriteCall)
+    case variant7(McpMcpCallResult)
+    case variant8(McpMcpCatalogChanged)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-empty"), cborValue)) != nil {
+            self = .variant1(try McpMcpEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-catalog-args"), cborValue)) != nil {
+            self = .variant2(try McpMcpCatalogArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-catalog-result"), cborValue)) != nil {
+            self = .variant3(try McpMcpCatalogResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-accounts-result"), cborValue)) != nil {
+            self = .variant4(try McpMcpAccountsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-call"), cborValue)) != nil {
+            self = .variant5(try McpMcpCall.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-write-call"), cborValue)) != nil {
+            self = .variant6(try McpMcpWriteCall.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-call-result"), cborValue)) != nil {
+            self = .variant7(try McpMcpCallResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("mcp::mcp-catalog-changed"), cborValue)) != nil {
+            self = .variant8(try McpMcpCatalogChanged.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-catalog-args"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-catalog-result"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-accounts-result"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-call"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-write-call"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-call-result"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("mcp::mcp-catalog-changed"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias McpServer = CBORValue
+
+public typealias McpTool = CBORValue
+
+public typealias McpAccount = CBORValue
+
+public typealias McpRevision = Swift.UInt64
+
+public typealias McpCursor = CBORValue
+
+public struct McpCatalogArgs: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-catalog-args"
+    public var `server`: McpMcpServer?
+    public var `cursor`: McpMcpCursor?
+    public var `limit`: Swift.UInt64
+    public init(`server`: McpMcpServer? = nil, `cursor`: McpMcpCursor? = nil, `limit`: Swift.UInt64) {
+        self.`server` = `server`
+        self.`cursor` = `cursor`
+        self.`limit` = `limit`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try CBORCodec.field(entries, "server").map { try McpMcpServer.init(cborValue: $0, depth: depth + 1) }
+        self.`cursor` = try CBORCodec.field(entries, "cursor").map { try McpMcpCursor.init(cborValue: $0, depth: depth + 1) }
+        self.`limit` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "limit")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        if let v = self.`server` { entries.append(.init("server", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`cursor` { entries.append(.init("cursor", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("limit", try self.`limit`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpToolInfo: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-tool-info"
+    public var `server`: McpMcpServer
+    public var `tool`: McpMcpTool
+    public var `effect`: McpToolInfoEffect
+    public var `approval`: McpToolInfoApproval
+    public var `accounts`: [McpMcpAccount]
+    public var `schema_sha256`: CBORValue
+    public init(`server`: McpMcpServer, `tool`: McpMcpTool, `effect`: McpToolInfoEffect, `approval`: McpToolInfoApproval, `accounts`: [McpMcpAccount], `schema_sha256`: CBORValue) {
+        self.`server` = `server`
+        self.`tool` = `tool`
+        self.`effect` = `effect`
+        self.`approval` = `approval`
+        self.`accounts` = `accounts`
+        self.`schema_sha256` = `schema_sha256`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`tool` = try McpMcpTool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tool")), depth: depth + 1)
+        self.`effect` = try McpToolInfoEffect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "effect")), depth: depth + 1)
+        self.`approval` = try McpToolInfoApproval.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "approval")), depth: depth + 1)
+        self.`accounts` = try [McpMcpAccount].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "accounts")), depth: depth + 1)
+        self.`schema_sha256` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "schema_sha256")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("tool", try self.`tool`.cborValue(depth: depth + 1)))
+        entries.append(.init("effect", try self.`effect`.cborValue(depth: depth + 1)))
+        entries.append(.init("approval", try self.`approval`.cborValue(depth: depth + 1)))
+        entries.append(.init("accounts", try self.`accounts`.cborValue(depth: depth + 1)))
+        entries.append(.init("schema_sha256", try self.`schema_sha256`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpCatalogResult: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-catalog-result"
+    public var `revision`: McpMcpRevision
+    public var `tools`: [McpMcpToolInfo]
+    public var `next_cursor`: McpMcpCursor?
+    public init(`revision`: McpMcpRevision, `tools`: [McpMcpToolInfo], `next_cursor`: McpMcpCursor? = nil) {
+        self.`revision` = `revision`
+        self.`tools` = `tools`
+        self.`next_cursor` = `next_cursor`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`revision` = try McpMcpRevision.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "revision")), depth: depth + 1)
+        self.`tools` = try [McpMcpToolInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tools")), depth: depth + 1)
+        self.`next_cursor` = try CBORCodec.field(entries, "next_cursor").map { try McpMcpCursor.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("revision", try self.`revision`.cborValue(depth: depth + 1)))
+        entries.append(.init("tools", try self.`tools`.cborValue(depth: depth + 1)))
+        if let v = self.`next_cursor` { entries.append(.init("next_cursor", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpAccountInfo: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-account-info"
+    public var `id`: McpMcpAccount
+    public var `label`: CBORValue
+    public init(`id`: McpMcpAccount, `label`: CBORValue) {
+        self.`id` = `id`
+        self.`label` = `label`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try McpMcpAccount.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`label` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "label")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("label", try self.`label`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpServerInfo: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-server-info"
+    public var `server`: McpMcpServer
+    public var `kind`: McpServerInfoKind
+    public var `status`: McpServerInfoStatus
+    public var `accounts`: [McpMcpAccountInfo]
+    public init(`server`: McpMcpServer, `kind`: McpServerInfoKind, `status`: McpServerInfoStatus, `accounts`: [McpMcpAccountInfo]) {
+        self.`server` = `server`
+        self.`kind` = `kind`
+        self.`status` = `status`
+        self.`accounts` = `accounts`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`kind` = try McpServerInfoKind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`status` = try McpServerInfoStatus.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "status")), depth: depth + 1)
+        self.`accounts` = try [McpMcpAccountInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "accounts")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("status", try self.`status`.cborValue(depth: depth + 1)))
+        entries.append(.init("accounts", try self.`accounts`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpAccountsResult: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-accounts-result"
+    public var `servers`: [McpMcpServerInfo]
+    public init(`servers`: [McpMcpServerInfo]) {
+        self.`servers` = `servers`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`servers` = try [McpMcpServerInfo].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "servers")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("servers", try self.`servers`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpCall: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-call"
+    public var `server`: McpMcpServer
+    public var `tool`: McpMcpTool
+    public var `account`: McpMcpAccount?
+    public var `args_json`: CBORValue
+    public init(`server`: McpMcpServer, `tool`: McpMcpTool, `account`: McpMcpAccount? = nil, `args_json`: CBORValue) {
+        self.`server` = `server`
+        self.`tool` = `tool`
+        self.`account` = `account`
+        self.`args_json` = `args_json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`tool` = try McpMcpTool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tool")), depth: depth + 1)
+        self.`account` = try CBORCodec.field(entries, "account").map { try McpMcpAccount.init(cborValue: $0, depth: depth + 1) }
+        self.`args_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "args_json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("tool", try self.`tool`.cborValue(depth: depth + 1)))
+        if let v = self.`account` { entries.append(.init("account", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("args_json", try self.`args_json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpWriteCall: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-write-call"
+    public var `server`: McpMcpServer
+    public var `tool`: McpMcpTool
+    public var `account`: McpMcpAccount?
+    public var `args_json`: CBORValue
+    public var `summary`: CBORValue
+    public init(`server`: McpMcpServer, `tool`: McpMcpTool, `account`: McpMcpAccount? = nil, `args_json`: CBORValue, `summary`: CBORValue) {
+        self.`server` = `server`
+        self.`tool` = `tool`
+        self.`account` = `account`
+        self.`args_json` = `args_json`
+        self.`summary` = `summary`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`tool` = try McpMcpTool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tool")), depth: depth + 1)
+        self.`account` = try CBORCodec.field(entries, "account").map { try McpMcpAccount.init(cborValue: $0, depth: depth + 1) }
+        self.`args_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "args_json")), depth: depth + 1)
+        self.`summary` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "summary")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("tool", try self.`tool`.cborValue(depth: depth + 1)))
+        if let v = self.`account` { entries.append(.init("account", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("args_json", try self.`args_json`.cborValue(depth: depth + 1)))
+        entries.append(.init("summary", try self.`summary`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpCallResult: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-call-result"
+    public var `is_error`: Swift.Bool
+    public var `result_json`: CBORValue
+    public init(`is_error`: Swift.Bool, `result_json`: CBORValue) {
+        self.`is_error` = `is_error`
+        self.`result_json` = `result_json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`is_error` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "is_error")), depth: depth + 1)
+        self.`result_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "result_json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("is_error", try self.`is_error`.cborValue(depth: depth + 1)))
+        entries.append(.init("result_json", try self.`result_json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct McpCatalogChanged: CBORMessage, Sendable {
+    public static let schemaRule = "mcp-catalog-changed"
+    public var `server`: McpMcpServer
+    public var `revision`: McpMcpRevision
+    public var `added_reads`: Swift.UInt64
+    public var `added_writes`: Swift.UInt64
+    public init(`server`: McpMcpServer, `revision`: McpMcpRevision, `added_reads`: Swift.UInt64, `added_writes`: Swift.UInt64) {
+        self.`server` = `server`
+        self.`revision` = `revision`
+        self.`added_reads` = `added_reads`
+        self.`added_writes` = `added_writes`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`server` = try McpMcpServer.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "server")), depth: depth + 1)
+        self.`revision` = try McpMcpRevision.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "revision")), depth: depth + 1)
+        self.`added_reads` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "added_reads")), depth: depth + 1)
+        self.`added_writes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "added_writes")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("server", try self.`server`.cborValue(depth: depth + 1)))
+        entries.append(.init("revision", try self.`revision`.cborValue(depth: depth + 1)))
+        entries.append(.init("added_reads", try self.`added_reads`.cborValue(depth: depth + 1)))
+        entries.append(.init("added_writes", try self.`added_writes`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum Overlay: CBORMessage, Sendable {
+    public static let schemaRule = "overlay"
+    case variant1(OverlayOverlayEmpty)
+    case variant2(OverlayOverlayStateResult)
+    case variant3(OverlayOverlayPoint)
+    case variant4(OverlayOverlayHighlight)
+    case variant5(OverlayOverlayCard)
+    case variant6(OverlayOverlaySketch)
+    case variant7(OverlayOverlayFigure)
+    case variant8(OverlayOverlayPartsResult)
+    case variant9(OverlayOverlayEdit)
+    case variant10(OverlayOverlayTarget)
+    case variant11(OverlayOverlayAction)
+    case variant12(OverlayOverlayDismissed)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-empty"), cborValue)) != nil {
+            self = .variant1(try OverlayOverlayEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-state-result"), cborValue)) != nil {
+            self = .variant2(try OverlayOverlayStateResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-point"), cborValue)) != nil {
+            self = .variant3(try OverlayOverlayPoint.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-highlight"), cborValue)) != nil {
+            self = .variant4(try OverlayOverlayHighlight.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-card"), cborValue)) != nil {
+            self = .variant5(try OverlayOverlayCard.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-sketch"), cborValue)) != nil {
+            self = .variant6(try OverlayOverlaySketch.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-figure"), cborValue)) != nil {
+            self = .variant7(try OverlayOverlayFigure.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-parts-result"), cborValue)) != nil {
+            self = .variant8(try OverlayOverlayPartsResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-edit"), cborValue)) != nil {
+            self = .variant9(try OverlayOverlayEdit.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-target"), cborValue)) != nil {
+            self = .variant10(try OverlayOverlayTarget.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-action"), cborValue)) != nil {
+            self = .variant11(try OverlayOverlayAction.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("overlay::overlay-dismissed"), cborValue)) != nil {
+            self = .variant12(try OverlayOverlayDismissed.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-state-result"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-point"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-highlight"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-card"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-sketch"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-figure"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-parts-result"), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-edit"), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-target"), value)
+        case .variant11(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-action"), value)
+        case .variant12(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("overlay::overlay-dismissed"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias OverlayId = CBORValue
+
+public typealias OverlayDisplayId = Swift.UInt64
+
+public typealias OverlayMilli = Swift.UInt64
+
+public typealias OverlayExtent = Swift.UInt64
+
+public typealias OverlayLabel = CBORValue
+
+public typealias OverlayStream = CBORValue
+
+public typealias OverlaySayIndex = Swift.UInt64
+
+public struct OverlayRectMilli: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-rect-milli"
+    public var `x`: OverlayOverlayMilli
+    public var `y`: OverlayOverlayMilli
+    public var `w`: OverlayOverlayExtent
+    public var `h`: OverlayOverlayExtent
+    public init(`x`: OverlayOverlayMilli, `y`: OverlayOverlayMilli, `w`: OverlayOverlayExtent, `h`: OverlayOverlayExtent) {
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`w` = `w`
+        self.`h` = `h`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`x` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x")), depth: depth + 1)
+        self.`y` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y")), depth: depth + 1)
+        self.`w` = try OverlayOverlayExtent.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "w")), depth: depth + 1)
+        self.`h` = try OverlayOverlayExtent.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "h")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("x", try self.`x`.cborValue(depth: depth + 1)))
+        entries.append(.init("y", try self.`y`.cborValue(depth: depth + 1)))
+        entries.append(.init("w", try self.`w`.cborValue(depth: depth + 1)))
+        entries.append(.init("h", try self.`h`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayRect: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-rect"
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `x`: Swift.Int64
+    public var `y`: Swift.Int64
+    public var `width`: Swift.UInt64
+    public var `height`: Swift.UInt64
+    public var `scale_milli`: Swift.UInt64
+    public init(`display_id`: OverlayOverlayDisplayId, `x`: Swift.Int64, `y`: Swift.Int64, `width`: Swift.UInt64, `height`: Swift.UInt64, `scale_milli`: Swift.UInt64) {
+        self.`display_id` = `display_id`
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`scale_milli` = `scale_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x")), depth: depth + 1)
+        self.`y` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y")), depth: depth + 1)
+        self.`width` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width")), depth: depth + 1)
+        self.`height` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height")), depth: depth + 1)
+        self.`scale_milli` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "scale_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x", try self.`x`.cborValue(depth: depth + 1)))
+        entries.append(.init("y", try self.`y`.cborValue(depth: depth + 1)))
+        entries.append(.init("width", try self.`width`.cborValue(depth: depth + 1)))
+        entries.append(.init("height", try self.`height`.cborValue(depth: depth + 1)))
+        entries.append(.init("scale_milli", try self.`scale_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayKind: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("point")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("highlight")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("card")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("sketch")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("figure")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("point")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("highlight")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("card")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("sketch")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("figure")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayItem: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-item"
+    public var `id`: OverlayOverlayId
+    public var `kind`: OverlayOverlayKind
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `bounds`: OverlayOverlayRect
+    public var `part_count`: Swift.UInt64
+    public init(`id`: OverlayOverlayId, `kind`: OverlayOverlayKind, `display_id`: OverlayOverlayDisplayId, `bounds`: OverlayOverlayRect, `part_count`: Swift.UInt64) {
+        self.`id` = `id`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`bounds` = `bounds`
+        self.`part_count` = `part_count`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`kind` = try OverlayOverlayKind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`bounds` = try OverlayOverlayRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`part_count` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_count")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("part_count", try self.`part_count`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayStateResult: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-state-result"
+    public var `visible`: Swift.Bool
+    public var `paused`: Swift.Bool
+    public var `display_ids`: [OverlayOverlayDisplayId]
+    public var `items`: [OverlayOverlayItem]
+    public init(`visible`: Swift.Bool, `paused`: Swift.Bool, `display_ids`: [OverlayOverlayDisplayId], `items`: [OverlayOverlayItem]) {
+        self.`visible` = `visible`
+        self.`paused` = `paused`
+        self.`display_ids` = `display_ids`
+        self.`items` = `items`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`visible` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "visible")), depth: depth + 1)
+        self.`paused` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "paused")), depth: depth + 1)
+        self.`display_ids` = try [OverlayOverlayDisplayId].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_ids")), depth: depth + 1)
+        self.`items` = try [OverlayOverlayItem].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "items")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("visible", try self.`visible`.cborValue(depth: depth + 1)))
+        entries.append(.init("paused", try self.`paused`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_ids", try self.`display_ids`.cborValue(depth: depth + 1)))
+        entries.append(.init("items", try self.`items`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayPoint: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-point"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `x_milli`: OverlayOverlayMilli
+    public var `y_milli`: OverlayOverlayMilli
+    public var `label`: OverlayOverlayLabel?
+    public var `duration_ms`: Swift.UInt64
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `x_milli`: OverlayOverlayMilli, `y_milli`: OverlayOverlayMilli, `label`: OverlayOverlayLabel? = nil, `duration_ms`: Swift.UInt64, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`label` = `label`
+        self.`duration_ms` = `duration_ms`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`label` = try CBORCodec.field(entries, "label").map { try OverlayOverlayLabel.init(cborValue: $0, depth: depth + 1) }
+        self.`duration_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "duration_ms")), depth: depth + 1)
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        if let v = self.`label` { entries.append(.init("label", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("duration_ms", try self.`duration_ms`.cborValue(depth: depth + 1)))
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayTone: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-tone"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    case variant6(Swift.String)
+    case variant7(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("ink")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("mint")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("amber")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("coral")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("sky")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("violet")), cborValue)) != nil {
+            self = .variant6(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("grey")), cborValue)) != nil {
+            self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("ink")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("mint")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("amber")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("coral")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("sky")), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("violet")), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("grey")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayHighlight: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-highlight"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `rect_milli`: OverlayOverlayRectMilli
+    public var `style`: OverlayHighlightStyle
+    public var `tone`: OverlayOverlayTone
+    public var `label`: OverlayOverlayLabel?
+    public var `anchor_window`: CBORValue?
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `rect_milli`: OverlayOverlayRectMilli, `style`: OverlayHighlightStyle, `tone`: OverlayOverlayTone, `label`: OverlayOverlayLabel? = nil, `anchor_window`: CBORValue? = nil, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`rect_milli` = `rect_milli`
+        self.`style` = `style`
+        self.`tone` = `tone`
+        self.`label` = `label`
+        self.`anchor_window` = `anchor_window`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`rect_milli` = try OverlayOverlayRectMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "rect_milli")), depth: depth + 1)
+        self.`style` = try OverlayHighlightStyle.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "style")), depth: depth + 1)
+        self.`tone` = try OverlayOverlayTone.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tone")), depth: depth + 1)
+        self.`label` = try CBORCodec.field(entries, "label").map { try OverlayOverlayLabel.init(cborValue: $0, depth: depth + 1) }
+        self.`anchor_window` = try CBORCodec.field(entries, "anchor_window").map { try CBORValue.init(cborValue: $0, depth: depth + 1) }
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("rect_milli", try self.`rect_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("style", try self.`style`.cborValue(depth: depth + 1)))
+        entries.append(.init("tone", try self.`tone`.cborValue(depth: depth + 1)))
+        if let v = self.`label` { entries.append(.init("label", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`anchor_window` { entries.append(.init("anchor_window", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayCardAction: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-card-action"
+    public var `action_id`: OverlayOverlayId
+    public var `label`: OverlayOverlayLabel
+    public init(`action_id`: OverlayOverlayId, `label`: OverlayOverlayLabel) {
+        self.`action_id` = `action_id`
+        self.`label` = `label`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`action_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "action_id")), depth: depth + 1)
+        self.`label` = try OverlayOverlayLabel.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "label")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("action_id", try self.`action_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("label", try self.`label`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayCard: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-card"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `x_milli`: OverlayOverlayMilli
+    public var `y_milli`: OverlayOverlayMilli
+    public var `title`: OverlayOverlayLabel
+    public var `markdown`: CBORValue
+    public var `pinnable`: Swift.Bool
+    public var `actions`: [OverlayOverlayCardAction]?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `x_milli`: OverlayOverlayMilli, `y_milli`: OverlayOverlayMilli, `title`: OverlayOverlayLabel, `markdown`: CBORValue, `pinnable`: Swift.Bool, `actions`: [OverlayOverlayCardAction]? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`title` = `title`
+        self.`markdown` = `markdown`
+        self.`pinnable` = `pinnable`
+        self.`actions` = `actions`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try OverlayOverlayMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`title` = try OverlayOverlayLabel.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`markdown` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "markdown")), depth: depth + 1)
+        self.`pinnable` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "pinnable")), depth: depth + 1)
+        self.`actions` = try CBORCodec.field(entries, "actions").map { try [OverlayOverlayCardAction].init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("markdown", try self.`markdown`.cborValue(depth: depth + 1)))
+        entries.append(.init("pinnable", try self.`pinnable`.cborValue(depth: depth + 1)))
+        if let v = self.`actions` { entries.append(.init("actions", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlaySketch: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-sketch"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `bounds_milli`: OverlayOverlayRectMilli
+    public var `format`: OverlaySketchFormat
+    public var `source`: CBORValue
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public var `sound_cues`: Swift.Bool
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `bounds_milli`: OverlayOverlayRectMilli, `format`: OverlaySketchFormat, `source`: CBORValue, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil, `sound_cues`: Swift.Bool) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`bounds_milli` = `bounds_milli`
+        self.`format` = `format`
+        self.`source` = `source`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+        self.`sound_cues` = `sound_cues`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`bounds_milli` = try OverlayOverlayRectMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds_milli")), depth: depth + 1)
+        self.`format` = try OverlaySketchFormat.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "format")), depth: depth + 1)
+        self.`source` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "source")), depth: depth + 1)
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+        self.`sound_cues` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sound_cues")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds_milli", try self.`bounds_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("format", try self.`format`.cborValue(depth: depth + 1)))
+        entries.append(.init("source", try self.`source`.cborValue(depth: depth + 1)))
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("sound_cues", try self.`sound_cues`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayFigurePart: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-figure-part"
+    public var `part_id`: OverlayOverlayId
+    public var `kind`: CBORValue
+    public var `recipe_json`: CBORValue
+    public init(`part_id`: OverlayOverlayId, `kind`: CBORValue, `recipe_json`: CBORValue) {
+        self.`part_id` = `part_id`
+        self.`kind` = `kind`
+        self.`recipe_json` = `recipe_json`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`part_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_id")), depth: depth + 1)
+        self.`kind` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`recipe_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "recipe_json")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("part_id", try self.`part_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("recipe_json", try self.`recipe_json`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayFigure: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-figure"
+    public var `id`: OverlayOverlayId
+    public var `display_id`: OverlayOverlayDisplayId
+    public var `bounds_milli`: OverlayOverlayRectMilli
+    public var `title`: OverlayOverlayLabel?
+    public var `parts`: [OverlayOverlayFigurePart]
+    public var `interactive`: Swift.Bool
+    public var `pace_stream`: OverlayOverlayStream?
+    public var `say_index`: OverlayOverlaySayIndex?
+    public init(`id`: OverlayOverlayId, `display_id`: OverlayOverlayDisplayId, `bounds_milli`: OverlayOverlayRectMilli, `title`: OverlayOverlayLabel? = nil, `parts`: [OverlayOverlayFigurePart], `interactive`: Swift.Bool, `pace_stream`: OverlayOverlayStream? = nil, `say_index`: OverlayOverlaySayIndex? = nil) {
+        self.`id` = `id`
+        self.`display_id` = `display_id`
+        self.`bounds_milli` = `bounds_milli`
+        self.`title` = `title`
+        self.`parts` = `parts`
+        self.`interactive` = `interactive`
+        self.`pace_stream` = `pace_stream`
+        self.`say_index` = `say_index`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`display_id` = try OverlayOverlayDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`bounds_milli` = try OverlayOverlayRectMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds_milli")), depth: depth + 1)
+        self.`title` = try CBORCodec.field(entries, "title").map { try OverlayOverlayLabel.init(cborValue: $0, depth: depth + 1) }
+        self.`parts` = try [OverlayOverlayFigurePart].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "parts")), depth: depth + 1)
+        self.`interactive` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "interactive")), depth: depth + 1)
+        self.`pace_stream` = try CBORCodec.field(entries, "pace_stream").map { try OverlayOverlayStream.init(cborValue: $0, depth: depth + 1) }
+        self.`say_index` = try CBORCodec.field(entries, "say_index").map { try OverlayOverlaySayIndex.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds_milli", try self.`bounds_milli`.cborValue(depth: depth + 1)))
+        if let v = self.`title` { entries.append(.init("title", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("parts", try self.`parts`.cborValue(depth: depth + 1)))
+        entries.append(.init("interactive", try self.`interactive`.cborValue(depth: depth + 1)))
+        if let v = self.`pace_stream` { entries.append(.init("pace_stream", try v.cborValue(depth: depth + 1))) }
+        if let v = self.`say_index` { entries.append(.init("say_index", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayPartsResult: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-parts-result"
+    public var `id`: OverlayOverlayId
+    public var `part_ids`: [OverlayOverlayId]
+    public init(`id`: OverlayOverlayId, `part_ids`: [OverlayOverlayId]) {
+        self.`id` = `id`
+        self.`part_ids` = `part_ids`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`part_ids` = try [OverlayOverlayId].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_ids")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("part_ids", try self.`part_ids`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayParamValue: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-param-value"
+    case variant1(CBORValue)
+    case variant2(Swift.Bool)
+    case variant3(Swift.Int64)
+    case variant4(CBORValue)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.null), cborValue)) != nil {
+            self = .variant1(try CBORValue.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.boolean, cborValue)) != nil {
+            self = .variant2(try Swift.Bool.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.range(.negative(-2147483648), .unsigned(2147483647)), cborValue)) != nil {
+            self = .variant3(try Swift.Int64.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.intersection([.text, .size(0, 256)]), cborValue)) != nil {
+            self = .variant4(try CBORValue.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.null), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.boolean, value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.range(.negative(-2147483648), .unsigned(2147483647)), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.intersection([.text, .size(0, 256)]), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayParam: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-param"
+    public var `name`: CBORValue
+    public var `value`: OverlayOverlayParamValue
+    public init(`name`: CBORValue, `value`: OverlayOverlayParamValue) {
+        self.`name` = `name`
+        self.`value` = `value`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`name` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "name")), depth: depth + 1)
+        self.`value` = try OverlayOverlayParamValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "value")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("name", try self.`name`.cborValue(depth: depth + 1)))
+        entries.append(.init("value", try self.`value`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayEdit: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-edit"
+    public var `id`: OverlayOverlayId
+    public var `op`: OverlayEditOp
+    public var `target_part`: OverlayOverlayId?
+    public var `params`: [OverlayOverlayParam]
+    public init(`id`: OverlayOverlayId, `op`: OverlayEditOp, `target_part`: OverlayOverlayId? = nil, `params`: [OverlayOverlayParam]) {
+        self.`id` = `id`
+        self.`op` = `op`
+        self.`target_part` = `target_part`
+        self.`params` = `params`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`op` = try OverlayEditOp.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "op")), depth: depth + 1)
+        self.`target_part` = try CBORCodec.field(entries, "target_part").map { try OverlayOverlayId.init(cborValue: $0, depth: depth + 1) }
+        self.`params` = try [OverlayOverlayParam].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "params")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("op", try self.`op`.cborValue(depth: depth + 1)))
+        if let v = self.`target_part` { entries.append(.init("target_part", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("params", try self.`params`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayTarget: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-target"
+    public var `id`: OverlayOverlayId?
+    public init(`id`: OverlayOverlayId? = nil) {
+        self.`id` = `id`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try CBORCodec.field(entries, "id").map { try OverlayOverlayId.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        if let v = self.`id` { entries.append(.init("id", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayAction: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-action"
+    public var `id`: OverlayOverlayId
+    public var `action_id`: OverlayOverlayId
+    public init(`id`: OverlayOverlayId, `action_id`: OverlayOverlayId) {
+        self.`id` = `id`
+        self.`action_id` = `action_id`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "id")), depth: depth + 1)
+        self.`action_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "action_id")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("id", try self.`id`.cborValue(depth: depth + 1)))
+        entries.append(.init("action_id", try self.`action_id`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct OverlayDismissed: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-dismissed"
+    public var `id`: OverlayOverlayId?
+    public var `reason`: OverlayDismissedReason
+    public init(`id`: OverlayOverlayId? = nil, `reason`: OverlayDismissedReason) {
+        self.`id` = `id`
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`id` = try CBORCodec.field(entries, "id").map { try OverlayOverlayId.init(cborValue: $0, depth: depth + 1) }
+        self.`reason` = try OverlayDismissedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        if let v = self.`id` { entries.append(.init("id", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public typealias SandboxEntry = SandboxSandboxProfile
 
 public struct GridbotState: CBORMessage, Sendable {
@@ -15497,6 +21687,450 @@ public indirect enum SandboxProfile: CBORMessage, Sendable {
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("sandbox::cartpole-force"), value)
         }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum Screen: CBORMessage, Sendable {
+    public static let schemaRule = "screen"
+    case variant1(ScreenScreenEmpty)
+    case variant2(ScreenScreenActiveWindow)
+    case variant3(ScreenScreenCaptureArgs)
+    case variant4(ScreenScreenCaptureResult)
+    case variant5(ScreenScreenDocumentArgs)
+    case variant6(ScreenScreenDocumentResult)
+    case variant7(ScreenScreenFrameReady)
+    case variant8(ScreenScreenRevoked)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.reference("screen::screen-empty"), cborValue)) != nil {
+            self = .variant1(try ScreenScreenEmpty.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-active-window"), cborValue)) != nil {
+            self = .variant2(try ScreenScreenActiveWindow.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-capture-args"), cborValue)) != nil {
+            self = .variant3(try ScreenScreenCaptureArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-capture-result"), cborValue)) != nil {
+            self = .variant4(try ScreenScreenCaptureResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-document-args"), cborValue)) != nil {
+            self = .variant5(try ScreenScreenDocumentArgs.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-document-result"), cborValue)) != nil {
+            self = .variant6(try ScreenScreenDocumentResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-frame-ready"), cborValue)) != nil {
+            self = .variant7(try ScreenScreenFrameReady.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.reference("screen::screen-revoked"), cborValue)) != nil {
+            self = .variant8(try ScreenScreenRevoked.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-empty"), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-active-window"), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-capture-args"), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-capture-result"), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-document-args"), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-document-result"), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-frame-ready"), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("screen::screen-revoked"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenEmpty: CBORMessage, Sendable {
+    public static let schemaRule = "screen-empty"
+    public init() {
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias ScreenDisplayId = Swift.UInt64
+
+public typealias ScreenFrameId = CBORValue
+
+public typealias ScreenSha256 = CBORValue
+
+public typealias ScreenText = CBORValue
+
+public indirect enum ScreenMime: CBORMessage, Sendable {
+    public static let schemaRule = "screen-mime"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("image/jpeg")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("image/png")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/jpeg")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/png")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias ScreenExpiresMs = Swift.UInt64
+
+public struct ScreenRect: CBORMessage, Sendable {
+    public static let schemaRule = "screen-rect"
+    public var `display_id`: ScreenScreenDisplayId
+    public var `x`: Swift.Int64
+    public var `y`: Swift.Int64
+    public var `width`: Swift.UInt64
+    public var `height`: Swift.UInt64
+    public var `scale_milli`: Swift.UInt64
+    public init(`display_id`: ScreenScreenDisplayId, `x`: Swift.Int64, `y`: Swift.Int64, `width`: Swift.UInt64, `height`: Swift.UInt64, `scale_milli`: Swift.UInt64) {
+        self.`display_id` = `display_id`
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`scale_milli` = `scale_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`display_id` = try ScreenScreenDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x")), depth: depth + 1)
+        self.`y` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y")), depth: depth + 1)
+        self.`width` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width")), depth: depth + 1)
+        self.`height` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height")), depth: depth + 1)
+        self.`scale_milli` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "scale_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x", try self.`x`.cborValue(depth: depth + 1)))
+        entries.append(.init("y", try self.`y`.cborValue(depth: depth + 1)))
+        entries.append(.init("width", try self.`width`.cborValue(depth: depth + 1)))
+        entries.append(.init("height", try self.`height`.cborValue(depth: depth + 1)))
+        entries.append(.init("scale_milli", try self.`scale_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenActiveWindow: CBORMessage, Sendable {
+    public static let schemaRule = "screen-active-window"
+    public var `display_id`: ScreenScreenDisplayId
+    public var `app_bundle_id`: ScreenScreenText
+    public var `app_name`: ScreenScreenText
+    public var `window_title`: ScreenScreenText
+    public var `bounds`: ScreenScreenRect
+    public var `has_document_url`: Swift.Bool
+    public var `private_window`: Swift.Bool
+    public init(`display_id`: ScreenScreenDisplayId, `app_bundle_id`: ScreenScreenText, `app_name`: ScreenScreenText, `window_title`: ScreenScreenText, `bounds`: ScreenScreenRect, `has_document_url`: Swift.Bool, `private_window`: Swift.Bool) {
+        self.`display_id` = `display_id`
+        self.`app_bundle_id` = `app_bundle_id`
+        self.`app_name` = `app_name`
+        self.`window_title` = `window_title`
+        self.`bounds` = `bounds`
+        self.`has_document_url` = `has_document_url`
+        self.`private_window` = `private_window`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`display_id` = try ScreenScreenDisplayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`app_bundle_id` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_bundle_id")), depth: depth + 1)
+        self.`app_name` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_name")), depth: depth + 1)
+        self.`window_title` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "window_title")), depth: depth + 1)
+        self.`bounds` = try ScreenScreenRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`has_document_url` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "has_document_url")), depth: depth + 1)
+        self.`private_window` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "private_window")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_bundle_id", try self.`app_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_name", try self.`app_name`.cborValue(depth: depth + 1)))
+        entries.append(.init("window_title", try self.`window_title`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("has_document_url", try self.`has_document_url`.cborValue(depth: depth + 1)))
+        entries.append(.init("private_window", try self.`private_window`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenCaptureArgs: CBORMessage, Sendable {
+    public static let schemaRule = "screen-capture-args"
+    public var `scope`: ScreenCaptureArgsScope
+    public var `settle_ms`: Swift.UInt64
+    public var `max_edge_px`: Swift.UInt64
+    public init(`scope`: ScreenCaptureArgsScope, `settle_ms`: Swift.UInt64, `max_edge_px`: Swift.UInt64) {
+        self.`scope` = `scope`
+        self.`settle_ms` = `settle_ms`
+        self.`max_edge_px` = `max_edge_px`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`scope` = try ScreenCaptureArgsScope.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "scope")), depth: depth + 1)
+        self.`settle_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "settle_ms")), depth: depth + 1)
+        self.`max_edge_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_edge_px")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("scope", try self.`scope`.cborValue(depth: depth + 1)))
+        entries.append(.init("settle_ms", try self.`settle_ms`.cborValue(depth: depth + 1)))
+        entries.append(.init("max_edge_px", try self.`max_edge_px`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenCaptureResult: CBORMessage, Sendable {
+    public static let schemaRule = "screen-capture-result"
+    public var `frame_id`: ScreenScreenFrameId
+    public var `sha256`: ScreenScreenSha256
+    public var `mime`: ScreenScreenMime
+    public var `width_px`: Swift.UInt64
+    public var `height_px`: Swift.UInt64
+    public var `bounds`: ScreenScreenRect
+    public var `app_bundle_id`: ScreenScreenText
+    public var `window_title`: ScreenScreenText
+    public var `expires_ms`: ScreenScreenExpiresMs
+    public init(`frame_id`: ScreenScreenFrameId, `sha256`: ScreenScreenSha256, `mime`: ScreenScreenMime, `width_px`: Swift.UInt64, `height_px`: Swift.UInt64, `bounds`: ScreenScreenRect, `app_bundle_id`: ScreenScreenText, `window_title`: ScreenScreenText, `expires_ms`: ScreenScreenExpiresMs) {
+        self.`frame_id` = `frame_id`
+        self.`sha256` = `sha256`
+        self.`mime` = `mime`
+        self.`width_px` = `width_px`
+        self.`height_px` = `height_px`
+        self.`bounds` = `bounds`
+        self.`app_bundle_id` = `app_bundle_id`
+        self.`window_title` = `window_title`
+        self.`expires_ms` = `expires_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`frame_id` = try ScreenScreenFrameId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "frame_id")), depth: depth + 1)
+        self.`sha256` = try ScreenScreenSha256.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sha256")), depth: depth + 1)
+        self.`mime` = try ScreenScreenMime.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mime")), depth: depth + 1)
+        self.`width_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "width_px")), depth: depth + 1)
+        self.`height_px` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "height_px")), depth: depth + 1)
+        self.`bounds` = try ScreenScreenRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`app_bundle_id` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_bundle_id")), depth: depth + 1)
+        self.`window_title` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "window_title")), depth: depth + 1)
+        self.`expires_ms` = try ScreenScreenExpiresMs.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("frame_id", try self.`frame_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("sha256", try self.`sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("mime", try self.`mime`.cborValue(depth: depth + 1)))
+        entries.append(.init("width_px", try self.`width_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("height_px", try self.`height_px`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_bundle_id", try self.`app_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("window_title", try self.`window_title`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_ms", try self.`expires_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenDocumentArgs: CBORMessage, Sendable {
+    public static let schemaRule = "screen-document-args"
+    public var `max_bytes`: Swift.UInt64
+    public var `max_pages`: Swift.UInt64
+    public init(`max_bytes`: Swift.UInt64, `max_pages`: Swift.UInt64) {
+        self.`max_bytes` = `max_bytes`
+        self.`max_pages` = `max_pages`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`max_bytes` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_bytes")), depth: depth + 1)
+        self.`max_pages` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "max_pages")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("max_bytes", try self.`max_bytes`.cborValue(depth: depth + 1)))
+        entries.append(.init("max_pages", try self.`max_pages`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenDocumentResult: CBORMessage, Sendable {
+    public static let schemaRule = "screen-document-result"
+    public var `doc_sha256`: ScreenScreenSha256
+    public var `mime`: CBORValue
+    public var `title`: ScreenScreenText
+    public var `page_count`: Swift.UInt64
+    public var `truncated`: Swift.Bool
+    public var `text`: CBORValue
+    public init(`doc_sha256`: ScreenScreenSha256, `mime`: CBORValue, `title`: ScreenScreenText, `page_count`: Swift.UInt64, `truncated`: Swift.Bool, `text`: CBORValue) {
+        self.`doc_sha256` = `doc_sha256`
+        self.`mime` = `mime`
+        self.`title` = `title`
+        self.`page_count` = `page_count`
+        self.`truncated` = `truncated`
+        self.`text` = `text`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`doc_sha256` = try ScreenScreenSha256.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "doc_sha256")), depth: depth + 1)
+        self.`mime` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "mime")), depth: depth + 1)
+        self.`title` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "title")), depth: depth + 1)
+        self.`page_count` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "page_count")), depth: depth + 1)
+        self.`truncated` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "truncated")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("doc_sha256", try self.`doc_sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("mime", try self.`mime`.cborValue(depth: depth + 1)))
+        entries.append(.init("title", try self.`title`.cborValue(depth: depth + 1)))
+        entries.append(.init("page_count", try self.`page_count`.cborValue(depth: depth + 1)))
+        entries.append(.init("truncated", try self.`truncated`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenFrameReady: CBORMessage, Sendable {
+    public static let schemaRule = "screen-frame-ready"
+    public var `frame_id`: ScreenScreenFrameId
+    public var `sha256`: ScreenScreenSha256
+    public var `trigger`: ScreenFrameReadyTrigger
+    public var `bounds`: ScreenScreenRect
+    public var `app_bundle_id`: ScreenScreenText
+    public var `expires_ms`: ScreenScreenExpiresMs
+    public init(`frame_id`: ScreenScreenFrameId, `sha256`: ScreenScreenSha256, `trigger`: ScreenFrameReadyTrigger, `bounds`: ScreenScreenRect, `app_bundle_id`: ScreenScreenText, `expires_ms`: ScreenScreenExpiresMs) {
+        self.`frame_id` = `frame_id`
+        self.`sha256` = `sha256`
+        self.`trigger` = `trigger`
+        self.`bounds` = `bounds`
+        self.`app_bundle_id` = `app_bundle_id`
+        self.`expires_ms` = `expires_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`frame_id` = try ScreenScreenFrameId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "frame_id")), depth: depth + 1)
+        self.`sha256` = try ScreenScreenSha256.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "sha256")), depth: depth + 1)
+        self.`trigger` = try ScreenFrameReadyTrigger.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "trigger")), depth: depth + 1)
+        self.`bounds` = try ScreenScreenRect.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "bounds")), depth: depth + 1)
+        self.`app_bundle_id` = try ScreenScreenText.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "app_bundle_id")), depth: depth + 1)
+        self.`expires_ms` = try ScreenScreenExpiresMs.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("frame_id", try self.`frame_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("sha256", try self.`sha256`.cborValue(depth: depth + 1)))
+        entries.append(.init("trigger", try self.`trigger`.cborValue(depth: depth + 1)))
+        entries.append(.init("bounds", try self.`bounds`.cborValue(depth: depth + 1)))
+        entries.append(.init("app_bundle_id", try self.`app_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_ms", try self.`expires_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct ScreenRevoked: CBORMessage, Sendable {
+    public static let schemaRule = "screen-revoked"
+    public var `reason`: ScreenRevokedReason
+    public init(`reason`: ScreenRevokedReason) {
+        self.`reason` = `reason`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`reason` = try ScreenRevokedReason.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "reason")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
     }
@@ -18728,6 +25362,570 @@ public indirect enum AbiTraceTrailingBoundary: CBORMessage, Sendable {
     }
 }
 
+public indirect enum BrowserBrowserExtractArgsMode: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserExtractArgsMode"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("article")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("tables")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("links")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("article")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tables")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("links")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant1: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant1"
+    public var `kind`: BrowserBrowserStepVariant1Kind
+    public var `ref`: BrowserBrowserRef
+    public init(`kind`: BrowserBrowserStepVariant1Kind, `ref`: BrowserBrowserRef) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try BrowserBrowserStepVariant1Kind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant2"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public var `text`: CBORValue
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef, `text`: CBORValue) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`text` = `text`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant3: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant3"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public var `option`: CBORValue
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef, `option`: CBORValue) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`option` = `option`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`option` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "option")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("option", try self.`option`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant4: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant4"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef?
+    public var `dy_px`: Swift.Int64
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef? = nil, `dy_px`: Swift.Int64) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`dy_px` = `dy_px`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try CBORCodec.field(entries, "ref").map { try BrowserBrowserRef.init(cborValue: $0, depth: depth + 1) }
+        self.`dy_px` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "dy_px")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        if let v = self.`ref` { entries.append(.init("ref", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("dy_px", try self.`dy_px`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant5: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant5"
+    public var `kind`: Swift.String
+    public var `key`: CBORValue
+    public init(`kind`: Swift.String, `key`: CBORValue) {
+        self.`kind` = `kind`
+        self.`key` = `key`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`key` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "key")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("key", try self.`key`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant6: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant6"
+    public var `kind`: Swift.String
+    public var `text`: CBORValue
+    public var `timeout_ms`: Swift.UInt64
+    public init(`kind`: Swift.String, `text`: CBORValue, `timeout_ms`: Swift.UInt64) {
+        self.`kind` = `kind`
+        self.`text` = `text`
+        self.`timeout_ms` = `timeout_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+        self.`timeout_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "timeout_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        entries.append(.init("timeout_ms", try self.`timeout_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant7: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant7"
+    public var `kind`: Swift.String
+    public init(`kind`: Swift.String) {
+        self.`kind` = `kind`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant8: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant8"
+    public var `kind`: Swift.String
+    public var `x_milli`: BrowserBrowserMilli
+    public var `y_milli`: BrowserBrowserMilli
+    public init(`kind`: Swift.String, `x_milli`: BrowserBrowserMilli, `y_milli`: BrowserBrowserMilli) {
+        self.`kind` = `kind`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`x_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserStepVariant9: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant9"
+    public var `kind`: Swift.String
+    public var `x_milli`: BrowserBrowserMilli
+    public var `y_milli`: BrowserBrowserMilli
+    public var `to_x_milli`: BrowserBrowserMilli
+    public var `to_y_milli`: BrowserBrowserMilli
+    public init(`kind`: Swift.String, `x_milli`: BrowserBrowserMilli, `y_milli`: BrowserBrowserMilli, `to_x_milli`: BrowserBrowserMilli, `to_y_milli`: BrowserBrowserMilli) {
+        self.`kind` = `kind`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`to_x_milli` = `to_x_milli`
+        self.`to_y_milli` = `to_y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`x_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`to_x_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_x_milli")), depth: depth + 1)
+        self.`to_y_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_x_milli", try self.`to_x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_y_milli", try self.`to_y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserBatchResultStop: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserBatchResultStop"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("done")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("error")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("dialog")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("navigated")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("done")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("error")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("dialog")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("navigated")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserScreenshotResultMime: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserScreenshotResultMime"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("image/jpeg")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("image/png")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/jpeg")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/png")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserKeepWhy: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserKeepWhy"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("result")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("waiting")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("result")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("waiting")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserSensitiveStepVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserSensitiveStepVariant2"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserSensitiveStepVariant3: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserSensitiveStepVariant3"
+    public var `kind`: Swift.String
+    public init(`kind`: Swift.String) {
+        self.`kind` = `kind`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserBrowserSensitiveStepVariant4: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserSensitiveStepVariant4"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public var `path`: CBORValue
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef, `path`: CBORValue) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`path` = `path`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`path` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "path")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("path", try self.`path`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserCommitConfirmMode: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserCommitConfirmMode"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("preapproved")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("person")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("preapproved")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBrowserStoppedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStoppedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("user_toolbar_stop")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("extension_disconnected")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("browser_closed")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_toolbar_stop")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("extension_disconnected")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("browser_closed")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public struct CommonActionAcceptVariant1: CBORMessage, Sendable {
     public static let schemaRule = "@CommonActionAcceptVariant1"
     public var `id`: CommonActionId
@@ -19574,6 +26772,692 @@ public indirect enum ExpressionExpressionStateExpression: CBORMessage, Sendable 
     }
 }
 
+public struct MacosMacosScriptVariant1: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosScriptVariant1"
+    public var `kind`: Swift.String
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `script`: CBORValue
+    public var `args`: MacosMacosScriptArgs?
+    public init(`kind`: Swift.String, `target_bundle_id`: MacosMacosBundleId, `script`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
+        self.`kind` = `kind`
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`script` = `script`
+        self.`args` = `args`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
+        self.`args` = try CBORCodec.field(entries, "args").map { try MacosMacosScriptArgs.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
+        if let v = self.`args` { entries.append(.init("args", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosScriptVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosScriptVariant2"
+    public var `kind`: Swift.String
+    public var `shortcut_name`: CBORValue
+    public var `args`: MacosMacosScriptArgs?
+    public init(`kind`: Swift.String, `shortcut_name`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
+        self.`kind` = `kind`
+        self.`shortcut_name` = `shortcut_name`
+        self.`args` = `args`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`shortcut_name` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "shortcut_name")), depth: depth + 1)
+        self.`args` = try CBORCodec.field(entries, "args").map { try MacosMacosScriptArgs.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("shortcut_name", try self.`shortcut_name`.cborValue(depth: depth + 1)))
+        if let v = self.`args` { entries.append(.init("args", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosStepArgsVariant1: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosStepArgsVariant1"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: MacosMacosStepArgsVariant1Kind
+    public var `display_id`: Swift.UInt64
+    public var `x_milli`: MacosMacosMilli
+    public var `y_milli`: MacosMacosMilli
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: MacosMacosStepArgsVariant1Kind, `display_id`: Swift.UInt64, `x_milli`: MacosMacosMilli, `y_milli`: MacosMacosMilli) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try MacosMacosStepArgsVariant1Kind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosStepArgsVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosStepArgsVariant2"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `text`: CBORValue
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `text`: CBORValue) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`text` = `text`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosStepArgsVariant3: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosStepArgsVariant3"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `chord`: CBORValue
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `chord`: CBORValue) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`chord` = `chord`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`chord` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "chord")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("chord", try self.`chord`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosStepArgsVariant4: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosStepArgsVariant4"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `display_id`: Swift.UInt64
+    public var `x_milli`: MacosMacosMilli
+    public var `y_milli`: MacosMacosMilli
+    public var `delta_milli`: Swift.Int64
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `display_id`: Swift.UInt64, `x_milli`: MacosMacosMilli, `y_milli`: MacosMacosMilli, `delta_milli`: Swift.Int64) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`delta_milli` = `delta_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`delta_milli` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "delta_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("delta_milli", try self.`delta_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosMacosStepArgsVariant5: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosStepArgsVariant5"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `display_id`: Swift.UInt64
+    public var `x_milli`: MacosMacosMilli
+    public var `y_milli`: MacosMacosMilli
+    public var `to_x_milli`: MacosMacosMilli
+    public var `to_y_milli`: MacosMacosMilli
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `display_id`: Swift.UInt64, `x_milli`: MacosMacosMilli, `y_milli`: MacosMacosMilli, `to_x_milli`: MacosMacosMilli, `to_y_milli`: MacosMacosMilli) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`to_x_milli` = `to_x_milli`
+        self.`to_y_milli` = `to_y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`to_x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_x_milli")), depth: depth + 1)
+        self.`to_y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_x_milli", try self.`to_x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_y_milli", try self.`to_y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum MacosMacosInterruptedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosInterruptedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("user_escape")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("focus_lost")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("tcc_revoked")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("kill")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_escape")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("focus_lost")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tcc_revoked")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("kill")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpMcpToolInfoEffect: CBORMessage, Sendable {
+    public static let schemaRule = "@McpMcpToolInfoEffect"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("read")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("write")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("read")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("write")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpMcpToolInfoApproval: CBORMessage, Sendable {
+    public static let schemaRule = "@McpMcpToolInfoApproval"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("none")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("kernel")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("none")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("person")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("kernel")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpMcpServerInfoKind: CBORMessage, Sendable {
+    public static let schemaRule = "@McpMcpServerInfoKind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("composio")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("local_stdio")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("remote_http")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("composio")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("local_stdio")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("remote_http")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpMcpServerInfoStatus: CBORMessage, Sendable {
+    public static let schemaRule = "@McpMcpServerInfoStatus"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("connected")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("unreachable")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("unconfigured")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("connected")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("unreachable")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("unconfigured")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlayHighlightStyle: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayOverlayHighlightStyle"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("circle")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("underline")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("box")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("arrow")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("circle")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("underline")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("box")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("arrow")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlaySketchFormat: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayOverlaySketchFormat"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("marks_v1")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("script_v1")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("marks_v1")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("script_v1")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlayEditOp: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayOverlayEditOp"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    case variant6(Swift.String)
+    case variant7(Swift.String)
+    case variant8(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("recolor")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("move")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("scale")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("erase")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("redraw")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("add")), cborValue)) != nil {
+            self = .variant6(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("highlight")), cborValue)) != nil {
+            self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("undo")), cborValue)) != nil {
+            self = .variant8(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("recolor")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("move")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("scale")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("erase")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("redraw")), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("add")), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("highlight")), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("undo")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayOverlayDismissedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayOverlayDismissedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("user_escape")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("user_close")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("expired")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("window_closed")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("kill")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_escape")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_close")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("expired")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("window_closed")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("kill")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public indirect enum SandboxGridbotMoveDirection: CBORMessage, Sendable {
     public static let schemaRule = "@SandboxGridbotMoveDirection"
     case variant1(Swift.String)
@@ -19648,6 +27532,118 @@ public indirect enum SandboxCartpoleForceDirection: CBORMessage, Sendable {
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("right")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenScreenCaptureArgsScope: CBORMessage, Sendable {
+    public static let schemaRule = "@ScreenScreenCaptureArgsScope"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("active_display")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("active_window")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("cursor_display")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("active_display")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("active_window")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("cursor_display")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenScreenFrameReadyTrigger: CBORMessage, Sendable {
+    public static let schemaRule = "@ScreenScreenFrameReadyTrigger"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("ptt")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("action")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("ptt")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("action")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenScreenRevokedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@ScreenScreenRevokedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("tcc_revoked")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("policy_disabled")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("session_closed")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tcc_revoked")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("policy_disabled")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("session_closed")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -22356,6 +30352,570 @@ public indirect enum TraceTrailingBoundary: CBORMessage, Sendable {
     }
 }
 
+public indirect enum BrowserExtractArgsMode: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserExtractArgsMode"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("article")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("tables")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("links")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("article")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tables")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("links")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant1: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant1"
+    public var `kind`: BrowserStepVariant1Kind
+    public var `ref`: BrowserBrowserRef
+    public init(`kind`: BrowserStepVariant1Kind, `ref`: BrowserBrowserRef) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try BrowserStepVariant1Kind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant2"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public var `text`: CBORValue
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef, `text`: CBORValue) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`text` = `text`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant3: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant3"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public var `option`: CBORValue
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef, `option`: CBORValue) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`option` = `option`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`option` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "option")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("option", try self.`option`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant4: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant4"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef?
+    public var `dy_px`: Swift.Int64
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef? = nil, `dy_px`: Swift.Int64) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`dy_px` = `dy_px`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try CBORCodec.field(entries, "ref").map { try BrowserBrowserRef.init(cborValue: $0, depth: depth + 1) }
+        self.`dy_px` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "dy_px")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        if let v = self.`ref` { entries.append(.init("ref", try v.cborValue(depth: depth + 1))) }
+        entries.append(.init("dy_px", try self.`dy_px`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant5: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant5"
+    public var `kind`: Swift.String
+    public var `key`: CBORValue
+    public init(`kind`: Swift.String, `key`: CBORValue) {
+        self.`kind` = `kind`
+        self.`key` = `key`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`key` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "key")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("key", try self.`key`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant6: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant6"
+    public var `kind`: Swift.String
+    public var `text`: CBORValue
+    public var `timeout_ms`: Swift.UInt64
+    public init(`kind`: Swift.String, `text`: CBORValue, `timeout_ms`: Swift.UInt64) {
+        self.`kind` = `kind`
+        self.`text` = `text`
+        self.`timeout_ms` = `timeout_ms`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+        self.`timeout_ms` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "timeout_ms")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        entries.append(.init("timeout_ms", try self.`timeout_ms`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant7: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant7"
+    public var `kind`: Swift.String
+    public init(`kind`: Swift.String) {
+        self.`kind` = `kind`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant8: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant8"
+    public var `kind`: Swift.String
+    public var `x_milli`: BrowserBrowserMilli
+    public var `y_milli`: BrowserBrowserMilli
+    public init(`kind`: Swift.String, `x_milli`: BrowserBrowserMilli, `y_milli`: BrowserBrowserMilli) {
+        self.`kind` = `kind`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`x_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserStepVariant9: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant9"
+    public var `kind`: Swift.String
+    public var `x_milli`: BrowserBrowserMilli
+    public var `y_milli`: BrowserBrowserMilli
+    public var `to_x_milli`: BrowserBrowserMilli
+    public var `to_y_milli`: BrowserBrowserMilli
+    public init(`kind`: Swift.String, `x_milli`: BrowserBrowserMilli, `y_milli`: BrowserBrowserMilli, `to_x_milli`: BrowserBrowserMilli, `to_y_milli`: BrowserBrowserMilli) {
+        self.`kind` = `kind`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`to_x_milli` = `to_x_milli`
+        self.`to_y_milli` = `to_y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`x_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`to_x_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_x_milli")), depth: depth + 1)
+        self.`to_y_milli` = try BrowserBrowserMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_x_milli", try self.`to_x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_y_milli", try self.`to_y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserBatchResultStop: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBatchResultStop"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("done")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("error")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("dialog")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("navigated")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("done")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("error")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("dialog")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("navigated")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserScreenshotResultMime: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserScreenshotResultMime"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("image/jpeg")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("image/png")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/jpeg")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("image/png")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserKeepWhy: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserKeepWhy"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("result")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("waiting")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("result")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("waiting")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserSensitiveStepVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserSensitiveStepVariant2"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserSensitiveStepVariant3: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserSensitiveStepVariant3"
+    public var `kind`: Swift.String
+    public init(`kind`: Swift.String) {
+        self.`kind` = `kind`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct BrowserSensitiveStepVariant4: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserSensitiveStepVariant4"
+    public var `kind`: Swift.String
+    public var `ref`: BrowserBrowserRef
+    public var `path`: CBORValue
+    public init(`kind`: Swift.String, `ref`: BrowserBrowserRef, `path`: CBORValue) {
+        self.`kind` = `kind`
+        self.`ref` = `ref`
+        self.`path` = `path`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`ref` = try BrowserBrowserRef.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "ref")), depth: depth + 1)
+        self.`path` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "path")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("ref", try self.`ref`.cborValue(depth: depth + 1)))
+        entries.append(.init("path", try self.`path`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserCommitConfirmMode: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserCommitConfirmMode"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("preapproved")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("person")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("preapproved")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum BrowserStoppedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStoppedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("user_toolbar_stop")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("extension_disconnected")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("browser_closed")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_toolbar_stop")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("extension_disconnected")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("browser_closed")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public struct ActionAcceptVariant1: CBORMessage, Sendable {
     public static let schemaRule = "@ActionAcceptVariant1"
     public var `id`: CommonActionId
@@ -23202,6 +31762,692 @@ public indirect enum ExpressionStateExpression: CBORMessage, Sendable {
     }
 }
 
+public struct MacosScriptVariant1: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosScriptVariant1"
+    public var `kind`: Swift.String
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `script`: CBORValue
+    public var `args`: MacosMacosScriptArgs?
+    public init(`kind`: Swift.String, `target_bundle_id`: MacosMacosBundleId, `script`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
+        self.`kind` = `kind`
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`script` = `script`
+        self.`args` = `args`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
+        self.`args` = try CBORCodec.field(entries, "args").map { try MacosMacosScriptArgs.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
+        if let v = self.`args` { entries.append(.init("args", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosScriptVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosScriptVariant2"
+    public var `kind`: Swift.String
+    public var `shortcut_name`: CBORValue
+    public var `args`: MacosMacosScriptArgs?
+    public init(`kind`: Swift.String, `shortcut_name`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
+        self.`kind` = `kind`
+        self.`shortcut_name` = `shortcut_name`
+        self.`args` = `args`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`shortcut_name` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "shortcut_name")), depth: depth + 1)
+        self.`args` = try CBORCodec.field(entries, "args").map { try MacosMacosScriptArgs.init(cborValue: $0, depth: depth + 1) }
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("shortcut_name", try self.`shortcut_name`.cborValue(depth: depth + 1)))
+        if let v = self.`args` { entries.append(.init("args", try v.cborValue(depth: depth + 1))) }
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosStepArgsVariant1: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosStepArgsVariant1"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: MacosStepArgsVariant1Kind
+    public var `display_id`: Swift.UInt64
+    public var `x_milli`: MacosMacosMilli
+    public var `y_milli`: MacosMacosMilli
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: MacosStepArgsVariant1Kind, `display_id`: Swift.UInt64, `x_milli`: MacosMacosMilli, `y_milli`: MacosMacosMilli) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try MacosStepArgsVariant1Kind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosStepArgsVariant2: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosStepArgsVariant2"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `text`: CBORValue
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `text`: CBORValue) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`text` = `text`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`text` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "text")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("text", try self.`text`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosStepArgsVariant3: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosStepArgsVariant3"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `chord`: CBORValue
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `chord`: CBORValue) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`chord` = `chord`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`chord` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "chord")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("chord", try self.`chord`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosStepArgsVariant4: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosStepArgsVariant4"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `display_id`: Swift.UInt64
+    public var `x_milli`: MacosMacosMilli
+    public var `y_milli`: MacosMacosMilli
+    public var `delta_milli`: Swift.Int64
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `display_id`: Swift.UInt64, `x_milli`: MacosMacosMilli, `y_milli`: MacosMacosMilli, `delta_milli`: Swift.Int64) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`delta_milli` = `delta_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`delta_milli` = try Swift.Int64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "delta_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("delta_milli", try self.`delta_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct MacosStepArgsVariant5: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosStepArgsVariant5"
+    public var `target_bundle_id`: MacosMacosBundleId
+    public var `description`: CBORValue
+    public var `kind`: Swift.String
+    public var `display_id`: Swift.UInt64
+    public var `x_milli`: MacosMacosMilli
+    public var `y_milli`: MacosMacosMilli
+    public var `to_x_milli`: MacosMacosMilli
+    public var `to_y_milli`: MacosMacosMilli
+    public init(`target_bundle_id`: MacosMacosBundleId, `description`: CBORValue, `kind`: Swift.String, `display_id`: Swift.UInt64, `x_milli`: MacosMacosMilli, `y_milli`: MacosMacosMilli, `to_x_milli`: MacosMacosMilli, `to_y_milli`: MacosMacosMilli) {
+        self.`target_bundle_id` = `target_bundle_id`
+        self.`description` = `description`
+        self.`kind` = `kind`
+        self.`display_id` = `display_id`
+        self.`x_milli` = `x_milli`
+        self.`y_milli` = `y_milli`
+        self.`to_x_milli` = `to_x_milli`
+        self.`to_y_milli` = `to_y_milli`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
+        self.`description` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "description")), depth: depth + 1)
+        self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`display_id` = try Swift.UInt64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "display_id")), depth: depth + 1)
+        self.`x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "x_milli")), depth: depth + 1)
+        self.`y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "y_milli")), depth: depth + 1)
+        self.`to_x_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_x_milli")), depth: depth + 1)
+        self.`to_y_milli` = try MacosMacosMilli.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "to_y_milli")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("description", try self.`description`.cborValue(depth: depth + 1)))
+        entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
+        entries.append(.init("display_id", try self.`display_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("x_milli", try self.`x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("y_milli", try self.`y_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_x_milli", try self.`to_x_milli`.cborValue(depth: depth + 1)))
+        entries.append(.init("to_y_milli", try self.`to_y_milli`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum MacosInterruptedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosInterruptedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("user_escape")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("focus_lost")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("tcc_revoked")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("kill")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_escape")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("focus_lost")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tcc_revoked")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("kill")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpToolInfoEffect: CBORMessage, Sendable {
+    public static let schemaRule = "@McpToolInfoEffect"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("read")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("write")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("read")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("write")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpToolInfoApproval: CBORMessage, Sendable {
+    public static let schemaRule = "@McpToolInfoApproval"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("none")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("kernel")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("none")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("person")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("kernel")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpServerInfoKind: CBORMessage, Sendable {
+    public static let schemaRule = "@McpServerInfoKind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("composio")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("local_stdio")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("remote_http")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("composio")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("local_stdio")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("remote_http")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum McpServerInfoStatus: CBORMessage, Sendable {
+    public static let schemaRule = "@McpServerInfoStatus"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("connected")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("unreachable")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("unconfigured")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("connected")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("unreachable")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("unconfigured")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayHighlightStyle: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayHighlightStyle"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("circle")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("underline")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("box")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("arrow")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("circle")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("underline")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("box")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("arrow")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlaySketchFormat: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlaySketchFormat"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("marks_v1")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("script_v1")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("marks_v1")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("script_v1")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayEditOp: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayEditOp"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    case variant6(Swift.String)
+    case variant7(Swift.String)
+    case variant8(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("recolor")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("move")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("scale")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("erase")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("redraw")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("add")), cborValue)) != nil {
+            self = .variant6(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("highlight")), cborValue)) != nil {
+            self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("undo")), cborValue)) != nil {
+            self = .variant8(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("recolor")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("move")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("scale")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("erase")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("redraw")), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("add")), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("highlight")), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("undo")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum OverlayDismissedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@OverlayDismissedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("user_escape")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("user_close")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("expired")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("window_closed")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("kill")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_escape")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("user_close")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("expired")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("window_closed")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("kill")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public indirect enum GridbotMoveDirection: CBORMessage, Sendable {
     public static let schemaRule = "@GridbotMoveDirection"
     case variant1(Swift.String)
@@ -23276,6 +32522,118 @@ public indirect enum CartpoleForceDirection: CBORMessage, Sendable {
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("right")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenCaptureArgsScope: CBORMessage, Sendable {
+    public static let schemaRule = "@ScreenCaptureArgsScope"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("active_display")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("active_window")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("cursor_display")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("active_display")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("active_window")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("cursor_display")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenFrameReadyTrigger: CBORMessage, Sendable {
+    public static let schemaRule = "@ScreenFrameReadyTrigger"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("ptt")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("action")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("ptt")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("action")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum ScreenRevokedReason: CBORMessage, Sendable {
+    public static let schemaRule = "@ScreenRevokedReason"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("tcc_revoked")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("policy_disabled")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("session_closed")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tcc_revoked")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("policy_disabled")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("session_closed")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -25350,6 +34708,46 @@ public indirect enum AbiStepRecordVariant2Previous: CBORMessage, Sendable {
     }
 }
 
+public indirect enum BrowserBrowserStepVariant1Kind: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserBrowserStepVariant1Kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("click")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("hover")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("check")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("click")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("hover")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("check")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public indirect enum CommonActionOutcomeVariant2Status: CBORMessage, Sendable {
     public static let schemaRule = "@CommonActionOutcomeVariant2Status"
     case variant1(Swift.String)
@@ -25544,6 +34942,38 @@ public indirect enum DatabaseDbStepRecordVariant2CallsItem: CBORMessage, Sendabl
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("database::db-host-call"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum MacosMacosStepArgsVariant1Kind: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosMacosStepArgsVariant1Kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("click")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("double_click")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("click")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("double_click")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -25902,6 +35332,46 @@ public indirect enum StepRecordVariant2Previous: CBORMessage, Sendable {
     }
 }
 
+public indirect enum BrowserStepVariant1Kind: CBORMessage, Sendable {
+    public static let schemaRule = "@BrowserStepVariant1Kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("click")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("hover")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("check")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("click")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("hover")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("check")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public indirect enum ActionOutcomeVariant2Status: CBORMessage, Sendable {
     public static let schemaRule = "@ActionOutcomeVariant2Status"
     case variant1(Swift.String)
@@ -26096,6 +35566,38 @@ public indirect enum DbStepRecordVariant2CallsItem: CBORMessage, Sendable {
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("database::db-host-call"), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum MacosStepArgsVariant1Kind: CBORMessage, Sendable {
+    public static let schemaRule = "@MacosStepArgsVariant1Kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("click")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("double_click")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("click")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("double_click")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value

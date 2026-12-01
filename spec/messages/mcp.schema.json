@@ -1,0 +1,421 @@
+{
+  "$defs": {
+    "mcp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/mcp-empty"
+        },
+        {
+          "$ref": "#/$defs/mcp-catalog-args"
+        },
+        {
+          "$ref": "#/$defs/mcp-catalog-result"
+        },
+        {
+          "$ref": "#/$defs/mcp-accounts-result"
+        },
+        {
+          "$ref": "#/$defs/mcp-call"
+        },
+        {
+          "$ref": "#/$defs/mcp-write-call"
+        },
+        {
+          "$ref": "#/$defs/mcp-call-result"
+        },
+        {
+          "$ref": "#/$defs/mcp-catalog-changed"
+        }
+      ]
+    },
+    "mcp-account": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "mcp-account-info": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/mcp-account"
+        },
+        "label": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 128,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "mcp-accounts-result": {
+      "additionalProperties": false,
+      "properties": {
+        "servers": {
+          "items": {
+            "$ref": "#/$defs/mcp-server-info"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "type": "array"
+        }
+      },
+      "required": [
+        "servers"
+      ],
+      "type": "object"
+    },
+    "mcp-call": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/mcp-account"
+        },
+        "args_json": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 65536,
+              "minLength": 2,
+              "type": "string"
+            }
+          ]
+        },
+        "server": {
+          "$ref": "#/$defs/mcp-server"
+        },
+        "tool": {
+          "$ref": "#/$defs/mcp-tool"
+        }
+      },
+      "required": [
+        "server",
+        "tool",
+        "args_json"
+      ],
+      "type": "object"
+    },
+    "mcp-call-result": {
+      "additionalProperties": false,
+      "properties": {
+        "is_error": {
+          "type": "boolean"
+        },
+        "result_json": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 65536,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "is_error",
+        "result_json"
+      ],
+      "type": "object"
+    },
+    "mcp-catalog-args": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/mcp-cursor"
+        },
+        "limit": {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "server": {
+          "$ref": "#/$defs/mcp-server"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "mcp-catalog-changed": {
+      "additionalProperties": false,
+      "properties": {
+        "added_reads": {
+          "maximum": 4096,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "added_writes": {
+          "maximum": 4096,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "$ref": "#/$defs/mcp-revision"
+        },
+        "server": {
+          "$ref": "#/$defs/mcp-server"
+        }
+      },
+      "required": [
+        "server",
+        "revision",
+        "added_reads",
+        "added_writes"
+      ],
+      "type": "object"
+    },
+    "mcp-catalog-result": {
+      "additionalProperties": false,
+      "properties": {
+        "next_cursor": {
+          "$ref": "#/$defs/mcp-cursor"
+        },
+        "revision": {
+          "$ref": "#/$defs/mcp-revision"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/mcp-tool-info"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "type": "array"
+        }
+      },
+      "required": [
+        "revision",
+        "tools"
+      ],
+      "type": "object"
+    },
+    "mcp-cursor": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "mcp-empty": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "mcp-revision": {
+      "maximum": 18446744073709551615,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mcp-server": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "mcp-server-info": {
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/mcp-account-info"
+          },
+          "maxItems": 16,
+          "minItems": 0,
+          "type": "array"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "composio"
+            },
+            {
+              "const": "local_stdio"
+            },
+            {
+              "const": "remote_http"
+            }
+          ]
+        },
+        "server": {
+          "$ref": "#/$defs/mcp-server"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "const": "connected"
+            },
+            {
+              "const": "unreachable"
+            },
+            {
+              "const": "unconfigured"
+            }
+          ]
+        }
+      },
+      "required": [
+        "server",
+        "kind",
+        "status",
+        "accounts"
+      ],
+      "type": "object"
+    },
+    "mcp-tool": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "mcp-tool-info": {
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/mcp-account"
+          },
+          "maxItems": 16,
+          "minItems": 0,
+          "type": "array"
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "const": "none"
+            },
+            {
+              "const": "person"
+            },
+            {
+              "const": "kernel"
+            }
+          ]
+        },
+        "effect": {
+          "anyOf": [
+            {
+              "const": "read"
+            },
+            {
+              "const": "write"
+            }
+          ]
+        },
+        "schema_sha256": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+              "type": "string"
+            }
+          ]
+        },
+        "server": {
+          "$ref": "#/$defs/mcp-server"
+        },
+        "tool": {
+          "$ref": "#/$defs/mcp-tool"
+        }
+      },
+      "required": [
+        "server",
+        "tool",
+        "effect",
+        "approval",
+        "accounts",
+        "schema_sha256"
+      ],
+      "type": "object"
+    },
+    "mcp-write-call": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/mcp-account"
+        },
+        "args_json": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 65536,
+              "minLength": 2,
+              "type": "string"
+            }
+          ]
+        },
+        "server": {
+          "$ref": "#/$defs/mcp-server"
+        },
+        "summary": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "tool": {
+          "$ref": "#/$defs/mcp-tool"
+        }
+      },
+      "required": [
+        "server",
+        "tool",
+        "args_json",
+        "summary"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://coglet.dev/spec/messages/mcp.schema.json",
+  "$ref": "#/$defs/mcp",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

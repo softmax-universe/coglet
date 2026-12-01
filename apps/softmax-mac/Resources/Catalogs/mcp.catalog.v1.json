@@ -1,0 +1,578 @@
+{
+  "entries": {
+    "mcp.bridge": [],
+    "mcp.write": []
+  },
+  "namespace": "mcp",
+  "operations": {
+    "mcp.accounts": {
+      "direction": "read",
+      "entry": "mcp.bridge",
+      "input": "https://softmax.com/schemas/mcp/v1#mcp-empty",
+      "output": "https://softmax.com/schemas/mcp/v1#mcp-accounts-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "mcp.call": {
+      "direction": "action",
+      "entry": "mcp.bridge",
+      "input": "https://softmax.com/schemas/mcp/v1#mcp-call",
+      "output": "https://softmax.com/schemas/mcp/v1#mcp-call-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "mcp.catalog": {
+      "direction": "read",
+      "entry": "mcp.bridge",
+      "input": "https://softmax.com/schemas/mcp/v1#mcp-catalog-args",
+      "output": "https://softmax.com/schemas/mcp/v1#mcp-catalog-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "mcp.catalog_changed": {
+      "direction": "event",
+      "entry": "mcp.bridge",
+      "input": "https://softmax.com/schemas/mcp/v1#mcp-catalog-changed",
+      "resources": [],
+      "single_owner": true
+    },
+    "mcp.write_call": {
+      "direction": "action",
+      "entry": "mcp.write",
+      "input": "https://softmax.com/schemas/mcp/v1#mcp-write-call",
+      "output": "https://softmax.com/schemas/mcp/v1#mcp-call-result",
+      "resources": [],
+      "single_owner": true
+    }
+  },
+  "rules": {
+    "mcp-account": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 128,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "mcp-account-info": {
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": {
+            "name": "mcp-account",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 128,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-accounts-result": {
+      "fields": [
+        {
+          "name": "servers",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "mcp-server-info",
+              "op": "ref"
+            },
+            "max": 64,
+            "min": 0,
+            "op": "array"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-call": {
+      "fields": [
+        {
+          "name": "server",
+          "optional": false,
+          "type": {
+            "name": "mcp-server",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "tool",
+          "optional": false,
+          "type": {
+            "name": "mcp-tool",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "account",
+          "optional": true,
+          "type": {
+            "name": "mcp-account",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "args_json",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 65536,
+                "min": 2,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-call-result": {
+      "fields": [
+        {
+          "name": "is_error",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "result_json",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 65536,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-catalog-args": {
+      "fields": [
+        {
+          "name": "server",
+          "optional": true,
+          "type": {
+            "name": "mcp-server",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "cursor",
+          "optional": true,
+          "type": {
+            "name": "mcp-cursor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "limit",
+          "optional": false,
+          "type": {
+            "max": 64,
+            "min": 1,
+            "op": "range"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-catalog-changed": {
+      "fields": [
+        {
+          "name": "server",
+          "optional": false,
+          "type": {
+            "name": "mcp-server",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "revision",
+          "optional": false,
+          "type": {
+            "name": "mcp-revision",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "added_reads",
+          "optional": false,
+          "type": {
+            "max": 4096,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "added_writes",
+          "optional": false,
+          "type": {
+            "max": 4096,
+            "min": 0,
+            "op": "range"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-catalog-result": {
+      "fields": [
+        {
+          "name": "revision",
+          "optional": false,
+          "type": {
+            "name": "mcp-revision",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "tools",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "mcp-tool-info",
+              "op": "ref"
+            },
+            "max": 64,
+            "min": 0,
+            "op": "array"
+          }
+        },
+        {
+          "name": "next_cursor",
+          "optional": true,
+          "type": {
+            "name": "mcp-cursor",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-cursor": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 512,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "mcp-empty": {
+      "fields": [],
+      "op": "record"
+    },
+    "mcp-revision": {
+      "max": 18446744073709551615,
+      "min": 0,
+      "op": "range"
+    },
+    "mcp-server": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 64,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "mcp-server-info": {
+      "fields": [
+        {
+          "name": "server",
+          "optional": false,
+          "type": {
+            "name": "mcp-server",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "kind",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "composio"
+              },
+              {
+                "op": "literal",
+                "value": "local_stdio"
+              },
+              {
+                "op": "literal",
+                "value": "remote_http"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "connected"
+              },
+              {
+                "op": "literal",
+                "value": "unreachable"
+              },
+              {
+                "op": "literal",
+                "value": "unconfigured"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "accounts",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "mcp-account-info",
+              "op": "ref"
+            },
+            "max": 16,
+            "min": 0,
+            "op": "array"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-tool": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 128,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "mcp-tool-info": {
+      "fields": [
+        {
+          "name": "server",
+          "optional": false,
+          "type": {
+            "name": "mcp-server",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "tool",
+          "optional": false,
+          "type": {
+            "name": "mcp-tool",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "effect",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "read"
+              },
+              {
+                "op": "literal",
+                "value": "write"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "approval",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "none"
+              },
+              {
+                "op": "literal",
+                "value": "person"
+              },
+              {
+                "op": "literal",
+                "value": "kernel"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "accounts",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "mcp-account",
+              "op": "ref"
+            },
+            "max": 16,
+            "min": 0,
+            "op": "array"
+          }
+        },
+        {
+          "name": "schema_sha256",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "op": "regexp",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "mcp-write-call": {
+      "fields": [
+        {
+          "name": "server",
+          "optional": false,
+          "type": {
+            "name": "mcp-server",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "tool",
+          "optional": false,
+          "type": {
+            "name": "mcp-tool",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "account",
+          "optional": true,
+          "type": {
+            "name": "mcp-account",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "args_json",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 65536,
+                "min": 2,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "summary",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 256,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    }
+  },
+  "schemas": {
+    "https://softmax.com/schemas/mcp/v1#mcp-accounts-result": "mcp-accounts-result",
+    "https://softmax.com/schemas/mcp/v1#mcp-call": "mcp-call",
+    "https://softmax.com/schemas/mcp/v1#mcp-call-result": "mcp-call-result",
+    "https://softmax.com/schemas/mcp/v1#mcp-catalog-args": "mcp-catalog-args",
+    "https://softmax.com/schemas/mcp/v1#mcp-catalog-changed": "mcp-catalog-changed",
+    "https://softmax.com/schemas/mcp/v1#mcp-catalog-result": "mcp-catalog-result",
+    "https://softmax.com/schemas/mcp/v1#mcp-empty": "mcp-empty",
+    "https://softmax.com/schemas/mcp/v1#mcp-write-call": "mcp-write-call"
+  },
+  "version": 1
+}

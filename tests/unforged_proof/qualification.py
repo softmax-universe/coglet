@@ -70,7 +70,9 @@ def require_effects(trace,key):
 class Qualification:
     def __init__(self,config,output):
         required={'source','endpoint','image',*(k for n in ('driver','bridge','daemon','proof') for k in (n,n+'_sha256'))}
-        if set(config) not in (required,required|{'image_controls'}):raise Unavailable('complete closed operator configuration required')
+        audit_keys={'source_audit','source_audit_sha256'}
+        if set(config) not in (required,required|{'image_controls'},required|audit_keys,required|{'image_controls'}|audit_keys):
+            raise Unavailable('complete closed operator configuration required')
         if not isinstance(config['source'],str) or not re.fullmatch('[0-9a-f]{40}',config['source']):raise Unavailable('exact source pin required')
         if not isinstance(config['endpoint'],str) or not re.fullmatch('[0-9a-f]{64}',config['endpoint']):raise Unavailable('exact endpoint pin required')
         if not isinstance(config['image'],str) or not re.fullmatch('native@sha256:[0-9a-f]{64}',config['image']):raise Unavailable('exact native image pin required')
@@ -84,6 +86,15 @@ class Qualification:
             except (OSError,TypeError):raise Unavailable('operator binary unavailable') from None
             if not os.access(path,os.X_OK):raise Unavailable('operator binary not executable')
             self.c[name]=str(path)
+        self.source_audit=None
+        if 'source_audit' in config:
+            # Operator-held independent delta audit (qualification evidence, never a main commit).
+            pin=config['source_audit_sha256']
+            if not isinstance(pin,str) or not re.fullmatch('[0-9a-f]{64}',pin):raise Unavailable('source audit pin required')
+            try:raw=Path(config['source_audit']).read_bytes()
+            except (OSError,TypeError):raise Unavailable('operator source audit unavailable') from None
+            if digest(raw)!=pin:raise Unavailable('independent source audit pin differs')
+            self.source_audit=strict_json(raw)
         clean={k:v for k,v in os.environ.items() if k not in ('CAOS_IROH_TICKET','UNFORGED_CAOS_URL')}
         head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,env=clean).decode().strip()
         dirty=subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=ROOT,env=clean)
@@ -252,7 +263,7 @@ class Qualification:
         from no_effects_policy import check
         # These are committed reviewed-source bytes, never an operator waiver.
         # Check before any execution, and retain raw selected Cargo graph.
-        pins=check();graph=inspect()
+        pins=check(self.source_audit,self.c['source']);graph=inspect()
         (self.out/'no-effects-closure.json').write_text(json.dumps(graph,indent=2)+'\n')
         self.hosted_replay_matches_recorded_step_trees()
         model=strict_json((self.out/'model.json').read_bytes())
@@ -260,6 +271,7 @@ class Qualification:
         require_effects(model,'llm_requests');require_effects(replay,'actions')
         note=dict(source=self.c['source'],model_steps=len(model['records']),adapter_steps=len(replay['records']),
                   audited_source_files=len(pins),source_pins=pins,
+                  source_delta_audit=self.source_audit,
                   observed='each step required strict namespace and synthetic loopback controls',
                   claim='bare Runtime.step records guest model/actions; only recorded boundary outcomes enter replay; no reachable live dispatcher in reviewed source',
                   limitation='not universal syscall accounting; loopback controls cover synthetic endpoints only')

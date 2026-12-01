@@ -5,7 +5,7 @@ package types
 import "github.com/softmax-universe/coglet/sdk/surface-go/codec"
 
 // SchemaJSON is the validation IR compiled from spec/messages/*.cddl.
-const SchemaJSON = "{\"abi\":{\"items\":[{\"name\":\"abi::trace\",\"op\":\"ref\"},{\"name\":\"abi::step-record\",\"op\":\"ref\"},{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"name\":\"abi::inbox-message\",\"op\":\"ref\"},{\"name\":\"abi::timer-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-reply\",\"op\":\"ref\"},{\"name\":\"abi::log-entry\",\"op\":\"ref\"},{\"name\":\"abi::manifest\",\"op\":\"ref\"}],\"op\":\"union\"},\"abi::abi\":{\"items\":[{\"name\":\"abi::trace\",\"op\":\"ref\"},{\"name\":\"abi::step-record\",\"op\":\"ref\"},{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"name\":\"abi::inbox-message\",\"op\":\"ref\"},{\"name\":\"abi::timer-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-reply\",\"op\":\"ref\"},{\"name\":\"abi::log-entry\",\"op\":\"ref\"},{\"name\":\"abi::manifest\",\"op\":\"ref\"}],\"op\":\"union\"},\"abi::action-rejection\":{\"items\":[{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"intersection\"},\"abi::boundary-change\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"audit_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"common::correlation-id\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"abi::path\",\"op\":\"ref\"}},{\"name\":\"before\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"after\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"abi::boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::budgets\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"compute_mode\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1,\"op\":\"range\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_events\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"abi::call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"abi::effect-ledger\":{\"fields\":[{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"abi::engine\":{\"fields\":[{\"name\":\"build\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"policy\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"abi::failure\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"compute\"},{\"op\":\"literal\",\"value\":\"memory\"},{\"op\":\"literal\",\"value\":\"wall\"},{\"op\":\"literal\",\"value\":\"host_bytes\"},{\"op\":\"literal\",\"value\":\"trap\"},{\"op\":\"literal\",\"value\":\"guest_return\"},{\"op\":\"literal\",\"value\":\"invalid_argument\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"abi::heard-item\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"stopped\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"spans\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-span\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"heard\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"abi::heard-span\":{\"fields\":[{\"name\":\"end_ms\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"abi::heard-state\":{\"fields\":[{\"name\":\"items\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-item\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"abi::hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"abi::inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::llm-reply\":{\"items\":[{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"output\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"abi::llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::log-entry\":{\"fields\":[{\"name\":\"level\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"debug\"},{\"op\":\"literal\",\"value\":\"info\"},{\"op\":\"literal\",\"value\":\"warn\"},{\"op\":\"literal\",\"value\":\"error\"}],\"op\":\"union\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"fields\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/(code|data|logs)(/[^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)+$\"}],\"op\":\"intersection\"},\"abi::snapshot\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"abi::step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"abi::timer-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"abi::usage\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"action-accept\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"action-id\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"action-outcome\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"expired\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"action-rejection\":{\"items\":[{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"intersection\"},\"backchannel\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"cue\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ack\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"agree\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"boundary-change\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"audit_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"common::correlation-id\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"abi::path\",\"op\":\"ref\"}},{\"name\":\"before\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"after\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"budgets\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"compute_mode\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1,\"op\":\"range\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_events\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface::schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}$\"}],\"op\":\"intersection\"},\"cartpole-force\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"left\"},{\"op\":\"literal\",\"value\":\"right\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"cartpole-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angle\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angular_velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"coglet-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^coglet:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common\":{\"items\":[{\"name\":\"common::event\",\"op\":\"ref\"},{\"name\":\"common::action\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"common::action-outcome\",\"op\":\"ref\"},{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"common::version-offer\",\"op\":\"ref\"},{\"name\":\"common::version-selection\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"common::action-accept\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"common::action-id\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"common::action-outcome\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"expired\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"common::capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}$\"}],\"op\":\"intersection\"},\"common::coglet-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^coglet:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::common\":{\"items\":[{\"name\":\"common::event\",\"op\":\"ref\"},{\"name\":\"common::action\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"common::action-outcome\",\"op\":\"ref\"},{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"common::version-offer\",\"op\":\"ref\"},{\"name\":\"common::version-selection\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::correlation-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"common::error\":{\"fields\":[{\"name\":\"code\",\"optional\":false,\"type\":{\"name\":\"common::error-code\",\"op\":\"ref\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"retryable\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"details\",\"optional\":true,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"common::error-code\":{\"items\":[{\"op\":\"literal\",\"value\":\"invalid_argument\"},{\"op\":\"literal\",\"value\":\"unsupported_version\"},{\"op\":\"literal\",\"value\":\"unauthenticated\"},{\"op\":\"literal\",\"value\":\"permission_denied\"},{\"op\":\"literal\",\"value\":\"not_found\"},{\"op\":\"literal\",\"value\":\"conflict\"},{\"op\":\"literal\",\"value\":\"resource_exhausted\"},{\"op\":\"literal\",\"value\":\"deadline_exceeded\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"unavailable\"},{\"op\":\"literal\",\"value\":\"internal\"}],\"op\":\"union\"},\"common::event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"common::hub-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^hub:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::method-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}(\\\\.[a-z][a-z0-9_]{0,31}){1,3}$\"}],\"op\":\"intersection\"},\"common::node-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::profile-int\":{\"items\":[{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::profile-map\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"common::profile-value\":{\"items\":[{\"name\":\"common::profile-int\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"},{\"name\":\"bool\",\"op\":\"primitive\"},{\"op\":\"literal\",\"value\":null},{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"},{\"name\":\"common::profile-map\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::source-id\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"common::surface-id\",\"op\":\"ref\"},{\"name\":\"common::hub-id\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::spec-version\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(0|[1-9][0-9]{0,3})\\\\.(0|[1-9][0-9]{0,3})$\"}],\"op\":\"intersection\"},\"common::surface-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^surface:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::uint64\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"common::version-offer\":{\"fields\":[{\"name\":\"versions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::spec-version\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"},\"common::version-selection\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"common::spec-version\",\"op\":\"ref\"}}],\"op\":\"record\"},\"correlation-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"database\":{\"items\":[{\"name\":\"database::db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"},{\"name\":\"database::db-manifest\",\"op\":\"ref\"},{\"name\":\"database::db-step-record\",\"op\":\"ref\"},{\"name\":\"database::db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::database\":{\"items\":[{\"name\":\"database::db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"},{\"name\":\"database::db-manifest\",\"op\":\"ref\"},{\"name\":\"database::db-step-record\",\"op\":\"ref\"},{\"name\":\"database::db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-cell\":{\"items\":[{\"op\":\"literal\",\"value\":null},{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"}],\"op\":\"union\"},\"database::db-config\":{\"fields\":[{\"name\":\"schema_min\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"schema_max\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-cursor\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"database::db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-enqueued\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueued\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"duplicate\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"database::db-failed\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-failure\":{\"items\":[{\"name\":\"abi::failure\",\"op\":\"ref\"},{\"name\":\"database::db-recovery-abort\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"database::db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-outcome\":{\"items\":[{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"database::db-page\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"page\"}},{\"name\":\"columns\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"rows\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-row\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}},{\"name\":\"affected\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"next_cursor\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-cursor\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"database::db-recovery-abort\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db_recovery_abort\"}},{\"name\":\"prepared_record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-reply\":{\"items\":[{\"name\":\"database::db-page\",\"op\":\"ref\"},{\"name\":\"database::db-enqueued\",\"op\":\"ref\"},{\"name\":\"database::db-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"database::db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-row\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"},\"database::db-statement\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"statement\"}},{\"name\":\"statement\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\"}],\"op\":\"intersection\"}},{\"name\":\"mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"read\"},{\"op\":\"literal\",\"value\":\"write\"}],\"op\":\"union\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":32,\"min\":0,\"op\":\"array\"}},{\"name\":\"max_rows\",\"optional\":false,\"type\":{\"max\":64,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":256,\"op\":\"range\"}},{\"name\":\"cursor\",\"optional\":true,\"type\":{\"name\":\"database::db-cursor\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"database::db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-cell\":{\"items\":[{\"op\":\"literal\",\"value\":null},{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"}],\"op\":\"union\"},\"db-config\":{\"fields\":[{\"name\":\"schema_min\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"schema_max\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-cursor\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-enqueued\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueued\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"duplicate\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"db-failed\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-failure\":{\"items\":[{\"name\":\"abi::failure\",\"op\":\"ref\"},{\"name\":\"database::db-recovery-abort\",\"op\":\"ref\"}],\"op\":\"union\"},\"db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-outcome\":{\"items\":[{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"db-page\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"page\"}},{\"name\":\"columns\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"rows\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-row\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}},{\"name\":\"affected\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"next_cursor\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-cursor\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"db-recovery-abort\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db_recovery_abort\"}},{\"name\":\"prepared_record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-reply\":{\"items\":[{\"name\":\"database::db-page\",\"op\":\"ref\"},{\"name\":\"database::db-enqueued\",\"op\":\"ref\"},{\"name\":\"database::db-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"database::db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"db-row\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"},\"db-statement\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"statement\"}},{\"name\":\"statement\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\"}],\"op\":\"intersection\"}},{\"name\":\"mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"read\"},{\"op\":\"literal\",\"value\":\"write\"}],\"op\":\"union\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":32,\"min\":0,\"op\":\"array\"}},{\"name\":\"max_rows\",\"optional\":false,\"type\":{\"max\":64,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":256,\"op\":\"range\"}},{\"name\":\"cursor\",\"optional\":true,\"type\":{\"name\":\"database::db-cursor\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"effect-ledger\":{\"fields\":[{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"empty-map\":{\"fields\":[],\"op\":\"record\"},\"engine\":{\"fields\":[{\"name\":\"build\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"policy\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"error\":{\"fields\":[{\"name\":\"code\",\"optional\":false,\"type\":{\"name\":\"common::error-code\",\"op\":\"ref\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"retryable\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"details\",\"optional\":true,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"error-code\":{\"items\":[{\"op\":\"literal\",\"value\":\"invalid_argument\"},{\"op\":\"literal\",\"value\":\"unsupported_version\"},{\"op\":\"literal\",\"value\":\"unauthenticated\"},{\"op\":\"literal\",\"value\":\"permission_denied\"},{\"op\":\"literal\",\"value\":\"not_found\"},{\"op\":\"literal\",\"value\":\"conflict\"},{\"op\":\"literal\",\"value\":\"resource_exhausted\"},{\"op\":\"literal\",\"value\":\"deadline_exceeded\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"unavailable\"},{\"op\":\"literal\",\"value\":\"internal\"}],\"op\":\"union\"},\"event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"expression-entry\":{\"name\":\"expression::expression-profile\",\"op\":\"ref\"},\"expression-profile\":{\"items\":[{\"name\":\"expression::set-expression\",\"op\":\"ref\"},{\"name\":\"expression::expression-state\",\"op\":\"ref\"}],\"op\":\"union\"},\"expression-state\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"remaining_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"expression::expression-entry\":{\"name\":\"expression::expression-profile\",\"op\":\"ref\"},\"expression::expression-profile\":{\"items\":[{\"name\":\"expression::set-expression\",\"op\":\"ref\"},{\"name\":\"expression::expression-state\",\"op\":\"ref\"}],\"op\":\"union\"},\"expression::expression-state\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"remaining_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"expression::set-expression\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"failure\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"compute\"},{\"op\":\"literal\",\"value\":\"memory\"},{\"op\":\"literal\",\"value\":\"wall\"},{\"op\":\"literal\",\"value\":\"host_bytes\"},{\"op\":\"literal\",\"value\":\"trap\"},{\"op\":\"literal\",\"value\":\"guest_return\"},{\"op\":\"literal\",\"value\":\"invalid_argument\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"gridbot-move\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"north\"},{\"op\":\"literal\",\"value\":\"south\"},{\"op\":\"literal\",\"value\":\"east\"},{\"op\":\"literal\",\"value\":\"west\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"gridbot-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"health\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ready\"},{\"op\":\"literal\",\"value\":\"degraded\"},{\"op\":\"literal\",\"value\":\"stopped\"}],\"op\":\"union\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"heard-item\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"stopped\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"spans\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-span\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"heard\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"heard-query\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"heard-record\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"heard-span\":{\"fields\":[{\"name\":\"end_ms\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"heard-state\":{\"fields\":[{\"name\":\"items\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-item\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"hello\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hello-reply\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"hub-actions-params\":{\"fields\":[{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-actions-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-actions-request-method\":{\"op\":\"literal\",\"value\":\"hub.actions\"},\"hub-applied\":{\"op\":\"literal\",\"value\":\"applied\"},\"hub-bool\":{\"name\":\"bool\",\"op\":\"primitive\"},\"hub-build-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"hub::hub-build-version\",\"op\":\"ref\"}},{\"name\":\"source_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"recipe_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"policy_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"transform_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"original_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"rewritten_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-build-version\":{\"op\":\"literal\",\"value\":\"2.0\"},\"hub-cancel-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancel-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-cancel-request-method\":{\"op\":\"literal\",\"value\":\"hub.cancel\"},\"hub-cancelled\":{\"op\":\"literal\",\"value\":\"cancelled\"},\"hub-chunk\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-chunk-hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2}){1,32768}$\"}],\"op\":\"intersection\"},\"hub-chunk-type\":{\"op\":\"literal\",\"value\":\"chunk\"},\"hub-context\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-credit\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-credit-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-credit-type\":{\"op\":\"literal\",\"value\":\"credit\"},\"hub-delegation-statement\":{\"fields\":[{\"name\":\"purpose\",\"optional\":false,\"type\":{\"name\":\"hub::hub-purpose-delegation\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"methods\",\"optional\":false,\"type\":{\"name\":\"hub::hub-methods\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-empty\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"max\":0,\"min\":0,\"op\":\"map\"},\"hub-end\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-end-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-end-type\":{\"op\":\"literal\",\"value\":\"end\"},\"hub-enroll-params\":{\"fields\":[{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"invite\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-secret\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-enroll-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-enroll-request-method\":{\"op\":\"literal\",\"value\":\"hub.enroll\"},\"hub-enroll-result\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-event-batch\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"hub-events-params\":{\"fields\":[{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"name\":\"hub::hub-event-batch\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-events-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-events-request-method\":{\"op\":\"literal\",\"value\":\"hub.events\"},\"hub-events-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-failed\":{\"op\":\"literal\",\"value\":\"failed\"},\"hub-failure\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failure-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-failure-type\":{\"op\":\"literal\",\"value\":\"error\"},\"hub-frame\":{\"items\":[{\"name\":\"hub::hub-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-success\",\"op\":\"ref\"},{\"name\":\"hub::hub-failure\",\"op\":\"ref\"},{\"name\":\"hub::hub-credit\",\"op\":\"ref\"},{\"name\":\"hub::hub-chunk\",\"op\":\"ref\"},{\"name\":\"hub::hub-end\",\"op\":\"ref\"},{\"name\":\"hub::manage-log\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub-health-item\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-health-items\":{\"item\":{\"name\":\"hub::hub-health-item\",\"op\":\"ref\"},\"max\":256,\"min\":0,\"op\":\"array\"},\"hub-health-params\":{\"fields\":[{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"uptime_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"queue_depth\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"available_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"coglets\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-items\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-health-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-health-request-method\":{\"op\":\"literal\",\"value\":\"hub.health\"},\"hub-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^hub:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub-inbox-delivery\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-inbox-params\":{\"fields\":[{\"name\":\"message\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-inbox-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-inbox-request-method\":{\"op\":\"literal\",\"value\":\"hub.inbox\"},\"hub-install-params\":{\"fields\":[{\"name\":\"delegation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signed-delegation\",\"op\":\"ref\"}},{\"name\":\"initial\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-install-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-install-request-method\":{\"op\":\"literal\",\"value\":\"hub.install\"},\"hub-maybe-error\":{\"items\":[{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-generation\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-secret\":{\"items\":[{\"name\":\"hub::hub-secret\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-step\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-tree\":{\"items\":[{\"name\":\"hub::hub-hash\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-method\":{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"}],\"op\":\"union\"},\"hub-methods\":{\"item\":{\"name\":\"hub::hub-method\",\"op\":\"ref\"},\"max\":17,\"min\":0,\"op\":\"array\"},\"hub-mutation-receipt\":{\"items\":[{\"name\":\"hub::hub-receipt-queued\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-applied\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-cancelled\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-null\":{\"op\":\"literal\",\"value\":null},\"hub-operation-params\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(/data/|/logs/)[a-zA-Z0-9_./-]{1,512}$|^@step/[0-9]{1,20}$\"}],\"op\":\"intersection\"},\"hub-purpose-delegation\":{\"op\":\"literal\",\"value\":\"delegation\"},\"hub-queue\":{\"max\":256,\"min\":0,\"op\":\"range\"},\"hub-queued\":{\"op\":\"literal\",\"value\":\"queued\"},\"hub-read-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-path\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-size\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-read-result\":{\"fields\":[{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"snapshot_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"eof\",\"optional\":false,\"type\":{\"name\":\"hub::hub-bool\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-read-size\":{\"max\":65536,\"min\":1,\"op\":\"range\"},\"hub-realtime-model\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9._/-]{1,128}$\"}],\"op\":\"intersection\"},\"hub-realtime-route\":{\"items\":[{\"op\":\"literal\",\"value\":\"openai_realtime\"},{\"op\":\"literal\",\"value\":\"gemini_live\"}],\"op\":\"union\"},\"hub-realtime-token-params\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-realtime-token-result\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}},{\"name\":\"token\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-value\",\"op\":\"ref\"}},{\"name\":\"expires_at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-model\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-realtime-token-value\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}$\"}],\"op\":\"intersection\"},\"hub-realtime-url\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1000}[!-~]{0,24}$\"}],\"op\":\"intersection\"},\"hub-realtime_token-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime_token-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-realtime_token-request-method\":{\"op\":\"literal\",\"value\":\"hub.realtime_token\"},\"hub-receipt-applied\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-applied\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-cancelled\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancelled\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-failed\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failed\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-queued\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queued\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-receipt-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-request-method\":{\"op\":\"literal\",\"value\":\"hub.receipt\"},\"hub-request\":{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-result\":{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-secret\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub-signature\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{128}$\"}],\"op\":\"intersection\"},\"hub-signed-delegation\":{\"fields\":[{\"name\":\"statement\",\"optional\":false,\"type\":{\"name\":\"hub::hub-delegation-statement\",\"op\":\"ref\"}},{\"name\":\"signer\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-size\":{\"max\":67108864,\"min\":1,\"op\":\"range\"},\"hub-start-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-start-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-start-request-method\":{\"op\":\"literal\",\"value\":\"hub.start\"},\"hub-state\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"running\"},{\"op\":\"literal\",\"value\":\"paused\"},{\"op\":\"literal\",\"value\":\"faulted\"}],\"op\":\"union\"},\"hub-status\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-state\",\"op\":\"ref\"}},{\"name\":\"live_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-tree\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-generation\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queue\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-status-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-status-request-method\":{\"op\":\"literal\",\"value\":\"hub.status\"},\"hub-step-result\":{\"fields\":[{\"name\":\"receipt\",\"optional\":false,\"type\":{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-stop-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-stop-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-stop-request-method\":{\"op\":\"literal\",\"value\":\"hub.stop\"},\"hub-success\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-success-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"hub::hub-result\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-success-type\":{\"op\":\"literal\",\"value\":\"reply\"},\"hub-target\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-text\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"hub-timeout\":{\"max\":300000,\"min\":1,\"op\":\"range\"},\"hub-write-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-path\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"expected_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-write-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/data/[a-zA-Z0-9_./-]{1,512}$\"}],\"op\":\"intersection\"},\"hub::hub-actions-params\":{\"fields\":[{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-actions-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-actions-request-method\":{\"op\":\"literal\",\"value\":\"hub.actions\"},\"hub::hub-applied\":{\"op\":\"literal\",\"value\":\"applied\"},\"hub::hub-bool\":{\"name\":\"bool\",\"op\":\"primitive\"},\"hub::hub-build-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"hub::hub-build-version\",\"op\":\"ref\"}},{\"name\":\"source_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"recipe_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"policy_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"transform_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"original_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"rewritten_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-build-version\":{\"op\":\"literal\",\"value\":\"2.0\"},\"hub::hub-cancel-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancel-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-cancel-request-method\":{\"op\":\"literal\",\"value\":\"hub.cancel\"},\"hub::hub-cancelled\":{\"op\":\"literal\",\"value\":\"cancelled\"},\"hub::hub-chunk\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-chunk-hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2}){1,32768}$\"}],\"op\":\"intersection\"},\"hub::hub-chunk-type\":{\"op\":\"literal\",\"value\":\"chunk\"},\"hub::hub-context\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-credit\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-credit-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-credit-type\":{\"op\":\"literal\",\"value\":\"credit\"},\"hub::hub-delegation-statement\":{\"fields\":[{\"name\":\"purpose\",\"optional\":false,\"type\":{\"name\":\"hub::hub-purpose-delegation\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"methods\",\"optional\":false,\"type\":{\"name\":\"hub::hub-methods\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-empty\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"max\":0,\"min\":0,\"op\":\"map\"},\"hub::hub-end\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-end-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-end-type\":{\"op\":\"literal\",\"value\":\"end\"},\"hub::hub-enroll-params\":{\"fields\":[{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"invite\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-secret\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-enroll-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-enroll-request-method\":{\"op\":\"literal\",\"value\":\"hub.enroll\"},\"hub::hub-enroll-result\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-event-batch\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"hub::hub-events-params\":{\"fields\":[{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"name\":\"hub::hub-event-batch\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-events-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-events-request-method\":{\"op\":\"literal\",\"value\":\"hub.events\"},\"hub::hub-events-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-failed\":{\"op\":\"literal\",\"value\":\"failed\"},\"hub::hub-failure\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failure-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-failure-type\":{\"op\":\"literal\",\"value\":\"error\"},\"hub::hub-frame\":{\"items\":[{\"name\":\"hub::hub-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-success\",\"op\":\"ref\"},{\"name\":\"hub::hub-failure\",\"op\":\"ref\"},{\"name\":\"hub::hub-credit\",\"op\":\"ref\"},{\"name\":\"hub::hub-chunk\",\"op\":\"ref\"},{\"name\":\"hub::hub-end\",\"op\":\"ref\"},{\"name\":\"hub::manage-log\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub::hub-health-item\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-health-items\":{\"item\":{\"name\":\"hub::hub-health-item\",\"op\":\"ref\"},\"max\":256,\"min\":0,\"op\":\"array\"},\"hub::hub-health-params\":{\"fields\":[{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"uptime_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"queue_depth\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"available_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"coglets\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-items\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-health-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-health-request-method\":{\"op\":\"literal\",\"value\":\"hub.health\"},\"hub::hub-inbox-delivery\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-inbox-params\":{\"fields\":[{\"name\":\"message\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-inbox-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-inbox-request-method\":{\"op\":\"literal\",\"value\":\"hub.inbox\"},\"hub::hub-install-params\":{\"fields\":[{\"name\":\"delegation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signed-delegation\",\"op\":\"ref\"}},{\"name\":\"initial\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-install-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-install-request-method\":{\"op\":\"literal\",\"value\":\"hub.install\"},\"hub::hub-maybe-error\":{\"items\":[{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-generation\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-secret\":{\"items\":[{\"name\":\"hub::hub-secret\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-step\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-tree\":{\"items\":[{\"name\":\"hub::hub-hash\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-method\":{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"}],\"op\":\"union\"},\"hub::hub-methods\":{\"item\":{\"name\":\"hub::hub-method\",\"op\":\"ref\"},\"max\":17,\"min\":0,\"op\":\"array\"},\"hub::hub-mutation-receipt\":{\"items\":[{\"name\":\"hub::hub-receipt-queued\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-applied\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-cancelled\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-null\":{\"op\":\"literal\",\"value\":null},\"hub::hub-operation-params\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(/data/|/logs/)[a-zA-Z0-9_./-]{1,512}$|^@step/[0-9]{1,20}$\"}],\"op\":\"intersection\"},\"hub::hub-purpose-delegation\":{\"op\":\"literal\",\"value\":\"delegation\"},\"hub::hub-queue\":{\"max\":256,\"min\":0,\"op\":\"range\"},\"hub::hub-queued\":{\"op\":\"literal\",\"value\":\"queued\"},\"hub::hub-read-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-path\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-size\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-read-result\":{\"fields\":[{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"snapshot_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"eof\",\"optional\":false,\"type\":{\"name\":\"hub::hub-bool\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-read-size\":{\"max\":65536,\"min\":1,\"op\":\"range\"},\"hub::hub-realtime-model\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9._/-]{1,128}$\"}],\"op\":\"intersection\"},\"hub::hub-realtime-route\":{\"items\":[{\"op\":\"literal\",\"value\":\"openai_realtime\"},{\"op\":\"literal\",\"value\":\"gemini_live\"}],\"op\":\"union\"},\"hub::hub-realtime-token-params\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-realtime-token-result\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}},{\"name\":\"token\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-value\",\"op\":\"ref\"}},{\"name\":\"expires_at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-model\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-realtime-token-value\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}$\"}],\"op\":\"intersection\"},\"hub::hub-realtime-url\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1000}[!-~]{0,24}$\"}],\"op\":\"intersection\"},\"hub::hub-realtime_token-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime_token-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-realtime_token-request-method\":{\"op\":\"literal\",\"value\":\"hub.realtime_token\"},\"hub::hub-receipt-applied\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-applied\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-cancelled\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancelled\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-failed\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failed\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-queued\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queued\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-receipt-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-request-method\":{\"op\":\"literal\",\"value\":\"hub.receipt\"},\"hub::hub-request\":{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-result\":{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-secret\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub::hub-signature\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{128}$\"}],\"op\":\"intersection\"},\"hub::hub-signed-delegation\":{\"fields\":[{\"name\":\"statement\",\"optional\":false,\"type\":{\"name\":\"hub::hub-delegation-statement\",\"op\":\"ref\"}},{\"name\":\"signer\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-size\":{\"max\":67108864,\"min\":1,\"op\":\"range\"},\"hub::hub-start-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-start-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-start-request-method\":{\"op\":\"literal\",\"value\":\"hub.start\"},\"hub::hub-state\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"running\"},{\"op\":\"literal\",\"value\":\"paused\"},{\"op\":\"literal\",\"value\":\"faulted\"}],\"op\":\"union\"},\"hub::hub-status\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-state\",\"op\":\"ref\"}},{\"name\":\"live_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-tree\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-generation\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queue\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-status-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-status-request-method\":{\"op\":\"literal\",\"value\":\"hub.status\"},\"hub::hub-step-result\":{\"fields\":[{\"name\":\"receipt\",\"optional\":false,\"type\":{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-stop-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-stop-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-stop-request-method\":{\"op\":\"literal\",\"value\":\"hub.stop\"},\"hub::hub-success\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-success-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"hub::hub-result\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-success-type\":{\"op\":\"literal\",\"value\":\"reply\"},\"hub::hub-target\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-text\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"hub::hub-timeout\":{\"max\":300000,\"min\":1,\"op\":\"range\"},\"hub::hub-write-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-path\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"expected_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-write-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/data/[a-zA-Z0-9_./-]{1,512}$\"}],\"op\":\"intersection\"},\"hub::manage-code-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$\"}],\"op\":\"intersection\"},\"hub::manage-file-bytes\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"hub::manage-file-change\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-code-path\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":true,\"type\":{\"name\":\"hub::manage-file-bytes\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-files\":{\"item\":{\"name\":\"hub::manage-file-change\",\"op\":\"ref\"},\"max\":4096,\"min\":0,\"op\":\"array\"},\"hub::manage-log\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-log-entry\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-path\",\"op\":\"ref\"}},{\"name\":\"file_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-log-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/logs/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)(/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+))*$\"}],\"op\":\"intersection\"},\"hub::manage-log-type\":{\"op\":\"literal\",\"value\":\"log\"},\"hub::manage-patch\":{\"fields\":[{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-patch-params\":{\"fields\":[{\"name\":\"size\",\"optional\":false,\"type\":{\"name\":\"hub::hub-size\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-patch-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-patch-request-method\":{\"op\":\"literal\",\"value\":\"manage.patch\"},\"hub::manage-patch-signing\":{\"fields\":[{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-pause-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-pause-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-pause-request-method\":{\"op\":\"literal\",\"value\":\"manage.pause\"},\"hub::manage-read-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-read-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-read-request-method\":{\"op\":\"literal\",\"value\":\"manage.read\"},\"hub::manage-step-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-step-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-step-request-method\":{\"op\":\"literal\",\"value\":\"manage.step\"},\"hub::manage-tail-log-params\":{\"fields\":[{\"name\":\"from_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-tail-log-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-tail_log-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail_log-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail-log-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-tail_log-request-method\":{\"op\":\"literal\",\"value\":\"manage.tail_log\"},\"hub::manage-write-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-write-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-write-request-method\":{\"op\":\"literal\",\"value\":\"manage.write\"},\"hub::presence-changed-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-changed-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-state\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-changed-request-method\":{\"op\":\"literal\",\"value\":\"presence.changed\"},\"hub::presence-check-in-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}},{\"name\":\"held\",\"optional\":false,\"type\":{\"name\":\"hub::presence-held\",\"op\":\"ref\"}},{\"name\":\"dropped\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-check_in-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check_in-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check-in-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-check_in-request-method\":{\"op\":\"literal\",\"value\":\"presence.check_in\"},\"hub::presence-coglets\":{\"item\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"},\"max\":255,\"min\":0,\"op\":\"array\"},\"hub::presence-get-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-get-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-get-request-method\":{\"op\":\"literal\",\"value\":\"presence.get\"},\"hub::presence-held\":{\"item\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"hub::presence-limit\":{\"max\":255,\"min\":0,\"op\":\"range\"},\"hub::presence-reason\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"hub::presence-request-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"urgency\",\"optional\":false,\"type\":{\"name\":\"hub::presence-urgency\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-request-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-request-request-method\":{\"op\":\"literal\",\"value\":\"presence.request\"},\"hub::presence-set-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"add\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"remove\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":true,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":true,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":true,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-set-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-set-request-method\":{\"op\":\"literal\",\"value\":\"presence.set\"},\"hub::presence-state\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"present\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-urgency\":{\"items\":[{\"op\":\"literal\",\"value\":\"low\"},{\"op\":\"literal\",\"value\":\"high\"}],\"op\":\"union\"},\"hub::wire\":{\"name\":\"hub::hub-frame\",\"op\":\"ref\"},\"inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"kill\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"llm-reply\":{\"items\":[{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"output\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"log-entry\":{\"fields\":[{\"name\":\"level\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"debug\"},{\"op\":\"literal\",\"value\":\"info\"},{\"op\":\"literal\",\"value\":\"warn\"},{\"op\":\"literal\",\"value\":\"error\"}],\"op\":\"union\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"fields\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-code-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$\"}],\"op\":\"intersection\"},\"manage-file-bytes\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"manage-file-change\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-code-path\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":true,\"type\":{\"name\":\"hub::manage-file-bytes\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-files\":{\"item\":{\"name\":\"hub::manage-file-change\",\"op\":\"ref\"},\"max\":4096,\"min\":0,\"op\":\"array\"},\"manage-log\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-log-entry\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-path\",\"op\":\"ref\"}},{\"name\":\"file_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-log-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/logs/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)(/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+))*$\"}],\"op\":\"intersection\"},\"manage-log-type\":{\"op\":\"literal\",\"value\":\"log\"},\"manage-patch\":{\"fields\":[{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-patch-params\":{\"fields\":[{\"name\":\"size\",\"optional\":false,\"type\":{\"name\":\"hub::hub-size\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-patch-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-patch-request-method\":{\"op\":\"literal\",\"value\":\"manage.patch\"},\"manage-patch-signing\":{\"fields\":[{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-pause-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-pause-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-pause-request-method\":{\"op\":\"literal\",\"value\":\"manage.pause\"},\"manage-read-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-read-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-read-request-method\":{\"op\":\"literal\",\"value\":\"manage.read\"},\"manage-step-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-step-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-step-request-method\":{\"op\":\"literal\",\"value\":\"manage.step\"},\"manage-tail-log-params\":{\"fields\":[{\"name\":\"from_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-tail-log-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-tail_log-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail_log-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail-log-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-tail_log-request-method\":{\"op\":\"literal\",\"value\":\"manage.tail_log\"},\"manage-write-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-write-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-write-request-method\":{\"op\":\"literal\",\"value\":\"manage.write\"},\"manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"method-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}(\\\\.[a-z][a-z0-9_]{0,31}){1,3}$\"}],\"op\":\"intersection\"},\"node-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/(code|data|logs)(/[^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)+$\"}],\"op\":\"intersection\"},\"presence-changed-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-changed-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-state\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-changed-request-method\":{\"op\":\"literal\",\"value\":\"presence.changed\"},\"presence-check-in-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}},{\"name\":\"held\",\"optional\":false,\"type\":{\"name\":\"hub::presence-held\",\"op\":\"ref\"}},{\"name\":\"dropped\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-check_in-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check_in-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check-in-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-check_in-request-method\":{\"op\":\"literal\",\"value\":\"presence.check_in\"},\"presence-coglets\":{\"item\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"},\"max\":255,\"min\":0,\"op\":\"array\"},\"presence-get-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-get-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-get-request-method\":{\"op\":\"literal\",\"value\":\"presence.get\"},\"presence-held\":{\"item\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"presence-limit\":{\"max\":255,\"min\":0,\"op\":\"range\"},\"presence-reason\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"presence-request-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"urgency\",\"optional\":false,\"type\":{\"name\":\"hub::presence-urgency\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-request-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-request-request-method\":{\"op\":\"literal\",\"value\":\"presence.request\"},\"presence-set-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"add\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"remove\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":true,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":true,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":true,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-set-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-set-request-method\":{\"op\":\"literal\",\"value\":\"presence.set\"},\"presence-state\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"present\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-urgency\":{\"items\":[{\"op\":\"literal\",\"value\":\"low\"},{\"op\":\"literal\",\"value\":\"high\"}],\"op\":\"union\"},\"profile-int\":{\"items\":[{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"}],\"op\":\"union\"},\"profile-map\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"profile-value\":{\"items\":[{\"name\":\"common::profile-int\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"},{\"name\":\"bool\",\"op\":\"primitive\"},{\"op\":\"literal\",\"value\":null},{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"},{\"name\":\"common::profile-map\",\"op\":\"ref\"}],\"op\":\"union\"},\"read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"read-reply\":{\"items\":[{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}|softmax\\\\.app\\\\.[a-z][a-z0-9_]{0,31})$\"}],\"op\":\"intersection\"},\"s02-database\":{\"items\":[{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"s02-db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"s02-db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"s02-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"sandbox-entry\":{\"name\":\"sandbox::sandbox-profile\",\"op\":\"ref\"},\"sandbox-profile\":{\"items\":[{\"name\":\"sandbox::gridbot-state\",\"op\":\"ref\"},{\"name\":\"sandbox::gridbot-move\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-state\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-force\",\"op\":\"ref\"}],\"op\":\"union\"},\"sandbox::cartpole-force\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"left\"},{\"op\":\"literal\",\"value\":\"right\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"sandbox::cartpole-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angle\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angular_velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"sandbox::gridbot-move\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"north\"},{\"op\":\"literal\",\"value\":\"south\"},{\"op\":\"literal\",\"value\":\"east\"},{\"op\":\"literal\",\"value\":\"west\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"sandbox::gridbot-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"sandbox::sandbox-entry\":{\"name\":\"sandbox::sandbox-profile\",\"op\":\"ref\"},\"sandbox::sandbox-profile\":{\"items\":[{\"name\":\"sandbox::gridbot-state\",\"op\":\"ref\"},{\"name\":\"sandbox::gridbot-move\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-state\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-force\",\"op\":\"ref\"}],\"op\":\"union\"},\"schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"session-close\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"session-open\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"set-expression\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"snapshot\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"source-id\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"common::surface-id\",\"op\":\"ref\"},{\"name\":\"common::hub-id\",\"op\":\"ref\"}],\"op\":\"union\"},\"speak-chunk\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,4096}$\"}],\"op\":\"intersection\"}},{\"name\":\"final\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"spec-version\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(0|[1-9][0-9]{0,3})\\\\.(0|[1-9][0-9]{0,3})$\"}],\"op\":\"intersection\"},\"speech-barge-in\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"reflex\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"ducked\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech-config\":{\"fields\":[{\"name\":\"stt\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"tts\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"barge\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stop\"},{\"op\":\"literal\",\"value\":\"duck\"}],\"op\":\"union\"}},{\"name\":\"session_mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"text\"},{\"op\":\"literal\",\"value\":\"speech_to_speech\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech-end\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech-entry\":{\"name\":\"speech::speech-profile\",\"op\":\"ref\"},\"speech-partial\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech-position\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"playing\"},{\"op\":\"literal\",\"value\":\"ducked\"},{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"finished\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech-profile\":{\"items\":[{\"name\":\"speech::speech-start\",\"op\":\"ref\"},{\"name\":\"speech::speech-partial\",\"op\":\"ref\"},{\"name\":\"speech::speech-end\",\"op\":\"ref\"},{\"name\":\"speech::speech-position\",\"op\":\"ref\"},{\"name\":\"speech::speech-barge-in\",\"op\":\"ref\"},{\"name\":\"speech::speak-chunk\",\"op\":\"ref\"},{\"name\":\"speech::stop\",\"op\":\"ref\"},{\"name\":\"speech::backchannel\",\"op\":\"ref\"},{\"name\":\"speech::speech-route\",\"op\":\"ref\"},{\"name\":\"speech::speech-config\",\"op\":\"ref\"},{\"name\":\"speech::session-open\",\"op\":\"ref\"},{\"name\":\"speech::session-close\",\"op\":\"ref\"},{\"name\":\"speech::tool-call\",\"op\":\"ref\"},{\"name\":\"speech::tool-result\",\"op\":\"ref\"},{\"name\":\"speech::heard-query\",\"op\":\"ref\"},{\"name\":\"speech::heard-record\",\"op\":\"ref\"},{\"name\":\"speech::work-state\",\"op\":\"ref\"},{\"name\":\"speech::work-intent\",\"op\":\"ref\"},{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"},{\"name\":\"speech::work-done\",\"op\":\"ref\"}],\"op\":\"union\"},\"speech-route\":{\"fields\":[{\"name\":\"placement\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"surface\"},{\"op\":\"literal\",\"value\":\"runtime\"},{\"op\":\"literal\",\"value\":\"hub\"},{\"op\":\"literal\",\"value\":\"provider\"}],\"op\":\"union\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech-start\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::backchannel\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"cue\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ack\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"agree\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::heard-query\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::heard-record\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::session-close\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::session-open\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::speak-chunk\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,4096}$\"}],\"op\":\"intersection\"}},{\"name\":\"final\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"speech::speech-barge-in\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"reflex\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"ducked\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::speech-config\":{\"fields\":[{\"name\":\"stt\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"tts\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"barge\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stop\"},{\"op\":\"literal\",\"value\":\"duck\"}],\"op\":\"union\"}},{\"name\":\"session_mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"text\"},{\"op\":\"literal\",\"value\":\"speech_to_speech\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::speech-end\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::speech-entry\":{\"name\":\"speech::speech-profile\",\"op\":\"ref\"},\"speech::speech-partial\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::speech-position\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"playing\"},{\"op\":\"literal\",\"value\":\"ducked\"},{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"finished\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::speech-profile\":{\"items\":[{\"name\":\"speech::speech-start\",\"op\":\"ref\"},{\"name\":\"speech::speech-partial\",\"op\":\"ref\"},{\"name\":\"speech::speech-end\",\"op\":\"ref\"},{\"name\":\"speech::speech-position\",\"op\":\"ref\"},{\"name\":\"speech::speech-barge-in\",\"op\":\"ref\"},{\"name\":\"speech::speak-chunk\",\"op\":\"ref\"},{\"name\":\"speech::stop\",\"op\":\"ref\"},{\"name\":\"speech::backchannel\",\"op\":\"ref\"},{\"name\":\"speech::speech-route\",\"op\":\"ref\"},{\"name\":\"speech::speech-config\",\"op\":\"ref\"},{\"name\":\"speech::session-open\",\"op\":\"ref\"},{\"name\":\"speech::session-close\",\"op\":\"ref\"},{\"name\":\"speech::tool-call\",\"op\":\"ref\"},{\"name\":\"speech::tool-result\",\"op\":\"ref\"},{\"name\":\"speech::heard-query\",\"op\":\"ref\"},{\"name\":\"speech::heard-record\",\"op\":\"ref\"},{\"name\":\"speech::work-state\",\"op\":\"ref\"},{\"name\":\"speech::work-intent\",\"op\":\"ref\"},{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"},{\"name\":\"speech::work-done\",\"op\":\"ref\"}],\"op\":\"union\"},\"speech::speech-route\":{\"fields\":[{\"name\":\"placement\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"surface\"},{\"op\":\"literal\",\"value\":\"runtime\"},{\"op\":\"literal\",\"value\":\"hub\"},{\"op\":\"literal\",\"value\":\"provider\"}],\"op\":\"union\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::speech-start\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::stop\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::tool-call\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::tool-result\":{\"items\":[{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"speech::work-cancelled\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"cancelled\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::work-done\":{\"items\":[{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"}],\"op\":\"union\"},\"speech::work-intent\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::work-result\":{\"items\":[{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"speech::work-state\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"stop\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface-entry\":{\"name\":\"surface::surface-message\",\"op\":\"ref\"},\"surface-error\":{\"fields\":[{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^surface:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02\":{\"items\":[{\"name\":\"surface02::s02-surface-message\",\"op\":\"ref\"},{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},{\"name\":\"surface02::s02-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-trace\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface02::s02-act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}|softmax\\\\.app\\\\.[a-z][a-z0-9_]{0,31})$\"}],\"op\":\"intersection\"},\"surface02::s02-database\":{\"items\":[{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface02::s02-db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface02::s02-db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"surface02::s02-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"surface02::surface02\":{\"items\":[{\"name\":\"surface02::s02-surface-message\",\"op\":\"ref\"},{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},{\"name\":\"surface02::s02-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-trace\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface::act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface::schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::empty-map\":{\"fields\":[],\"op\":\"record\"},\"surface::grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::health\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ready\"},{\"op\":\"literal\",\"value\":\"degraded\"},{\"op\":\"literal\",\"value\":\"stopped\"}],\"op\":\"union\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::hello\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::hello-reply\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::kill\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::read-reply\":{\"items\":[{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface::schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"surface::surface-entry\":{\"name\":\"surface::surface-message\",\"op\":\"ref\"},\"surface::surface-error\":{\"fields\":[{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"timer-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"tool-call\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"tool-result\":{\"items\":[{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"uint64\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"usage\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"version-offer\":{\"fields\":[{\"name\":\"versions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::spec-version\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"},\"version-selection\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"common::spec-version\",\"op\":\"ref\"}}],\"op\":\"record\"},\"wire\":{\"name\":\"hub::hub-frame\",\"op\":\"ref\"},\"work-cancelled\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"cancelled\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"work-done\":{\"items\":[{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"}],\"op\":\"union\"},\"work-intent\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"work-result\":{\"items\":[{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"work-state\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"}}"
+const SchemaJSON = "{\"abi\":{\"items\":[{\"name\":\"abi::trace\",\"op\":\"ref\"},{\"name\":\"abi::step-record\",\"op\":\"ref\"},{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"name\":\"abi::inbox-message\",\"op\":\"ref\"},{\"name\":\"abi::timer-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-reply\",\"op\":\"ref\"},{\"name\":\"abi::log-entry\",\"op\":\"ref\"},{\"name\":\"abi::manifest\",\"op\":\"ref\"}],\"op\":\"union\"},\"abi::abi\":{\"items\":[{\"name\":\"abi::trace\",\"op\":\"ref\"},{\"name\":\"abi::step-record\",\"op\":\"ref\"},{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"name\":\"abi::inbox-message\",\"op\":\"ref\"},{\"name\":\"abi::timer-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-request\",\"op\":\"ref\"},{\"name\":\"abi::llm-reply\",\"op\":\"ref\"},{\"name\":\"abi::log-entry\",\"op\":\"ref\"},{\"name\":\"abi::manifest\",\"op\":\"ref\"}],\"op\":\"union\"},\"abi::action-rejection\":{\"items\":[{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"intersection\"},\"abi::boundary-change\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"audit_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"common::correlation-id\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"abi::path\",\"op\":\"ref\"}},{\"name\":\"before\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"after\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"abi::boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::budgets\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"compute_mode\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1,\"op\":\"range\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_events\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"abi::call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"abi::effect-ledger\":{\"fields\":[{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"abi::engine\":{\"fields\":[{\"name\":\"build\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"policy\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"abi::failure\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"compute\"},{\"op\":\"literal\",\"value\":\"memory\"},{\"op\":\"literal\",\"value\":\"wall\"},{\"op\":\"literal\",\"value\":\"host_bytes\"},{\"op\":\"literal\",\"value\":\"trap\"},{\"op\":\"literal\",\"value\":\"guest_return\"},{\"op\":\"literal\",\"value\":\"invalid_argument\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"abi::heard-item\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"stopped\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"spans\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-span\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"heard\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"abi::heard-span\":{\"fields\":[{\"name\":\"end_ms\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"abi::heard-state\":{\"fields\":[{\"name\":\"items\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-item\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"abi::hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"abi::inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::llm-reply\":{\"items\":[{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"output\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"abi::llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::log-entry\":{\"fields\":[{\"name\":\"level\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"debug\"},{\"op\":\"literal\",\"value\":\"info\"},{\"op\":\"literal\",\"value\":\"warn\"},{\"op\":\"literal\",\"value\":\"error\"}],\"op\":\"union\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"fields\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/(code|data|logs)(/[^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)+$\"}],\"op\":\"intersection\"},\"abi::snapshot\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"abi::step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"abi::timer-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"abi::trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"abi::usage\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"action-accept\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"action-id\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"action-outcome\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"expired\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"action-rejection\":{\"items\":[{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"intersection\"},\"backchannel\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"cue\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ack\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"agree\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"boundary-change\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"audit_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"common::correlation-id\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"abi::path\",\"op\":\"ref\"}},{\"name\":\"before\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"after\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hex\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser\":{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-eval\",\"op\":\"ref\"},{\"name\":\"browser::browser-eval-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"},\"browser-batch\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-step\",\"op\":\"ref\"},\"max\":20,\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"},\"browser-batch-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser-commit\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"browser::browser-sensitive-step\",\"op\":\"ref\"}},{\"name\":\"summary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"confirm_mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"person\"},{\"op\":\"literal\",\"value\":\"preapproved\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"browser-commit-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser-empty\":{\"fields\":[],\"op\":\"record\"},\"browser-eval\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"script\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"read_only\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}}],\"op\":\"record\"},\"browser-eval-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32768,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"browser-extract-args\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"article\"},{\"op\":\"literal\",\"value\":\"tables\"},{\"op\":\"literal\",\"value\":\"links\"}],\"op\":\"union\"}},{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1024,\"op\":\"range\"}}],\"op\":\"record\"},\"browser-extract-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser-keep\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"why\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"result\"},{\"op\":\"literal\",\"value\":\"waiting\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"browser-milli\":{\"max\":10000,\"min\":0,\"op\":\"range\"},\"browser-nav-seq\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"browser-navigated\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser-node\":{\"fields\":[{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"value\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"disabled\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser-open\":{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"tab_id\",\"optional\":true,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"task_label\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"browser-ref\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"browser-screenshot\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"save_artifact\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser-screenshot-result\":{\"fields\":[{\"name\":\"frame_id\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"}},{\"name\":\"mime\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"image/jpeg\"},{\"op\":\"literal\",\"value\":\"image/png\"}],\"op\":\"union\"}},{\"name\":\"width_px\",\"optional\":false,\"type\":{\"max\":8192,\"min\":1,\"op\":\"range\"}},{\"name\":\"height_px\",\"optional\":false,\"type\":{\"max\":8192,\"min\":1,\"op\":\"range\"}},{\"name\":\"expires_ms\",\"optional\":false,\"type\":{\"max\":300000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"browser-sensitive-step\":{\"items\":[{\"name\":\"browser::browser-step\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"submit\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept_dialog\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"upload\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"browser-snapshot-args\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"query\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"max_nodes\",\"optional\":false,\"type\":{\"max\":512,\"min\":32,\"op\":\"range\"}}],\"op\":\"record\"},\"browser-snapshot-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"nodes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-node\",\"op\":\"ref\"},\"max\":512,\"min\":0,\"op\":\"array\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser-step\":{\"items\":[{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"click\"},{\"op\":\"literal\",\"value\":\"hover\"},{\"op\":\"literal\",\"value\":\"check\"}],\"op\":\"union\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"type\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":4096,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"select\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"option\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"scroll\"}},{\"name\":\"ref\",\"optional\":true,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"dy_px\",\"optional\":false,\"type\":{\"max\":100000,\"min\":-100000,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"press_key\"}},{\"name\":\"key\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"wait_for\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"dismiss_banner\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"click_at\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"drag_at\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"to_x_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"to_y_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"browser-stopped\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"user_toolbar_stop\"},{\"op\":\"literal\",\"value\":\"extension_disconnected\"},{\"op\":\"literal\",\"value\":\"browser_closed\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"browser-tab\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser-tab-id\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"browser-tab-info\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"active\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"group_id\",\"optional\":true,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"owned\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser-tabs-result\":{\"fields\":[{\"name\":\"connected\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"browser\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"tabs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-tab-info\",\"op\":\"ref\"},\"max\":128,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"browser-title\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"browser-url\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":2048,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"browser::browser\":{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-eval\",\"op\":\"ref\"},{\"name\":\"browser::browser-eval-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"},\"browser::browser-batch\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-step\",\"op\":\"ref\"},\"max\":20,\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"},\"browser::browser-batch-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser::browser-commit\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"browser::browser-sensitive-step\",\"op\":\"ref\"}},{\"name\":\"summary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"confirm_mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"person\"},{\"op\":\"literal\",\"value\":\"preapproved\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"browser::browser-commit-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser::browser-empty\":{\"fields\":[],\"op\":\"record\"},\"browser::browser-eval\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"script\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"read_only\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}}],\"op\":\"record\"},\"browser::browser-eval-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32768,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"browser::browser-extract-args\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"article\"},{\"op\":\"literal\",\"value\":\"tables\"},{\"op\":\"literal\",\"value\":\"links\"}],\"op\":\"union\"}},{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1024,\"op\":\"range\"}}],\"op\":\"record\"},\"browser::browser-extract-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser::browser-keep\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"why\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"result\"},{\"op\":\"literal\",\"value\":\"waiting\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"browser::browser-milli\":{\"max\":10000,\"min\":0,\"op\":\"range\"},\"browser::browser-nav-seq\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"browser::browser-navigated\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser::browser-node\":{\"fields\":[{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"value\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"disabled\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser::browser-open\":{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"tab_id\",\"optional\":true,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"task_label\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"browser::browser-ref\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"browser::browser-screenshot\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"save_artifact\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser::browser-screenshot-result\":{\"fields\":[{\"name\":\"frame_id\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"}},{\"name\":\"mime\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"image/jpeg\"},{\"op\":\"literal\",\"value\":\"image/png\"}],\"op\":\"union\"}},{\"name\":\"width_px\",\"optional\":false,\"type\":{\"max\":8192,\"min\":1,\"op\":\"range\"}},{\"name\":\"height_px\",\"optional\":false,\"type\":{\"max\":8192,\"min\":1,\"op\":\"range\"}},{\"name\":\"expires_ms\",\"optional\":false,\"type\":{\"max\":300000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"browser::browser-sensitive-step\":{\"items\":[{\"name\":\"browser::browser-step\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"submit\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept_dialog\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"upload\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"browser::browser-snapshot-args\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"query\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"max_nodes\",\"optional\":false,\"type\":{\"max\":512,\"min\":32,\"op\":\"range\"}}],\"op\":\"record\"},\"browser::browser-snapshot-result\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"nodes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-node\",\"op\":\"ref\"},\"max\":512,\"min\":0,\"op\":\"array\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser::browser-step\":{\"items\":[{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"click\"},{\"op\":\"literal\",\"value\":\"hover\"},{\"op\":\"literal\",\"value\":\"check\"}],\"op\":\"union\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"type\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":4096,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"select\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"option\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"scroll\"}},{\"name\":\"ref\",\"optional\":true,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"dy_px\",\"optional\":false,\"type\":{\"max\":100000,\"min\":-100000,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"press_key\"}},{\"name\":\"key\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"wait_for\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"dismiss_banner\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"click_at\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"drag_at\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"to_x_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}},{\"name\":\"to_y_milli\",\"optional\":false,\"type\":{\"name\":\"browser::browser-milli\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"browser::browser-stopped\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"user_toolbar_stop\"},{\"op\":\"literal\",\"value\":\"extension_disconnected\"},{\"op\":\"literal\",\"value\":\"browser_closed\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"browser::browser-tab\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"browser::browser-tab-id\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"browser::browser-tab-info\":{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"active\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"group_id\",\"optional\":true,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"owned\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"browser::browser-tabs-result\":{\"fields\":[{\"name\":\"connected\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"browser\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"tabs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-tab-info\",\"op\":\"ref\"},\"max\":128,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"browser::browser-title\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"browser::browser-url\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":2048,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"budgets\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"compute_mode\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1,\"op\":\"range\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_events\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface::schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}$\"}],\"op\":\"intersection\"},\"cartpole-force\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"left\"},{\"op\":\"literal\",\"value\":\"right\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"cartpole-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angle\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angular_velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"coglet-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^coglet:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common\":{\"items\":[{\"name\":\"common::event\",\"op\":\"ref\"},{\"name\":\"common::action\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"common::action-outcome\",\"op\":\"ref\"},{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"common::version-offer\",\"op\":\"ref\"},{\"name\":\"common::version-selection\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"common::action-accept\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"accepted\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"common::action-id\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"common::action-outcome\":{\"items\":[{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"expired\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"common::capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}$\"}],\"op\":\"intersection\"},\"common::coglet-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^coglet:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::common\":{\"items\":[{\"name\":\"common::event\",\"op\":\"ref\"},{\"name\":\"common::action\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"common::action-outcome\",\"op\":\"ref\"},{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"common::version-offer\",\"op\":\"ref\"},{\"name\":\"common::version-selection\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::correlation-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"common::error\":{\"fields\":[{\"name\":\"code\",\"optional\":false,\"type\":{\"name\":\"common::error-code\",\"op\":\"ref\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"retryable\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"details\",\"optional\":true,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"common::error-code\":{\"items\":[{\"op\":\"literal\",\"value\":\"invalid_argument\"},{\"op\":\"literal\",\"value\":\"unsupported_version\"},{\"op\":\"literal\",\"value\":\"unauthenticated\"},{\"op\":\"literal\",\"value\":\"permission_denied\"},{\"op\":\"literal\",\"value\":\"not_found\"},{\"op\":\"literal\",\"value\":\"conflict\"},{\"op\":\"literal\",\"value\":\"resource_exhausted\"},{\"op\":\"literal\",\"value\":\"deadline_exceeded\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"unavailable\"},{\"op\":\"literal\",\"value\":\"internal\"}],\"op\":\"union\"},\"common::event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"common::hub-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^hub:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::method-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}(\\\\.[a-z][a-z0-9_]{0,31}){1,3}$\"}],\"op\":\"intersection\"},\"common::node-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::profile-int\":{\"items\":[{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::profile-map\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"common::profile-value\":{\"items\":[{\"name\":\"common::profile-int\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"},{\"name\":\"bool\",\"op\":\"primitive\"},{\"op\":\"literal\",\"value\":null},{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"},{\"name\":\"common::profile-map\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::source-id\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"common::surface-id\",\"op\":\"ref\"},{\"name\":\"common::hub-id\",\"op\":\"ref\"}],\"op\":\"union\"},\"common::spec-version\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(0|[1-9][0-9]{0,3})\\\\.(0|[1-9][0-9]{0,3})$\"}],\"op\":\"intersection\"},\"common::surface-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^surface:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"common::uint64\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"common::version-offer\":{\"fields\":[{\"name\":\"versions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::spec-version\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"},\"common::version-selection\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"common::spec-version\",\"op\":\"ref\"}}],\"op\":\"record\"},\"correlation-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"database\":{\"items\":[{\"name\":\"database::db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"},{\"name\":\"database::db-manifest\",\"op\":\"ref\"},{\"name\":\"database::db-step-record\",\"op\":\"ref\"},{\"name\":\"database::db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::database\":{\"items\":[{\"name\":\"database::db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"},{\"name\":\"database::db-manifest\",\"op\":\"ref\"},{\"name\":\"database::db-step-record\",\"op\":\"ref\"},{\"name\":\"database::db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-cell\":{\"items\":[{\"op\":\"literal\",\"value\":null},{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"}],\"op\":\"union\"},\"database::db-config\":{\"fields\":[{\"name\":\"schema_min\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"schema_max\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-cursor\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"database::db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-enqueued\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueued\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"duplicate\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"database::db-failed\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-failure\":{\"items\":[{\"name\":\"abi::failure\",\"op\":\"ref\"},{\"name\":\"database::db-recovery-abort\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"database::db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-outcome\":{\"items\":[{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"database::db-page\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"page\"}},{\"name\":\"columns\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"rows\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-row\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}},{\"name\":\"affected\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"next_cursor\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-cursor\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"database::db-recovery-abort\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db_recovery_abort\"}},{\"name\":\"prepared_record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-reply\":{\"items\":[{\"name\":\"database::db-page\",\"op\":\"ref\"},{\"name\":\"database::db-enqueued\",\"op\":\"ref\"},{\"name\":\"database::db-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"database::db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"database::db-row\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"},\"database::db-statement\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"statement\"}},{\"name\":\"statement\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\"}],\"op\":\"intersection\"}},{\"name\":\"mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"read\"},{\"op\":\"literal\",\"value\":\"write\"}],\"op\":\"union\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":32,\"min\":0,\"op\":\"array\"}},{\"name\":\"max_rows\",\"optional\":false,\"type\":{\"max\":64,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":256,\"op\":\"range\"}},{\"name\":\"cursor\",\"optional\":true,\"type\":{\"name\":\"database::db-cursor\",\"op\":\"ref\"}}],\"op\":\"record\"},\"database::db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"database::db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-boundary-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-cell\":{\"items\":[{\"op\":\"literal\",\"value\":null},{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"}],\"op\":\"union\"},\"db-config\":{\"fields\":[{\"name\":\"schema_min\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"schema_max\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-cursor\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-enqueued\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueued\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"duplicate\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"db-failed\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-failure\":{\"items\":[{\"name\":\"abi::failure\",\"op\":\"ref\"},{\"name\":\"database::db-recovery-abort\",\"op\":\"ref\"}],\"op\":\"union\"},\"db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"database::db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-outcome\":{\"items\":[{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"failed\"},{\"op\":\"literal\",\"value\":\"cancelled\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"db-page\":{\"fields\":[{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"page\"}},{\"name\":\"columns\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"rows\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-row\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}},{\"name\":\"affected\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"next_cursor\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-cursor\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}}],\"op\":\"record\"},\"db-recovery-abort\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db_recovery_abort\"}},{\"name\":\"prepared_record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-reply\":{\"items\":[{\"name\":\"database::db-page\",\"op\":\"ref\"},{\"name\":\"database::db-enqueued\",\"op\":\"ref\"},{\"name\":\"database::db-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"database::db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"db-row\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"},\"db-statement\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"statement\"}},{\"name\":\"statement\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\"}],\"op\":\"intersection\"}},{\"name\":\"mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"read\"},{\"op\":\"literal\",\"value\":\"write\"}],\"op\":\"union\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-cell\",\"op\":\"ref\"},\"max\":32,\"min\":0,\"op\":\"array\"}},{\"name\":\"max_rows\",\"optional\":false,\"type\":{\"max\":64,\"min\":1,\"op\":\"range\"}},{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":256,\"op\":\"range\"}},{\"name\":\"cursor\",\"optional\":true,\"type\":{\"name\":\"database::db-cursor\",\"op\":\"ref\"}}],\"op\":\"record\"},\"db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"abi::call\",\"op\":\"ref\"},{\"name\":\"database::db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"effect-ledger\":{\"fields\":[{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"empty-map\":{\"fields\":[],\"op\":\"record\"},\"engine\":{\"fields\":[{\"name\":\"build\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"policy\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"error\":{\"fields\":[{\"name\":\"code\",\"optional\":false,\"type\":{\"name\":\"common::error-code\",\"op\":\"ref\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"retryable\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"details\",\"optional\":true,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"error-code\":{\"items\":[{\"op\":\"literal\",\"value\":\"invalid_argument\"},{\"op\":\"literal\",\"value\":\"unsupported_version\"},{\"op\":\"literal\",\"value\":\"unauthenticated\"},{\"op\":\"literal\",\"value\":\"permission_denied\"},{\"op\":\"literal\",\"value\":\"not_found\"},{\"op\":\"literal\",\"value\":\"conflict\"},{\"op\":\"literal\",\"value\":\"resource_exhausted\"},{\"op\":\"literal\",\"value\":\"deadline_exceeded\"},{\"op\":\"literal\",\"value\":\"cancelled\"},{\"op\":\"literal\",\"value\":\"unavailable\"},{\"op\":\"literal\",\"value\":\"internal\"}],\"op\":\"union\"},\"event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"expression-entry\":{\"name\":\"expression::expression-profile\",\"op\":\"ref\"},\"expression-profile\":{\"items\":[{\"name\":\"expression::set-expression\",\"op\":\"ref\"},{\"name\":\"expression::expression-state\",\"op\":\"ref\"}],\"op\":\"union\"},\"expression-state\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"remaining_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"expression::expression-entry\":{\"name\":\"expression::expression-profile\",\"op\":\"ref\"},\"expression::expression-profile\":{\"items\":[{\"name\":\"expression::set-expression\",\"op\":\"ref\"},{\"name\":\"expression::expression-state\",\"op\":\"ref\"}],\"op\":\"union\"},\"expression::expression-state\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"remaining_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"expression::set-expression\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"failure\":{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"compute\"},{\"op\":\"literal\",\"value\":\"memory\"},{\"op\":\"literal\",\"value\":\"wall\"},{\"op\":\"literal\",\"value\":\"host_bytes\"},{\"op\":\"literal\",\"value\":\"trap\"},{\"op\":\"literal\",\"value\":\"guest_return\"},{\"op\":\"literal\",\"value\":\"invalid_argument\"}],\"op\":\"union\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"gridbot-move\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"north\"},{\"op\":\"literal\",\"value\":\"south\"},{\"op\":\"literal\",\"value\":\"east\"},{\"op\":\"literal\",\"value\":\"west\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"gridbot-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"health\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ready\"},{\"op\":\"literal\",\"value\":\"degraded\"},{\"op\":\"literal\",\"value\":\"stopped\"}],\"op\":\"union\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"heard-item\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"stopped\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"spans\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-span\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"heard\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"heard-query\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"heard-record\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"heard-span\":{\"fields\":[{\"name\":\"end_ms\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"tstr\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"heard-state\":{\"fields\":[{\"name\":\"items\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::heard-item\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"hello\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hello-reply\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"hub-actions-params\":{\"fields\":[{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-actions-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-actions-request-method\":{\"op\":\"literal\",\"value\":\"hub.actions\"},\"hub-applied\":{\"op\":\"literal\",\"value\":\"applied\"},\"hub-bool\":{\"name\":\"bool\",\"op\":\"primitive\"},\"hub-build-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"hub::hub-build-version\",\"op\":\"ref\"}},{\"name\":\"source_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"recipe_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"policy_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"transform_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"original_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"rewritten_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-build-version\":{\"op\":\"literal\",\"value\":\"2.0\"},\"hub-cancel-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancel-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-cancel-request-method\":{\"op\":\"literal\",\"value\":\"hub.cancel\"},\"hub-cancelled\":{\"op\":\"literal\",\"value\":\"cancelled\"},\"hub-chunk\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-chunk-hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2}){1,32768}$\"}],\"op\":\"intersection\"},\"hub-chunk-type\":{\"op\":\"literal\",\"value\":\"chunk\"},\"hub-context\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-credit\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-credit-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-credit-type\":{\"op\":\"literal\",\"value\":\"credit\"},\"hub-delegation-statement\":{\"fields\":[{\"name\":\"purpose\",\"optional\":false,\"type\":{\"name\":\"hub::hub-purpose-delegation\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"methods\",\"optional\":false,\"type\":{\"name\":\"hub::hub-methods\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-empty\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"max\":0,\"min\":0,\"op\":\"map\"},\"hub-end\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-end-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-end-type\":{\"op\":\"literal\",\"value\":\"end\"},\"hub-enroll-params\":{\"fields\":[{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"invite\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-secret\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-enroll-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-enroll-request-method\":{\"op\":\"literal\",\"value\":\"hub.enroll\"},\"hub-enroll-result\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-event-batch\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"hub-events-params\":{\"fields\":[{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"name\":\"hub::hub-event-batch\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-events-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-events-request-method\":{\"op\":\"literal\",\"value\":\"hub.events\"},\"hub-events-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-failed\":{\"op\":\"literal\",\"value\":\"failed\"},\"hub-failure\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failure-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-failure-type\":{\"op\":\"literal\",\"value\":\"error\"},\"hub-frame\":{\"items\":[{\"name\":\"hub::hub-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-success\",\"op\":\"ref\"},{\"name\":\"hub::hub-failure\",\"op\":\"ref\"},{\"name\":\"hub::hub-credit\",\"op\":\"ref\"},{\"name\":\"hub::hub-chunk\",\"op\":\"ref\"},{\"name\":\"hub::hub-end\",\"op\":\"ref\"},{\"name\":\"hub::manage-log\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub-health-item\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-health-items\":{\"item\":{\"name\":\"hub::hub-health-item\",\"op\":\"ref\"},\"max\":256,\"min\":0,\"op\":\"array\"},\"hub-health-params\":{\"fields\":[{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"uptime_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"queue_depth\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"available_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"coglets\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-items\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-health-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-health-request-method\":{\"op\":\"literal\",\"value\":\"hub.health\"},\"hub-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^hub:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub-inbox-delivery\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-inbox-params\":{\"fields\":[{\"name\":\"message\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-inbox-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-inbox-request-method\":{\"op\":\"literal\",\"value\":\"hub.inbox\"},\"hub-install-params\":{\"fields\":[{\"name\":\"delegation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signed-delegation\",\"op\":\"ref\"}},{\"name\":\"initial\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-install-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-install-request-method\":{\"op\":\"literal\",\"value\":\"hub.install\"},\"hub-maybe-error\":{\"items\":[{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-generation\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-secret\":{\"items\":[{\"name\":\"hub::hub-secret\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-step\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-maybe-tree\":{\"items\":[{\"name\":\"hub::hub-hash\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-method\":{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"}],\"op\":\"union\"},\"hub-methods\":{\"item\":{\"name\":\"hub::hub-method\",\"op\":\"ref\"},\"max\":17,\"min\":0,\"op\":\"array\"},\"hub-mutation-receipt\":{\"items\":[{\"name\":\"hub::hub-receipt-queued\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-applied\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-cancelled\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-null\":{\"op\":\"literal\",\"value\":null},\"hub-operation-params\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(/data/|/logs/)[a-zA-Z0-9_./-]{1,512}$|^@step/[0-9]{1,20}$\"}],\"op\":\"intersection\"},\"hub-purpose-delegation\":{\"op\":\"literal\",\"value\":\"delegation\"},\"hub-queue\":{\"max\":256,\"min\":0,\"op\":\"range\"},\"hub-queued\":{\"op\":\"literal\",\"value\":\"queued\"},\"hub-read-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-path\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-size\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-read-result\":{\"fields\":[{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"snapshot_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"eof\",\"optional\":false,\"type\":{\"name\":\"hub::hub-bool\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-read-size\":{\"max\":65536,\"min\":1,\"op\":\"range\"},\"hub-realtime-model\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9._/-]{1,128}$\"}],\"op\":\"intersection\"},\"hub-realtime-route\":{\"items\":[{\"op\":\"literal\",\"value\":\"openai_realtime\"},{\"op\":\"literal\",\"value\":\"gemini_live\"}],\"op\":\"union\"},\"hub-realtime-token-params\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-realtime-token-result\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}},{\"name\":\"token\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-value\",\"op\":\"ref\"}},{\"name\":\"expires_at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-model\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-realtime-token-value\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}$\"}],\"op\":\"intersection\"},\"hub-realtime-url\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1000}[!-~]{0,24}$\"}],\"op\":\"intersection\"},\"hub-realtime_token-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime_token-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-realtime_token-request-method\":{\"op\":\"literal\",\"value\":\"hub.realtime_token\"},\"hub-receipt-applied\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-applied\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-cancelled\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancelled\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-failed\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failed\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-queued\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queued\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-receipt-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-receipt-request-method\":{\"op\":\"literal\",\"value\":\"hub.receipt\"},\"hub-request\":{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-result\":{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-secret\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub-signature\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{128}$\"}],\"op\":\"intersection\"},\"hub-signed-delegation\":{\"fields\":[{\"name\":\"statement\",\"optional\":false,\"type\":{\"name\":\"hub::hub-delegation-statement\",\"op\":\"ref\"}},{\"name\":\"signer\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-size\":{\"max\":67108864,\"min\":1,\"op\":\"range\"},\"hub-start-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-start-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-start-request-method\":{\"op\":\"literal\",\"value\":\"hub.start\"},\"hub-state\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"running\"},{\"op\":\"literal\",\"value\":\"paused\"},{\"op\":\"literal\",\"value\":\"faulted\"}],\"op\":\"union\"},\"hub-status\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-state\",\"op\":\"ref\"}},{\"name\":\"live_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-tree\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-generation\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queue\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-status-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-status-request-method\":{\"op\":\"literal\",\"value\":\"hub.status\"},\"hub-step-result\":{\"fields\":[{\"name\":\"receipt\",\"optional\":false,\"type\":{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-stop-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-stop-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-stop-request-method\":{\"op\":\"literal\",\"value\":\"hub.stop\"},\"hub-success\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-success-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"hub::hub-result\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-success-type\":{\"op\":\"literal\",\"value\":\"reply\"},\"hub-target\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub-text\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"hub-timeout\":{\"max\":300000,\"min\":1,\"op\":\"range\"},\"hub-write-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-path\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"expected_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub-write-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/data/[a-zA-Z0-9_./-]{1,512}$\"}],\"op\":\"intersection\"},\"hub::hub-actions-params\":{\"fields\":[{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-actions-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-actions-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-actions-request-method\":{\"op\":\"literal\",\"value\":\"hub.actions\"},\"hub::hub-applied\":{\"op\":\"literal\",\"value\":\"applied\"},\"hub::hub-bool\":{\"name\":\"bool\",\"op\":\"primitive\"},\"hub::hub-build-record\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"hub::hub-build-version\",\"op\":\"ref\"}},{\"name\":\"source_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"recipe_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"policy_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"transform_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"original_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"rewritten_sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-build-version\":{\"op\":\"literal\",\"value\":\"2.0\"},\"hub::hub-cancel-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancel-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-cancel-request-method\":{\"op\":\"literal\",\"value\":\"hub.cancel\"},\"hub::hub-cancelled\":{\"op\":\"literal\",\"value\":\"cancelled\"},\"hub::hub-chunk\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-chunk-hex\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2}){1,32768}$\"}],\"op\":\"intersection\"},\"hub::hub-chunk-type\":{\"op\":\"literal\",\"value\":\"chunk\"},\"hub::hub-context\":{\"fields\":[{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-credit\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-credit-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-credit-type\":{\"op\":\"literal\",\"value\":\"credit\"},\"hub::hub-delegation-statement\":{\"fields\":[{\"name\":\"purpose\",\"optional\":false,\"type\":{\"name\":\"hub::hub-purpose-delegation\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"methods\",\"optional\":false,\"type\":{\"name\":\"hub::hub-methods\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-empty\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"max\":0,\"min\":0,\"op\":\"map\"},\"hub::hub-end\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-end-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-end-type\":{\"op\":\"literal\",\"value\":\"end\"},\"hub::hub-enroll-params\":{\"fields\":[{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"invite\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-secret\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-enroll-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-enroll-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-enroll-request-method\":{\"op\":\"literal\",\"value\":\"hub.enroll\"},\"hub::hub-enroll-result\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-event-batch\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"hub::hub-events-params\":{\"fields\":[{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"name\":\"hub::hub-event-batch\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-events-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-events-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-events-request-method\":{\"op\":\"literal\",\"value\":\"hub.events\"},\"hub::hub-events-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-failed\":{\"op\":\"literal\",\"value\":\"failed\"},\"hub::hub-failure\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failure-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-failure-type\":{\"op\":\"literal\",\"value\":\"error\"},\"hub::hub-frame\":{\"items\":[{\"name\":\"hub::hub-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-success\",\"op\":\"ref\"},{\"name\":\"hub::hub-failure\",\"op\":\"ref\"},{\"name\":\"hub::hub-credit\",\"op\":\"ref\"},{\"name\":\"hub::hub-chunk\",\"op\":\"ref\"},{\"name\":\"hub::hub-end\",\"op\":\"ref\"},{\"name\":\"hub::manage-log\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-hash\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub::hub-health-item\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-health-items\":{\"item\":{\"name\":\"hub::hub-health-item\",\"op\":\"ref\"},\"max\":256,\"min\":0,\"op\":\"array\"},\"hub::hub-health-params\":{\"fields\":[{\"name\":\"device\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"uptime_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"queue_depth\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"available_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"coglets\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-items\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-health-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-health-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-health-request-method\":{\"op\":\"literal\",\"value\":\"hub.health\"},\"hub::hub-inbox-delivery\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-inbox-params\":{\"fields\":[{\"name\":\"message\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-inbox-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-inbox-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-inbox-request-method\":{\"op\":\"literal\",\"value\":\"hub.inbox\"},\"hub::hub-install-params\":{\"fields\":[{\"name\":\"delegation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signed-delegation\",\"op\":\"ref\"}},{\"name\":\"initial\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-install-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-install-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-install-request-method\":{\"op\":\"literal\",\"value\":\"hub.install\"},\"hub::hub-maybe-error\":{\"items\":[{\"name\":\"common::error\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-generation\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-secret\":{\"items\":[{\"name\":\"hub::hub-secret\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-step\":{\"items\":[{\"name\":\"common::uint64\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-maybe-tree\":{\"items\":[{\"name\":\"hub::hub-hash\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-method\":{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"}],\"op\":\"union\"},\"hub::hub-methods\":{\"item\":{\"name\":\"hub::hub-method\",\"op\":\"ref\"},\"max\":17,\"min\":0,\"op\":\"array\"},\"hub::hub-mutation-receipt\":{\"items\":[{\"name\":\"hub::hub-receipt-queued\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-applied\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-cancelled\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-failed\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-null\":{\"op\":\"literal\",\"value\":null},\"hub::hub-operation-params\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(/data/|/logs/)[a-zA-Z0-9_./-]{1,512}$|^@step/[0-9]{1,20}$\"}],\"op\":\"intersection\"},\"hub::hub-purpose-delegation\":{\"op\":\"literal\",\"value\":\"delegation\"},\"hub::hub-queue\":{\"max\":256,\"min\":0,\"op\":\"range\"},\"hub::hub-queued\":{\"op\":\"literal\",\"value\":\"queued\"},\"hub::hub-read-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-path\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-size\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-read-result\":{\"fields\":[{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"snapshot_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"eof\",\"optional\":false,\"type\":{\"name\":\"hub::hub-bool\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-read-size\":{\"max\":65536,\"min\":1,\"op\":\"range\"},\"hub::hub-realtime-model\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9._/-]{1,128}$\"}],\"op\":\"intersection\"},\"hub::hub-realtime-route\":{\"items\":[{\"op\":\"literal\",\"value\":\"openai_realtime\"},{\"op\":\"literal\",\"value\":\"gemini_live\"}],\"op\":\"union\"},\"hub::hub-realtime-token-params\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-realtime-token-result\":{\"fields\":[{\"name\":\"route\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-route\",\"op\":\"ref\"}},{\"name\":\"token\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-value\",\"op\":\"ref\"}},{\"name\":\"expires_at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-model\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-url\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-realtime-token-value\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[!-~]{1,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,1000}[!-~]{0,96}$\"}],\"op\":\"intersection\"},\"hub::hub-realtime-url\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^wss://[a-zA-Z0-9.-]{1,253}/[!-~]{0,1000}[!-~]{0,24}$\"}],\"op\":\"intersection\"},\"hub::hub-realtime_token-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime_token-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-realtime-token-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-realtime_token-request-method\":{\"op\":\"literal\",\"value\":\"hub.realtime_token\"},\"hub::hub-receipt-applied\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-applied\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-cancelled\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-cancelled\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-failed\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-failed\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-queued\":{\"fields\":[{\"name\":\"operation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queued\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-receipt-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-operation-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-receipt-request-method\":{\"op\":\"literal\",\"value\":\"hub.receipt\"},\"hub::hub-request\":{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-result\":{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-secret\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"hub::hub-signature\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{128}$\"}],\"op\":\"intersection\"},\"hub::hub-signed-delegation\":{\"fields\":[{\"name\":\"statement\",\"optional\":false,\"type\":{\"name\":\"hub::hub-delegation-statement\",\"op\":\"ref\"}},{\"name\":\"signer\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-size\":{\"max\":67108864,\"min\":1,\"op\":\"range\"},\"hub::hub-start-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-start-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-start-request-method\":{\"op\":\"literal\",\"value\":\"hub.start\"},\"hub::hub-state\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"running\"},{\"op\":\"literal\",\"value\":\"paused\"},{\"op\":\"literal\",\"value\":\"faulted\"}],\"op\":\"union\"},\"hub::hub-status\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"name\":\"hub::hub-state\",\"op\":\"ref\"}},{\"name\":\"live_tree\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-tree\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-generation\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"hub::hub-queue\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-status-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-status-request-method\":{\"op\":\"literal\",\"value\":\"hub.status\"},\"hub::hub-step-result\":{\"fields\":[{\"name\":\"receipt\",\"optional\":false,\"type\":{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-stop-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::hub-stop-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-stop-request-method\":{\"op\":\"literal\",\"value\":\"hub.stop\"},\"hub::hub-success\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::hub-success-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"name\":\"hub::hub-result\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-success-type\":{\"op\":\"literal\",\"value\":\"reply\"},\"hub::hub-target\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"hub::hub-null\",\"op\":\"ref\"}],\"op\":\"union\"},\"hub::hub-text\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"hub::hub-timeout\":{\"max\":300000,\"min\":1,\"op\":\"range\"},\"hub::hub-write-params\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-path\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"name\":\"hub::hub-text\",\"op\":\"ref\"}},{\"name\":\"expected_hash\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"actor\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"ticket\",\"optional\":true,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::hub-write-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/data/[a-zA-Z0-9_./-]{1,512}$\"}],\"op\":\"intersection\"},\"hub::manage-code-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$\"}],\"op\":\"intersection\"},\"hub::manage-file-bytes\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"hub::manage-file-change\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-code-path\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":true,\"type\":{\"name\":\"hub::manage-file-bytes\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-files\":{\"item\":{\"name\":\"hub::manage-file-change\",\"op\":\"ref\"},\"max\":4096,\"min\":0,\"op\":\"array\"},\"hub::manage-log\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-log-entry\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-path\",\"op\":\"ref\"}},{\"name\":\"file_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-log-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/logs/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)(/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+))*$\"}],\"op\":\"intersection\"},\"hub::manage-log-type\":{\"op\":\"literal\",\"value\":\"log\"},\"hub::manage-patch\":{\"fields\":[{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-patch-params\":{\"fields\":[{\"name\":\"size\",\"optional\":false,\"type\":{\"name\":\"hub::hub-size\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-patch-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-patch-request-method\":{\"op\":\"literal\",\"value\":\"manage.patch\"},\"hub::manage-patch-signing\":{\"fields\":[{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-pause-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-pause-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-pause-request-method\":{\"op\":\"literal\",\"value\":\"manage.pause\"},\"hub::manage-read-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-read-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-read-request-method\":{\"op\":\"literal\",\"value\":\"manage.read\"},\"hub::manage-step-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-step-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-step-request-method\":{\"op\":\"literal\",\"value\":\"manage.step\"},\"hub::manage-tail-log-params\":{\"fields\":[{\"name\":\"from_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-tail-log-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-tail_log-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail_log-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail-log-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-tail_log-request-method\":{\"op\":\"literal\",\"value\":\"manage.tail_log\"},\"hub::manage-write-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-write-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::manage-write-request-method\":{\"op\":\"literal\",\"value\":\"manage.write\"},\"hub::presence-changed-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-changed-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-state\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-changed-request-method\":{\"op\":\"literal\",\"value\":\"presence.changed\"},\"hub::presence-check-in-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}},{\"name\":\"held\",\"optional\":false,\"type\":{\"name\":\"hub::presence-held\",\"op\":\"ref\"}},{\"name\":\"dropped\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-check_in-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check_in-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check-in-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-check_in-request-method\":{\"op\":\"literal\",\"value\":\"presence.check_in\"},\"hub::presence-coglets\":{\"item\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"},\"max\":255,\"min\":0,\"op\":\"array\"},\"hub::presence-get-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-get-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-get-request-method\":{\"op\":\"literal\",\"value\":\"presence.get\"},\"hub::presence-held\":{\"item\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"hub::presence-limit\":{\"max\":255,\"min\":0,\"op\":\"range\"},\"hub::presence-reason\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"hub::presence-request-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"urgency\",\"optional\":false,\"type\":{\"name\":\"hub::presence-urgency\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-request-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-request-request-method\":{\"op\":\"literal\",\"value\":\"presence.request\"},\"hub::presence-set-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"add\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"remove\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":true,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":true,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":true,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-set-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-set-request-method\":{\"op\":\"literal\",\"value\":\"presence.set\"},\"hub::presence-state\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"present\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"hub::presence-urgency\":{\"items\":[{\"op\":\"literal\",\"value\":\"low\"},{\"op\":\"literal\",\"value\":\"high\"}],\"op\":\"union\"},\"hub::wire\":{\"name\":\"hub::hub-frame\",\"op\":\"ref\"},\"inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"kill\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"llm-reply\":{\"items\":[{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"output\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"request_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"log-entry\":{\"fields\":[{\"name\":\"level\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"debug\"},{\"op\":\"literal\",\"value\":\"info\"},{\"op\":\"literal\",\"value\":\"warn\"},{\"op\":\"literal\",\"value\":\"error\"}],\"op\":\"union\"}},{\"name\":\"message\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"fields\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"macos\":{\"items\":[{\"name\":\"macos::macos-empty\",\"op\":\"ref\"},{\"name\":\"macos::macos-apps-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-script\",\"op\":\"ref\"},{\"name\":\"macos::macos-script-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-step-args\",\"op\":\"ref\"},{\"name\":\"macos::macos-interrupted\",\"op\":\"ref\"}],\"op\":\"union\"},\"macos-app\":{\"fields\":[{\"name\":\"bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"running\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"has_adapter\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"supports_scripting\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"macos-apps-result\":{\"fields\":[{\"name\":\"apps\",\"optional\":false,\"type\":{\"item\":{\"name\":\"macos::macos-app\",\"op\":\"ref\"},\"max\":512,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"macos-bundle-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"macos-empty\":{\"fields\":[],\"op\":\"record\"},\"macos-interrupted\":{\"fields\":[{\"name\":\"action_id\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"user_escape\"},{\"op\":\"literal\",\"value\":\"focus_lost\"},{\"op\":\"literal\",\"value\":\"tcc_revoked\"},{\"op\":\"literal\",\"value\":\"kill\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"macos-milli\":{\"max\":10000,\"min\":0,\"op\":\"range\"},\"macos-script\":{\"items\":[{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"applescript\"}},{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"script\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"args\",\"optional\":true,\"type\":{\"name\":\"macos::macos-script-args\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"shortcut\"}},{\"name\":\"shortcut_name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"args\",\"optional\":true,\"type\":{\"name\":\"macos::macos-script-args\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"macos-script-args\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"max\":16,\"min\":0,\"op\":\"array\"},\"macos-script-result\":{\"fields\":[{\"name\":\"exit_status\",\"optional\":false,\"type\":{\"max\":255,\"min\":0,\"op\":\"range\"}},{\"name\":\"output\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"macos-step-args\":{\"items\":[{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"click\"},{\"op\":\"literal\",\"value\":\"double_click\"}],\"op\":\"union\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"type\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"key_chord\"}},{\"name\":\"chord\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"scroll\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"delta_milli\",\"optional\":false,\"type\":{\"max\":10000,\"min\":-10000,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"drag\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"to_x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"to_y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"macos::macos\":{\"items\":[{\"name\":\"macos::macos-empty\",\"op\":\"ref\"},{\"name\":\"macos::macos-apps-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-script\",\"op\":\"ref\"},{\"name\":\"macos::macos-script-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-step-args\",\"op\":\"ref\"},{\"name\":\"macos::macos-interrupted\",\"op\":\"ref\"}],\"op\":\"union\"},\"macos::macos-app\":{\"fields\":[{\"name\":\"bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"running\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"has_adapter\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"supports_scripting\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"macos::macos-apps-result\":{\"fields\":[{\"name\":\"apps\",\"optional\":false,\"type\":{\"item\":{\"name\":\"macos::macos-app\",\"op\":\"ref\"},\"max\":512,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"macos::macos-bundle-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"macos::macos-empty\":{\"fields\":[],\"op\":\"record\"},\"macos::macos-interrupted\":{\"fields\":[{\"name\":\"action_id\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"user_escape\"},{\"op\":\"literal\",\"value\":\"focus_lost\"},{\"op\":\"literal\",\"value\":\"tcc_revoked\"},{\"op\":\"literal\",\"value\":\"kill\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"macos::macos-milli\":{\"max\":10000,\"min\":0,\"op\":\"range\"},\"macos::macos-script\":{\"items\":[{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"applescript\"}},{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"script\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"args\",\"optional\":true,\"type\":{\"name\":\"macos::macos-script-args\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"shortcut\"}},{\"name\":\"shortcut_name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"args\",\"optional\":true,\"type\":{\"name\":\"macos::macos-script-args\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"macos::macos-script-args\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"max\":16,\"min\":0,\"op\":\"array\"},\"macos::macos-script-result\":{\"fields\":[{\"name\":\"exit_status\",\"optional\":false,\"type\":{\"max\":255,\"min\":0,\"op\":\"range\"}},{\"name\":\"output\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"macos::macos-step-args\":{\"items\":[{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"click\"},{\"op\":\"literal\",\"value\":\"double_click\"}],\"op\":\"union\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"type\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"key_chord\"}},{\"name\":\"chord\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"scroll\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"delta_milli\",\"optional\":false,\"type\":{\"max\":10000,\"min\":-10000,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"description\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"drag\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"to_x_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}},{\"name\":\"to_y_milli\",\"optional\":false,\"type\":{\"name\":\"macos::macos-milli\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"manage-code-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$\"}],\"op\":\"intersection\"},\"manage-file-bytes\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([0-9a-f]{2})*$\"}],\"op\":\"intersection\"},\"manage-file-change\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-code-path\",\"op\":\"ref\"}},{\"name\":\"bytes\",\"optional\":true,\"type\":{\"name\":\"hub::manage-file-bytes\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-files\":{\"item\":{\"name\":\"hub::manage-file-change\",\"op\":\"ref\"},\"max\":4096,\"min\":0,\"op\":\"array\"},\"manage-log\":{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-type\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-log-entry\":{\"fields\":[{\"name\":\"path\",\"optional\":false,\"type\":{\"name\":\"hub::manage-log-path\",\"op\":\"ref\"}},{\"name\":\"file_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"hex\",\"optional\":false,\"type\":{\"name\":\"hub::hub-chunk-hex\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-log-path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/logs/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)(/([^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][^/.\\\\x00-\\\\x1f\\\\x7f\\\\\\\\][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]*|[.][.][^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+))*$\"}],\"op\":\"intersection\"},\"manage-log-type\":{\"op\":\"literal\",\"value\":\"log\"},\"manage-patch\":{\"fields\":[{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}},{\"name\":\"signature\",\"optional\":false,\"type\":{\"name\":\"hub::hub-signature\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-patch-params\":{\"fields\":[{\"name\":\"size\",\"optional\":false,\"type\":{\"name\":\"hub::hub-size\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-patch-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-patch-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-patch-request-method\":{\"op\":\"literal\",\"value\":\"manage.patch\"},\"manage-patch-signing\":{\"fields\":[{\"name\":\"hub\",\"optional\":false,\"type\":{\"name\":\"common::node-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":true,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"hub::hub-hash\",\"op\":\"ref\"}},{\"name\":\"generation\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"files\",\"optional\":false,\"type\":{\"name\":\"hub::manage-files\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-pause-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-pause-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-pause-request-method\":{\"op\":\"literal\",\"value\":\"manage.pause\"},\"manage-read-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-read-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-read-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-read-request-method\":{\"op\":\"literal\",\"value\":\"manage.read\"},\"manage-step-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-step-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-empty\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-step-request-method\":{\"op\":\"literal\",\"value\":\"manage.step\"},\"manage-tail-log-params\":{\"fields\":[{\"name\":\"from_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-tail-log-result\":{\"fields\":[{\"name\":\"next_offset\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-tail_log-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail_log-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::manage-tail-log-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-tail_log-request-method\":{\"op\":\"literal\",\"value\":\"manage.tail_log\"},\"manage-write-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::manage-write-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::hub-write-params\",\"op\":\"ref\"}}],\"op\":\"record\"},\"manage-write-request-method\":{\"op\":\"literal\",\"value\":\"manage.write\"},\"manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"mcp\":{\"items\":[{\"name\":\"mcp::mcp-empty\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-catalog-args\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-catalog-result\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-accounts-result\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-call\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-write-call\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-call-result\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-catalog-changed\",\"op\":\"ref\"}],\"op\":\"union\"},\"mcp-account\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp-account-info\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp-accounts-result\":{\"fields\":[{\"name\":\"servers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-server-info\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"mcp-call\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"tool\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-tool\",\"op\":\"ref\"}},{\"name\":\"account\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"}},{\"name\":\"args_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":2,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp-call-result\":{\"fields\":[{\"name\":\"is_error\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"result_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp-catalog-args\":{\"fields\":[{\"name\":\"server\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"cursor\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-cursor\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"max\":64,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"mcp-catalog-changed\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-revision\",\"op\":\"ref\"}},{\"name\":\"added_reads\",\"optional\":false,\"type\":{\"max\":4096,\"min\":0,\"op\":\"range\"}},{\"name\":\"added_writes\",\"optional\":false,\"type\":{\"max\":4096,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"mcp-catalog-result\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-revision\",\"op\":\"ref\"}},{\"name\":\"tools\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-tool-info\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}},{\"name\":\"next_cursor\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-cursor\",\"op\":\"ref\"}}],\"op\":\"record\"},\"mcp-cursor\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":512,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp-empty\":{\"fields\":[],\"op\":\"record\"},\"mcp-revision\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"mcp-server\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp-server-info\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"composio\"},{\"op\":\"literal\",\"value\":\"local_stdio\"},{\"op\":\"literal\",\"value\":\"remote_http\"}],\"op\":\"union\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"connected\"},{\"op\":\"literal\",\"value\":\"unreachable\"},{\"op\":\"literal\",\"value\":\"unconfigured\"}],\"op\":\"union\"}},{\"name\":\"accounts\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-account-info\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"mcp-tool\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp-tool-info\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"tool\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-tool\",\"op\":\"ref\"}},{\"name\":\"effect\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"read\"},{\"op\":\"literal\",\"value\":\"write\"}],\"op\":\"union\"}},{\"name\":\"approval\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"none\"},{\"op\":\"literal\",\"value\":\"person\"},{\"op\":\"literal\",\"value\":\"kernel\"}],\"op\":\"union\"}},{\"name\":\"accounts\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"schema_sha256\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp-write-call\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"tool\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-tool\",\"op\":\"ref\"}},{\"name\":\"account\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"}},{\"name\":\"args_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":2,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"summary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp::mcp\":{\"items\":[{\"name\":\"mcp::mcp-empty\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-catalog-args\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-catalog-result\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-accounts-result\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-call\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-write-call\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-call-result\",\"op\":\"ref\"},{\"name\":\"mcp::mcp-catalog-changed\",\"op\":\"ref\"}],\"op\":\"union\"},\"mcp::mcp-account\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp::mcp-account-info\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp::mcp-accounts-result\":{\"fields\":[{\"name\":\"servers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-server-info\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"mcp::mcp-call\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"tool\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-tool\",\"op\":\"ref\"}},{\"name\":\"account\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"}},{\"name\":\"args_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":2,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp::mcp-call-result\":{\"fields\":[{\"name\":\"is_error\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"result_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp::mcp-catalog-args\":{\"fields\":[{\"name\":\"server\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"cursor\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-cursor\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"max\":64,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"mcp::mcp-catalog-changed\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-revision\",\"op\":\"ref\"}},{\"name\":\"added_reads\",\"optional\":false,\"type\":{\"max\":4096,\"min\":0,\"op\":\"range\"}},{\"name\":\"added_writes\",\"optional\":false,\"type\":{\"max\":4096,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"mcp::mcp-catalog-result\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-revision\",\"op\":\"ref\"}},{\"name\":\"tools\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-tool-info\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}},{\"name\":\"next_cursor\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-cursor\",\"op\":\"ref\"}}],\"op\":\"record\"},\"mcp::mcp-cursor\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":512,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp::mcp-empty\":{\"fields\":[],\"op\":\"record\"},\"mcp::mcp-revision\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"mcp::mcp-server\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp::mcp-server-info\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"composio\"},{\"op\":\"literal\",\"value\":\"local_stdio\"},{\"op\":\"literal\",\"value\":\"remote_http\"}],\"op\":\"union\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"connected\"},{\"op\":\"literal\",\"value\":\"unreachable\"},{\"op\":\"literal\",\"value\":\"unconfigured\"}],\"op\":\"union\"}},{\"name\":\"accounts\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-account-info\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"mcp::mcp-tool\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"mcp::mcp-tool-info\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"tool\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-tool\",\"op\":\"ref\"}},{\"name\":\"effect\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"read\"},{\"op\":\"literal\",\"value\":\"write\"}],\"op\":\"union\"}},{\"name\":\"approval\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"none\"},{\"op\":\"literal\",\"value\":\"person\"},{\"op\":\"literal\",\"value\":\"kernel\"}],\"op\":\"union\"}},{\"name\":\"accounts\",\"optional\":false,\"type\":{\"item\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"schema_sha256\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"mcp::mcp-write-call\":{\"fields\":[{\"name\":\"server\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-server\",\"op\":\"ref\"}},{\"name\":\"tool\",\"optional\":false,\"type\":{\"name\":\"mcp::mcp-tool\",\"op\":\"ref\"}},{\"name\":\"account\",\"optional\":true,\"type\":{\"name\":\"mcp::mcp-account\",\"op\":\"ref\"}},{\"name\":\"args_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":2,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"summary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"method-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-z][a-z0-9_]{0,31}(\\\\.[a-z][a-z0-9_]{0,31}){1,3}$\"}],\"op\":\"intersection\"},\"node-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"overlay\":{\"items\":[{\"name\":\"overlay::overlay-empty\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-state-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-highlight\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-card\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-sketch\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-figure\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-parts-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-edit\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-target\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-action\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-dismissed\",\"op\":\"ref\"}],\"op\":\"union\"},\"overlay-action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"action_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-card\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"markdown\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pinnable\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"actions\",\"optional\":true,\"type\":{\"item\":{\"name\":\"overlay::overlay-card-action\",\"op\":\"ref\"},\"max\":4,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay-card-action\":{\"fields\":[{\"name\":\"action_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-dismissed\":{\"fields\":[{\"name\":\"id\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"user_escape\"},{\"op\":\"literal\",\"value\":\"user_close\"},{\"op\":\"literal\",\"value\":\"expired\"},{\"op\":\"literal\",\"value\":\"window_closed\"},{\"op\":\"literal\",\"value\":\"kill\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"overlay-display-id\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"overlay-edit\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"recolor\"},{\"op\":\"literal\",\"value\":\"move\"},{\"op\":\"literal\",\"value\":\"scale\"},{\"op\":\"literal\",\"value\":\"erase\"},{\"op\":\"literal\",\"value\":\"redraw\"},{\"op\":\"literal\",\"value\":\"add\"},{\"op\":\"literal\",\"value\":\"highlight\"},{\"op\":\"literal\",\"value\":\"undo\"}],\"op\":\"union\"}},{\"name\":\"target_part\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-param\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay-empty\":{\"fields\":[],\"op\":\"record\"},\"overlay-extent\":{\"max\":10000,\"min\":1,\"op\":\"range\"},\"overlay-figure\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"bounds_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect-milli\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"parts\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-figure-part\",\"op\":\"ref\"},\"max\":32,\"min\":1,\"op\":\"array\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-figure-part\":{\"fields\":[{\"name\":\"part_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"recipe_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"overlay-highlight\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"rect_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect-milli\",\"op\":\"ref\"}},{\"name\":\"style\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"circle\"},{\"op\":\"literal\",\"value\":\"underline\"},{\"op\":\"literal\",\"value\":\"box\"},{\"op\":\"literal\",\"value\":\"arrow\"}],\"op\":\"union\"}},{\"name\":\"tone\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-tone\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"anchor_window\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"overlay-item\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-kind\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect\",\"op\":\"ref\"}},{\"name\":\"part_count\",\"optional\":false,\"type\":{\"max\":2048,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"overlay-kind\":{\"items\":[{\"op\":\"literal\",\"value\":\"point\"},{\"op\":\"literal\",\"value\":\"highlight\"},{\"op\":\"literal\",\"value\":\"card\"},{\"op\":\"literal\",\"value\":\"sketch\"},{\"op\":\"literal\",\"value\":\"figure\"}],\"op\":\"union\"},\"overlay-label\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"overlay-milli\":{\"max\":10000,\"min\":0,\"op\":\"range\"},\"overlay-param\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-param-value\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-param-value\":{\"items\":[{\"op\":\"literal\",\"value\":null},{\"name\":\"bool\",\"op\":\"primitive\"},{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"},{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}],\"op\":\"union\"},\"overlay-parts-result\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"part_ids\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"},\"max\":2048,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay-point\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"max\":30000,\"min\":500,\"op\":\"range\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-rect\":{\"fields\":[{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"scale_milli\",\"optional\":false,\"type\":{\"max\":4000,\"min\":1000,\"op\":\"range\"}}],\"op\":\"record\"},\"overlay-rect-milli\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"w\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-extent\",\"op\":\"ref\"}},{\"name\":\"h\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-extent\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-say-index\":{\"max\":65535,\"min\":0,\"op\":\"range\"},\"overlay-sketch\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"bounds_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect-milli\",\"op\":\"ref\"}},{\"name\":\"format\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"marks_v1\"},{\"op\":\"literal\",\"value\":\"script_v1\"}],\"op\":\"union\"}},{\"name\":\"source\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32768,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}},{\"name\":\"sound_cues\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"overlay-state-result\":{\"fields\":[{\"name\":\"visible\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"paused\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"display_ids\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"items\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-item\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay-stream\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"overlay-target\":{\"fields\":[{\"name\":\"id\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay-tone\":{\"items\":[{\"op\":\"literal\",\"value\":\"ink\"},{\"op\":\"literal\",\"value\":\"mint\"},{\"op\":\"literal\",\"value\":\"amber\"},{\"op\":\"literal\",\"value\":\"coral\"},{\"op\":\"literal\",\"value\":\"sky\"},{\"op\":\"literal\",\"value\":\"violet\"},{\"op\":\"literal\",\"value\":\"grey\"}],\"op\":\"union\"},\"overlay::overlay\":{\"items\":[{\"name\":\"overlay::overlay-empty\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-state-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-highlight\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-card\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-sketch\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-figure\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-parts-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-edit\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-target\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-action\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-dismissed\",\"op\":\"ref\"}],\"op\":\"union\"},\"overlay::overlay-action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"action_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-card\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"markdown\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pinnable\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"actions\",\"optional\":true,\"type\":{\"item\":{\"name\":\"overlay::overlay-card-action\",\"op\":\"ref\"},\"max\":4,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay::overlay-card-action\":{\"fields\":[{\"name\":\"action_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-dismissed\":{\"fields\":[{\"name\":\"id\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"user_escape\"},{\"op\":\"literal\",\"value\":\"user_close\"},{\"op\":\"literal\",\"value\":\"expired\"},{\"op\":\"literal\",\"value\":\"window_closed\"},{\"op\":\"literal\",\"value\":\"kill\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"overlay::overlay-display-id\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"overlay::overlay-edit\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"recolor\"},{\"op\":\"literal\",\"value\":\"move\"},{\"op\":\"literal\",\"value\":\"scale\"},{\"op\":\"literal\",\"value\":\"erase\"},{\"op\":\"literal\",\"value\":\"redraw\"},{\"op\":\"literal\",\"value\":\"add\"},{\"op\":\"literal\",\"value\":\"highlight\"},{\"op\":\"literal\",\"value\":\"undo\"}],\"op\":\"union\"}},{\"name\":\"target_part\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-param\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay::overlay-empty\":{\"fields\":[],\"op\":\"record\"},\"overlay::overlay-extent\":{\"max\":10000,\"min\":1,\"op\":\"range\"},\"overlay::overlay-figure\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"bounds_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect-milli\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"parts\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-figure-part\",\"op\":\"ref\"},\"max\":32,\"min\":1,\"op\":\"array\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-figure-part\":{\"fields\":[{\"name\":\"part_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"recipe_json\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":8192,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"overlay::overlay-highlight\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"rect_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect-milli\",\"op\":\"ref\"}},{\"name\":\"style\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"circle\"},{\"op\":\"literal\",\"value\":\"underline\"},{\"op\":\"literal\",\"value\":\"box\"},{\"op\":\"literal\",\"value\":\"arrow\"}],\"op\":\"union\"}},{\"name\":\"tone\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-tone\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"anchor_window\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"overlay::overlay-item\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-kind\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect\",\"op\":\"ref\"}},{\"name\":\"part_count\",\"optional\":false,\"type\":{\"max\":2048,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"overlay::overlay-kind\":{\"items\":[{\"op\":\"literal\",\"value\":\"point\"},{\"op\":\"literal\",\"value\":\"highlight\"},{\"op\":\"literal\",\"value\":\"card\"},{\"op\":\"literal\",\"value\":\"sketch\"},{\"op\":\"literal\",\"value\":\"figure\"}],\"op\":\"union\"},\"overlay::overlay-label\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"overlay::overlay-milli\":{\"max\":10000,\"min\":0,\"op\":\"range\"},\"overlay::overlay-param\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-param-value\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-param-value\":{\"items\":[{\"op\":\"literal\",\"value\":null},{\"name\":\"bool\",\"op\":\"primitive\"},{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"},{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}],\"op\":\"union\"},\"overlay::overlay-parts-result\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"part_ids\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"},\"max\":2048,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay::overlay-point\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"x_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"y_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"label\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-label\",\"op\":\"ref\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"max\":30000,\"min\":500,\"op\":\"range\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-rect\":{\"fields\":[{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"scale_milli\",\"optional\":false,\"type\":{\"max\":4000,\"min\":1000,\"op\":\"range\"}}],\"op\":\"record\"},\"overlay::overlay-rect-milli\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-milli\",\"op\":\"ref\"}},{\"name\":\"w\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-extent\",\"op\":\"ref\"}},{\"name\":\"h\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-extent\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-say-index\":{\"max\":65535,\"min\":0,\"op\":\"range\"},\"overlay::overlay-sketch\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"bounds_milli\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-rect-milli\",\"op\":\"ref\"}},{\"name\":\"format\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"marks_v1\"},{\"op\":\"literal\",\"value\":\"script_v1\"}],\"op\":\"union\"}},{\"name\":\"source\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":32768,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pace_stream\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-stream\",\"op\":\"ref\"}},{\"name\":\"say_index\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-say-index\",\"op\":\"ref\"}},{\"name\":\"sound_cues\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"overlay::overlay-state-result\":{\"fields\":[{\"name\":\"visible\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"paused\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"display_ids\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"},\"max\":16,\"min\":0,\"op\":\"array\"}},{\"name\":\"items\",\"optional\":false,\"type\":{\"item\":{\"name\":\"overlay::overlay-item\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"},\"overlay::overlay-stream\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"overlay::overlay-target\":{\"fields\":[{\"name\":\"id\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"overlay::overlay-tone\":{\"items\":[{\"op\":\"literal\",\"value\":\"ink\"},{\"op\":\"literal\",\"value\":\"mint\"},{\"op\":\"literal\",\"value\":\"amber\"},{\"op\":\"literal\",\"value\":\"coral\"},{\"op\":\"literal\",\"value\":\"sky\"},{\"op\":\"literal\",\"value\":\"violet\"},{\"op\":\"literal\",\"value\":\"grey\"}],\"op\":\"union\"},\"path\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/(code|data|logs)(/[^/\\\\x00-\\\\x1f\\\\x7f\\\\\\\\]+)+$\"}],\"op\":\"intersection\"},\"presence-changed-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-changed-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-state\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-changed-request-method\":{\"op\":\"literal\",\"value\":\"presence.changed\"},\"presence-check-in-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"name\":\"hub::hub-status\",\"op\":\"ref\"}},{\"name\":\"held\",\"optional\":false,\"type\":{\"name\":\"hub::presence-held\",\"op\":\"ref\"}},{\"name\":\"dropped\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-check_in-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check_in-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-check-in-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-check_in-request-method\":{\"op\":\"literal\",\"value\":\"presence.check_in\"},\"presence-coglets\":{\"item\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"},\"max\":255,\"min\":0,\"op\":\"array\"},\"presence-get-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-get-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-get-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-get-request-method\":{\"op\":\"literal\",\"value\":\"presence.get\"},\"presence-held\":{\"item\":{\"name\":\"hub::hub-inbox-delivery\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"},\"presence-limit\":{\"max\":255,\"min\":0,\"op\":\"range\"},\"presence-reason\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"},\"presence-request-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"urgency\",\"optional\":false,\"type\":{\"name\":\"hub::presence-urgency\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":false,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-request-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-request-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-request-request-method\":{\"op\":\"literal\",\"value\":\"presence.request\"},\"presence-set-params\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"base\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"add\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"remove\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":true,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":true,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"reason\",\"optional\":true,\"type\":{\"name\":\"hub::presence-reason\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-set-request\":{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::presence-set-params\",\"op\":\"ref\"}},{\"name\":\"context\",\"optional\":false,\"type\":{\"name\":\"hub::hub-context\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-set-request-method\":{\"op\":\"literal\",\"value\":\"presence.set\"},\"presence-state\":{\"fields\":[{\"name\":\"cogent\",\"optional\":false,\"type\":{\"name\":\"common::hub-id\",\"op\":\"ref\"}},{\"name\":\"attention\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"present\",\"optional\":false,\"type\":{\"name\":\"hub::presence-coglets\",\"op\":\"ref\"}},{\"name\":\"limit\",\"optional\":false,\"type\":{\"name\":\"hub::presence-limit\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"presence-urgency\":{\"items\":[{\"op\":\"literal\",\"value\":\"low\"},{\"op\":\"literal\",\"value\":\"high\"}],\"op\":\"union\"},\"profile-int\":{\"items\":[{\"max\":-1,\"min\":-9223372036854775808,\"op\":\"range\"},{\"name\":\"common::uint64\",\"op\":\"ref\"}],\"op\":\"union\"},\"profile-map\":{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"profile-value\":{\"items\":[{\"name\":\"common::profile-int\",\"op\":\"ref\"},{\"name\":\"tstr\",\"op\":\"primitive\"},{\"name\":\"bool\",\"op\":\"primitive\"},{\"op\":\"literal\",\"value\":null},{\"item\":{\"name\":\"common::profile-value\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"},{\"name\":\"common::profile-map\",\"op\":\"ref\"}],\"op\":\"union\"},\"read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"read-reply\":{\"items\":[{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}|softmax\\\\.app\\\\.[a-z][a-z0-9_]{0,31})$\"}],\"op\":\"intersection\"},\"s02-database\":{\"items\":[{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"s02-db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"s02-db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"s02-schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"s02-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"s02-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"sandbox-entry\":{\"name\":\"sandbox::sandbox-profile\",\"op\":\"ref\"},\"sandbox-profile\":{\"items\":[{\"name\":\"sandbox::gridbot-state\",\"op\":\"ref\"},{\"name\":\"sandbox::gridbot-move\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-state\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-force\",\"op\":\"ref\"}],\"op\":\"union\"},\"sandbox::cartpole-force\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"left\"},{\"op\":\"literal\",\"value\":\"right\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"sandbox::cartpole-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angle\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"angular_velocity\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"sandbox::gridbot-move\":{\"fields\":[{\"name\":\"direction\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"north\"},{\"op\":\"literal\",\"value\":\"south\"},{\"op\":\"literal\",\"value\":\"east\"},{\"op\":\"literal\",\"value\":\"west\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"sandbox::gridbot-state\":{\"fields\":[{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_x\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"goal_y\",\"optional\":false,\"type\":{\"max\":63,\"min\":0,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":64,\"min\":2,\"op\":\"range\"}},{\"name\":\"steps\",\"optional\":false,\"type\":{\"max\":10000,\"min\":0,\"op\":\"range\"}},{\"name\":\"done\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"state_hash\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"[0-9a-f]{64}\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"sandbox::sandbox-entry\":{\"name\":\"sandbox::sandbox-profile\",\"op\":\"ref\"},\"sandbox::sandbox-profile\":{\"items\":[{\"name\":\"sandbox::gridbot-state\",\"op\":\"ref\"},{\"name\":\"sandbox::gridbot-move\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-state\",\"op\":\"ref\"},{\"name\":\"sandbox::cartpole-force\",\"op\":\"ref\"}],\"op\":\"union\"},\"schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"screen\":{\"items\":[{\"name\":\"screen::screen-empty\",\"op\":\"ref\"},{\"name\":\"screen::screen-active-window\",\"op\":\"ref\"},{\"name\":\"screen::screen-capture-args\",\"op\":\"ref\"},{\"name\":\"screen::screen-capture-result\",\"op\":\"ref\"},{\"name\":\"screen::screen-document-args\",\"op\":\"ref\"},{\"name\":\"screen::screen-document-result\",\"op\":\"ref\"},{\"name\":\"screen::screen-frame-ready\",\"op\":\"ref\"},{\"name\":\"screen::screen-revoked\",\"op\":\"ref\"}],\"op\":\"union\"},\"screen-active-window\":{\"fields\":[{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-display-id\",\"op\":\"ref\"}},{\"name\":\"app_bundle_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"app_name\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"window_title\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"screen::screen-rect\",\"op\":\"ref\"}},{\"name\":\"has_document_url\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"private_window\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"screen-capture-args\":{\"fields\":[{\"name\":\"scope\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"active_display\"},{\"op\":\"literal\",\"value\":\"active_window\"},{\"op\":\"literal\",\"value\":\"cursor_display\"}],\"op\":\"union\"}},{\"name\":\"settle_ms\",\"optional\":false,\"type\":{\"max\":250,\"min\":0,\"op\":\"range\"}},{\"name\":\"max_edge_px\",\"optional\":false,\"type\":{\"max\":2560,\"min\":512,\"op\":\"range\"}}],\"op\":\"record\"},\"screen-capture-result\":{\"fields\":[{\"name\":\"frame_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-frame-id\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"screen::screen-sha256\",\"op\":\"ref\"}},{\"name\":\"mime\",\"optional\":false,\"type\":{\"name\":\"screen::screen-mime\",\"op\":\"ref\"}},{\"name\":\"width_px\",\"optional\":false,\"type\":{\"max\":2560,\"min\":1,\"op\":\"range\"}},{\"name\":\"height_px\",\"optional\":false,\"type\":{\"max\":2560,\"min\":1,\"op\":\"range\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"screen::screen-rect\",\"op\":\"ref\"}},{\"name\":\"app_bundle_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"window_title\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"expires_ms\",\"optional\":false,\"type\":{\"name\":\"screen::screen-expires-ms\",\"op\":\"ref\"}}],\"op\":\"record\"},\"screen-display-id\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"screen-document-args\":{\"fields\":[{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1024,\"op\":\"range\"}},{\"name\":\"max_pages\",\"optional\":false,\"type\":{\"max\":32,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"screen-document-result\":{\"fields\":[{\"name\":\"doc_sha256\",\"optional\":false,\"type\":{\"name\":\"screen::screen-sha256\",\"op\":\"ref\"}},{\"name\":\"mime\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"page_count\",\"optional\":false,\"type\":{\"max\":1000000,\"min\":0,\"op\":\"range\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"screen-empty\":{\"fields\":[],\"op\":\"record\"},\"screen-expires-ms\":{\"max\":300000,\"min\":0,\"op\":\"range\"},\"screen-frame-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"screen-frame-ready\":{\"fields\":[{\"name\":\"frame_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-frame-id\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"screen::screen-sha256\",\"op\":\"ref\"}},{\"name\":\"trigger\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ptt\"},{\"op\":\"literal\",\"value\":\"action\"}],\"op\":\"union\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"screen::screen-rect\",\"op\":\"ref\"}},{\"name\":\"app_bundle_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"expires_ms\",\"optional\":false,\"type\":{\"name\":\"screen::screen-expires-ms\",\"op\":\"ref\"}}],\"op\":\"record\"},\"screen-mime\":{\"items\":[{\"op\":\"literal\",\"value\":\"image/jpeg\"},{\"op\":\"literal\",\"value\":\"image/png\"}],\"op\":\"union\"},\"screen-rect\":{\"fields\":[{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-display-id\",\"op\":\"ref\"}},{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"scale_milli\",\"optional\":false,\"type\":{\"max\":4000,\"min\":1000,\"op\":\"range\"}}],\"op\":\"record\"},\"screen-revoked\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"tcc_revoked\"},{\"op\":\"literal\",\"value\":\"policy_disabled\"},{\"op\":\"literal\",\"value\":\"session_closed\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"screen-sha256\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"screen-text\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"screen::screen\":{\"items\":[{\"name\":\"screen::screen-empty\",\"op\":\"ref\"},{\"name\":\"screen::screen-active-window\",\"op\":\"ref\"},{\"name\":\"screen::screen-capture-args\",\"op\":\"ref\"},{\"name\":\"screen::screen-capture-result\",\"op\":\"ref\"},{\"name\":\"screen::screen-document-args\",\"op\":\"ref\"},{\"name\":\"screen::screen-document-result\",\"op\":\"ref\"},{\"name\":\"screen::screen-frame-ready\",\"op\":\"ref\"},{\"name\":\"screen::screen-revoked\",\"op\":\"ref\"}],\"op\":\"union\"},\"screen::screen-active-window\":{\"fields\":[{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-display-id\",\"op\":\"ref\"}},{\"name\":\"app_bundle_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"app_name\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"window_title\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"screen::screen-rect\",\"op\":\"ref\"}},{\"name\":\"has_document_url\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"private_window\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"screen::screen-capture-args\":{\"fields\":[{\"name\":\"scope\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"active_display\"},{\"op\":\"literal\",\"value\":\"active_window\"},{\"op\":\"literal\",\"value\":\"cursor_display\"}],\"op\":\"union\"}},{\"name\":\"settle_ms\",\"optional\":false,\"type\":{\"max\":250,\"min\":0,\"op\":\"range\"}},{\"name\":\"max_edge_px\",\"optional\":false,\"type\":{\"max\":2560,\"min\":512,\"op\":\"range\"}}],\"op\":\"record\"},\"screen::screen-capture-result\":{\"fields\":[{\"name\":\"frame_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-frame-id\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"screen::screen-sha256\",\"op\":\"ref\"}},{\"name\":\"mime\",\"optional\":false,\"type\":{\"name\":\"screen::screen-mime\",\"op\":\"ref\"}},{\"name\":\"width_px\",\"optional\":false,\"type\":{\"max\":2560,\"min\":1,\"op\":\"range\"}},{\"name\":\"height_px\",\"optional\":false,\"type\":{\"max\":2560,\"min\":1,\"op\":\"range\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"screen::screen-rect\",\"op\":\"ref\"}},{\"name\":\"app_bundle_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"window_title\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"expires_ms\",\"optional\":false,\"type\":{\"name\":\"screen::screen-expires-ms\",\"op\":\"ref\"}}],\"op\":\"record\"},\"screen::screen-display-id\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"screen::screen-document-args\":{\"fields\":[{\"name\":\"max_bytes\",\"optional\":false,\"type\":{\"max\":65536,\"min\":1024,\"op\":\"range\"}},{\"name\":\"max_pages\",\"optional\":false,\"type\":{\"max\":32,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},\"screen::screen-document-result\":{\"fields\":[{\"name\":\"doc_sha256\",\"optional\":false,\"type\":{\"name\":\"screen::screen-sha256\",\"op\":\"ref\"}},{\"name\":\"mime\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"page_count\",\"optional\":false,\"type\":{\"max\":1000000,\"min\":0,\"op\":\"range\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":65536,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"screen::screen-empty\":{\"fields\":[],\"op\":\"record\"},\"screen::screen-expires-ms\":{\"max\":300000,\"min\":0,\"op\":\"range\"},\"screen::screen-frame-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{32}$\"}],\"op\":\"intersection\"},\"screen::screen-frame-ready\":{\"fields\":[{\"name\":\"frame_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-frame-id\",\"op\":\"ref\"}},{\"name\":\"sha256\",\"optional\":false,\"type\":{\"name\":\"screen::screen-sha256\",\"op\":\"ref\"}},{\"name\":\"trigger\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ptt\"},{\"op\":\"literal\",\"value\":\"action\"}],\"op\":\"union\"}},{\"name\":\"bounds\",\"optional\":false,\"type\":{\"name\":\"screen::screen-rect\",\"op\":\"ref\"}},{\"name\":\"app_bundle_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-text\",\"op\":\"ref\"}},{\"name\":\"expires_ms\",\"optional\":false,\"type\":{\"name\":\"screen::screen-expires-ms\",\"op\":\"ref\"}}],\"op\":\"record\"},\"screen::screen-mime\":{\"items\":[{\"op\":\"literal\",\"value\":\"image/jpeg\"},{\"op\":\"literal\",\"value\":\"image/png\"}],\"op\":\"union\"},\"screen::screen-rect\":{\"fields\":[{\"name\":\"display_id\",\"optional\":false,\"type\":{\"name\":\"screen::screen-display-id\",\"op\":\"ref\"}},{\"name\":\"x\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"y\",\"optional\":false,\"type\":{\"max\":2147483647,\"min\":-2147483648,\"op\":\"range\"}},{\"name\":\"width\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"height\",\"optional\":false,\"type\":{\"max\":32768,\"min\":1,\"op\":\"range\"}},{\"name\":\"scale_milli\",\"optional\":false,\"type\":{\"max\":4000,\"min\":1000,\"op\":\"range\"}}],\"op\":\"record\"},\"screen::screen-revoked\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"tcc_revoked\"},{\"op\":\"literal\",\"value\":\"policy_disabled\"},{\"op\":\"literal\",\"value\":\"session_closed\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"screen::screen-sha256\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"screen::screen-text\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"},\"session-close\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"session-open\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"set-expression\":{\"fields\":[{\"name\":\"expression\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"neutral\"},{\"op\":\"literal\",\"value\":\"listening\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"speaking\"},{\"op\":\"literal\",\"value\":\"happy\"},{\"op\":\"literal\",\"value\":\"concerned\"}],\"op\":\"union\"}},{\"name\":\"intensity\",\"optional\":false,\"type\":{\"max\":1000,\"min\":0,\"op\":\"range\"}},{\"name\":\"duration_ms\",\"optional\":false,\"type\":{\"max\":60000,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"snapshot\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"source-id\":{\"items\":[{\"name\":\"common::coglet-id\",\"op\":\"ref\"},{\"name\":\"common::surface-id\",\"op\":\"ref\"},{\"name\":\"common::hub-id\",\"op\":\"ref\"}],\"op\":\"union\"},\"speak-chunk\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,4096}$\"}],\"op\":\"intersection\"}},{\"name\":\"final\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"spec-version\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^(0|[1-9][0-9]{0,3})\\\\.(0|[1-9][0-9]{0,3})$\"}],\"op\":\"intersection\"},\"speech-barge-in\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"reflex\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"ducked\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech-config\":{\"fields\":[{\"name\":\"stt\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"tts\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"barge\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stop\"},{\"op\":\"literal\",\"value\":\"duck\"}],\"op\":\"union\"}},{\"name\":\"session_mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"text\"},{\"op\":\"literal\",\"value\":\"speech_to_speech\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech-end\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech-entry\":{\"name\":\"speech::speech-profile\",\"op\":\"ref\"},\"speech-partial\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech-position\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"playing\"},{\"op\":\"literal\",\"value\":\"ducked\"},{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"finished\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech-profile\":{\"items\":[{\"name\":\"speech::speech-start\",\"op\":\"ref\"},{\"name\":\"speech::speech-partial\",\"op\":\"ref\"},{\"name\":\"speech::speech-end\",\"op\":\"ref\"},{\"name\":\"speech::speech-position\",\"op\":\"ref\"},{\"name\":\"speech::speech-barge-in\",\"op\":\"ref\"},{\"name\":\"speech::speak-chunk\",\"op\":\"ref\"},{\"name\":\"speech::stop\",\"op\":\"ref\"},{\"name\":\"speech::backchannel\",\"op\":\"ref\"},{\"name\":\"speech::speech-route\",\"op\":\"ref\"},{\"name\":\"speech::speech-config\",\"op\":\"ref\"},{\"name\":\"speech::session-open\",\"op\":\"ref\"},{\"name\":\"speech::session-close\",\"op\":\"ref\"},{\"name\":\"speech::tool-call\",\"op\":\"ref\"},{\"name\":\"speech::tool-result\",\"op\":\"ref\"},{\"name\":\"speech::heard-query\",\"op\":\"ref\"},{\"name\":\"speech::heard-record\",\"op\":\"ref\"},{\"name\":\"speech::work-state\",\"op\":\"ref\"},{\"name\":\"speech::work-intent\",\"op\":\"ref\"},{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"},{\"name\":\"speech::work-done\",\"op\":\"ref\"}],\"op\":\"union\"},\"speech-route\":{\"fields\":[{\"name\":\"placement\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"surface\"},{\"op\":\"literal\",\"value\":\"runtime\"},{\"op\":\"literal\",\"value\":\"hub\"},{\"op\":\"literal\",\"value\":\"provider\"}],\"op\":\"union\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech-start\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::backchannel\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"cue\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ack\"},{\"op\":\"literal\",\"value\":\"thinking\"},{\"op\":\"literal\",\"value\":\"agree\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::heard-query\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::heard-record\":{\"fields\":[{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::session-close\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::session-open\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::speak-chunk\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,4096}$\"}],\"op\":\"intersection\"}},{\"name\":\"final\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"},\"speech::speech-barge-in\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"reflex\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"ducked\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::speech-config\":{\"fields\":[{\"name\":\"stt\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"tts\",\"optional\":false,\"type\":{\"name\":\"speech::speech-route\",\"op\":\"ref\"}},{\"name\":\"barge\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"stop\"},{\"op\":\"literal\",\"value\":\"duck\"}],\"op\":\"union\"}},{\"name\":\"session_mode\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"text\"},{\"op\":\"literal\",\"value\":\"speech_to_speech\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::speech-end\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::speech-entry\":{\"name\":\"speech::speech-profile\",\"op\":\"ref\"},\"speech::speech-partial\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"text\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{0,16384}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::speech-position\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"chunk\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"item\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"played_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"playing\"},{\"op\":\"literal\",\"value\":\"ducked\"},{\"op\":\"literal\",\"value\":\"stopped\"},{\"op\":\"literal\",\"value\":\"finished\"}],\"op\":\"union\"}}],\"op\":\"record\"},\"speech::speech-profile\":{\"items\":[{\"name\":\"speech::speech-start\",\"op\":\"ref\"},{\"name\":\"speech::speech-partial\",\"op\":\"ref\"},{\"name\":\"speech::speech-end\",\"op\":\"ref\"},{\"name\":\"speech::speech-position\",\"op\":\"ref\"},{\"name\":\"speech::speech-barge-in\",\"op\":\"ref\"},{\"name\":\"speech::speak-chunk\",\"op\":\"ref\"},{\"name\":\"speech::stop\",\"op\":\"ref\"},{\"name\":\"speech::backchannel\",\"op\":\"ref\"},{\"name\":\"speech::speech-route\",\"op\":\"ref\"},{\"name\":\"speech::speech-config\",\"op\":\"ref\"},{\"name\":\"speech::session-open\",\"op\":\"ref\"},{\"name\":\"speech::session-close\",\"op\":\"ref\"},{\"name\":\"speech::tool-call\",\"op\":\"ref\"},{\"name\":\"speech::tool-result\",\"op\":\"ref\"},{\"name\":\"speech::heard-query\",\"op\":\"ref\"},{\"name\":\"speech::heard-record\",\"op\":\"ref\"},{\"name\":\"speech::work-state\",\"op\":\"ref\"},{\"name\":\"speech::work-intent\",\"op\":\"ref\"},{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"},{\"name\":\"speech::work-done\",\"op\":\"ref\"}],\"op\":\"union\"},\"speech::speech-route\":{\"fields\":[{\"name\":\"placement\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"surface\"},{\"op\":\"literal\",\"value\":\"runtime\"},{\"op\":\"literal\",\"value\":\"hub\"},{\"op\":\"literal\",\"value\":\"provider\"}],\"op\":\"union\"}},{\"name\":\"route\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,256}$\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},\"speech::speech-start\":{\"fields\":[{\"name\":\"utterance\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"position_ms\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::stop\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::tool-call\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::tool-result\":{\"items\":[{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"speech::work-cancelled\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"cancelled\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::work-done\":{\"items\":[{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"}],\"op\":\"union\"},\"speech::work-intent\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"speech::work-result\":{\"items\":[{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"speech::work-state\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},\"step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"stop\":{\"fields\":[{\"name\":\"stream\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface-entry\":{\"name\":\"surface::surface-message\",\"op\":\"ref\"},\"surface-error\":{\"fields\":[{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface-id\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^surface:[0-9a-f]{64}$\"}],\"op\":\"intersection\"},\"surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02\":{\"items\":[{\"name\":\"surface02::s02-surface-message\",\"op\":\"ref\"},{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},{\"name\":\"surface02::s02-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-trace\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface02::s02-act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-action\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"timer\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"emit\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"llm\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"log\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"timer\"},{\"op\":\"literal\",\"value\":\"emit\"},{\"op\":\"literal\",\"value\":\"llm\"},{\"op\":\"literal\",\"value\":\"log\"}],\"op\":\"union\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-capability-name\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^([a-z][a-z0-9_]{0,31}\\\\.[a-z][a-z0-9_]{0,31}|softmax\\\\.app\\\\.[a-z][a-z0-9_]{0,31})$\"}],\"op\":\"intersection\"},\"surface02::s02-database\":{\"items\":[{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"},{\"name\":\"database::db-reply\",\"op\":\"ref\"},{\"name\":\"database::db-outcome\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"},{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface02::s02-db-enqueue\":{\"fields\":[{\"name\":\"operation\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"enqueue\"}},{\"name\":\"intent_id\",\"optional\":false,\"type\":{\"name\":\"common::action-id\",\"op\":\"ref\"}},{\"name\":\"idempotency_key\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-db-host-call\":{\"items\":[{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":0}},{\"name\":\"response\",\"optional\":false,\"type\":{\"name\":\"database::db-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-db-request\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"max\":4,\"min\":1,\"op\":\"range\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"op\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"db\"}},{\"name\":\"argument_hex\",\"optional\":false,\"type\":{\"name\":\"abi::hex\",\"op\":\"ref\"}},{\"name\":\"result\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":1}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-db-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"database\",\"optional\":false,\"type\":{\"name\":\"database::db-config\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-db-request\":{\"items\":[{\"name\":\"database::db-statement\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-enqueue\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface02::s02-db-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"db_before\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_after\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_schema_version\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"db_catalog_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"items\":[{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-host-call\",\"op\":\"ref\"}],\"op\":\"union\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"database::db-failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-db-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-event\":{\"fields\":[{\"name\":\"source\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"kind\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"seq\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"payload\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-inbox-message\":{\"fields\":[{\"name\":\"index\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"sender\",\"optional\":false,\"type\":{\"name\":\"common::source-id\",\"op\":\"ref\"}},{\"name\":\"event\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-llm-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"model\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":18446744073709551615,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"input\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-manifest\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"subscriptions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"required_capabilities\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive_outputs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface02::s02-schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"surface02::s02-step-record\":{\"items\":[{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"committed\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"step\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"logical_time\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"seed\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"previous\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::hash\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"before_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"input_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"output_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"record_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"engine\",\"optional\":false,\"type\":{\"name\":\"abi::engine\",\"op\":\"ref\"}},{\"name\":\"budgets\",\"optional\":false,\"type\":{\"name\":\"abi::budgets\",\"op\":\"ref\"}},{\"name\":\"grants\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}},{\"name\":\"boundary\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::boundary-change\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"calls\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-call\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"logs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::log-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"input_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"output_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"usage\",\"optional\":false,\"type\":{\"name\":\"abi::usage\",\"op\":\"ref\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"aborted\"}},{\"name\":\"failure\",\"optional\":false,\"type\":{\"name\":\"abi::failure\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface02::s02-act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface02::s02-trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface02::s02-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"surface02::surface02\":{\"items\":[{\"name\":\"surface02::s02-surface-message\",\"op\":\"ref\"},{\"name\":\"surface02::s02-event\",\"op\":\"ref\"},{\"name\":\"surface02::s02-action\",\"op\":\"ref\"},{\"name\":\"surface02::s02-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-manifest\",\"op\":\"ref\"},{\"name\":\"surface02::s02-trace\",\"op\":\"ref\"},{\"name\":\"surface02::s02-db-trace\",\"op\":\"ref\"}],\"op\":\"union\"},\"surface::act\":{\"fields\":[{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"action\",\"optional\":false,\"type\":{\"name\":\"common::action\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::cap-entry\":{\"fields\":[{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"events\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"reads\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"exclusive\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"schemas\",\"optional\":false,\"type\":{\"name\":\"surface::schema-refs\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::capabilities\":{\"fields\":[{\"name\":\"revision\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::cap-entry\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::empty-map\":{\"fields\":[],\"op\":\"record\"},\"surface::grant\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"operations\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"resources\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"expires\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::grants\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"entries\",\"optional\":false,\"type\":{\"item\":{\"name\":\"surface::grant\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::health\":{\"fields\":[{\"name\":\"state\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"ready\"},{\"op\":\"literal\",\"value\":\"degraded\"},{\"op\":\"literal\",\"value\":\"stopped\"}],\"op\":\"union\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::hello\":{\"fields\":[{\"name\":\"surface\",\"optional\":false,\"type\":{\"name\":\"common::surface-id\",\"op\":\"ref\"}},{\"name\":\"offer\",\"optional\":false,\"type\":{\"name\":\"common::version-offer\",\"op\":\"ref\"}},{\"name\":\"clock\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::hello-reply\":{\"fields\":[{\"name\":\"selection\",\"optional\":false,\"type\":{\"name\":\"common::version-selection\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::kill\":{\"fields\":[{\"name\":\"reason\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,16384}$\"}],\"op\":\"intersection\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::read\":{\"fields\":[{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"capability\",\"optional\":false,\"type\":{\"name\":\"common::capability-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"grant_epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"deadline\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::read-reply\":{\"items\":[{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"surface::schema-refs\":{\"item\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[\\\\s\\\\S]{1,2048}$\"}],\"op\":\"intersection\"},\"key\":{\"name\":\"common::capability-name\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"},\"surface::surface-entry\":{\"name\":\"surface::surface-message\",\"op\":\"ref\"},\"surface::surface-error\":{\"fields\":[{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}}],\"op\":\"record\"},\"surface::surface-message\":{\"items\":[{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"hello_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::hello-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"capabilities\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::capabilities\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"grants\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::grants\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"event\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::event\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"read_reply\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::read-reply\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"act\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::act\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"common::action-accept\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"health\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::health\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"kill\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::kill\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"type\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"error\"}},{\"name\":\"body\",\"optional\":false,\"type\":{\"name\":\"surface::surface-error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"timer-request\":{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"at\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"tool-call\":{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"tool-result\":{\"items\":[{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":true}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"session\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"ok\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":false}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"trace\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.0\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"abi::boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}}],\"op\":\"record\"},\"uint64\":{\"max\":18446744073709551615,\"min\":0,\"op\":\"range\"},\"usage\":{\"fields\":[{\"name\":\"compute\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"memory_pages\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"wall_time_us\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"host_bytes\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"},\"version-offer\":{\"fields\":[{\"name\":\"versions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::spec-version\",\"op\":\"ref\"},\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"},\"version-selection\":{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"name\":\"common::spec-version\",\"op\":\"ref\"}}],\"op\":\"record\"},\"wire\":{\"name\":\"hub::hub-frame\",\"op\":\"ref\"},\"work-cancelled\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"cancelled\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"},\"work-done\":{\"items\":[{\"name\":\"speech::work-result\",\"op\":\"ref\"},{\"name\":\"speech::work-cancelled\",\"op\":\"ref\"}],\"op\":\"union\"},\"work-intent\":{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"common::method-name\",\"op\":\"ref\"}},{\"name\":\"arguments\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},\"work-result\":{\"items\":[{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"succeeded\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"turn\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"call\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"status\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"failed\"}},{\"name\":\"value\",\"optional\":false,\"type\":{\"name\":\"common::error\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"},\"work-state\":{\"fields\":[{\"name\":\"epoch\",\"optional\":false,\"type\":{\"max\":18446744073709551615,\"min\":1,\"op\":\"range\"}},{\"name\":\"pending\",\"optional\":false,\"type\":{\"max\":4,\"min\":0,\"op\":\"range\"}}],\"op\":\"record\"}}"
 
 var schema = codec.MustParseSchema(SchemaJSON)
 
@@ -200,6 +200,216 @@ type AbiManifest = Manifest
 
 func asAbiManifest(x any) (AbiManifest, error) {
 	return asManifest(x)
+}
+
+// BrowserBrowser is CDDL rule 'browser::browser'; constraints are enforced by Encode/Decode.
+type BrowserBrowser = Browser
+
+func asBrowserBrowser(x any) (BrowserBrowser, error) {
+	return asBrowser(x)
+}
+
+// BrowserBrowserEmpty is CDDL rule 'browser::browser-empty'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEmpty = BrowserEmpty
+
+func asBrowserBrowserEmpty(x any) (BrowserBrowserEmpty, error) {
+	return asBrowserEmpty(x)
+}
+
+// BrowserBrowserTabId is CDDL rule 'browser::browser-tab-id'; constraints are enforced by Encode/Decode.
+type BrowserBrowserTabId = BrowserTabId
+
+func asBrowserBrowserTabId(x any) (BrowserBrowserTabId, error) {
+	return asBrowserTabId(x)
+}
+
+// BrowserBrowserNavSeq is CDDL rule 'browser::browser-nav-seq'; constraints are enforced by Encode/Decode.
+type BrowserBrowserNavSeq = BrowserNavSeq
+
+func asBrowserBrowserNavSeq(x any) (BrowserBrowserNavSeq, error) {
+	return asBrowserNavSeq(x)
+}
+
+// BrowserBrowserUrl is CDDL rule 'browser::browser-url'; constraints are enforced by Encode/Decode.
+type BrowserBrowserUrl = BrowserUrl
+
+func asBrowserBrowserUrl(x any) (BrowserBrowserUrl, error) {
+	return asBrowserUrl(x)
+}
+
+// BrowserBrowserTitle is CDDL rule 'browser::browser-title'; constraints are enforced by Encode/Decode.
+type BrowserBrowserTitle = BrowserTitle
+
+func asBrowserBrowserTitle(x any) (BrowserBrowserTitle, error) {
+	return asBrowserTitle(x)
+}
+
+// BrowserBrowserRef is CDDL rule 'browser::browser-ref'; constraints are enforced by Encode/Decode.
+type BrowserBrowserRef = BrowserRef
+
+func asBrowserBrowserRef(x any) (BrowserBrowserRef, error) {
+	return asBrowserRef(x)
+}
+
+// BrowserBrowserMilli is CDDL rule 'browser::browser-milli'; constraints are enforced by Encode/Decode.
+type BrowserBrowserMilli = BrowserMilli
+
+func asBrowserBrowserMilli(x any) (BrowserBrowserMilli, error) {
+	return asBrowserMilli(x)
+}
+
+// BrowserBrowserTabInfo is CDDL rule 'browser::browser-tab-info'; constraints are enforced by Encode/Decode.
+type BrowserBrowserTabInfo = BrowserTabInfo
+
+func asBrowserBrowserTabInfo(x any) (BrowserBrowserTabInfo, error) {
+	return asBrowserTabInfo(x)
+}
+
+// BrowserBrowserTabsResult is CDDL rule 'browser::browser-tabs-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserTabsResult = BrowserTabsResult
+
+func asBrowserBrowserTabsResult(x any) (BrowserBrowserTabsResult, error) {
+	return asBrowserTabsResult(x)
+}
+
+// BrowserBrowserOpen is CDDL rule 'browser::browser-open'; constraints are enforced by Encode/Decode.
+type BrowserBrowserOpen = BrowserOpen
+
+func asBrowserBrowserOpen(x any) (BrowserBrowserOpen, error) {
+	return asBrowserOpen(x)
+}
+
+// BrowserBrowserSnapshotArgs is CDDL rule 'browser::browser-snapshot-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserSnapshotArgs = BrowserSnapshotArgs
+
+func asBrowserBrowserSnapshotArgs(x any) (BrowserBrowserSnapshotArgs, error) {
+	return asBrowserSnapshotArgs(x)
+}
+
+// BrowserBrowserNode is CDDL rule 'browser::browser-node'; constraints are enforced by Encode/Decode.
+type BrowserBrowserNode = BrowserNode
+
+func asBrowserBrowserNode(x any) (BrowserBrowserNode, error) {
+	return asBrowserNode(x)
+}
+
+// BrowserBrowserSnapshotResult is CDDL rule 'browser::browser-snapshot-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserSnapshotResult = BrowserSnapshotResult
+
+func asBrowserBrowserSnapshotResult(x any) (BrowserBrowserSnapshotResult, error) {
+	return asBrowserSnapshotResult(x)
+}
+
+// BrowserBrowserExtractArgs is CDDL rule 'browser::browser-extract-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserExtractArgs = BrowserExtractArgs
+
+func asBrowserBrowserExtractArgs(x any) (BrowserBrowserExtractArgs, error) {
+	return asBrowserExtractArgs(x)
+}
+
+// BrowserBrowserExtractResult is CDDL rule 'browser::browser-extract-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserExtractResult = BrowserExtractResult
+
+func asBrowserBrowserExtractResult(x any) (BrowserBrowserExtractResult, error) {
+	return asBrowserExtractResult(x)
+}
+
+// BrowserBrowserStep is CDDL rule 'browser::browser-step'; constraints are enforced by Encode/Decode.
+type BrowserBrowserStep = BrowserStep
+
+func asBrowserBrowserStep(x any) (BrowserBrowserStep, error) {
+	return asBrowserStep(x)
+}
+
+// BrowserBrowserBatch is CDDL rule 'browser::browser-batch'; constraints are enforced by Encode/Decode.
+type BrowserBrowserBatch = BrowserBatch
+
+func asBrowserBrowserBatch(x any) (BrowserBrowserBatch, error) {
+	return asBrowserBatch(x)
+}
+
+// BrowserBrowserBatchResult is CDDL rule 'browser::browser-batch-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserBatchResult = BrowserBatchResult
+
+func asBrowserBrowserBatchResult(x any) (BrowserBrowserBatchResult, error) {
+	return asBrowserBatchResult(x)
+}
+
+// BrowserBrowserEval is CDDL rule 'browser::browser-eval'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEval = BrowserEval
+
+func asBrowserBrowserEval(x any) (BrowserBrowserEval, error) {
+	return asBrowserEval(x)
+}
+
+// BrowserBrowserEvalResult is CDDL rule 'browser::browser-eval-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEvalResult = BrowserEvalResult
+
+func asBrowserBrowserEvalResult(x any) (BrowserBrowserEvalResult, error) {
+	return asBrowserEvalResult(x)
+}
+
+// BrowserBrowserScreenshot is CDDL rule 'browser::browser-screenshot'; constraints are enforced by Encode/Decode.
+type BrowserBrowserScreenshot = BrowserScreenshot
+
+func asBrowserBrowserScreenshot(x any) (BrowserBrowserScreenshot, error) {
+	return asBrowserScreenshot(x)
+}
+
+// BrowserBrowserScreenshotResult is CDDL rule 'browser::browser-screenshot-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserScreenshotResult = BrowserScreenshotResult
+
+func asBrowserBrowserScreenshotResult(x any) (BrowserBrowserScreenshotResult, error) {
+	return asBrowserScreenshotResult(x)
+}
+
+// BrowserBrowserKeep is CDDL rule 'browser::browser-keep'; constraints are enforced by Encode/Decode.
+type BrowserBrowserKeep = BrowserKeep
+
+func asBrowserBrowserKeep(x any) (BrowserBrowserKeep, error) {
+	return asBrowserKeep(x)
+}
+
+// BrowserBrowserTab is CDDL rule 'browser::browser-tab'; constraints are enforced by Encode/Decode.
+type BrowserBrowserTab = BrowserTab
+
+func asBrowserBrowserTab(x any) (BrowserBrowserTab, error) {
+	return asBrowserTab(x)
+}
+
+// BrowserBrowserSensitiveStep is CDDL rule 'browser::browser-sensitive-step'; constraints are enforced by Encode/Decode.
+type BrowserBrowserSensitiveStep = BrowserSensitiveStep
+
+func asBrowserBrowserSensitiveStep(x any) (BrowserBrowserSensitiveStep, error) {
+	return asBrowserSensitiveStep(x)
+}
+
+// BrowserBrowserCommit is CDDL rule 'browser::browser-commit'; constraints are enforced by Encode/Decode.
+type BrowserBrowserCommit = BrowserCommit
+
+func asBrowserBrowserCommit(x any) (BrowserBrowserCommit, error) {
+	return asBrowserCommit(x)
+}
+
+// BrowserBrowserCommitResult is CDDL rule 'browser::browser-commit-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserCommitResult = BrowserCommitResult
+
+func asBrowserBrowserCommitResult(x any) (BrowserBrowserCommitResult, error) {
+	return asBrowserCommitResult(x)
+}
+
+// BrowserBrowserNavigated is CDDL rule 'browser::browser-navigated'; constraints are enforced by Encode/Decode.
+type BrowserBrowserNavigated = BrowserNavigated
+
+func asBrowserBrowserNavigated(x any) (BrowserBrowserNavigated, error) {
+	return asBrowserNavigated(x)
+}
+
+// BrowserBrowserStopped is CDDL rule 'browser::browser-stopped'; constraints are enforced by Encode/Decode.
+type BrowserBrowserStopped = BrowserStopped
+
+func asBrowserBrowserStopped(x any) (BrowserBrowserStopped, error) {
+	return asBrowserStopped(x)
 }
 
 // CommonCommon is CDDL rule 'common::common'; constraints are enforced by Encode/Decode.
@@ -1546,6 +1756,405 @@ func asHubHubFrame(x any) (HubHubFrame, error) {
 	return asHubFrame(x)
 }
 
+// MacosMacos is CDDL rule 'macos::macos'; constraints are enforced by Encode/Decode.
+type MacosMacos = Macos
+
+func asMacosMacos(x any) (MacosMacos, error) {
+	return asMacos(x)
+}
+
+// MacosMacosEmpty is CDDL rule 'macos::macos-empty'; constraints are enforced by Encode/Decode.
+type MacosMacosEmpty = MacosEmpty
+
+func asMacosMacosEmpty(x any) (MacosMacosEmpty, error) {
+	return asMacosEmpty(x)
+}
+
+// MacosMacosBundleId is CDDL rule 'macos::macos-bundle-id'; constraints are enforced by Encode/Decode.
+type MacosMacosBundleId = MacosBundleId
+
+func asMacosMacosBundleId(x any) (MacosMacosBundleId, error) {
+	return asMacosBundleId(x)
+}
+
+// MacosMacosMilli is CDDL rule 'macos::macos-milli'; constraints are enforced by Encode/Decode.
+type MacosMacosMilli = MacosMilli
+
+func asMacosMacosMilli(x any) (MacosMacosMilli, error) {
+	return asMacosMilli(x)
+}
+
+// MacosMacosApp is CDDL rule 'macos::macos-app'; constraints are enforced by Encode/Decode.
+type MacosMacosApp = MacosApp
+
+func asMacosMacosApp(x any) (MacosMacosApp, error) {
+	return asMacosApp(x)
+}
+
+// MacosMacosAppsResult is CDDL rule 'macos::macos-apps-result'; constraints are enforced by Encode/Decode.
+type MacosMacosAppsResult = MacosAppsResult
+
+func asMacosMacosAppsResult(x any) (MacosMacosAppsResult, error) {
+	return asMacosAppsResult(x)
+}
+
+// MacosMacosScriptArgs is CDDL rule 'macos::macos-script-args'; constraints are enforced by Encode/Decode.
+type MacosMacosScriptArgs = MacosScriptArgs
+
+func asMacosMacosScriptArgs(x any) (MacosMacosScriptArgs, error) {
+	return asMacosScriptArgs(x)
+}
+
+// MacosMacosScript is CDDL rule 'macos::macos-script'; constraints are enforced by Encode/Decode.
+type MacosMacosScript = MacosScript
+
+func asMacosMacosScript(x any) (MacosMacosScript, error) {
+	return asMacosScript(x)
+}
+
+// MacosMacosScriptResult is CDDL rule 'macos::macos-script-result'; constraints are enforced by Encode/Decode.
+type MacosMacosScriptResult = MacosScriptResult
+
+func asMacosMacosScriptResult(x any) (MacosMacosScriptResult, error) {
+	return asMacosScriptResult(x)
+}
+
+// MacosMacosStepArgs is CDDL rule 'macos::macos-step-args'; constraints are enforced by Encode/Decode.
+type MacosMacosStepArgs = MacosStepArgs
+
+func asMacosMacosStepArgs(x any) (MacosMacosStepArgs, error) {
+	return asMacosStepArgs(x)
+}
+
+// MacosMacosInterrupted is CDDL rule 'macos::macos-interrupted'; constraints are enforced by Encode/Decode.
+type MacosMacosInterrupted = MacosInterrupted
+
+func asMacosMacosInterrupted(x any) (MacosMacosInterrupted, error) {
+	return asMacosInterrupted(x)
+}
+
+// McpMcp is CDDL rule 'mcp::mcp'; constraints are enforced by Encode/Decode.
+type McpMcp = Mcp
+
+func asMcpMcp(x any) (McpMcp, error) {
+	return asMcp(x)
+}
+
+// McpMcpEmpty is CDDL rule 'mcp::mcp-empty'; constraints are enforced by Encode/Decode.
+type McpMcpEmpty = McpEmpty
+
+func asMcpMcpEmpty(x any) (McpMcpEmpty, error) {
+	return asMcpEmpty(x)
+}
+
+// McpMcpServer is CDDL rule 'mcp::mcp-server'; constraints are enforced by Encode/Decode.
+type McpMcpServer = McpServer
+
+func asMcpMcpServer(x any) (McpMcpServer, error) {
+	return asMcpServer(x)
+}
+
+// McpMcpTool is CDDL rule 'mcp::mcp-tool'; constraints are enforced by Encode/Decode.
+type McpMcpTool = McpTool
+
+func asMcpMcpTool(x any) (McpMcpTool, error) {
+	return asMcpTool(x)
+}
+
+// McpMcpAccount is CDDL rule 'mcp::mcp-account'; constraints are enforced by Encode/Decode.
+type McpMcpAccount = McpAccount
+
+func asMcpMcpAccount(x any) (McpMcpAccount, error) {
+	return asMcpAccount(x)
+}
+
+// McpMcpRevision is CDDL rule 'mcp::mcp-revision'; constraints are enforced by Encode/Decode.
+type McpMcpRevision = McpRevision
+
+func asMcpMcpRevision(x any) (McpMcpRevision, error) {
+	return asMcpRevision(x)
+}
+
+// McpMcpCursor is CDDL rule 'mcp::mcp-cursor'; constraints are enforced by Encode/Decode.
+type McpMcpCursor = McpCursor
+
+func asMcpMcpCursor(x any) (McpMcpCursor, error) {
+	return asMcpCursor(x)
+}
+
+// McpMcpCatalogArgs is CDDL rule 'mcp::mcp-catalog-args'; constraints are enforced by Encode/Decode.
+type McpMcpCatalogArgs = McpCatalogArgs
+
+func asMcpMcpCatalogArgs(x any) (McpMcpCatalogArgs, error) {
+	return asMcpCatalogArgs(x)
+}
+
+// McpMcpToolInfo is CDDL rule 'mcp::mcp-tool-info'; constraints are enforced by Encode/Decode.
+type McpMcpToolInfo = McpToolInfo
+
+func asMcpMcpToolInfo(x any) (McpMcpToolInfo, error) {
+	return asMcpToolInfo(x)
+}
+
+// McpMcpCatalogResult is CDDL rule 'mcp::mcp-catalog-result'; constraints are enforced by Encode/Decode.
+type McpMcpCatalogResult = McpCatalogResult
+
+func asMcpMcpCatalogResult(x any) (McpMcpCatalogResult, error) {
+	return asMcpCatalogResult(x)
+}
+
+// McpMcpAccountInfo is CDDL rule 'mcp::mcp-account-info'; constraints are enforced by Encode/Decode.
+type McpMcpAccountInfo = McpAccountInfo
+
+func asMcpMcpAccountInfo(x any) (McpMcpAccountInfo, error) {
+	return asMcpAccountInfo(x)
+}
+
+// McpMcpServerInfo is CDDL rule 'mcp::mcp-server-info'; constraints are enforced by Encode/Decode.
+type McpMcpServerInfo = McpServerInfo
+
+func asMcpMcpServerInfo(x any) (McpMcpServerInfo, error) {
+	return asMcpServerInfo(x)
+}
+
+// McpMcpAccountsResult is CDDL rule 'mcp::mcp-accounts-result'; constraints are enforced by Encode/Decode.
+type McpMcpAccountsResult = McpAccountsResult
+
+func asMcpMcpAccountsResult(x any) (McpMcpAccountsResult, error) {
+	return asMcpAccountsResult(x)
+}
+
+// McpMcpCall is CDDL rule 'mcp::mcp-call'; constraints are enforced by Encode/Decode.
+type McpMcpCall = McpCall
+
+func asMcpMcpCall(x any) (McpMcpCall, error) {
+	return asMcpCall(x)
+}
+
+// McpMcpWriteCall is CDDL rule 'mcp::mcp-write-call'; constraints are enforced by Encode/Decode.
+type McpMcpWriteCall = McpWriteCall
+
+func asMcpMcpWriteCall(x any) (McpMcpWriteCall, error) {
+	return asMcpWriteCall(x)
+}
+
+// McpMcpCallResult is CDDL rule 'mcp::mcp-call-result'; constraints are enforced by Encode/Decode.
+type McpMcpCallResult = McpCallResult
+
+func asMcpMcpCallResult(x any) (McpMcpCallResult, error) {
+	return asMcpCallResult(x)
+}
+
+// McpMcpCatalogChanged is CDDL rule 'mcp::mcp-catalog-changed'; constraints are enforced by Encode/Decode.
+type McpMcpCatalogChanged = McpCatalogChanged
+
+func asMcpMcpCatalogChanged(x any) (McpMcpCatalogChanged, error) {
+	return asMcpCatalogChanged(x)
+}
+
+// OverlayOverlay is CDDL rule 'overlay::overlay'; constraints are enforced by Encode/Decode.
+type OverlayOverlay = Overlay
+
+func asOverlayOverlay(x any) (OverlayOverlay, error) {
+	return asOverlay(x)
+}
+
+// OverlayOverlayEmpty is CDDL rule 'overlay::overlay-empty'; constraints are enforced by Encode/Decode.
+type OverlayOverlayEmpty = OverlayEmpty
+
+func asOverlayOverlayEmpty(x any) (OverlayOverlayEmpty, error) {
+	return asOverlayEmpty(x)
+}
+
+// OverlayOverlayId is CDDL rule 'overlay::overlay-id'; constraints are enforced by Encode/Decode.
+type OverlayOverlayId = OverlayId
+
+func asOverlayOverlayId(x any) (OverlayOverlayId, error) {
+	return asOverlayId(x)
+}
+
+// OverlayOverlayDisplayId is CDDL rule 'overlay::overlay-display-id'; constraints are enforced by Encode/Decode.
+type OverlayOverlayDisplayId = OverlayDisplayId
+
+func asOverlayOverlayDisplayId(x any) (OverlayOverlayDisplayId, error) {
+	return asOverlayDisplayId(x)
+}
+
+// OverlayOverlayMilli is CDDL rule 'overlay::overlay-milli'; constraints are enforced by Encode/Decode.
+type OverlayOverlayMilli = OverlayMilli
+
+func asOverlayOverlayMilli(x any) (OverlayOverlayMilli, error) {
+	return asOverlayMilli(x)
+}
+
+// OverlayOverlayExtent is CDDL rule 'overlay::overlay-extent'; constraints are enforced by Encode/Decode.
+type OverlayOverlayExtent = OverlayExtent
+
+func asOverlayOverlayExtent(x any) (OverlayOverlayExtent, error) {
+	return asOverlayExtent(x)
+}
+
+// OverlayOverlayLabel is CDDL rule 'overlay::overlay-label'; constraints are enforced by Encode/Decode.
+type OverlayOverlayLabel = OverlayLabel
+
+func asOverlayOverlayLabel(x any) (OverlayOverlayLabel, error) {
+	return asOverlayLabel(x)
+}
+
+// OverlayOverlayStream is CDDL rule 'overlay::overlay-stream'; constraints are enforced by Encode/Decode.
+type OverlayOverlayStream = OverlayStream
+
+func asOverlayOverlayStream(x any) (OverlayOverlayStream, error) {
+	return asOverlayStream(x)
+}
+
+// OverlayOverlaySayIndex is CDDL rule 'overlay::overlay-say-index'; constraints are enforced by Encode/Decode.
+type OverlayOverlaySayIndex = OverlaySayIndex
+
+func asOverlayOverlaySayIndex(x any) (OverlayOverlaySayIndex, error) {
+	return asOverlaySayIndex(x)
+}
+
+// OverlayOverlayRectMilli is CDDL rule 'overlay::overlay-rect-milli'; constraints are enforced by Encode/Decode.
+type OverlayOverlayRectMilli = OverlayRectMilli
+
+func asOverlayOverlayRectMilli(x any) (OverlayOverlayRectMilli, error) {
+	return asOverlayRectMilli(x)
+}
+
+// OverlayOverlayRect is CDDL rule 'overlay::overlay-rect'; constraints are enforced by Encode/Decode.
+type OverlayOverlayRect = OverlayRect
+
+func asOverlayOverlayRect(x any) (OverlayOverlayRect, error) {
+	return asOverlayRect(x)
+}
+
+// OverlayOverlayKind is CDDL rule 'overlay::overlay-kind'; constraints are enforced by Encode/Decode.
+type OverlayOverlayKind = OverlayKind
+
+func asOverlayOverlayKind(x any) (OverlayOverlayKind, error) {
+	return asOverlayKind(x)
+}
+
+// OverlayOverlayItem is CDDL rule 'overlay::overlay-item'; constraints are enforced by Encode/Decode.
+type OverlayOverlayItem = OverlayItem
+
+func asOverlayOverlayItem(x any) (OverlayOverlayItem, error) {
+	return asOverlayItem(x)
+}
+
+// OverlayOverlayStateResult is CDDL rule 'overlay::overlay-state-result'; constraints are enforced by Encode/Decode.
+type OverlayOverlayStateResult = OverlayStateResult
+
+func asOverlayOverlayStateResult(x any) (OverlayOverlayStateResult, error) {
+	return asOverlayStateResult(x)
+}
+
+// OverlayOverlayPoint is CDDL rule 'overlay::overlay-point'; constraints are enforced by Encode/Decode.
+type OverlayOverlayPoint = OverlayPoint
+
+func asOverlayOverlayPoint(x any) (OverlayOverlayPoint, error) {
+	return asOverlayPoint(x)
+}
+
+// OverlayOverlayTone is CDDL rule 'overlay::overlay-tone'; constraints are enforced by Encode/Decode.
+type OverlayOverlayTone = OverlayTone
+
+func asOverlayOverlayTone(x any) (OverlayOverlayTone, error) {
+	return asOverlayTone(x)
+}
+
+// OverlayOverlayHighlight is CDDL rule 'overlay::overlay-highlight'; constraints are enforced by Encode/Decode.
+type OverlayOverlayHighlight = OverlayHighlight
+
+func asOverlayOverlayHighlight(x any) (OverlayOverlayHighlight, error) {
+	return asOverlayHighlight(x)
+}
+
+// OverlayOverlayCardAction is CDDL rule 'overlay::overlay-card-action'; constraints are enforced by Encode/Decode.
+type OverlayOverlayCardAction = OverlayCardAction
+
+func asOverlayOverlayCardAction(x any) (OverlayOverlayCardAction, error) {
+	return asOverlayCardAction(x)
+}
+
+// OverlayOverlayCard is CDDL rule 'overlay::overlay-card'; constraints are enforced by Encode/Decode.
+type OverlayOverlayCard = OverlayCard
+
+func asOverlayOverlayCard(x any) (OverlayOverlayCard, error) {
+	return asOverlayCard(x)
+}
+
+// OverlayOverlaySketch is CDDL rule 'overlay::overlay-sketch'; constraints are enforced by Encode/Decode.
+type OverlayOverlaySketch = OverlaySketch
+
+func asOverlayOverlaySketch(x any) (OverlayOverlaySketch, error) {
+	return asOverlaySketch(x)
+}
+
+// OverlayOverlayFigurePart is CDDL rule 'overlay::overlay-figure-part'; constraints are enforced by Encode/Decode.
+type OverlayOverlayFigurePart = OverlayFigurePart
+
+func asOverlayOverlayFigurePart(x any) (OverlayOverlayFigurePart, error) {
+	return asOverlayFigurePart(x)
+}
+
+// OverlayOverlayFigure is CDDL rule 'overlay::overlay-figure'; constraints are enforced by Encode/Decode.
+type OverlayOverlayFigure = OverlayFigure
+
+func asOverlayOverlayFigure(x any) (OverlayOverlayFigure, error) {
+	return asOverlayFigure(x)
+}
+
+// OverlayOverlayPartsResult is CDDL rule 'overlay::overlay-parts-result'; constraints are enforced by Encode/Decode.
+type OverlayOverlayPartsResult = OverlayPartsResult
+
+func asOverlayOverlayPartsResult(x any) (OverlayOverlayPartsResult, error) {
+	return asOverlayPartsResult(x)
+}
+
+// OverlayOverlayParamValue is CDDL rule 'overlay::overlay-param-value'; constraints are enforced by Encode/Decode.
+type OverlayOverlayParamValue = OverlayParamValue
+
+func asOverlayOverlayParamValue(x any) (OverlayOverlayParamValue, error) {
+	return asOverlayParamValue(x)
+}
+
+// OverlayOverlayParam is CDDL rule 'overlay::overlay-param'; constraints are enforced by Encode/Decode.
+type OverlayOverlayParam = OverlayParam
+
+func asOverlayOverlayParam(x any) (OverlayOverlayParam, error) {
+	return asOverlayParam(x)
+}
+
+// OverlayOverlayEdit is CDDL rule 'overlay::overlay-edit'; constraints are enforced by Encode/Decode.
+type OverlayOverlayEdit = OverlayEdit
+
+func asOverlayOverlayEdit(x any) (OverlayOverlayEdit, error) {
+	return asOverlayEdit(x)
+}
+
+// OverlayOverlayTarget is CDDL rule 'overlay::overlay-target'; constraints are enforced by Encode/Decode.
+type OverlayOverlayTarget = OverlayTarget
+
+func asOverlayOverlayTarget(x any) (OverlayOverlayTarget, error) {
+	return asOverlayTarget(x)
+}
+
+// OverlayOverlayAction is CDDL rule 'overlay::overlay-action'; constraints are enforced by Encode/Decode.
+type OverlayOverlayAction = OverlayAction
+
+func asOverlayOverlayAction(x any) (OverlayOverlayAction, error) {
+	return asOverlayAction(x)
+}
+
+// OverlayOverlayDismissed is CDDL rule 'overlay::overlay-dismissed'; constraints are enforced by Encode/Decode.
+type OverlayOverlayDismissed = OverlayDismissed
+
+func asOverlayOverlayDismissed(x any) (OverlayOverlayDismissed, error) {
+	return asOverlayDismissed(x)
+}
+
 // SandboxSandboxEntry is CDDL rule 'sandbox::sandbox-entry'; constraints are enforced by Encode/Decode.
 type SandboxSandboxEntry = SandboxEntry
 
@@ -1586,6 +2195,118 @@ type SandboxSandboxProfile = SandboxProfile
 
 func asSandboxSandboxProfile(x any) (SandboxSandboxProfile, error) {
 	return asSandboxProfile(x)
+}
+
+// ScreenScreen is CDDL rule 'screen::screen'; constraints are enforced by Encode/Decode.
+type ScreenScreen = Screen
+
+func asScreenScreen(x any) (ScreenScreen, error) {
+	return asScreen(x)
+}
+
+// ScreenScreenEmpty is CDDL rule 'screen::screen-empty'; constraints are enforced by Encode/Decode.
+type ScreenScreenEmpty = ScreenEmpty
+
+func asScreenScreenEmpty(x any) (ScreenScreenEmpty, error) {
+	return asScreenEmpty(x)
+}
+
+// ScreenScreenDisplayId is CDDL rule 'screen::screen-display-id'; constraints are enforced by Encode/Decode.
+type ScreenScreenDisplayId = ScreenDisplayId
+
+func asScreenScreenDisplayId(x any) (ScreenScreenDisplayId, error) {
+	return asScreenDisplayId(x)
+}
+
+// ScreenScreenFrameId is CDDL rule 'screen::screen-frame-id'; constraints are enforced by Encode/Decode.
+type ScreenScreenFrameId = ScreenFrameId
+
+func asScreenScreenFrameId(x any) (ScreenScreenFrameId, error) {
+	return asScreenFrameId(x)
+}
+
+// ScreenScreenSha256 is CDDL rule 'screen::screen-sha256'; constraints are enforced by Encode/Decode.
+type ScreenScreenSha256 = ScreenSha256
+
+func asScreenScreenSha256(x any) (ScreenScreenSha256, error) {
+	return asScreenSha256(x)
+}
+
+// ScreenScreenText is CDDL rule 'screen::screen-text'; constraints are enforced by Encode/Decode.
+type ScreenScreenText = ScreenText
+
+func asScreenScreenText(x any) (ScreenScreenText, error) {
+	return asScreenText(x)
+}
+
+// ScreenScreenMime is CDDL rule 'screen::screen-mime'; constraints are enforced by Encode/Decode.
+type ScreenScreenMime = ScreenMime
+
+func asScreenScreenMime(x any) (ScreenScreenMime, error) {
+	return asScreenMime(x)
+}
+
+// ScreenScreenExpiresMs is CDDL rule 'screen::screen-expires-ms'; constraints are enforced by Encode/Decode.
+type ScreenScreenExpiresMs = ScreenExpiresMs
+
+func asScreenScreenExpiresMs(x any) (ScreenScreenExpiresMs, error) {
+	return asScreenExpiresMs(x)
+}
+
+// ScreenScreenRect is CDDL rule 'screen::screen-rect'; constraints are enforced by Encode/Decode.
+type ScreenScreenRect = ScreenRect
+
+func asScreenScreenRect(x any) (ScreenScreenRect, error) {
+	return asScreenRect(x)
+}
+
+// ScreenScreenActiveWindow is CDDL rule 'screen::screen-active-window'; constraints are enforced by Encode/Decode.
+type ScreenScreenActiveWindow = ScreenActiveWindow
+
+func asScreenScreenActiveWindow(x any) (ScreenScreenActiveWindow, error) {
+	return asScreenActiveWindow(x)
+}
+
+// ScreenScreenCaptureArgs is CDDL rule 'screen::screen-capture-args'; constraints are enforced by Encode/Decode.
+type ScreenScreenCaptureArgs = ScreenCaptureArgs
+
+func asScreenScreenCaptureArgs(x any) (ScreenScreenCaptureArgs, error) {
+	return asScreenCaptureArgs(x)
+}
+
+// ScreenScreenCaptureResult is CDDL rule 'screen::screen-capture-result'; constraints are enforced by Encode/Decode.
+type ScreenScreenCaptureResult = ScreenCaptureResult
+
+func asScreenScreenCaptureResult(x any) (ScreenScreenCaptureResult, error) {
+	return asScreenCaptureResult(x)
+}
+
+// ScreenScreenDocumentArgs is CDDL rule 'screen::screen-document-args'; constraints are enforced by Encode/Decode.
+type ScreenScreenDocumentArgs = ScreenDocumentArgs
+
+func asScreenScreenDocumentArgs(x any) (ScreenScreenDocumentArgs, error) {
+	return asScreenDocumentArgs(x)
+}
+
+// ScreenScreenDocumentResult is CDDL rule 'screen::screen-document-result'; constraints are enforced by Encode/Decode.
+type ScreenScreenDocumentResult = ScreenDocumentResult
+
+func asScreenScreenDocumentResult(x any) (ScreenScreenDocumentResult, error) {
+	return asScreenDocumentResult(x)
+}
+
+// ScreenScreenFrameReady is CDDL rule 'screen::screen-frame-ready'; constraints are enforced by Encode/Decode.
+type ScreenScreenFrameReady = ScreenFrameReady
+
+func asScreenScreenFrameReady(x any) (ScreenScreenFrameReady, error) {
+	return asScreenFrameReady(x)
+}
+
+// ScreenScreenRevoked is CDDL rule 'screen::screen-revoked'; constraints are enforced by Encode/Decode.
+type ScreenScreenRevoked = ScreenRevoked
+
+func asScreenScreenRevoked(x any) (ScreenScreenRevoked, error) {
+	return asScreenRevoked(x)
 }
 
 // SpeechSpeechEntry is CDDL rule 'speech::speech-entry'; constraints are enforced by Encode/Decode.
@@ -3968,6 +4689,1754 @@ func DecodeManifest(raw []byte) (Manifest, error) {
 		return zero, err
 	}
 	return asManifest(v)
+}
+
+// Browser is CDDL rule 'browser'; constraints are enforced by Encode/Decode.
+type Browser = any
+
+func asBrowser(x any) (Browser, error) {
+	return codec.AsAny(x)
+}
+
+// BrowserEmpty is CDDL rule 'browser-empty'. Optional fields are pointers; nil means absent.
+type BrowserEmpty struct{}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEmpty) ToValue() map[string]any {
+	m := make(map[string]any, 0)
+	return m
+}
+
+func asBrowserEmpty(x any) (BrowserEmpty, error) {
+	var out BrowserEmpty
+	if _, ok := x.(map[string]any); !ok {
+		return out, codec.ErrShape
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserEmpty) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-empty", v)
+}
+
+// DecodeBrowserEmpty strictly decodes and validates a browser-empty item.
+func DecodeBrowserEmpty(raw []byte) (BrowserEmpty, error) {
+	var zero BrowserEmpty
+	v, err := schema.Decode("browser-empty", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserEmpty(v)
+}
+
+// BrowserTabId is CDDL rule 'browser-tab-id'; constraints are enforced by Encode/Decode.
+type BrowserTabId = uint64
+
+func asBrowserTabId(x any) (BrowserTabId, error) {
+	return codec.AsUint64(x)
+}
+
+// BrowserNavSeq is CDDL rule 'browser-nav-seq'; constraints are enforced by Encode/Decode.
+type BrowserNavSeq = uint64
+
+func asBrowserNavSeq(x any) (BrowserNavSeq, error) {
+	return codec.AsUint64(x)
+}
+
+// BrowserUrl is CDDL rule 'browser-url'; constraints are enforced by Encode/Decode.
+type BrowserUrl = string
+
+func asBrowserUrl(x any) (BrowserUrl, error) {
+	return codec.AsString(x)
+}
+
+// BrowserTitle is CDDL rule 'browser-title'; constraints are enforced by Encode/Decode.
+type BrowserTitle = string
+
+func asBrowserTitle(x any) (BrowserTitle, error) {
+	return codec.AsString(x)
+}
+
+// BrowserRef is CDDL rule 'browser-ref'; constraints are enforced by Encode/Decode.
+type BrowserRef = string
+
+func asBrowserRef(x any) (BrowserRef, error) {
+	return codec.AsString(x)
+}
+
+// BrowserMilli is CDDL rule 'browser-milli'; constraints are enforced by Encode/Decode.
+type BrowserMilli = uint64
+
+func asBrowserMilli(x any) (BrowserMilli, error) {
+	return codec.AsUint64(x)
+}
+
+// BrowserTabInfo is CDDL rule 'browser-tab-info'. Optional fields are pointers; nil means absent.
+type BrowserTabInfo struct {
+	TabId   BrowserBrowserTabId
+	Url     BrowserBrowserUrl
+	Title   BrowserBrowserTitle
+	Active  bool
+	GroupId *uint64
+	Owned   bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserTabInfo) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["tab_id"] = v.TabId
+	m["url"] = v.Url
+	m["title"] = v.Title
+	m["active"] = v.Active
+	if v.GroupId != nil {
+		m["group_id"] = *v.GroupId
+	}
+	m["owned"] = v.Owned
+	return m
+}
+
+func asBrowserTabInfo(x any) (BrowserTabInfo, error) {
+	var out BrowserTabInfo
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asBrowserBrowserTitle(m["title"]); err != nil {
+		return out, err
+	}
+	if out.Active, err = codec.AsBool(m["active"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["group_id"]; ok {
+		t, err := codec.AsUint64(raw)
+		if err != nil {
+			return out, err
+		}
+		out.GroupId = &t
+	}
+	if out.Owned, err = codec.AsBool(m["owned"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserTabInfo) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-tab-info", v)
+}
+
+// DecodeBrowserTabInfo strictly decodes and validates a browser-tab-info item.
+func DecodeBrowserTabInfo(raw []byte) (BrowserTabInfo, error) {
+	var zero BrowserTabInfo
+	v, err := schema.Decode("browser-tab-info", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserTabInfo(v)
+}
+
+// BrowserTabsResult is CDDL rule 'browser-tabs-result'. Optional fields are pointers; nil means absent.
+type BrowserTabsResult struct {
+	Connected bool
+	Browser   string
+	Tabs      []BrowserBrowserTabInfo
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserTabsResult) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["connected"] = v.Connected
+	m["browser"] = v.Browser
+	m["tabs"] = v.Tabs
+	return m
+}
+
+func asBrowserTabsResult(x any) (BrowserTabsResult, error) {
+	var out BrowserTabsResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Connected, err = codec.AsBool(m["connected"]); err != nil {
+		return out, err
+	}
+	if out.Browser, err = codec.AsString(m["browser"]); err != nil {
+		return out, err
+	}
+	if out.Tabs, err = (func(x any) ([]BrowserBrowserTabInfo, error) {
+		return codec.AsList(x, asBrowserBrowserTabInfo)
+	})(m["tabs"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserTabsResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-tabs-result", v)
+}
+
+// DecodeBrowserTabsResult strictly decodes and validates a browser-tabs-result item.
+func DecodeBrowserTabsResult(raw []byte) (BrowserTabsResult, error) {
+	var zero BrowserTabsResult
+	v, err := schema.Decode("browser-tabs-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserTabsResult(v)
+}
+
+// BrowserOpen is CDDL rule 'browser-open'. Optional fields are pointers; nil means absent.
+type BrowserOpen struct {
+	Url       BrowserBrowserUrl
+	TabId     *BrowserBrowserTabId
+	TaskLabel *string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserOpen) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["url"] = v.Url
+	if v.TabId != nil {
+		m["tab_id"] = *v.TabId
+	}
+	if v.TaskLabel != nil {
+		m["task_label"] = *v.TaskLabel
+	}
+	return m
+}
+
+func asBrowserOpen(x any) (BrowserOpen, error) {
+	var out BrowserOpen
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["tab_id"]; ok {
+		t, err := asBrowserBrowserTabId(raw)
+		if err != nil {
+			return out, err
+		}
+		out.TabId = &t
+	}
+	if raw, ok := m["task_label"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.TaskLabel = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserOpen) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-open", v)
+}
+
+// DecodeBrowserOpen strictly decodes and validates a browser-open item.
+func DecodeBrowserOpen(raw []byte) (BrowserOpen, error) {
+	var zero BrowserOpen
+	v, err := schema.Decode("browser-open", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserOpen(v)
+}
+
+// BrowserSnapshotArgs is CDDL rule 'browser-snapshot-args'. Optional fields are pointers; nil means absent.
+type BrowserSnapshotArgs struct {
+	TabId    BrowserBrowserTabId
+	Query    *string
+	MaxNodes uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserSnapshotArgs) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	if v.Query != nil {
+		m["query"] = *v.Query
+	}
+	m["max_nodes"] = v.MaxNodes
+	return m
+}
+
+func asBrowserSnapshotArgs(x any) (BrowserSnapshotArgs, error) {
+	var out BrowserSnapshotArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["query"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Query = &t
+	}
+	if out.MaxNodes, err = codec.AsUint64(m["max_nodes"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserSnapshotArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-snapshot-args", v)
+}
+
+// DecodeBrowserSnapshotArgs strictly decodes and validates a browser-snapshot-args item.
+func DecodeBrowserSnapshotArgs(raw []byte) (BrowserSnapshotArgs, error) {
+	var zero BrowserSnapshotArgs
+	v, err := schema.Decode("browser-snapshot-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserSnapshotArgs(v)
+}
+
+// BrowserNode is CDDL rule 'browser-node'. Optional fields are pointers; nil means absent.
+type BrowserNode struct {
+	Ref         BrowserBrowserRef
+	Role        string
+	Name        BrowserBrowserTitle
+	Value       *string
+	Interactive bool
+	Disabled    bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserNode) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["ref"] = v.Ref
+	m["role"] = v.Role
+	m["name"] = v.Name
+	if v.Value != nil {
+		m["value"] = *v.Value
+	}
+	m["interactive"] = v.Interactive
+	m["disabled"] = v.Disabled
+	return m
+}
+
+func asBrowserNode(x any) (BrowserNode, error) {
+	var out BrowserNode
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	if out.Role, err = codec.AsString(m["role"]); err != nil {
+		return out, err
+	}
+	if out.Name, err = asBrowserBrowserTitle(m["name"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["value"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Value = &t
+	}
+	if out.Interactive, err = codec.AsBool(m["interactive"]); err != nil {
+		return out, err
+	}
+	if out.Disabled, err = codec.AsBool(m["disabled"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserNode) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-node", v)
+}
+
+// DecodeBrowserNode strictly decodes and validates a browser-node item.
+func DecodeBrowserNode(raw []byte) (BrowserNode, error) {
+	var zero BrowserNode
+	v, err := schema.Decode("browser-node", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserNode(v)
+}
+
+// BrowserSnapshotResult is CDDL rule 'browser-snapshot-result'. Optional fields are pointers; nil means absent.
+type BrowserSnapshotResult struct {
+	TabId     BrowserBrowserTabId
+	NavSeq    BrowserBrowserNavSeq
+	Url       BrowserBrowserUrl
+	Title     BrowserBrowserTitle
+	Nodes     []BrowserBrowserNode
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserSnapshotResult) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["url"] = v.Url
+	m["title"] = v.Title
+	m["nodes"] = v.Nodes
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserSnapshotResult(x any) (BrowserSnapshotResult, error) {
+	var out BrowserSnapshotResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asBrowserBrowserTitle(m["title"]); err != nil {
+		return out, err
+	}
+	if out.Nodes, err = (func(x any) ([]BrowserBrowserNode, error) {
+		return codec.AsList(x, asBrowserBrowserNode)
+	})(m["nodes"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserSnapshotResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-snapshot-result", v)
+}
+
+// DecodeBrowserSnapshotResult strictly decodes and validates a browser-snapshot-result item.
+func DecodeBrowserSnapshotResult(raw []byte) (BrowserSnapshotResult, error) {
+	var zero BrowserSnapshotResult
+	v, err := schema.Decode("browser-snapshot-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserSnapshotResult(v)
+}
+
+// BrowserExtractArgs is CDDL rule 'browser-extract-args'. Optional fields are pointers; nil means absent.
+type BrowserExtractArgs struct {
+	TabId    BrowserBrowserTabId
+	Mode     string
+	MaxBytes uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserExtractArgs) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["mode"] = v.Mode
+	m["max_bytes"] = v.MaxBytes
+	return m
+}
+
+func asBrowserExtractArgs(x any) (BrowserExtractArgs, error) {
+	var out BrowserExtractArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Mode, err = codec.AsString(m["mode"]); err != nil {
+		return out, err
+	}
+	if out.MaxBytes, err = codec.AsUint64(m["max_bytes"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserExtractArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-extract-args", v)
+}
+
+// DecodeBrowserExtractArgs strictly decodes and validates a browser-extract-args item.
+func DecodeBrowserExtractArgs(raw []byte) (BrowserExtractArgs, error) {
+	var zero BrowserExtractArgs
+	v, err := schema.Decode("browser-extract-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserExtractArgs(v)
+}
+
+// BrowserExtractResult is CDDL rule 'browser-extract-result'. Optional fields are pointers; nil means absent.
+type BrowserExtractResult struct {
+	TabId     BrowserBrowserTabId
+	NavSeq    BrowserBrowserNavSeq
+	Text      string
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserExtractResult) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["text"] = v.Text
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserExtractResult(x any) (BrowserExtractResult, error) {
+	var out BrowserExtractResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserExtractResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-extract-result", v)
+}
+
+// DecodeBrowserExtractResult strictly decodes and validates a browser-extract-result item.
+func DecodeBrowserExtractResult(raw []byte) (BrowserExtractResult, error) {
+	var zero BrowserExtractResult
+	v, err := schema.Decode("browser-extract-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserExtractResult(v)
+}
+
+// BrowserStep is one of the record branches of CDDL rule 'browser-step'.
+type BrowserStep interface {
+	codec.Valuer
+	ToCBOR() ([]byte, error)
+	isBrowserStep()
+}
+
+// BrowserStep1 is branch 1 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep1 struct {
+	Kind string
+	Ref  BrowserBrowserRef
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep1) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["ref"] = v.Ref
+	return m
+}
+
+func asBrowserStep1(x any) (BrowserStep1, error) {
+	var out BrowserStep1
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep1) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 1 of browser-step.
+func (v BrowserStep1) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 0, v)
+}
+
+// DecodeBrowserStep1 decodes an item that matches branch 1 of browser-step.
+func DecodeBrowserStep1(raw []byte) (BrowserStep1, error) {
+	var zero BrowserStep1
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 0, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep1(v)
+}
+
+// BrowserStep2 is branch 2 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep2 struct {
+	Kind string
+	Ref  BrowserBrowserRef
+	Text string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep2) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["ref"] = v.Ref
+	m["text"] = v.Text
+	return m
+}
+
+func asBrowserStep2(x any) (BrowserStep2, error) {
+	var out BrowserStep2
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep2) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 2 of browser-step.
+func (v BrowserStep2) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 1, v)
+}
+
+// DecodeBrowserStep2 decodes an item that matches branch 2 of browser-step.
+func DecodeBrowserStep2(raw []byte) (BrowserStep2, error) {
+	var zero BrowserStep2
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 1, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep2(v)
+}
+
+// BrowserStep3 is branch 3 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep3 struct {
+	Kind   string
+	Ref    BrowserBrowserRef
+	Option string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep3) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["ref"] = v.Ref
+	m["option"] = v.Option
+	return m
+}
+
+func asBrowserStep3(x any) (BrowserStep3, error) {
+	var out BrowserStep3
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	if out.Option, err = codec.AsString(m["option"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep3) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 3 of browser-step.
+func (v BrowserStep3) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 2, v)
+}
+
+// DecodeBrowserStep3 decodes an item that matches branch 3 of browser-step.
+func DecodeBrowserStep3(raw []byte) (BrowserStep3, error) {
+	var zero BrowserStep3
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 2, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep3(v)
+}
+
+// BrowserStep4 is branch 4 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep4 struct {
+	Kind string
+	Ref  *BrowserBrowserRef
+	DyPx any
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep4) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	if v.Ref != nil {
+		m["ref"] = *v.Ref
+	}
+	m["dy_px"] = v.DyPx
+	return m
+}
+
+func asBrowserStep4(x any) (BrowserStep4, error) {
+	var out BrowserStep4
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["ref"]; ok {
+		t, err := asBrowserBrowserRef(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Ref = &t
+	}
+	if out.DyPx, err = codec.AsAny(m["dy_px"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep4) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 4 of browser-step.
+func (v BrowserStep4) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 3, v)
+}
+
+// DecodeBrowserStep4 decodes an item that matches branch 4 of browser-step.
+func DecodeBrowserStep4(raw []byte) (BrowserStep4, error) {
+	var zero BrowserStep4
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 3, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep4(v)
+}
+
+// BrowserStep5 is branch 5 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep5 struct {
+	Kind string
+	Key  string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep5) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["key"] = v.Key
+	return m
+}
+
+func asBrowserStep5(x any) (BrowserStep5, error) {
+	var out BrowserStep5
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Key, err = codec.AsString(m["key"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep5) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 5 of browser-step.
+func (v BrowserStep5) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 4, v)
+}
+
+// DecodeBrowserStep5 decodes an item that matches branch 5 of browser-step.
+func DecodeBrowserStep5(raw []byte) (BrowserStep5, error) {
+	var zero BrowserStep5
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 4, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep5(v)
+}
+
+// BrowserStep6 is branch 6 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep6 struct {
+	Kind      string
+	Text      string
+	TimeoutMs uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep6) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["text"] = v.Text
+	m["timeout_ms"] = v.TimeoutMs
+	return m
+}
+
+func asBrowserStep6(x any) (BrowserStep6, error) {
+	var out BrowserStep6
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	if out.TimeoutMs, err = codec.AsUint64(m["timeout_ms"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep6) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 6 of browser-step.
+func (v BrowserStep6) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 5, v)
+}
+
+// DecodeBrowserStep6 decodes an item that matches branch 6 of browser-step.
+func DecodeBrowserStep6(raw []byte) (BrowserStep6, error) {
+	var zero BrowserStep6
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 5, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep6(v)
+}
+
+// BrowserStep7 is branch 7 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep7 struct {
+	Kind string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep7) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["kind"] = v.Kind
+	return m
+}
+
+func asBrowserStep7(x any) (BrowserStep7, error) {
+	var out BrowserStep7
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep7) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 7 of browser-step.
+func (v BrowserStep7) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 6, v)
+}
+
+// DecodeBrowserStep7 decodes an item that matches branch 7 of browser-step.
+func DecodeBrowserStep7(raw []byte) (BrowserStep7, error) {
+	var zero BrowserStep7
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 6, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep7(v)
+}
+
+// BrowserStep8 is branch 8 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep8 struct {
+	Kind   string
+	XMilli BrowserBrowserMilli
+	YMilli BrowserBrowserMilli
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep8) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	return m
+}
+
+func asBrowserStep8(x any) (BrowserStep8, error) {
+	var out BrowserStep8
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asBrowserBrowserMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asBrowserBrowserMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep8) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 8 of browser-step.
+func (v BrowserStep8) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 7, v)
+}
+
+// DecodeBrowserStep8 decodes an item that matches branch 8 of browser-step.
+func DecodeBrowserStep8(raw []byte) (BrowserStep8, error) {
+	var zero BrowserStep8
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 7, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep8(v)
+}
+
+// BrowserStep9 is branch 9 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep9 struct {
+	Kind     string
+	XMilli   BrowserBrowserMilli
+	YMilli   BrowserBrowserMilli
+	ToXMilli BrowserBrowserMilli
+	ToYMilli BrowserBrowserMilli
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep9) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["kind"] = v.Kind
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	m["to_x_milli"] = v.ToXMilli
+	m["to_y_milli"] = v.ToYMilli
+	return m
+}
+
+func asBrowserStep9(x any) (BrowserStep9, error) {
+	var out BrowserStep9
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asBrowserBrowserMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asBrowserBrowserMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	if out.ToXMilli, err = asBrowserBrowserMilli(m["to_x_milli"]); err != nil {
+		return out, err
+	}
+	if out.ToYMilli, err = asBrowserBrowserMilli(m["to_y_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep9) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 9 of browser-step.
+func (v BrowserStep9) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 8, v)
+}
+
+// DecodeBrowserStep9 decodes an item that matches branch 9 of browser-step.
+func DecodeBrowserStep9(raw []byte) (BrowserStep9, error) {
+	var zero BrowserStep9
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 8, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep9(v)
+}
+
+func asBrowserStep(x any) (BrowserStep, error) {
+	if schema.ValidateVariant("browser-step", 0, x) == nil {
+		v, err := asBrowserStep1(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 1, x) == nil {
+		v, err := asBrowserStep2(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 2, x) == nil {
+		v, err := asBrowserStep3(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 3, x) == nil {
+		v, err := asBrowserStep4(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 4, x) == nil {
+		v, err := asBrowserStep5(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 5, x) == nil {
+		v, err := asBrowserStep6(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 6, x) == nil {
+		v, err := asBrowserStep7(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 7, x) == nil {
+		v, err := asBrowserStep8(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 8, x) == nil {
+		v, err := asBrowserStep9(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, codec.ErrShape
+}
+
+// DecodeBrowserStep strictly decodes and validates a browser-step item into its branch.
+func DecodeBrowserStep(raw []byte) (BrowserStep, error) {
+	v, err := schema.Decode("browser-step", raw)
+	if err != nil {
+		return nil, err
+	}
+	return asBrowserStep(v)
+}
+
+// BrowserBatch is CDDL rule 'browser-batch'. Optional fields are pointers; nil means absent.
+type BrowserBatch struct {
+	TabId  BrowserBrowserTabId
+	NavSeq BrowserBrowserNavSeq
+	Steps  []BrowserBrowserStep
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserBatch) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["steps"] = v.Steps
+	return m
+}
+
+func asBrowserBatch(x any) (BrowserBatch, error) {
+	var out BrowserBatch
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Steps, err = (func(x any) ([]BrowserBrowserStep, error) {
+		return codec.AsList(x, asBrowserBrowserStep)
+	})(m["steps"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserBatch) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-batch", v)
+}
+
+// DecodeBrowserBatch strictly decodes and validates a browser-batch item.
+func DecodeBrowserBatch(raw []byte) (BrowserBatch, error) {
+	var zero BrowserBatch
+	v, err := schema.Decode("browser-batch", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserBatch(v)
+}
+
+// BrowserBatchResult is CDDL rule 'browser-batch-result'. Optional fields are pointers; nil means absent.
+type BrowserBatchResult struct {
+	TabId     BrowserBrowserTabId
+	NavSeq    BrowserBrowserNavSeq
+	Completed uint64
+	Stop      string
+	Snapshot  BrowserBrowserSnapshotResult
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserBatchResult) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["completed"] = v.Completed
+	m["stop"] = v.Stop
+	m["snapshot"] = v.Snapshot
+	return m
+}
+
+func asBrowserBatchResult(x any) (BrowserBatchResult, error) {
+	var out BrowserBatchResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Completed, err = codec.AsUint64(m["completed"]); err != nil {
+		return out, err
+	}
+	if out.Stop, err = codec.AsString(m["stop"]); err != nil {
+		return out, err
+	}
+	if out.Snapshot, err = asBrowserBrowserSnapshotResult(m["snapshot"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserBatchResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-batch-result", v)
+}
+
+// DecodeBrowserBatchResult strictly decodes and validates a browser-batch-result item.
+func DecodeBrowserBatchResult(raw []byte) (BrowserBatchResult, error) {
+	var zero BrowserBatchResult
+	v, err := schema.Decode("browser-batch-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserBatchResult(v)
+}
+
+// BrowserEval is CDDL rule 'browser-eval'. Optional fields are pointers; nil means absent.
+type BrowserEval struct {
+	TabId    BrowserBrowserTabId
+	Script   string
+	ReadOnly bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEval) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["script"] = v.Script
+	m["read_only"] = v.ReadOnly
+	return m
+}
+
+func asBrowserEval(x any) (BrowserEval, error) {
+	var out BrowserEval
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Script, err = codec.AsString(m["script"]); err != nil {
+		return out, err
+	}
+	if out.ReadOnly, err = codec.AsBool(m["read_only"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserEval) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-eval", v)
+}
+
+// DecodeBrowserEval strictly decodes and validates a browser-eval item.
+func DecodeBrowserEval(raw []byte) (BrowserEval, error) {
+	var zero BrowserEval
+	v, err := schema.Decode("browser-eval", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserEval(v)
+}
+
+// BrowserEvalResult is CDDL rule 'browser-eval-result'. Optional fields are pointers; nil means absent.
+type BrowserEvalResult struct {
+	TabId BrowserBrowserTabId
+	Json  string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserEvalResult) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["tab_id"] = v.TabId
+	m["json"] = v.Json
+	return m
+}
+
+func asBrowserEvalResult(x any) (BrowserEvalResult, error) {
+	var out BrowserEvalResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Json, err = codec.AsString(m["json"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserEvalResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-eval-result", v)
+}
+
+// DecodeBrowserEvalResult strictly decodes and validates a browser-eval-result item.
+func DecodeBrowserEvalResult(raw []byte) (BrowserEvalResult, error) {
+	var zero BrowserEvalResult
+	v, err := schema.Decode("browser-eval-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserEvalResult(v)
+}
+
+// BrowserScreenshot is CDDL rule 'browser-screenshot'. Optional fields are pointers; nil means absent.
+type BrowserScreenshot struct {
+	TabId        BrowserBrowserTabId
+	SaveArtifact bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserScreenshot) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["tab_id"] = v.TabId
+	m["save_artifact"] = v.SaveArtifact
+	return m
+}
+
+func asBrowserScreenshot(x any) (BrowserScreenshot, error) {
+	var out BrowserScreenshot
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.SaveArtifact, err = codec.AsBool(m["save_artifact"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserScreenshot) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-screenshot", v)
+}
+
+// DecodeBrowserScreenshot strictly decodes and validates a browser-screenshot item.
+func DecodeBrowserScreenshot(raw []byte) (BrowserScreenshot, error) {
+	var zero BrowserScreenshot
+	v, err := schema.Decode("browser-screenshot", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserScreenshot(v)
+}
+
+// BrowserScreenshotResult is CDDL rule 'browser-screenshot-result'. Optional fields are pointers; nil means absent.
+type BrowserScreenshotResult struct {
+	FrameId   string
+	Sha256    string
+	Mime      string
+	WidthPx   uint64
+	HeightPx  uint64
+	ExpiresMs uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserScreenshotResult) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["frame_id"] = v.FrameId
+	m["sha256"] = v.Sha256
+	m["mime"] = v.Mime
+	m["width_px"] = v.WidthPx
+	m["height_px"] = v.HeightPx
+	m["expires_ms"] = v.ExpiresMs
+	return m
+}
+
+func asBrowserScreenshotResult(x any) (BrowserScreenshotResult, error) {
+	var out BrowserScreenshotResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.FrameId, err = codec.AsString(m["frame_id"]); err != nil {
+		return out, err
+	}
+	if out.Sha256, err = codec.AsString(m["sha256"]); err != nil {
+		return out, err
+	}
+	if out.Mime, err = codec.AsString(m["mime"]); err != nil {
+		return out, err
+	}
+	if out.WidthPx, err = codec.AsUint64(m["width_px"]); err != nil {
+		return out, err
+	}
+	if out.HeightPx, err = codec.AsUint64(m["height_px"]); err != nil {
+		return out, err
+	}
+	if out.ExpiresMs, err = codec.AsUint64(m["expires_ms"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserScreenshotResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-screenshot-result", v)
+}
+
+// DecodeBrowserScreenshotResult strictly decodes and validates a browser-screenshot-result item.
+func DecodeBrowserScreenshotResult(raw []byte) (BrowserScreenshotResult, error) {
+	var zero BrowserScreenshotResult
+	v, err := schema.Decode("browser-screenshot-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserScreenshotResult(v)
+}
+
+// BrowserKeep is CDDL rule 'browser-keep'. Optional fields are pointers; nil means absent.
+type BrowserKeep struct {
+	TabId BrowserBrowserTabId
+	Why   string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserKeep) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["tab_id"] = v.TabId
+	m["why"] = v.Why
+	return m
+}
+
+func asBrowserKeep(x any) (BrowserKeep, error) {
+	var out BrowserKeep
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Why, err = codec.AsString(m["why"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserKeep) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-keep", v)
+}
+
+// DecodeBrowserKeep strictly decodes and validates a browser-keep item.
+func DecodeBrowserKeep(raw []byte) (BrowserKeep, error) {
+	var zero BrowserKeep
+	v, err := schema.Decode("browser-keep", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserKeep(v)
+}
+
+// BrowserTab is CDDL rule 'browser-tab'. Optional fields are pointers; nil means absent.
+type BrowserTab struct {
+	TabId BrowserBrowserTabId
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserTab) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["tab_id"] = v.TabId
+	return m
+}
+
+func asBrowserTab(x any) (BrowserTab, error) {
+	var out BrowserTab
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserTab) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-tab", v)
+}
+
+// DecodeBrowserTab strictly decodes and validates a browser-tab item.
+func DecodeBrowserTab(raw []byte) (BrowserTab, error) {
+	var zero BrowserTab
+	v, err := schema.Decode("browser-tab", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserTab(v)
+}
+
+// BrowserSensitiveStep is CDDL rule 'browser-sensitive-step'; constraints are enforced by Encode/Decode.
+type BrowserSensitiveStep = any
+
+func asBrowserSensitiveStep(x any) (BrowserSensitiveStep, error) {
+	return codec.AsAny(x)
+}
+
+// BrowserCommit is CDDL rule 'browser-commit'. Optional fields are pointers; nil means absent.
+type BrowserCommit struct {
+	TabId       BrowserBrowserTabId
+	NavSeq      BrowserBrowserNavSeq
+	Step        BrowserBrowserSensitiveStep
+	Summary     string
+	ConfirmMode string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserCommit) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["step"] = v.Step
+	m["summary"] = v.Summary
+	m["confirm_mode"] = v.ConfirmMode
+	return m
+}
+
+func asBrowserCommit(x any) (BrowserCommit, error) {
+	var out BrowserCommit
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Step, err = asBrowserBrowserSensitiveStep(m["step"]); err != nil {
+		return out, err
+	}
+	if out.Summary, err = codec.AsString(m["summary"]); err != nil {
+		return out, err
+	}
+	if out.ConfirmMode, err = codec.AsString(m["confirm_mode"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserCommit) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-commit", v)
+}
+
+// DecodeBrowserCommit strictly decodes and validates a browser-commit item.
+func DecodeBrowserCommit(raw []byte) (BrowserCommit, error) {
+	var zero BrowserCommit
+	v, err := schema.Decode("browser-commit", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserCommit(v)
+}
+
+// BrowserCommitResult is CDDL rule 'browser-commit-result'. Optional fields are pointers; nil means absent.
+type BrowserCommitResult struct {
+	TabId  BrowserBrowserTabId
+	NavSeq BrowserBrowserNavSeq
+	Url    BrowserBrowserUrl
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserCommitResult) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["url"] = v.Url
+	return m
+}
+
+func asBrowserCommitResult(x any) (BrowserCommitResult, error) {
+	var out BrowserCommitResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserCommitResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-commit-result", v)
+}
+
+// DecodeBrowserCommitResult strictly decodes and validates a browser-commit-result item.
+func DecodeBrowserCommitResult(raw []byte) (BrowserCommitResult, error) {
+	var zero BrowserCommitResult
+	v, err := schema.Decode("browser-commit-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserCommitResult(v)
+}
+
+// BrowserNavigated is CDDL rule 'browser-navigated'. Optional fields are pointers; nil means absent.
+type BrowserNavigated struct {
+	TabId  BrowserBrowserTabId
+	NavSeq BrowserBrowserNavSeq
+	Url    BrowserBrowserUrl
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserNavigated) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["nav_seq"] = v.NavSeq
+	m["url"] = v.Url
+	return m
+}
+
+func asBrowserNavigated(x any) (BrowserNavigated, error) {
+	var out BrowserNavigated
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.NavSeq, err = asBrowserBrowserNavSeq(m["nav_seq"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserNavigated) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-navigated", v)
+}
+
+// DecodeBrowserNavigated strictly decodes and validates a browser-navigated item.
+func DecodeBrowserNavigated(raw []byte) (BrowserNavigated, error) {
+	var zero BrowserNavigated
+	v, err := schema.Decode("browser-navigated", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserNavigated(v)
+}
+
+// BrowserStopped is CDDL rule 'browser-stopped'. Optional fields are pointers; nil means absent.
+type BrowserStopped struct {
+	Reason string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStopped) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["reason"] = v.Reason
+	return m
+}
+
+func asBrowserStopped(x any) (BrowserStopped, error) {
+	var out BrowserStopped
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Reason, err = codec.AsString(m["reason"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserStopped) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-stopped", v)
+}
+
+// DecodeBrowserStopped strictly decodes and validates a browser-stopped item.
+func DecodeBrowserStopped(raw []byte) (BrowserStopped, error) {
+	var zero BrowserStopped
+	v, err := schema.Decode("browser-stopped", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserStopped(v)
 }
 
 // Common is CDDL rule 'common'; constraints are enforced by Encode/Decode.
@@ -10722,6 +13191,2659 @@ func asHubFrame(x any) (HubFrame, error) {
 	return codec.AsAny(x)
 }
 
+// Macos is CDDL rule 'macos'; constraints are enforced by Encode/Decode.
+type Macos = any
+
+func asMacos(x any) (Macos, error) {
+	return codec.AsAny(x)
+}
+
+// MacosEmpty is CDDL rule 'macos-empty'. Optional fields are pointers; nil means absent.
+type MacosEmpty struct{}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosEmpty) ToValue() map[string]any {
+	m := make(map[string]any, 0)
+	return m
+}
+
+func asMacosEmpty(x any) (MacosEmpty, error) {
+	var out MacosEmpty
+	if _, ok := x.(map[string]any); !ok {
+		return out, codec.ErrShape
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v MacosEmpty) ToCBOR() ([]byte, error) {
+	return schema.Encode("macos-empty", v)
+}
+
+// DecodeMacosEmpty strictly decodes and validates a macos-empty item.
+func DecodeMacosEmpty(raw []byte) (MacosEmpty, error) {
+	var zero MacosEmpty
+	v, err := schema.Decode("macos-empty", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMacosEmpty(v)
+}
+
+// MacosBundleId is CDDL rule 'macos-bundle-id'; constraints are enforced by Encode/Decode.
+type MacosBundleId = string
+
+func asMacosBundleId(x any) (MacosBundleId, error) {
+	return codec.AsString(x)
+}
+
+// MacosMilli is CDDL rule 'macos-milli'; constraints are enforced by Encode/Decode.
+type MacosMilli = uint64
+
+func asMacosMilli(x any) (MacosMilli, error) {
+	return codec.AsUint64(x)
+}
+
+// MacosApp is CDDL rule 'macos-app'. Optional fields are pointers; nil means absent.
+type MacosApp struct {
+	BundleId          MacosMacosBundleId
+	Name              string
+	Running           bool
+	HasAdapter        bool
+	SupportsScripting bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosApp) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["bundle_id"] = v.BundleId
+	m["name"] = v.Name
+	m["running"] = v.Running
+	m["has_adapter"] = v.HasAdapter
+	m["supports_scripting"] = v.SupportsScripting
+	return m
+}
+
+func asMacosApp(x any) (MacosApp, error) {
+	var out MacosApp
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.BundleId, err = asMacosMacosBundleId(m["bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Name, err = codec.AsString(m["name"]); err != nil {
+		return out, err
+	}
+	if out.Running, err = codec.AsBool(m["running"]); err != nil {
+		return out, err
+	}
+	if out.HasAdapter, err = codec.AsBool(m["has_adapter"]); err != nil {
+		return out, err
+	}
+	if out.SupportsScripting, err = codec.AsBool(m["supports_scripting"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v MacosApp) ToCBOR() ([]byte, error) {
+	return schema.Encode("macos-app", v)
+}
+
+// DecodeMacosApp strictly decodes and validates a macos-app item.
+func DecodeMacosApp(raw []byte) (MacosApp, error) {
+	var zero MacosApp
+	v, err := schema.Decode("macos-app", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMacosApp(v)
+}
+
+// MacosAppsResult is CDDL rule 'macos-apps-result'. Optional fields are pointers; nil means absent.
+type MacosAppsResult struct {
+	Apps []MacosMacosApp
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosAppsResult) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["apps"] = v.Apps
+	return m
+}
+
+func asMacosAppsResult(x any) (MacosAppsResult, error) {
+	var out MacosAppsResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Apps, err = (func(x any) ([]MacosMacosApp, error) {
+		return codec.AsList(x, asMacosMacosApp)
+	})(m["apps"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v MacosAppsResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("macos-apps-result", v)
+}
+
+// DecodeMacosAppsResult strictly decodes and validates a macos-apps-result item.
+func DecodeMacosAppsResult(raw []byte) (MacosAppsResult, error) {
+	var zero MacosAppsResult
+	v, err := schema.Decode("macos-apps-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMacosAppsResult(v)
+}
+
+// MacosScriptArgs is CDDL rule 'macos-script-args'; constraints are enforced by Encode/Decode.
+type MacosScriptArgs = []string
+
+func asMacosScriptArgs(x any) (MacosScriptArgs, error) {
+	return (func(x any) ([]string, error) {
+		return codec.AsList(x, codec.AsString)
+	})(x)
+}
+
+// MacosScript is one of the record branches of CDDL rule 'macos-script'.
+type MacosScript interface {
+	codec.Valuer
+	ToCBOR() ([]byte, error)
+	isMacosScript()
+}
+
+// MacosScript1 is branch 1 of CDDL rule 'macos-script'. Optional fields are pointers; nil means absent.
+type MacosScript1 struct {
+	Kind           string
+	TargetBundleId MacosMacosBundleId
+	Script         string
+	Args           *MacosMacosScriptArgs
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosScript1) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["kind"] = v.Kind
+	m["target_bundle_id"] = v.TargetBundleId
+	m["script"] = v.Script
+	if v.Args != nil {
+		m["args"] = *v.Args
+	}
+	return m
+}
+
+func asMacosScript1(x any) (MacosScript1, error) {
+	var out MacosScript1
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.TargetBundleId, err = asMacosMacosBundleId(m["target_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Script, err = codec.AsString(m["script"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["args"]; ok {
+		t, err := asMacosMacosScriptArgs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Args = &t
+	}
+	return out, nil
+}
+
+func (MacosScript1) isMacosScript() {}
+
+// ToCBOR encodes the record as branch 1 of macos-script.
+func (v MacosScript1) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-script", 0, v)
+}
+
+// DecodeMacosScript1 decodes an item that matches branch 1 of macos-script.
+func DecodeMacosScript1(raw []byte) (MacosScript1, error) {
+	var zero MacosScript1
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-script", 0, v); err != nil {
+		return zero, err
+	}
+	return asMacosScript1(v)
+}
+
+// MacosScript2 is branch 2 of CDDL rule 'macos-script'. Optional fields are pointers; nil means absent.
+type MacosScript2 struct {
+	Kind         string
+	ShortcutName string
+	Args         *MacosMacosScriptArgs
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosScript2) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["kind"] = v.Kind
+	m["shortcut_name"] = v.ShortcutName
+	if v.Args != nil {
+		m["args"] = *v.Args
+	}
+	return m
+}
+
+func asMacosScript2(x any) (MacosScript2, error) {
+	var out MacosScript2
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.ShortcutName, err = codec.AsString(m["shortcut_name"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["args"]; ok {
+		t, err := asMacosMacosScriptArgs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Args = &t
+	}
+	return out, nil
+}
+
+func (MacosScript2) isMacosScript() {}
+
+// ToCBOR encodes the record as branch 2 of macos-script.
+func (v MacosScript2) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-script", 1, v)
+}
+
+// DecodeMacosScript2 decodes an item that matches branch 2 of macos-script.
+func DecodeMacosScript2(raw []byte) (MacosScript2, error) {
+	var zero MacosScript2
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-script", 1, v); err != nil {
+		return zero, err
+	}
+	return asMacosScript2(v)
+}
+
+func asMacosScript(x any) (MacosScript, error) {
+	if schema.ValidateVariant("macos-script", 0, x) == nil {
+		v, err := asMacosScript1(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("macos-script", 1, x) == nil {
+		v, err := asMacosScript2(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, codec.ErrShape
+}
+
+// DecodeMacosScript strictly decodes and validates a macos-script item into its branch.
+func DecodeMacosScript(raw []byte) (MacosScript, error) {
+	v, err := schema.Decode("macos-script", raw)
+	if err != nil {
+		return nil, err
+	}
+	return asMacosScript(v)
+}
+
+// MacosScriptResult is CDDL rule 'macos-script-result'. Optional fields are pointers; nil means absent.
+type MacosScriptResult struct {
+	ExitStatus uint64
+	Output     string
+	Truncated  bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosScriptResult) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["exit_status"] = v.ExitStatus
+	m["output"] = v.Output
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asMacosScriptResult(x any) (MacosScriptResult, error) {
+	var out MacosScriptResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.ExitStatus, err = codec.AsUint64(m["exit_status"]); err != nil {
+		return out, err
+	}
+	if out.Output, err = codec.AsString(m["output"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v MacosScriptResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("macos-script-result", v)
+}
+
+// DecodeMacosScriptResult strictly decodes and validates a macos-script-result item.
+func DecodeMacosScriptResult(raw []byte) (MacosScriptResult, error) {
+	var zero MacosScriptResult
+	v, err := schema.Decode("macos-script-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMacosScriptResult(v)
+}
+
+// MacosStepArgs is one of the record branches of CDDL rule 'macos-step-args'.
+type MacosStepArgs interface {
+	codec.Valuer
+	ToCBOR() ([]byte, error)
+	isMacosStepArgs()
+}
+
+// MacosStepArgs1 is branch 1 of CDDL rule 'macos-step-args'. Optional fields are pointers; nil means absent.
+type MacosStepArgs1 struct {
+	TargetBundleId MacosMacosBundleId
+	Description    string
+	Kind           string
+	DisplayId      uint64
+	XMilli         MacosMacosMilli
+	YMilli         MacosMacosMilli
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosStepArgs1) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["target_bundle_id"] = v.TargetBundleId
+	m["description"] = v.Description
+	m["kind"] = v.Kind
+	m["display_id"] = v.DisplayId
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	return m
+}
+
+func asMacosStepArgs1(x any) (MacosStepArgs1, error) {
+	var out MacosStepArgs1
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TargetBundleId, err = asMacosMacosBundleId(m["target_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Description, err = codec.AsString(m["description"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = codec.AsUint64(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asMacosMacosMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asMacosMacosMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (MacosStepArgs1) isMacosStepArgs() {}
+
+// ToCBOR encodes the record as branch 1 of macos-step-args.
+func (v MacosStepArgs1) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-step-args", 0, v)
+}
+
+// DecodeMacosStepArgs1 decodes an item that matches branch 1 of macos-step-args.
+func DecodeMacosStepArgs1(raw []byte) (MacosStepArgs1, error) {
+	var zero MacosStepArgs1
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-step-args", 0, v); err != nil {
+		return zero, err
+	}
+	return asMacosStepArgs1(v)
+}
+
+// MacosStepArgs2 is branch 2 of CDDL rule 'macos-step-args'. Optional fields are pointers; nil means absent.
+type MacosStepArgs2 struct {
+	TargetBundleId MacosMacosBundleId
+	Description    string
+	Kind           string
+	Text           string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosStepArgs2) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["target_bundle_id"] = v.TargetBundleId
+	m["description"] = v.Description
+	m["kind"] = v.Kind
+	m["text"] = v.Text
+	return m
+}
+
+func asMacosStepArgs2(x any) (MacosStepArgs2, error) {
+	var out MacosStepArgs2
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TargetBundleId, err = asMacosMacosBundleId(m["target_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Description, err = codec.AsString(m["description"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (MacosStepArgs2) isMacosStepArgs() {}
+
+// ToCBOR encodes the record as branch 2 of macos-step-args.
+func (v MacosStepArgs2) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-step-args", 1, v)
+}
+
+// DecodeMacosStepArgs2 decodes an item that matches branch 2 of macos-step-args.
+func DecodeMacosStepArgs2(raw []byte) (MacosStepArgs2, error) {
+	var zero MacosStepArgs2
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-step-args", 1, v); err != nil {
+		return zero, err
+	}
+	return asMacosStepArgs2(v)
+}
+
+// MacosStepArgs3 is branch 3 of CDDL rule 'macos-step-args'. Optional fields are pointers; nil means absent.
+type MacosStepArgs3 struct {
+	TargetBundleId MacosMacosBundleId
+	Description    string
+	Kind           string
+	Chord          string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosStepArgs3) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["target_bundle_id"] = v.TargetBundleId
+	m["description"] = v.Description
+	m["kind"] = v.Kind
+	m["chord"] = v.Chord
+	return m
+}
+
+func asMacosStepArgs3(x any) (MacosStepArgs3, error) {
+	var out MacosStepArgs3
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TargetBundleId, err = asMacosMacosBundleId(m["target_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Description, err = codec.AsString(m["description"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Chord, err = codec.AsString(m["chord"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (MacosStepArgs3) isMacosStepArgs() {}
+
+// ToCBOR encodes the record as branch 3 of macos-step-args.
+func (v MacosStepArgs3) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-step-args", 2, v)
+}
+
+// DecodeMacosStepArgs3 decodes an item that matches branch 3 of macos-step-args.
+func DecodeMacosStepArgs3(raw []byte) (MacosStepArgs3, error) {
+	var zero MacosStepArgs3
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-step-args", 2, v); err != nil {
+		return zero, err
+	}
+	return asMacosStepArgs3(v)
+}
+
+// MacosStepArgs4 is branch 4 of CDDL rule 'macos-step-args'. Optional fields are pointers; nil means absent.
+type MacosStepArgs4 struct {
+	TargetBundleId MacosMacosBundleId
+	Description    string
+	Kind           string
+	DisplayId      uint64
+	XMilli         MacosMacosMilli
+	YMilli         MacosMacosMilli
+	DeltaMilli     any
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosStepArgs4) ToValue() map[string]any {
+	m := make(map[string]any, 7)
+	m["target_bundle_id"] = v.TargetBundleId
+	m["description"] = v.Description
+	m["kind"] = v.Kind
+	m["display_id"] = v.DisplayId
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	m["delta_milli"] = v.DeltaMilli
+	return m
+}
+
+func asMacosStepArgs4(x any) (MacosStepArgs4, error) {
+	var out MacosStepArgs4
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TargetBundleId, err = asMacosMacosBundleId(m["target_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Description, err = codec.AsString(m["description"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = codec.AsUint64(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asMacosMacosMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asMacosMacosMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	if out.DeltaMilli, err = codec.AsAny(m["delta_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (MacosStepArgs4) isMacosStepArgs() {}
+
+// ToCBOR encodes the record as branch 4 of macos-step-args.
+func (v MacosStepArgs4) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-step-args", 3, v)
+}
+
+// DecodeMacosStepArgs4 decodes an item that matches branch 4 of macos-step-args.
+func DecodeMacosStepArgs4(raw []byte) (MacosStepArgs4, error) {
+	var zero MacosStepArgs4
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-step-args", 3, v); err != nil {
+		return zero, err
+	}
+	return asMacosStepArgs4(v)
+}
+
+// MacosStepArgs5 is branch 5 of CDDL rule 'macos-step-args'. Optional fields are pointers; nil means absent.
+type MacosStepArgs5 struct {
+	TargetBundleId MacosMacosBundleId
+	Description    string
+	Kind           string
+	DisplayId      uint64
+	XMilli         MacosMacosMilli
+	YMilli         MacosMacosMilli
+	ToXMilli       MacosMacosMilli
+	ToYMilli       MacosMacosMilli
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosStepArgs5) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["target_bundle_id"] = v.TargetBundleId
+	m["description"] = v.Description
+	m["kind"] = v.Kind
+	m["display_id"] = v.DisplayId
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	m["to_x_milli"] = v.ToXMilli
+	m["to_y_milli"] = v.ToYMilli
+	return m
+}
+
+func asMacosStepArgs5(x any) (MacosStepArgs5, error) {
+	var out MacosStepArgs5
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TargetBundleId, err = asMacosMacosBundleId(m["target_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.Description, err = codec.AsString(m["description"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = codec.AsUint64(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asMacosMacosMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asMacosMacosMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	if out.ToXMilli, err = asMacosMacosMilli(m["to_x_milli"]); err != nil {
+		return out, err
+	}
+	if out.ToYMilli, err = asMacosMacosMilli(m["to_y_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (MacosStepArgs5) isMacosStepArgs() {}
+
+// ToCBOR encodes the record as branch 5 of macos-step-args.
+func (v MacosStepArgs5) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("macos-step-args", 4, v)
+}
+
+// DecodeMacosStepArgs5 decodes an item that matches branch 5 of macos-step-args.
+func DecodeMacosStepArgs5(raw []byte) (MacosStepArgs5, error) {
+	var zero MacosStepArgs5
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("macos-step-args", 4, v); err != nil {
+		return zero, err
+	}
+	return asMacosStepArgs5(v)
+}
+
+func asMacosStepArgs(x any) (MacosStepArgs, error) {
+	if schema.ValidateVariant("macos-step-args", 0, x) == nil {
+		v, err := asMacosStepArgs1(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("macos-step-args", 1, x) == nil {
+		v, err := asMacosStepArgs2(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("macos-step-args", 2, x) == nil {
+		v, err := asMacosStepArgs3(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("macos-step-args", 3, x) == nil {
+		v, err := asMacosStepArgs4(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("macos-step-args", 4, x) == nil {
+		v, err := asMacosStepArgs5(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, codec.ErrShape
+}
+
+// DecodeMacosStepArgs strictly decodes and validates a macos-step-args item into its branch.
+func DecodeMacosStepArgs(raw []byte) (MacosStepArgs, error) {
+	v, err := schema.Decode("macos-step-args", raw)
+	if err != nil {
+		return nil, err
+	}
+	return asMacosStepArgs(v)
+}
+
+// MacosInterrupted is CDDL rule 'macos-interrupted'. Optional fields are pointers; nil means absent.
+type MacosInterrupted struct {
+	ActionId string
+	Reason   string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v MacosInterrupted) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["action_id"] = v.ActionId
+	m["reason"] = v.Reason
+	return m
+}
+
+func asMacosInterrupted(x any) (MacosInterrupted, error) {
+	var out MacosInterrupted
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.ActionId, err = codec.AsString(m["action_id"]); err != nil {
+		return out, err
+	}
+	if out.Reason, err = codec.AsString(m["reason"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v MacosInterrupted) ToCBOR() ([]byte, error) {
+	return schema.Encode("macos-interrupted", v)
+}
+
+// DecodeMacosInterrupted strictly decodes and validates a macos-interrupted item.
+func DecodeMacosInterrupted(raw []byte) (MacosInterrupted, error) {
+	var zero MacosInterrupted
+	v, err := schema.Decode("macos-interrupted", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMacosInterrupted(v)
+}
+
+// Mcp is CDDL rule 'mcp'; constraints are enforced by Encode/Decode.
+type Mcp = any
+
+func asMcp(x any) (Mcp, error) {
+	return codec.AsAny(x)
+}
+
+// McpEmpty is CDDL rule 'mcp-empty'. Optional fields are pointers; nil means absent.
+type McpEmpty struct{}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpEmpty) ToValue() map[string]any {
+	m := make(map[string]any, 0)
+	return m
+}
+
+func asMcpEmpty(x any) (McpEmpty, error) {
+	var out McpEmpty
+	if _, ok := x.(map[string]any); !ok {
+		return out, codec.ErrShape
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpEmpty) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-empty", v)
+}
+
+// DecodeMcpEmpty strictly decodes and validates a mcp-empty item.
+func DecodeMcpEmpty(raw []byte) (McpEmpty, error) {
+	var zero McpEmpty
+	v, err := schema.Decode("mcp-empty", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpEmpty(v)
+}
+
+// McpServer is CDDL rule 'mcp-server'; constraints are enforced by Encode/Decode.
+type McpServer = string
+
+func asMcpServer(x any) (McpServer, error) {
+	return codec.AsString(x)
+}
+
+// McpTool is CDDL rule 'mcp-tool'; constraints are enforced by Encode/Decode.
+type McpTool = string
+
+func asMcpTool(x any) (McpTool, error) {
+	return codec.AsString(x)
+}
+
+// McpAccount is CDDL rule 'mcp-account'; constraints are enforced by Encode/Decode.
+type McpAccount = string
+
+func asMcpAccount(x any) (McpAccount, error) {
+	return codec.AsString(x)
+}
+
+// McpRevision is CDDL rule 'mcp-revision'; constraints are enforced by Encode/Decode.
+type McpRevision = uint64
+
+func asMcpRevision(x any) (McpRevision, error) {
+	return codec.AsUint64(x)
+}
+
+// McpCursor is CDDL rule 'mcp-cursor'; constraints are enforced by Encode/Decode.
+type McpCursor = string
+
+func asMcpCursor(x any) (McpCursor, error) {
+	return codec.AsString(x)
+}
+
+// McpCatalogArgs is CDDL rule 'mcp-catalog-args'. Optional fields are pointers; nil means absent.
+type McpCatalogArgs struct {
+	Server *McpMcpServer
+	Cursor *McpMcpCursor
+	Limit  uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpCatalogArgs) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	if v.Server != nil {
+		m["server"] = *v.Server
+	}
+	if v.Cursor != nil {
+		m["cursor"] = *v.Cursor
+	}
+	m["limit"] = v.Limit
+	return m
+}
+
+func asMcpCatalogArgs(x any) (McpCatalogArgs, error) {
+	var out McpCatalogArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if raw, ok := m["server"]; ok {
+		t, err := asMcpMcpServer(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Server = &t
+	}
+	if raw, ok := m["cursor"]; ok {
+		t, err := asMcpMcpCursor(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Cursor = &t
+	}
+	if out.Limit, err = codec.AsUint64(m["limit"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpCatalogArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-catalog-args", v)
+}
+
+// DecodeMcpCatalogArgs strictly decodes and validates a mcp-catalog-args item.
+func DecodeMcpCatalogArgs(raw []byte) (McpCatalogArgs, error) {
+	var zero McpCatalogArgs
+	v, err := schema.Decode("mcp-catalog-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpCatalogArgs(v)
+}
+
+// McpToolInfo is CDDL rule 'mcp-tool-info'. Optional fields are pointers; nil means absent.
+type McpToolInfo struct {
+	Server       McpMcpServer
+	Tool         McpMcpTool
+	Effect       string
+	Approval     string
+	Accounts     []McpMcpAccount
+	SchemaSha256 string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpToolInfo) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["server"] = v.Server
+	m["tool"] = v.Tool
+	m["effect"] = v.Effect
+	m["approval"] = v.Approval
+	m["accounts"] = v.Accounts
+	m["schema_sha256"] = v.SchemaSha256
+	return m
+}
+
+func asMcpToolInfo(x any) (McpToolInfo, error) {
+	var out McpToolInfo
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Server, err = asMcpMcpServer(m["server"]); err != nil {
+		return out, err
+	}
+	if out.Tool, err = asMcpMcpTool(m["tool"]); err != nil {
+		return out, err
+	}
+	if out.Effect, err = codec.AsString(m["effect"]); err != nil {
+		return out, err
+	}
+	if out.Approval, err = codec.AsString(m["approval"]); err != nil {
+		return out, err
+	}
+	if out.Accounts, err = (func(x any) ([]McpMcpAccount, error) {
+		return codec.AsList(x, asMcpMcpAccount)
+	})(m["accounts"]); err != nil {
+		return out, err
+	}
+	if out.SchemaSha256, err = codec.AsString(m["schema_sha256"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpToolInfo) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-tool-info", v)
+}
+
+// DecodeMcpToolInfo strictly decodes and validates a mcp-tool-info item.
+func DecodeMcpToolInfo(raw []byte) (McpToolInfo, error) {
+	var zero McpToolInfo
+	v, err := schema.Decode("mcp-tool-info", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpToolInfo(v)
+}
+
+// McpCatalogResult is CDDL rule 'mcp-catalog-result'. Optional fields are pointers; nil means absent.
+type McpCatalogResult struct {
+	Revision   McpMcpRevision
+	Tools      []McpMcpToolInfo
+	NextCursor *McpMcpCursor
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpCatalogResult) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["revision"] = v.Revision
+	m["tools"] = v.Tools
+	if v.NextCursor != nil {
+		m["next_cursor"] = *v.NextCursor
+	}
+	return m
+}
+
+func asMcpCatalogResult(x any) (McpCatalogResult, error) {
+	var out McpCatalogResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Revision, err = asMcpMcpRevision(m["revision"]); err != nil {
+		return out, err
+	}
+	if out.Tools, err = (func(x any) ([]McpMcpToolInfo, error) {
+		return codec.AsList(x, asMcpMcpToolInfo)
+	})(m["tools"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["next_cursor"]; ok {
+		t, err := asMcpMcpCursor(raw)
+		if err != nil {
+			return out, err
+		}
+		out.NextCursor = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpCatalogResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-catalog-result", v)
+}
+
+// DecodeMcpCatalogResult strictly decodes and validates a mcp-catalog-result item.
+func DecodeMcpCatalogResult(raw []byte) (McpCatalogResult, error) {
+	var zero McpCatalogResult
+	v, err := schema.Decode("mcp-catalog-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpCatalogResult(v)
+}
+
+// McpAccountInfo is CDDL rule 'mcp-account-info'. Optional fields are pointers; nil means absent.
+type McpAccountInfo struct {
+	Id    McpMcpAccount
+	Label string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpAccountInfo) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["id"] = v.Id
+	m["label"] = v.Label
+	return m
+}
+
+func asMcpAccountInfo(x any) (McpAccountInfo, error) {
+	var out McpAccountInfo
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asMcpMcpAccount(m["id"]); err != nil {
+		return out, err
+	}
+	if out.Label, err = codec.AsString(m["label"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpAccountInfo) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-account-info", v)
+}
+
+// DecodeMcpAccountInfo strictly decodes and validates a mcp-account-info item.
+func DecodeMcpAccountInfo(raw []byte) (McpAccountInfo, error) {
+	var zero McpAccountInfo
+	v, err := schema.Decode("mcp-account-info", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpAccountInfo(v)
+}
+
+// McpServerInfo is CDDL rule 'mcp-server-info'. Optional fields are pointers; nil means absent.
+type McpServerInfo struct {
+	Server   McpMcpServer
+	Kind     string
+	Status   string
+	Accounts []McpMcpAccountInfo
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpServerInfo) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["server"] = v.Server
+	m["kind"] = v.Kind
+	m["status"] = v.Status
+	m["accounts"] = v.Accounts
+	return m
+}
+
+func asMcpServerInfo(x any) (McpServerInfo, error) {
+	var out McpServerInfo
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Server, err = asMcpMcpServer(m["server"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Status, err = codec.AsString(m["status"]); err != nil {
+		return out, err
+	}
+	if out.Accounts, err = (func(x any) ([]McpMcpAccountInfo, error) {
+		return codec.AsList(x, asMcpMcpAccountInfo)
+	})(m["accounts"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpServerInfo) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-server-info", v)
+}
+
+// DecodeMcpServerInfo strictly decodes and validates a mcp-server-info item.
+func DecodeMcpServerInfo(raw []byte) (McpServerInfo, error) {
+	var zero McpServerInfo
+	v, err := schema.Decode("mcp-server-info", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpServerInfo(v)
+}
+
+// McpAccountsResult is CDDL rule 'mcp-accounts-result'. Optional fields are pointers; nil means absent.
+type McpAccountsResult struct {
+	Servers []McpMcpServerInfo
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpAccountsResult) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["servers"] = v.Servers
+	return m
+}
+
+func asMcpAccountsResult(x any) (McpAccountsResult, error) {
+	var out McpAccountsResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Servers, err = (func(x any) ([]McpMcpServerInfo, error) {
+		return codec.AsList(x, asMcpMcpServerInfo)
+	})(m["servers"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpAccountsResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-accounts-result", v)
+}
+
+// DecodeMcpAccountsResult strictly decodes and validates a mcp-accounts-result item.
+func DecodeMcpAccountsResult(raw []byte) (McpAccountsResult, error) {
+	var zero McpAccountsResult
+	v, err := schema.Decode("mcp-accounts-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpAccountsResult(v)
+}
+
+// McpCall is CDDL rule 'mcp-call'. Optional fields are pointers; nil means absent.
+type McpCall struct {
+	Server   McpMcpServer
+	Tool     McpMcpTool
+	Account  *McpMcpAccount
+	ArgsJson string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpCall) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["server"] = v.Server
+	m["tool"] = v.Tool
+	if v.Account != nil {
+		m["account"] = *v.Account
+	}
+	m["args_json"] = v.ArgsJson
+	return m
+}
+
+func asMcpCall(x any) (McpCall, error) {
+	var out McpCall
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Server, err = asMcpMcpServer(m["server"]); err != nil {
+		return out, err
+	}
+	if out.Tool, err = asMcpMcpTool(m["tool"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["account"]; ok {
+		t, err := asMcpMcpAccount(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Account = &t
+	}
+	if out.ArgsJson, err = codec.AsString(m["args_json"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpCall) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-call", v)
+}
+
+// DecodeMcpCall strictly decodes and validates a mcp-call item.
+func DecodeMcpCall(raw []byte) (McpCall, error) {
+	var zero McpCall
+	v, err := schema.Decode("mcp-call", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpCall(v)
+}
+
+// McpWriteCall is CDDL rule 'mcp-write-call'. Optional fields are pointers; nil means absent.
+type McpWriteCall struct {
+	Server   McpMcpServer
+	Tool     McpMcpTool
+	Account  *McpMcpAccount
+	ArgsJson string
+	Summary  string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpWriteCall) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["server"] = v.Server
+	m["tool"] = v.Tool
+	if v.Account != nil {
+		m["account"] = *v.Account
+	}
+	m["args_json"] = v.ArgsJson
+	m["summary"] = v.Summary
+	return m
+}
+
+func asMcpWriteCall(x any) (McpWriteCall, error) {
+	var out McpWriteCall
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Server, err = asMcpMcpServer(m["server"]); err != nil {
+		return out, err
+	}
+	if out.Tool, err = asMcpMcpTool(m["tool"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["account"]; ok {
+		t, err := asMcpMcpAccount(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Account = &t
+	}
+	if out.ArgsJson, err = codec.AsString(m["args_json"]); err != nil {
+		return out, err
+	}
+	if out.Summary, err = codec.AsString(m["summary"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpWriteCall) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-write-call", v)
+}
+
+// DecodeMcpWriteCall strictly decodes and validates a mcp-write-call item.
+func DecodeMcpWriteCall(raw []byte) (McpWriteCall, error) {
+	var zero McpWriteCall
+	v, err := schema.Decode("mcp-write-call", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpWriteCall(v)
+}
+
+// McpCallResult is CDDL rule 'mcp-call-result'. Optional fields are pointers; nil means absent.
+type McpCallResult struct {
+	IsError    bool
+	ResultJson string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpCallResult) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["is_error"] = v.IsError
+	m["result_json"] = v.ResultJson
+	return m
+}
+
+func asMcpCallResult(x any) (McpCallResult, error) {
+	var out McpCallResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.IsError, err = codec.AsBool(m["is_error"]); err != nil {
+		return out, err
+	}
+	if out.ResultJson, err = codec.AsString(m["result_json"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpCallResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-call-result", v)
+}
+
+// DecodeMcpCallResult strictly decodes and validates a mcp-call-result item.
+func DecodeMcpCallResult(raw []byte) (McpCallResult, error) {
+	var zero McpCallResult
+	v, err := schema.Decode("mcp-call-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpCallResult(v)
+}
+
+// McpCatalogChanged is CDDL rule 'mcp-catalog-changed'. Optional fields are pointers; nil means absent.
+type McpCatalogChanged struct {
+	Server      McpMcpServer
+	Revision    McpMcpRevision
+	AddedReads  uint64
+	AddedWrites uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v McpCatalogChanged) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["server"] = v.Server
+	m["revision"] = v.Revision
+	m["added_reads"] = v.AddedReads
+	m["added_writes"] = v.AddedWrites
+	return m
+}
+
+func asMcpCatalogChanged(x any) (McpCatalogChanged, error) {
+	var out McpCatalogChanged
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Server, err = asMcpMcpServer(m["server"]); err != nil {
+		return out, err
+	}
+	if out.Revision, err = asMcpMcpRevision(m["revision"]); err != nil {
+		return out, err
+	}
+	if out.AddedReads, err = codec.AsUint64(m["added_reads"]); err != nil {
+		return out, err
+	}
+	if out.AddedWrites, err = codec.AsUint64(m["added_writes"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v McpCatalogChanged) ToCBOR() ([]byte, error) {
+	return schema.Encode("mcp-catalog-changed", v)
+}
+
+// DecodeMcpCatalogChanged strictly decodes and validates a mcp-catalog-changed item.
+func DecodeMcpCatalogChanged(raw []byte) (McpCatalogChanged, error) {
+	var zero McpCatalogChanged
+	v, err := schema.Decode("mcp-catalog-changed", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asMcpCatalogChanged(v)
+}
+
+// Overlay is CDDL rule 'overlay'; constraints are enforced by Encode/Decode.
+type Overlay = any
+
+func asOverlay(x any) (Overlay, error) {
+	return codec.AsAny(x)
+}
+
+// OverlayEmpty is CDDL rule 'overlay-empty'. Optional fields are pointers; nil means absent.
+type OverlayEmpty struct{}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayEmpty) ToValue() map[string]any {
+	m := make(map[string]any, 0)
+	return m
+}
+
+func asOverlayEmpty(x any) (OverlayEmpty, error) {
+	var out OverlayEmpty
+	if _, ok := x.(map[string]any); !ok {
+		return out, codec.ErrShape
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayEmpty) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-empty", v)
+}
+
+// DecodeOverlayEmpty strictly decodes and validates a overlay-empty item.
+func DecodeOverlayEmpty(raw []byte) (OverlayEmpty, error) {
+	var zero OverlayEmpty
+	v, err := schema.Decode("overlay-empty", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayEmpty(v)
+}
+
+// OverlayId is CDDL rule 'overlay-id'; constraints are enforced by Encode/Decode.
+type OverlayId = string
+
+func asOverlayId(x any) (OverlayId, error) {
+	return codec.AsString(x)
+}
+
+// OverlayDisplayId is CDDL rule 'overlay-display-id'; constraints are enforced by Encode/Decode.
+type OverlayDisplayId = uint64
+
+func asOverlayDisplayId(x any) (OverlayDisplayId, error) {
+	return codec.AsUint64(x)
+}
+
+// OverlayMilli is CDDL rule 'overlay-milli'; constraints are enforced by Encode/Decode.
+type OverlayMilli = uint64
+
+func asOverlayMilli(x any) (OverlayMilli, error) {
+	return codec.AsUint64(x)
+}
+
+// OverlayExtent is CDDL rule 'overlay-extent'; constraints are enforced by Encode/Decode.
+type OverlayExtent = uint64
+
+func asOverlayExtent(x any) (OverlayExtent, error) {
+	return codec.AsUint64(x)
+}
+
+// OverlayLabel is CDDL rule 'overlay-label'; constraints are enforced by Encode/Decode.
+type OverlayLabel = string
+
+func asOverlayLabel(x any) (OverlayLabel, error) {
+	return codec.AsString(x)
+}
+
+// OverlayStream is CDDL rule 'overlay-stream'; constraints are enforced by Encode/Decode.
+type OverlayStream = string
+
+func asOverlayStream(x any) (OverlayStream, error) {
+	return codec.AsString(x)
+}
+
+// OverlaySayIndex is CDDL rule 'overlay-say-index'; constraints are enforced by Encode/Decode.
+type OverlaySayIndex = uint64
+
+func asOverlaySayIndex(x any) (OverlaySayIndex, error) {
+	return codec.AsUint64(x)
+}
+
+// OverlayRectMilli is CDDL rule 'overlay-rect-milli'. Optional fields are pointers; nil means absent.
+type OverlayRectMilli struct {
+	X OverlayOverlayMilli
+	Y OverlayOverlayMilli
+	W OverlayOverlayExtent
+	H OverlayOverlayExtent
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayRectMilli) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["x"] = v.X
+	m["y"] = v.Y
+	m["w"] = v.W
+	m["h"] = v.H
+	return m
+}
+
+func asOverlayRectMilli(x any) (OverlayRectMilli, error) {
+	var out OverlayRectMilli
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.X, err = asOverlayOverlayMilli(m["x"]); err != nil {
+		return out, err
+	}
+	if out.Y, err = asOverlayOverlayMilli(m["y"]); err != nil {
+		return out, err
+	}
+	if out.W, err = asOverlayOverlayExtent(m["w"]); err != nil {
+		return out, err
+	}
+	if out.H, err = asOverlayOverlayExtent(m["h"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayRectMilli) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-rect-milli", v)
+}
+
+// DecodeOverlayRectMilli strictly decodes and validates a overlay-rect-milli item.
+func DecodeOverlayRectMilli(raw []byte) (OverlayRectMilli, error) {
+	var zero OverlayRectMilli
+	v, err := schema.Decode("overlay-rect-milli", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayRectMilli(v)
+}
+
+// OverlayRect is CDDL rule 'overlay-rect'. Optional fields are pointers; nil means absent.
+type OverlayRect struct {
+	DisplayId  OverlayOverlayDisplayId
+	X          any
+	Y          any
+	Width      uint64
+	Height     uint64
+	ScaleMilli uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayRect) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["display_id"] = v.DisplayId
+	m["x"] = v.X
+	m["y"] = v.Y
+	m["width"] = v.Width
+	m["height"] = v.Height
+	m["scale_milli"] = v.ScaleMilli
+	return m
+}
+
+func asOverlayRect(x any) (OverlayRect, error) {
+	var out OverlayRect
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.X, err = codec.AsAny(m["x"]); err != nil {
+		return out, err
+	}
+	if out.Y, err = codec.AsAny(m["y"]); err != nil {
+		return out, err
+	}
+	if out.Width, err = codec.AsUint64(m["width"]); err != nil {
+		return out, err
+	}
+	if out.Height, err = codec.AsUint64(m["height"]); err != nil {
+		return out, err
+	}
+	if out.ScaleMilli, err = codec.AsUint64(m["scale_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayRect) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-rect", v)
+}
+
+// DecodeOverlayRect strictly decodes and validates a overlay-rect item.
+func DecodeOverlayRect(raw []byte) (OverlayRect, error) {
+	var zero OverlayRect
+	v, err := schema.Decode("overlay-rect", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayRect(v)
+}
+
+// OverlayKind is CDDL rule 'overlay-kind'; constraints are enforced by Encode/Decode.
+type OverlayKind = string
+
+func asOverlayKind(x any) (OverlayKind, error) {
+	return codec.AsString(x)
+}
+
+// OverlayItem is CDDL rule 'overlay-item'. Optional fields are pointers; nil means absent.
+type OverlayItem struct {
+	Id        OverlayOverlayId
+	Kind      OverlayOverlayKind
+	DisplayId OverlayOverlayDisplayId
+	Bounds    OverlayOverlayRect
+	PartCount uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayItem) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["id"] = v.Id
+	m["kind"] = v.Kind
+	m["display_id"] = v.DisplayId
+	m["bounds"] = v.Bounds
+	m["part_count"] = v.PartCount
+	return m
+}
+
+func asOverlayItem(x any) (OverlayItem, error) {
+	var out OverlayItem
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = asOverlayOverlayKind(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.Bounds, err = asOverlayOverlayRect(m["bounds"]); err != nil {
+		return out, err
+	}
+	if out.PartCount, err = codec.AsUint64(m["part_count"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayItem) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-item", v)
+}
+
+// DecodeOverlayItem strictly decodes and validates a overlay-item item.
+func DecodeOverlayItem(raw []byte) (OverlayItem, error) {
+	var zero OverlayItem
+	v, err := schema.Decode("overlay-item", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayItem(v)
+}
+
+// OverlayStateResult is CDDL rule 'overlay-state-result'. Optional fields are pointers; nil means absent.
+type OverlayStateResult struct {
+	Visible    bool
+	Paused     bool
+	DisplayIds []OverlayOverlayDisplayId
+	Items      []OverlayOverlayItem
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayStateResult) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["visible"] = v.Visible
+	m["paused"] = v.Paused
+	m["display_ids"] = v.DisplayIds
+	m["items"] = v.Items
+	return m
+}
+
+func asOverlayStateResult(x any) (OverlayStateResult, error) {
+	var out OverlayStateResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Visible, err = codec.AsBool(m["visible"]); err != nil {
+		return out, err
+	}
+	if out.Paused, err = codec.AsBool(m["paused"]); err != nil {
+		return out, err
+	}
+	if out.DisplayIds, err = (func(x any) ([]OverlayOverlayDisplayId, error) {
+		return codec.AsList(x, asOverlayOverlayDisplayId)
+	})(m["display_ids"]); err != nil {
+		return out, err
+	}
+	if out.Items, err = (func(x any) ([]OverlayOverlayItem, error) {
+		return codec.AsList(x, asOverlayOverlayItem)
+	})(m["items"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayStateResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-state-result", v)
+}
+
+// DecodeOverlayStateResult strictly decodes and validates a overlay-state-result item.
+func DecodeOverlayStateResult(raw []byte) (OverlayStateResult, error) {
+	var zero OverlayStateResult
+	v, err := schema.Decode("overlay-state-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayStateResult(v)
+}
+
+// OverlayPoint is CDDL rule 'overlay-point'. Optional fields are pointers; nil means absent.
+type OverlayPoint struct {
+	Id         OverlayOverlayId
+	DisplayId  OverlayOverlayDisplayId
+	XMilli     OverlayOverlayMilli
+	YMilli     OverlayOverlayMilli
+	Label      *OverlayOverlayLabel
+	DurationMs uint64
+	PaceStream *OverlayOverlayStream
+	SayIndex   *OverlayOverlaySayIndex
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayPoint) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["id"] = v.Id
+	m["display_id"] = v.DisplayId
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
+	m["duration_ms"] = v.DurationMs
+	if v.PaceStream != nil {
+		m["pace_stream"] = *v.PaceStream
+	}
+	if v.SayIndex != nil {
+		m["say_index"] = *v.SayIndex
+	}
+	return m
+}
+
+func asOverlayPoint(x any) (OverlayPoint, error) {
+	var out OverlayPoint
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asOverlayOverlayMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asOverlayOverlayMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asOverlayOverlayLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
+	}
+	if out.DurationMs, err = codec.AsUint64(m["duration_ms"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["pace_stream"]; ok {
+		t, err := asOverlayOverlayStream(raw)
+		if err != nil {
+			return out, err
+		}
+		out.PaceStream = &t
+	}
+	if raw, ok := m["say_index"]; ok {
+		t, err := asOverlayOverlaySayIndex(raw)
+		if err != nil {
+			return out, err
+		}
+		out.SayIndex = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayPoint) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-point", v)
+}
+
+// DecodeOverlayPoint strictly decodes and validates a overlay-point item.
+func DecodeOverlayPoint(raw []byte) (OverlayPoint, error) {
+	var zero OverlayPoint
+	v, err := schema.Decode("overlay-point", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayPoint(v)
+}
+
+// OverlayTone is CDDL rule 'overlay-tone'; constraints are enforced by Encode/Decode.
+type OverlayTone = string
+
+func asOverlayTone(x any) (OverlayTone, error) {
+	return codec.AsString(x)
+}
+
+// OverlayHighlight is CDDL rule 'overlay-highlight'. Optional fields are pointers; nil means absent.
+type OverlayHighlight struct {
+	Id           OverlayOverlayId
+	DisplayId    OverlayOverlayDisplayId
+	RectMilli    OverlayOverlayRectMilli
+	Style        string
+	Tone         OverlayOverlayTone
+	Label        *OverlayOverlayLabel
+	AnchorWindow *string
+	PaceStream   *OverlayOverlayStream
+	SayIndex     *OverlayOverlaySayIndex
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayHighlight) ToValue() map[string]any {
+	m := make(map[string]any, 9)
+	m["id"] = v.Id
+	m["display_id"] = v.DisplayId
+	m["rect_milli"] = v.RectMilli
+	m["style"] = v.Style
+	m["tone"] = v.Tone
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
+	if v.AnchorWindow != nil {
+		m["anchor_window"] = *v.AnchorWindow
+	}
+	if v.PaceStream != nil {
+		m["pace_stream"] = *v.PaceStream
+	}
+	if v.SayIndex != nil {
+		m["say_index"] = *v.SayIndex
+	}
+	return m
+}
+
+func asOverlayHighlight(x any) (OverlayHighlight, error) {
+	var out OverlayHighlight
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.RectMilli, err = asOverlayOverlayRectMilli(m["rect_milli"]); err != nil {
+		return out, err
+	}
+	if out.Style, err = codec.AsString(m["style"]); err != nil {
+		return out, err
+	}
+	if out.Tone, err = asOverlayOverlayTone(m["tone"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asOverlayOverlayLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
+	}
+	if raw, ok := m["anchor_window"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.AnchorWindow = &t
+	}
+	if raw, ok := m["pace_stream"]; ok {
+		t, err := asOverlayOverlayStream(raw)
+		if err != nil {
+			return out, err
+		}
+		out.PaceStream = &t
+	}
+	if raw, ok := m["say_index"]; ok {
+		t, err := asOverlayOverlaySayIndex(raw)
+		if err != nil {
+			return out, err
+		}
+		out.SayIndex = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayHighlight) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-highlight", v)
+}
+
+// DecodeOverlayHighlight strictly decodes and validates a overlay-highlight item.
+func DecodeOverlayHighlight(raw []byte) (OverlayHighlight, error) {
+	var zero OverlayHighlight
+	v, err := schema.Decode("overlay-highlight", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayHighlight(v)
+}
+
+// OverlayCardAction is CDDL rule 'overlay-card-action'. Optional fields are pointers; nil means absent.
+type OverlayCardAction struct {
+	ActionId OverlayOverlayId
+	Label    OverlayOverlayLabel
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayCardAction) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["action_id"] = v.ActionId
+	m["label"] = v.Label
+	return m
+}
+
+func asOverlayCardAction(x any) (OverlayCardAction, error) {
+	var out OverlayCardAction
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.ActionId, err = asOverlayOverlayId(m["action_id"]); err != nil {
+		return out, err
+	}
+	if out.Label, err = asOverlayOverlayLabel(m["label"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayCardAction) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-card-action", v)
+}
+
+// DecodeOverlayCardAction strictly decodes and validates a overlay-card-action item.
+func DecodeOverlayCardAction(raw []byte) (OverlayCardAction, error) {
+	var zero OverlayCardAction
+	v, err := schema.Decode("overlay-card-action", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayCardAction(v)
+}
+
+// OverlayCard is CDDL rule 'overlay-card'. Optional fields are pointers; nil means absent.
+type OverlayCard struct {
+	Id        OverlayOverlayId
+	DisplayId OverlayOverlayDisplayId
+	XMilli    OverlayOverlayMilli
+	YMilli    OverlayOverlayMilli
+	Title     OverlayOverlayLabel
+	Markdown  string
+	Pinnable  bool
+	Actions   *[]OverlayOverlayCardAction
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayCard) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["id"] = v.Id
+	m["display_id"] = v.DisplayId
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	m["title"] = v.Title
+	m["markdown"] = v.Markdown
+	m["pinnable"] = v.Pinnable
+	if v.Actions != nil {
+		m["actions"] = *v.Actions
+	}
+	return m
+}
+
+func asOverlayCard(x any) (OverlayCard, error) {
+	var out OverlayCard
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.XMilli, err = asOverlayOverlayMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asOverlayOverlayMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asOverlayOverlayLabel(m["title"]); err != nil {
+		return out, err
+	}
+	if out.Markdown, err = codec.AsString(m["markdown"]); err != nil {
+		return out, err
+	}
+	if out.Pinnable, err = codec.AsBool(m["pinnable"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["actions"]; ok {
+		t, err := (func(x any) ([]OverlayOverlayCardAction, error) {
+			return codec.AsList(x, asOverlayOverlayCardAction)
+		})(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Actions = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayCard) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-card", v)
+}
+
+// DecodeOverlayCard strictly decodes and validates a overlay-card item.
+func DecodeOverlayCard(raw []byte) (OverlayCard, error) {
+	var zero OverlayCard
+	v, err := schema.Decode("overlay-card", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayCard(v)
+}
+
+// OverlaySketch is CDDL rule 'overlay-sketch'. Optional fields are pointers; nil means absent.
+type OverlaySketch struct {
+	Id          OverlayOverlayId
+	DisplayId   OverlayOverlayDisplayId
+	BoundsMilli OverlayOverlayRectMilli
+	Format      string
+	Source      string
+	PaceStream  *OverlayOverlayStream
+	SayIndex    *OverlayOverlaySayIndex
+	SoundCues   bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlaySketch) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["id"] = v.Id
+	m["display_id"] = v.DisplayId
+	m["bounds_milli"] = v.BoundsMilli
+	m["format"] = v.Format
+	m["source"] = v.Source
+	if v.PaceStream != nil {
+		m["pace_stream"] = *v.PaceStream
+	}
+	if v.SayIndex != nil {
+		m["say_index"] = *v.SayIndex
+	}
+	m["sound_cues"] = v.SoundCues
+	return m
+}
+
+func asOverlaySketch(x any) (OverlaySketch, error) {
+	var out OverlaySketch
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.BoundsMilli, err = asOverlayOverlayRectMilli(m["bounds_milli"]); err != nil {
+		return out, err
+	}
+	if out.Format, err = codec.AsString(m["format"]); err != nil {
+		return out, err
+	}
+	if out.Source, err = codec.AsString(m["source"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["pace_stream"]; ok {
+		t, err := asOverlayOverlayStream(raw)
+		if err != nil {
+			return out, err
+		}
+		out.PaceStream = &t
+	}
+	if raw, ok := m["say_index"]; ok {
+		t, err := asOverlayOverlaySayIndex(raw)
+		if err != nil {
+			return out, err
+		}
+		out.SayIndex = &t
+	}
+	if out.SoundCues, err = codec.AsBool(m["sound_cues"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlaySketch) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-sketch", v)
+}
+
+// DecodeOverlaySketch strictly decodes and validates a overlay-sketch item.
+func DecodeOverlaySketch(raw []byte) (OverlaySketch, error) {
+	var zero OverlaySketch
+	v, err := schema.Decode("overlay-sketch", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlaySketch(v)
+}
+
+// OverlayFigurePart is CDDL rule 'overlay-figure-part'. Optional fields are pointers; nil means absent.
+type OverlayFigurePart struct {
+	PartId     OverlayOverlayId
+	Kind       string
+	RecipeJson string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayFigurePart) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["part_id"] = v.PartId
+	m["kind"] = v.Kind
+	m["recipe_json"] = v.RecipeJson
+	return m
+}
+
+func asOverlayFigurePart(x any) (OverlayFigurePart, error) {
+	var out OverlayFigurePart
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.PartId, err = asOverlayOverlayId(m["part_id"]); err != nil {
+		return out, err
+	}
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.RecipeJson, err = codec.AsString(m["recipe_json"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayFigurePart) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-figure-part", v)
+}
+
+// DecodeOverlayFigurePart strictly decodes and validates a overlay-figure-part item.
+func DecodeOverlayFigurePart(raw []byte) (OverlayFigurePart, error) {
+	var zero OverlayFigurePart
+	v, err := schema.Decode("overlay-figure-part", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayFigurePart(v)
+}
+
+// OverlayFigure is CDDL rule 'overlay-figure'. Optional fields are pointers; nil means absent.
+type OverlayFigure struct {
+	Id          OverlayOverlayId
+	DisplayId   OverlayOverlayDisplayId
+	BoundsMilli OverlayOverlayRectMilli
+	Title       *OverlayOverlayLabel
+	Parts       []OverlayOverlayFigurePart
+	Interactive bool
+	PaceStream  *OverlayOverlayStream
+	SayIndex    *OverlayOverlaySayIndex
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayFigure) ToValue() map[string]any {
+	m := make(map[string]any, 8)
+	m["id"] = v.Id
+	m["display_id"] = v.DisplayId
+	m["bounds_milli"] = v.BoundsMilli
+	if v.Title != nil {
+		m["title"] = *v.Title
+	}
+	m["parts"] = v.Parts
+	m["interactive"] = v.Interactive
+	if v.PaceStream != nil {
+		m["pace_stream"] = *v.PaceStream
+	}
+	if v.SayIndex != nil {
+		m["say_index"] = *v.SayIndex
+	}
+	return m
+}
+
+func asOverlayFigure(x any) (OverlayFigure, error) {
+	var out OverlayFigure
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.DisplayId, err = asOverlayOverlayDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.BoundsMilli, err = asOverlayOverlayRectMilli(m["bounds_milli"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["title"]; ok {
+		t, err := asOverlayOverlayLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Title = &t
+	}
+	if out.Parts, err = (func(x any) ([]OverlayOverlayFigurePart, error) {
+		return codec.AsList(x, asOverlayOverlayFigurePart)
+	})(m["parts"]); err != nil {
+		return out, err
+	}
+	if out.Interactive, err = codec.AsBool(m["interactive"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["pace_stream"]; ok {
+		t, err := asOverlayOverlayStream(raw)
+		if err != nil {
+			return out, err
+		}
+		out.PaceStream = &t
+	}
+	if raw, ok := m["say_index"]; ok {
+		t, err := asOverlayOverlaySayIndex(raw)
+		if err != nil {
+			return out, err
+		}
+		out.SayIndex = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayFigure) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-figure", v)
+}
+
+// DecodeOverlayFigure strictly decodes and validates a overlay-figure item.
+func DecodeOverlayFigure(raw []byte) (OverlayFigure, error) {
+	var zero OverlayFigure
+	v, err := schema.Decode("overlay-figure", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayFigure(v)
+}
+
+// OverlayPartsResult is CDDL rule 'overlay-parts-result'. Optional fields are pointers; nil means absent.
+type OverlayPartsResult struct {
+	Id      OverlayOverlayId
+	PartIds []OverlayOverlayId
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayPartsResult) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["id"] = v.Id
+	m["part_ids"] = v.PartIds
+	return m
+}
+
+func asOverlayPartsResult(x any) (OverlayPartsResult, error) {
+	var out OverlayPartsResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.PartIds, err = (func(x any) ([]OverlayOverlayId, error) {
+		return codec.AsList(x, asOverlayOverlayId)
+	})(m["part_ids"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayPartsResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-parts-result", v)
+}
+
+// DecodeOverlayPartsResult strictly decodes and validates a overlay-parts-result item.
+func DecodeOverlayPartsResult(raw []byte) (OverlayPartsResult, error) {
+	var zero OverlayPartsResult
+	v, err := schema.Decode("overlay-parts-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayPartsResult(v)
+}
+
+// OverlayParamValue is CDDL rule 'overlay-param-value'; constraints are enforced by Encode/Decode.
+type OverlayParamValue = any
+
+func asOverlayParamValue(x any) (OverlayParamValue, error) {
+	return codec.AsAny(x)
+}
+
+// OverlayParam is CDDL rule 'overlay-param'. Optional fields are pointers; nil means absent.
+type OverlayParam struct {
+	Name  string
+	Value OverlayOverlayParamValue
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayParam) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["name"] = v.Name
+	m["value"] = v.Value
+	return m
+}
+
+func asOverlayParam(x any) (OverlayParam, error) {
+	var out OverlayParam
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Name, err = codec.AsString(m["name"]); err != nil {
+		return out, err
+	}
+	if out.Value, err = asOverlayOverlayParamValue(m["value"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayParam) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-param", v)
+}
+
+// DecodeOverlayParam strictly decodes and validates a overlay-param item.
+func DecodeOverlayParam(raw []byte) (OverlayParam, error) {
+	var zero OverlayParam
+	v, err := schema.Decode("overlay-param", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayParam(v)
+}
+
+// OverlayEdit is CDDL rule 'overlay-edit'. Optional fields are pointers; nil means absent.
+type OverlayEdit struct {
+	Id         OverlayOverlayId
+	Op         string
+	TargetPart *OverlayOverlayId
+	Params     []OverlayOverlayParam
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayEdit) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["id"] = v.Id
+	m["op"] = v.Op
+	if v.TargetPart != nil {
+		m["target_part"] = *v.TargetPart
+	}
+	m["params"] = v.Params
+	return m
+}
+
+func asOverlayEdit(x any) (OverlayEdit, error) {
+	var out OverlayEdit
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.Op, err = codec.AsString(m["op"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["target_part"]; ok {
+		t, err := asOverlayOverlayId(raw)
+		if err != nil {
+			return out, err
+		}
+		out.TargetPart = &t
+	}
+	if out.Params, err = (func(x any) ([]OverlayOverlayParam, error) {
+		return codec.AsList(x, asOverlayOverlayParam)
+	})(m["params"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayEdit) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-edit", v)
+}
+
+// DecodeOverlayEdit strictly decodes and validates a overlay-edit item.
+func DecodeOverlayEdit(raw []byte) (OverlayEdit, error) {
+	var zero OverlayEdit
+	v, err := schema.Decode("overlay-edit", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayEdit(v)
+}
+
+// OverlayTarget is CDDL rule 'overlay-target'. Optional fields are pointers; nil means absent.
+type OverlayTarget struct {
+	Id *OverlayOverlayId
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayTarget) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	if v.Id != nil {
+		m["id"] = *v.Id
+	}
+	return m
+}
+
+func asOverlayTarget(x any) (OverlayTarget, error) {
+	var out OverlayTarget
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	if raw, ok := m["id"]; ok {
+		t, err := asOverlayOverlayId(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Id = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayTarget) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-target", v)
+}
+
+// DecodeOverlayTarget strictly decodes and validates a overlay-target item.
+func DecodeOverlayTarget(raw []byte) (OverlayTarget, error) {
+	var zero OverlayTarget
+	v, err := schema.Decode("overlay-target", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayTarget(v)
+}
+
+// OverlayAction is CDDL rule 'overlay-action'. Optional fields are pointers; nil means absent.
+type OverlayAction struct {
+	Id       OverlayOverlayId
+	ActionId OverlayOverlayId
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayAction) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["id"] = v.Id
+	m["action_id"] = v.ActionId
+	return m
+}
+
+func asOverlayAction(x any) (OverlayAction, error) {
+	var out OverlayAction
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if out.ActionId, err = asOverlayOverlayId(m["action_id"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayAction) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-action", v)
+}
+
+// DecodeOverlayAction strictly decodes and validates a overlay-action item.
+func DecodeOverlayAction(raw []byte) (OverlayAction, error) {
+	var zero OverlayAction
+	v, err := schema.Decode("overlay-action", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayAction(v)
+}
+
+// OverlayDismissed is CDDL rule 'overlay-dismissed'. Optional fields are pointers; nil means absent.
+type OverlayDismissed struct {
+	Id     *OverlayOverlayId
+	Reason string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayDismissed) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	if v.Id != nil {
+		m["id"] = *v.Id
+	}
+	m["reason"] = v.Reason
+	return m
+}
+
+func asOverlayDismissed(x any) (OverlayDismissed, error) {
+	var out OverlayDismissed
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if raw, ok := m["id"]; ok {
+		t, err := asOverlayOverlayId(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Id = &t
+	}
+	if out.Reason, err = codec.AsString(m["reason"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayDismissed) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-dismissed", v)
+}
+
+// DecodeOverlayDismissed strictly decodes and validates a overlay-dismissed item.
+func DecodeOverlayDismissed(raw []byte) (OverlayDismissed, error) {
+	var zero OverlayDismissed
+	v, err := schema.Decode("overlay-dismissed", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayDismissed(v)
+}
+
 // SandboxEntry is CDDL rule 'sandbox-entry'; constraints are enforced by Encode/Decode.
 type SandboxEntry = SandboxSandboxProfile
 
@@ -10964,6 +16086,567 @@ type SandboxProfile = any
 
 func asSandboxProfile(x any) (SandboxProfile, error) {
 	return codec.AsAny(x)
+}
+
+// Screen is CDDL rule 'screen'; constraints are enforced by Encode/Decode.
+type Screen = any
+
+func asScreen(x any) (Screen, error) {
+	return codec.AsAny(x)
+}
+
+// ScreenEmpty is CDDL rule 'screen-empty'. Optional fields are pointers; nil means absent.
+type ScreenEmpty struct{}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenEmpty) ToValue() map[string]any {
+	m := make(map[string]any, 0)
+	return m
+}
+
+func asScreenEmpty(x any) (ScreenEmpty, error) {
+	var out ScreenEmpty
+	if _, ok := x.(map[string]any); !ok {
+		return out, codec.ErrShape
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenEmpty) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-empty", v)
+}
+
+// DecodeScreenEmpty strictly decodes and validates a screen-empty item.
+func DecodeScreenEmpty(raw []byte) (ScreenEmpty, error) {
+	var zero ScreenEmpty
+	v, err := schema.Decode("screen-empty", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenEmpty(v)
+}
+
+// ScreenDisplayId is CDDL rule 'screen-display-id'; constraints are enforced by Encode/Decode.
+type ScreenDisplayId = uint64
+
+func asScreenDisplayId(x any) (ScreenDisplayId, error) {
+	return codec.AsUint64(x)
+}
+
+// ScreenFrameId is CDDL rule 'screen-frame-id'; constraints are enforced by Encode/Decode.
+type ScreenFrameId = string
+
+func asScreenFrameId(x any) (ScreenFrameId, error) {
+	return codec.AsString(x)
+}
+
+// ScreenSha256 is CDDL rule 'screen-sha256'; constraints are enforced by Encode/Decode.
+type ScreenSha256 = string
+
+func asScreenSha256(x any) (ScreenSha256, error) {
+	return codec.AsString(x)
+}
+
+// ScreenText is CDDL rule 'screen-text'; constraints are enforced by Encode/Decode.
+type ScreenText = string
+
+func asScreenText(x any) (ScreenText, error) {
+	return codec.AsString(x)
+}
+
+// ScreenMime is CDDL rule 'screen-mime'; constraints are enforced by Encode/Decode.
+type ScreenMime = string
+
+func asScreenMime(x any) (ScreenMime, error) {
+	return codec.AsString(x)
+}
+
+// ScreenExpiresMs is CDDL rule 'screen-expires-ms'; constraints are enforced by Encode/Decode.
+type ScreenExpiresMs = uint64
+
+func asScreenExpiresMs(x any) (ScreenExpiresMs, error) {
+	return codec.AsUint64(x)
+}
+
+// ScreenRect is CDDL rule 'screen-rect'. Optional fields are pointers; nil means absent.
+type ScreenRect struct {
+	DisplayId  ScreenScreenDisplayId
+	X          any
+	Y          any
+	Width      uint64
+	Height     uint64
+	ScaleMilli uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenRect) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["display_id"] = v.DisplayId
+	m["x"] = v.X
+	m["y"] = v.Y
+	m["width"] = v.Width
+	m["height"] = v.Height
+	m["scale_milli"] = v.ScaleMilli
+	return m
+}
+
+func asScreenRect(x any) (ScreenRect, error) {
+	var out ScreenRect
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.DisplayId, err = asScreenScreenDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.X, err = codec.AsAny(m["x"]); err != nil {
+		return out, err
+	}
+	if out.Y, err = codec.AsAny(m["y"]); err != nil {
+		return out, err
+	}
+	if out.Width, err = codec.AsUint64(m["width"]); err != nil {
+		return out, err
+	}
+	if out.Height, err = codec.AsUint64(m["height"]); err != nil {
+		return out, err
+	}
+	if out.ScaleMilli, err = codec.AsUint64(m["scale_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenRect) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-rect", v)
+}
+
+// DecodeScreenRect strictly decodes and validates a screen-rect item.
+func DecodeScreenRect(raw []byte) (ScreenRect, error) {
+	var zero ScreenRect
+	v, err := schema.Decode("screen-rect", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenRect(v)
+}
+
+// ScreenActiveWindow is CDDL rule 'screen-active-window'. Optional fields are pointers; nil means absent.
+type ScreenActiveWindow struct {
+	DisplayId      ScreenScreenDisplayId
+	AppBundleId    ScreenScreenText
+	AppName        ScreenScreenText
+	WindowTitle    ScreenScreenText
+	Bounds         ScreenScreenRect
+	HasDocumentUrl bool
+	PrivateWindow  bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenActiveWindow) ToValue() map[string]any {
+	m := make(map[string]any, 7)
+	m["display_id"] = v.DisplayId
+	m["app_bundle_id"] = v.AppBundleId
+	m["app_name"] = v.AppName
+	m["window_title"] = v.WindowTitle
+	m["bounds"] = v.Bounds
+	m["has_document_url"] = v.HasDocumentUrl
+	m["private_window"] = v.PrivateWindow
+	return m
+}
+
+func asScreenActiveWindow(x any) (ScreenActiveWindow, error) {
+	var out ScreenActiveWindow
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.DisplayId, err = asScreenScreenDisplayId(m["display_id"]); err != nil {
+		return out, err
+	}
+	if out.AppBundleId, err = asScreenScreenText(m["app_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.AppName, err = asScreenScreenText(m["app_name"]); err != nil {
+		return out, err
+	}
+	if out.WindowTitle, err = asScreenScreenText(m["window_title"]); err != nil {
+		return out, err
+	}
+	if out.Bounds, err = asScreenScreenRect(m["bounds"]); err != nil {
+		return out, err
+	}
+	if out.HasDocumentUrl, err = codec.AsBool(m["has_document_url"]); err != nil {
+		return out, err
+	}
+	if out.PrivateWindow, err = codec.AsBool(m["private_window"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenActiveWindow) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-active-window", v)
+}
+
+// DecodeScreenActiveWindow strictly decodes and validates a screen-active-window item.
+func DecodeScreenActiveWindow(raw []byte) (ScreenActiveWindow, error) {
+	var zero ScreenActiveWindow
+	v, err := schema.Decode("screen-active-window", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenActiveWindow(v)
+}
+
+// ScreenCaptureArgs is CDDL rule 'screen-capture-args'. Optional fields are pointers; nil means absent.
+type ScreenCaptureArgs struct {
+	Scope     string
+	SettleMs  uint64
+	MaxEdgePx uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenCaptureArgs) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["scope"] = v.Scope
+	m["settle_ms"] = v.SettleMs
+	m["max_edge_px"] = v.MaxEdgePx
+	return m
+}
+
+func asScreenCaptureArgs(x any) (ScreenCaptureArgs, error) {
+	var out ScreenCaptureArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Scope, err = codec.AsString(m["scope"]); err != nil {
+		return out, err
+	}
+	if out.SettleMs, err = codec.AsUint64(m["settle_ms"]); err != nil {
+		return out, err
+	}
+	if out.MaxEdgePx, err = codec.AsUint64(m["max_edge_px"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenCaptureArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-capture-args", v)
+}
+
+// DecodeScreenCaptureArgs strictly decodes and validates a screen-capture-args item.
+func DecodeScreenCaptureArgs(raw []byte) (ScreenCaptureArgs, error) {
+	var zero ScreenCaptureArgs
+	v, err := schema.Decode("screen-capture-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenCaptureArgs(v)
+}
+
+// ScreenCaptureResult is CDDL rule 'screen-capture-result'. Optional fields are pointers; nil means absent.
+type ScreenCaptureResult struct {
+	FrameId     ScreenScreenFrameId
+	Sha256      ScreenScreenSha256
+	Mime        ScreenScreenMime
+	WidthPx     uint64
+	HeightPx    uint64
+	Bounds      ScreenScreenRect
+	AppBundleId ScreenScreenText
+	WindowTitle ScreenScreenText
+	ExpiresMs   ScreenScreenExpiresMs
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenCaptureResult) ToValue() map[string]any {
+	m := make(map[string]any, 9)
+	m["frame_id"] = v.FrameId
+	m["sha256"] = v.Sha256
+	m["mime"] = v.Mime
+	m["width_px"] = v.WidthPx
+	m["height_px"] = v.HeightPx
+	m["bounds"] = v.Bounds
+	m["app_bundle_id"] = v.AppBundleId
+	m["window_title"] = v.WindowTitle
+	m["expires_ms"] = v.ExpiresMs
+	return m
+}
+
+func asScreenCaptureResult(x any) (ScreenCaptureResult, error) {
+	var out ScreenCaptureResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.FrameId, err = asScreenScreenFrameId(m["frame_id"]); err != nil {
+		return out, err
+	}
+	if out.Sha256, err = asScreenScreenSha256(m["sha256"]); err != nil {
+		return out, err
+	}
+	if out.Mime, err = asScreenScreenMime(m["mime"]); err != nil {
+		return out, err
+	}
+	if out.WidthPx, err = codec.AsUint64(m["width_px"]); err != nil {
+		return out, err
+	}
+	if out.HeightPx, err = codec.AsUint64(m["height_px"]); err != nil {
+		return out, err
+	}
+	if out.Bounds, err = asScreenScreenRect(m["bounds"]); err != nil {
+		return out, err
+	}
+	if out.AppBundleId, err = asScreenScreenText(m["app_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.WindowTitle, err = asScreenScreenText(m["window_title"]); err != nil {
+		return out, err
+	}
+	if out.ExpiresMs, err = asScreenScreenExpiresMs(m["expires_ms"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenCaptureResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-capture-result", v)
+}
+
+// DecodeScreenCaptureResult strictly decodes and validates a screen-capture-result item.
+func DecodeScreenCaptureResult(raw []byte) (ScreenCaptureResult, error) {
+	var zero ScreenCaptureResult
+	v, err := schema.Decode("screen-capture-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenCaptureResult(v)
+}
+
+// ScreenDocumentArgs is CDDL rule 'screen-document-args'. Optional fields are pointers; nil means absent.
+type ScreenDocumentArgs struct {
+	MaxBytes uint64
+	MaxPages uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenDocumentArgs) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["max_bytes"] = v.MaxBytes
+	m["max_pages"] = v.MaxPages
+	return m
+}
+
+func asScreenDocumentArgs(x any) (ScreenDocumentArgs, error) {
+	var out ScreenDocumentArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.MaxBytes, err = codec.AsUint64(m["max_bytes"]); err != nil {
+		return out, err
+	}
+	if out.MaxPages, err = codec.AsUint64(m["max_pages"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenDocumentArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-document-args", v)
+}
+
+// DecodeScreenDocumentArgs strictly decodes and validates a screen-document-args item.
+func DecodeScreenDocumentArgs(raw []byte) (ScreenDocumentArgs, error) {
+	var zero ScreenDocumentArgs
+	v, err := schema.Decode("screen-document-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenDocumentArgs(v)
+}
+
+// ScreenDocumentResult is CDDL rule 'screen-document-result'. Optional fields are pointers; nil means absent.
+type ScreenDocumentResult struct {
+	DocSha256 ScreenScreenSha256
+	Mime      string
+	Title     ScreenScreenText
+	PageCount uint64
+	Truncated bool
+	Text      string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenDocumentResult) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["doc_sha256"] = v.DocSha256
+	m["mime"] = v.Mime
+	m["title"] = v.Title
+	m["page_count"] = v.PageCount
+	m["truncated"] = v.Truncated
+	m["text"] = v.Text
+	return m
+}
+
+func asScreenDocumentResult(x any) (ScreenDocumentResult, error) {
+	var out ScreenDocumentResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.DocSha256, err = asScreenScreenSha256(m["doc_sha256"]); err != nil {
+		return out, err
+	}
+	if out.Mime, err = codec.AsString(m["mime"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asScreenScreenText(m["title"]); err != nil {
+		return out, err
+	}
+	if out.PageCount, err = codec.AsUint64(m["page_count"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	if out.Text, err = codec.AsString(m["text"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenDocumentResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-document-result", v)
+}
+
+// DecodeScreenDocumentResult strictly decodes and validates a screen-document-result item.
+func DecodeScreenDocumentResult(raw []byte) (ScreenDocumentResult, error) {
+	var zero ScreenDocumentResult
+	v, err := schema.Decode("screen-document-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenDocumentResult(v)
+}
+
+// ScreenFrameReady is CDDL rule 'screen-frame-ready'. Optional fields are pointers; nil means absent.
+type ScreenFrameReady struct {
+	FrameId     ScreenScreenFrameId
+	Sha256      ScreenScreenSha256
+	Trigger     string
+	Bounds      ScreenScreenRect
+	AppBundleId ScreenScreenText
+	ExpiresMs   ScreenScreenExpiresMs
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenFrameReady) ToValue() map[string]any {
+	m := make(map[string]any, 6)
+	m["frame_id"] = v.FrameId
+	m["sha256"] = v.Sha256
+	m["trigger"] = v.Trigger
+	m["bounds"] = v.Bounds
+	m["app_bundle_id"] = v.AppBundleId
+	m["expires_ms"] = v.ExpiresMs
+	return m
+}
+
+func asScreenFrameReady(x any) (ScreenFrameReady, error) {
+	var out ScreenFrameReady
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.FrameId, err = asScreenScreenFrameId(m["frame_id"]); err != nil {
+		return out, err
+	}
+	if out.Sha256, err = asScreenScreenSha256(m["sha256"]); err != nil {
+		return out, err
+	}
+	if out.Trigger, err = codec.AsString(m["trigger"]); err != nil {
+		return out, err
+	}
+	if out.Bounds, err = asScreenScreenRect(m["bounds"]); err != nil {
+		return out, err
+	}
+	if out.AppBundleId, err = asScreenScreenText(m["app_bundle_id"]); err != nil {
+		return out, err
+	}
+	if out.ExpiresMs, err = asScreenScreenExpiresMs(m["expires_ms"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenFrameReady) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-frame-ready", v)
+}
+
+// DecodeScreenFrameReady strictly decodes and validates a screen-frame-ready item.
+func DecodeScreenFrameReady(raw []byte) (ScreenFrameReady, error) {
+	var zero ScreenFrameReady
+	v, err := schema.Decode("screen-frame-ready", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenFrameReady(v)
+}
+
+// ScreenRevoked is CDDL rule 'screen-revoked'. Optional fields are pointers; nil means absent.
+type ScreenRevoked struct {
+	Reason string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v ScreenRevoked) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["reason"] = v.Reason
+	return m
+}
+
+func asScreenRevoked(x any) (ScreenRevoked, error) {
+	var out ScreenRevoked
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Reason, err = codec.AsString(m["reason"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v ScreenRevoked) ToCBOR() ([]byte, error) {
+	return schema.Encode("screen-revoked", v)
+}
+
+// DecodeScreenRevoked strictly decodes and validates a screen-revoked item.
+func DecodeScreenRevoked(raw []byte) (ScreenRevoked, error) {
+	var zero ScreenRevoked
+	v, err := schema.Decode("screen-revoked", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asScreenRevoked(v)
 }
 
 // SpeechEntry is CDDL rule 'speech-entry'; constraints are enforced by Encode/Decode.

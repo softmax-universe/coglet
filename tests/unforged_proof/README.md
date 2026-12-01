@@ -51,6 +51,16 @@ gate with `python3 tests/unforged_proof/no_effects_closure.py --output NEW.json`
 That guard is not a universal syscall/effects certificate; the driver intentionally
 contains loopback-only canaries, and source audit plus actual execution are separate.
 
+`no-effects-source-pins.json` is the last audited source BASELINE, not a lock on
+ordinary main PRs: never open pin-renewal PRs because unrelated PRs touched
+selected files. At qualification time, print the computed delta with
+`python3 tests/unforged_proof/no_effects_policy.py --source <exact-commit>`, have
+an independent reviewer audit every changed/added/removed entry, set
+`verdict: approve` plus their reviewer id, and pass that file as the
+qualification config's `source_audit` (+ `source_audit_sha256`). Keep the
+approved delta audit in the qualification evidence/attachments, not a commit.
+Any byte outside the exact approved delta still refuses.
+
 If Git must be provisioned without sudo, build a release tarball into a private
 prefix; prepend `<prefix>/bin` to PATH. This proof needs only local Git, so builds
 without OpenSSL/curl/expat/gettext/Tcl/Tk work (`NO_OPENSSL=YesPlease`,
