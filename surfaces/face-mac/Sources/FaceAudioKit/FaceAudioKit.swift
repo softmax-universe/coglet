@@ -180,13 +180,28 @@ private final class GraphLifetime: @unchecked Sendable {
     func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
                changed: @escaping @MainActor @Sendable () -> Void) throws {
         try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
+        // Do not access inputNode for tracing when the nil-input path has not
+        // materialized it yet: that would change the very order under diagnosis.
+        RouteStageTrace.emit("after-input-selection", running: engine.isRunning,
+                             input: { configuration.inputUID == nil ? nil : self.engine.inputNode.audioUnit })
         try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
+        RouteStageTrace.emit("after-output-selection", running: engine.isRunning,
+                             output: { configuration.outputUID == nil ? nil : self.engine.outputNode.audioUnit })
         let input = engine.inputNode
+        RouteStageTrace.emit("after-input-node", running: engine.isRunning,
+                             input: { input.audioUnit })
         try input.setVoiceProcessingEnabled(configuration.echoCancellation)
+        RouteStageTrace.emit("after-voice-processing", running: engine.isRunning,
+                             input: { input.audioUnit })
         if configuration.echoCancellation && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable
         }
         let deviceFormat = input.outputFormat(forBus: 0)
+        func trace(_ stage: String) {
+            RouteStageTrace.emit(stage, running: engine.isRunning, input: { input.audioUnit },
+                                 output: { configuration.outputUID == nil ? nil : self.engine.outputNode.audioUnit })
+        }
+        trace("after-input-format")
         let tap = try AudioCallbacks.tap(capture: capture, format: deviceFormat)
         guard let speechFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else {
             throw FaceAudioError.invalidFormat
@@ -194,14 +209,20 @@ private final class GraphLifetime: @unchecked Sendable {
         let source = AVAudioSourceNode(format: speechFormat, renderBlock: AudioCallbacks.render(playback: playback))
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: speechFormat)
+        trace("after-source-connection")
         if configuration.echoCancellation {
             engine.connect(engine.mainMixerNode, to: engine.outputNode, format: deviceFormat)
+            trace("after-aec-output-connection")
             guard deviceFormat == engine.outputNode.inputFormat(forBus: 0) else { throw FaceAudioError.aecUnavailable }
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true
+        trace("after-input-tap")
         engine.prepare()
-        try engine.start()
+        trace("after-prepare")
+        do { try engine.start() }
+        catch { trace("start-threw"); throw error }
+        trace("after-start")
         lifetime.observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
                                                           object: engine, queue: nil) { _ in
             Task { @MainActor in changed() }
