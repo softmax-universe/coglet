@@ -78,8 +78,8 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     /// keeps the directory fenced) and every other descriptor closed.
     static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
-        var actions: posix_spawn_file_actions_t = nil
-        var attributes: posix_spawnattr_t = nil
+        var actions: posix_spawn_file_actions_t? = nil
+        var attributes: posix_spawnattr_t? = nil
         guard posix_spawn_file_actions_init(&actions) == 0 else { throw HostFailure("helper spawn setup failed") }
         defer { posix_spawn_file_actions_destroy(&actions) }
         guard posix_spawnattr_init(&attributes) == 0 else { throw HostFailure("helper spawn setup failed") }
