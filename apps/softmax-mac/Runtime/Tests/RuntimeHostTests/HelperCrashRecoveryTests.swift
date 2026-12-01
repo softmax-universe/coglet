@@ -7,6 +7,12 @@ import Darwin
 /// state becomes `error` with no automatic recovery, and only an explicit
 /// Restart re-establishes authority with a NEW helper process.
 final class HelperCrashRecoveryTests: XCTestCase {
+    // DispatchSemaphore.wait is noasync even for an immediate probe. Keep the
+    // zero-timeout check synchronous; async callers yield between probes.
+    private func hasEntered(_ semaphore: DispatchSemaphore) -> Bool {
+        semaphore.wait(timeout: .now()) == .success
+    }
+
     /// A wedged actor cannot hold the child past AppKit's final termination
     /// reply. The original cleanup still completes after the actor is released.
     @MainActor func testQuitDeadlineReapsHelperWhileExecutorIsBlocked() async throws {
@@ -26,7 +32,7 @@ final class HelperCrashRecoveryTests: XCTestCase {
         // Never block MainActor: the process exit notification and reply run here.
         var isBlocked = false
         for _ in 0..<500 {
-            if entered.wait(timeout: .now()) == .success { isBlocked = true; break }
+            if hasEntered(entered) { isBlocked = true; break }
             try await Task.sleep(for: .milliseconds(10))
         }
         defer { release.signal() }
@@ -72,7 +78,7 @@ final class HelperCrashRecoveryTests: XCTestCase {
         defer { release.signal() }
         var isBlocked = false
         for _ in 0..<500 {
-            if entered.wait(timeout: .now()) == .success { isBlocked = true; break }
+            if hasEntered(entered) { isBlocked = true; break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(isBlocked)
