@@ -210,13 +210,7 @@ final class ShellModel: ObservableObject {
         }
     }
     var menuBarOpen = false {
-        didSet {
-            guard menuBarOpen != oldValue else { return }
-            // A reopened MenuBarExtra popover must re-read live state, not show
-            // the content rendered when it was last visible.
-            if menuBarOpen { objectWillChange.send() }
-            synchronizeAppSurface?()
-        }
+        didSet { if menuBarOpen != oldValue { synchronizeAppSurface?() } }
     }
     @Published private(set) var appControlRegistrationFailed = false
     func appControlFailure(_ failure: ControlRegistryFailure) {
@@ -236,13 +230,12 @@ final class ShellModel: ObservableObject {
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
     @Published private(set) var hubConnection: HubConnection?
-    /// Same derivation as `HubStatusText`; the status item label reads it here.
-    var hubStatus: String { HubConnection.routerStatus(hubConnection?.state) }
-    private var hubSubscription: AnyCancellable?
-    /// Forward the connection's own before-mutation notifications so model-level
-    /// readers (status item, menu presentation) invalidate with every surface.
-    private func observeHub(_ connection: HubConnection) {
-        hubSubscription = connection.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    var hubStatus: String {
+        switch hubConnection?.state ?? .offline {
+        case .connected: return "Router connected"
+        case .connecting: return "Router connecting…"
+        case .offline: return "Router offline"
+        }
     }
     /// Startup is independent of microphone permissions and voice lifecycle.
     /// Isolated UI/snapshot runs never instantiate a Keychain store or transport.
@@ -252,7 +245,7 @@ final class ShellModel: ObservableObject {
             let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
             let connection = HubConnection(account: HubAccount(store: KeychainHubStore()),
                                            link: ProcessHubLink(executable: helper))
-            observeHub(connection)
+            connection.changed = { [weak self] in self?.objectWillChange.send() }
             hubConnection = connection
         }
         hubConnection?.start()
@@ -263,7 +256,7 @@ final class ShellModel: ObservableObject {
     /// the UI-testing launch with a stopped runtime (no production override).
     func installWireProofHubFixture(_ connection: HubConnection) throws {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
-        observeHub(connection)
+        connection.changed = { [weak self] in self?.objectWillChange.send() }
         hubConnection = connection
     }
     #endif
