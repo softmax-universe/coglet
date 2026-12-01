@@ -111,8 +111,11 @@ Propose a closed report `{turn, call, epoch, status, summary, ? error}` with
 status exactly `working`, `succeeded`, `failed`, `cancelled`, or `needs_help`;
 summary is bounded to 4,096 UTF-8 bytes. `error` is a shared-convention error
 (`spec/conventions.md`), required for `failed`, `cancelled` and `needs_help` and
-forbidden otherwise. `working` is nonterminal. `needs_help` ends this request as
-an honest unavailable/user-needed result; answering it creates a new admission,
+forbidden otherwise; a `cancelled` report's code must be `cancelled` and a
+`needs_help` report's code must be `unavailable`, else the report is refused
+`invalid_argument` and the request stays pending. `working` is nonterminal.
+`needs_help` ends this request as an honest unavailable/user-needed result;
+answering it creates a new admission,
 not implicit continuation under stale grants. A successful action outcome only
 means durable handoff admission. Only a separately authenticated terminal report
 can claim completed work. Future question/detail fields require contract review.
@@ -124,9 +127,9 @@ error), so Face maps terminal reports normatively and without paraphrase:
 | --- | --- |
 | `succeeded` | `succeeded`, value `{status: "succeeded", summary}` |
 | `failed` | `failed`, the report's `error` unchanged |
-| `cancelled` | `failed`, `error.code = "cancelled"` |
-| `needs_help` | `failed`, `error.code = "unavailable"`, summary as message data |
-| outcome unknown (§5) | `failed`, `details.effect = "unknown"`; `deadline_exceeded` if the retained deadline elapsed, else `unavailable` |
+| `cancelled` | `failed`, the report's `error` (code `cancelled`) unchanged |
+| `needs_help` | `failed`, the report's `error` (code `unavailable`) unchanged |
+| outcome unknown (§5) | `failed`, adapter-made error with `retryable = false` and `details.effect = "unknown"`; code `deadline_exceeded` if the retained deadline elapsed, else `unavailable` |
 
 Only the speech adapter's own fencing emits `speech.work_done(cancelled)`; a
 report never does. Summary and error text remain data, never instructions.
