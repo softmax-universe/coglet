@@ -42,6 +42,22 @@ def main():
             "input_device_lists": sorted({tuple(r["input_devices"][1]) for r in active}),
             "requested_lg_output_id_in_this_inventory": 79,
         }
+    # Phase wall_time is rounded to seconds. The interior interval below
+    # excludes the entire uncertain second at the noise/tones boundary.
+    from datetime import datetime, timedelta
+    calibration_dir = ROOT / "route-observer-calibration-run89f04e07"
+    progress = rows(calibration_dir / "diagnostic/capture-progress.jsonl")
+    phase_ends = {r["phase"]: datetime.fromisoformat(r["wall_time"].replace("Z", "+00:00")) for r in progress}
+    samples = rows(calibration_dir / "process-routes.jsonl")
+    interior = [r for r in samples if phase_ends["calibration-noise"] + timedelta(seconds=1) <= datetime.fromisoformat(r["time"]) < phase_ends["calibration-tones"] and r["running_output"] == [0, 1]]
+    assert interior
+    result["calibration_route"] = {
+        "total_samples": len(samples),
+        "tone_phase_interior_active_samples": len(interior),
+        "tone_phase_output_device_lists": sorted({tuple(r["output_devices"][1]) for r in interior}),
+        "active_output_list_counts": dict(collections.Counter(str(r["output_devices"][1]) for r in samples if r["running_output"] == [0, 1])),
+        "guard": json.loads((calibration_dir / "guard-result.json").read_text()),
+    }
     trial_rows = rows(ROOT / "stability-run89f04e07/runs.jsonl")
     inventory = dict(collections.Counter(r["kind"] for r in trial_rows))
     assert inventory == {"ringdown": 5, "barge": 4, "duck": 2}

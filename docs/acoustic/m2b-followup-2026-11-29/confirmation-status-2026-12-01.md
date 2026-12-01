@@ -178,7 +178,7 @@ physical output. New soundless observations demonstrate output-device reversion
 in both the new reused-host diagnostic and the older fresh-kit diagnostic.
 
 Run `python3 docs/acoustic/m2b-followup-2026-11-29/diagnostics/route-observer-summary.py`
-to verify the 30-file evidence manifest and reproduce counts. Evidence is under
+to verify the 39-file evidence manifest and reproduce counts. Evidence is under
 `diagnostics/run89f04e07/`; none of it is a held-out PASS.
 
 The newly owner-signed `f3d6876a` bundle passes the strict original leaf + bundle
@@ -247,6 +247,35 @@ calibration fluctuation. In particular, the old conclusion that identical
 constructor/setter logs excluded a route problem is not supported. The v1
 external system-volume change remains observed evidence, but its acoustic
 association does not certify LG routing.
+
+### Calibration-only acoustic attribution (15:35 PST)
+
+A single additional bounded discriminator (seed 1205, `--calibrate-only`, not a
+pilot or seed-203 retry) checked whether the soundless route result persists
+when PCM is actually enqueued. Fresh daytime/HID/quiet/no-existing-app checks
+passed; default volume was written to 90 once, observed throughout, and restored
+from 90 to prior 35. No source, default-device, service or TCC change was made.
+The app returned `calibration only: snr_min_db=37.405`; it does not have a
+confirmation inventory and was not scored as one.
+
+The observer retained 33 samples. During the conservative interior of the
+calibration-tone phase, **10 active-output samples all list [73]**, not LG.
+That interval is 23:35:14–23:35:16 UTC, excluding the entire uncertain second at
+the preceding phase boundary because phase wall times are rounded to seconds.
+Across the run there are 22 active-output samples listing [73] and nine listing
+[73,79]. Native logs distinguish the engines: the duplex AUHAL selects 73 → 79 →
+private aggregate 144 and starts input/output on the USB+Mac-mini aggregate at
+15:35:11.642523; the later **separate stimulus engine** selects 73 → 79 and starts
+output directly on the LG UID at 15:35:16.283360. The [73,79] process lists appear
+only in this later portion. Exact event excerpts and phase/progress records are
+under `route-observer-calibration-run89f04e07/`.
+
+Thus this calibration run has duplex word tones on the default Mac mini path
+while the separate user-stimulus engine uses LG. This is direct new acoustic-
+phase route evidence, not just constructor logging or an inference from the
+system-volume command. It does not retroactively measure the output of every
+historical trial, explain the per-frequency calibration variability, or clear
+any acoustic failure. The intended single-rig pinning is not achieved.
 
 **Next discriminator/fix:** localize graph-stage output changes in
 `AVDuplexEngine.start` (node creation, voice-processing configuration, graph

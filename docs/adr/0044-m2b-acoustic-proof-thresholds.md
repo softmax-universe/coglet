@@ -296,7 +296,11 @@ process-device observer, exact event excerpts, 200-cycle negative capture result
 and one limited non-confirmatory stability attempt are preserved under
 `docs/acoustic/m2b-followup-2026-11-29/diagnostics/run89f04e07/` and described in
 the confirmation-status document. They do not establish a route fix or explain
-all prior acoustic failures. System-volume polls observe the default output,
-not a certified LG volume. Routing and out-of-sample acoustic clearance remain
+all prior acoustic failures. A further bounded calibration-only route observer
+confirmed active duplex word-tone output on Mac mini device 73; the separate
+stimulus engine later started output directly on LG 79, so the requested
+single-rig pinning is not achieved in that acoustic phase either. System-volume
+polls observe the default output, not a certified LG volume. Routing and
+out-of-sample acoustic clearance remain
 withheld; verify actual running LG output after a grounded fix before another
 held-out run. No frozen limit or detector was changed.
