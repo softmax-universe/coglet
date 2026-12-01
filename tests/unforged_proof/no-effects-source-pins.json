@@ -207,7 +207,7 @@
     "crates/coglet-runtime/tests/support/router_faults.rs": "9ba95ac158ab69a224b3d86ba59bb02f542ceda8c8f1f6a805719ca82fd4588f",
     "crates/coglet-runtime/tests/support/shadow_replay.rs": "db40df788ea95a556d0e862d8e04a26ecbcc523d7a52355547e191e280eeecb3",
     "crates/coglet-runtime/tests/support/shadow_trace_recovery.rs": "afb4e897e5825b16550714881b5a04df41bebe1f852ff685cee4140345b3e97e",
-    "crates/coglet-runtime/tests/support/shadow_turn.rs": "d260d2a52d1d471cd2cb483e96545179a4d56322a7204299c51ed0e06570e441",
+    "crates/coglet-runtime/tests/support/shadow_turn.rs": "25b087d4acb9cc79d2066cd22c1469a948a70882b20e4247ea3cc1f4aa5d95cc",
     "crates/coglet-runtime/tests/support/trusted_extension_cases.rs": "10af3a081617146dbc46f994fdc3e97f0683f95335849e43f6a1384501314c60",
     "crates/coglet-runtime/tests/support/wal_readiness.rs": "776fa9d3036675db157ffa3100411e9c7c44ca3f91088b030f4b15716e2347b9",
     "crates/coglet-runtime/tests/support/wal_snapshot.rs": "053dde68bf46850ef7d8626ac374cf396593138051fa6bd7a69f84cafa5fa8f2",
