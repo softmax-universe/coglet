@@ -154,6 +154,44 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(ptt.complete(operation: ptt.operationID, state: .thinking))
         XCTAssertEqual(ptt.state, .idle)
     }
+    /// RC7 regression: with the router offline, a failed turn (no speech
+    /// recognized) used to leave a sticky shell error, so every later
+    /// successful reply ended in "Needs attention" with the Face Idle.
+    func testReplyCompleteWithHubOfflineLeavesNoAttention() async {
+        let (ptt, keys, _, clock) = fixture()
+        let machine = AppStateMachine(onboardingComplete: true) // hub never connects
+        var attention = VoiceTurnAttention()
+        var previous = ptt.state
+        // Same wiring as ShellModel.configureTalk's onChange.
+        ptt.onChange = {
+            if ptt.state == .listening && previous != .listening { attention.turnStarted() }
+            previous = ptt.state
+        }
+        attention.turnFailed("No speech detected") // earlier failed turn
+        keys.send(.press)
+        XCTAssertNil(attention.failure, "a new turn clears the previous turn's failure")
+        clock.time = 11; keys.send(.release)
+        XCTAssertEqual(ptt.state, .thinking)
+        attention.turnDelivered()                   // transcript reached the runtime
+        ptt.setState(.speaking)                     // Face begins the reply
+        let playback = ptt.operationID
+        XCTAssertTrue(ptt.complete(operation: playback, state: .speaking))
+        XCTAssertEqual(ptt.state, .idle)
+        XCTAssertEqual(machine.state, .offline)
+        XCTAssertNil(attention.failure)
+        ptt.shutdown()
+    }
+    func testFailedTurnAttentionIsClearedByNextTurnOnly() {
+        var attention = VoiceTurnAttention()
+        XCTAssertNil(attention.failure)
+        attention.turnFailed("No speech detected")
+        XCTAssertEqual(attention.failure, "No speech detected")
+        attention.turnStarted()
+        XCTAssertNil(attention.failure)
+        attention.turnFailed("Local runtime error")
+        attention.turnDelivered()
+        XCTAssertNil(attention.failure)
+    }
     func testCancelDuringPlaybackStopsAndDoesNotLeaveSpeaking() async {
         let (ptt, _, _, _) = fixture()
         var stops = 0

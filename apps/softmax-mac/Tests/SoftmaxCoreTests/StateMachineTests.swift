@@ -55,6 +55,25 @@ final class StateMachineTests: XCTestCase {
         }
     }
 
+    /// A reply that finishes while (or after) the hub drops never lands in
+    /// .error: completion is rejected once offline, and .offline is not a fault.
+    func testReplyCompleteWithHubOfflineIsNotAnError() {
+        var machine = AppStateMachine(onboardingComplete: true)
+        for event: AppEvent in [.hubConnected, .beginListening, .finishListening, .beginSpeaking, .hubDisconnected] {
+            XCTAssertTrue(machine.send(event))
+        }
+        XCTAssertEqual(machine.state, .offline)
+        XCTAssertFalse(machine.send(.finishSpeaking))
+        XCTAssertEqual(machine.state, .offline)
+        var connected = AppStateMachine(onboardingComplete: true)
+        for event: AppEvent in [.hubConnected, .beginListening, .finishListening, .beginSpeaking, .finishSpeaking] {
+            XCTAssertTrue(connected.send(event))
+        }
+        XCTAssertEqual(connected.state, .idle)
+        XCTAssertTrue(connected.send(.hubDisconnected))
+        XCTAssertEqual(connected.state, .offline)
+    }
+
     func testRecoveryRequiresFreshConnection() {
         var machine = AppStateMachine(onboardingComplete: true)
         machine.send(.hubConnected)
