@@ -1,0 +1,40 @@
+{
+  "route-observer-run89f04e07": {
+    "samples": 36,
+    "active_output_samples": 30,
+    "active_output_device_lists": [
+      [
+        73
+      ]
+    ],
+    "active_input_device_lists": [
+      [
+        94
+      ]
+    ],
+    "requested_output_uid": "1E6DE476-0000-0000-0A1D-0104B5502278",
+    "requested_output_id": 79,
+    "actual_default_output_id": 73,
+    "actual_default_output_name": "Mac mini Speakers",
+    "mode": "reused"
+  },
+  "route-observer-fresh-run89f04e07": {
+    "samples": 12,
+    "active_output_samples": 6,
+    "active_output_device_lists": [
+      [
+        73
+      ]
+    ],
+    "active_input_device_lists": [
+      [
+        94
+      ]
+    ],
+    "requested_output_uid": "1E6DE476-0000-0000-0A1D-0104B5502278",
+    "requested_output_id": 79,
+    "actual_default_output_id": 73,
+    "actual_default_output_name": "Mac mini Speakers",
+    "mode": "fresh-kit"
+  }
+}

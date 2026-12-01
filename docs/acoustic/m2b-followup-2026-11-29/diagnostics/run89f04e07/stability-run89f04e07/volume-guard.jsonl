@@ -1,0 +1,47 @@
+{"time": "2026-12-01T23:23:14.561645+00:00", "event": "preflight", "volume": 35}
+{"time": "2026-12-01T23:23:14.604450+00:00", "event": "hid_idle", "seconds": 3307.194517666}
+{"time": "2026-12-01T23:23:14.727590+00:00", "event": "poll", "volume": 35, "armed": false, "complete": false}
+{"time": "2026-12-01T23:23:15.869308+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:17.023775+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:18.169628+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:19.287041+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:20.424520+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:21.549985+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:22.705889+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:23.818250+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:24.925624+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:26.038376+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:27.152828+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:28.267780+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:29.385252+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:30.496733+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:31.607261+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:32.748064+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:33.898404+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:35.040419+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:36.180880+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:37.293641+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:38.414459+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:39.532365+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:40.663671+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:41.801638+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:42.939710+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:44.088957+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:45.235546+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:46.366932+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:47.505264+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:48.621254+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:49.734142+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:50.857292+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:51.986344+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:53.108527+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:54.256854+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:55.389228+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:56.534683+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:57.690732+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:58.839038+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:23:59.994644+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:24:01.103323+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:24:02.225592+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:24:03.378219+00:00", "event": "poll", "volume": 90, "armed": true, "complete": false}
+{"time": "2026-12-01T23:24:04.608061+00:00", "event": "restored", "volume": 35}

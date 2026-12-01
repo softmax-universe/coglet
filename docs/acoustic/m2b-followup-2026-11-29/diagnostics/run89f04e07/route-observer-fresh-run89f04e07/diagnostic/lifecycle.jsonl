@@ -1,0 +1,6 @@
+{"aec":false,"cycles":2,"input_selection":"validated-system-default","input_uid":"AppleUSBAudioEngine:Unknown Manufacturer:Unknown USB Audio Device:9EDD88D0:3","output_uid":"1E6DE476-0000-0000-0A1D-0104B5502278","status":"diagnostic-start"}
+{"index":0,"status":"begin"}
+{"captured_frames":4800,"duration_ms":582.955375,"index":0,"status":"stopped"}
+{"index":1,"status":"begin"}
+{"captured_frames":4800,"duration_ms":538.18558299999995,"index":1,"status":"stopped"}
+{"cycles":2,"status":"diagnostic-complete"}

@@ -1,0 +1,29 @@
+{
+  "purpose": "one calibration vs later reference discriminator; not proof or gate fitting",
+  "expected_rows": 11,
+  "ringdown": 5,
+  "barge": 4,
+  "duck": 2,
+  "seed": 1204,
+  "argv": [
+    "/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/scripts/acoustic/run.sh",
+    "/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/stability-run89f04e07",
+    "--barge-runs",
+    "1",
+    "--capture-runs",
+    "0",
+    "--stimulus-runs",
+    "0",
+    "--duck-runs",
+    "2",
+    "--ringdown-runs",
+    "1",
+    "--seed",
+    "1204",
+    "--label",
+    "bounded-stability-NOT-CONFIRMATION",
+    "--output-uid",
+    "1E6DE476-0000-0000-0A1D-0104B5502278"
+  ],
+  "stopping": "one attempt only; preserve partial; abort volume deviation; 180-second cap"
+}

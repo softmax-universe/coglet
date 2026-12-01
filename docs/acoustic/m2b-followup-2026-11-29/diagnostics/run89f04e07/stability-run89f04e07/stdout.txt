@@ -1,0 +1,12 @@
+direct-flush diagnostic 1000.0 Hz: 67.06 ms
+direct-flush diagnostic 1400.0 Hz: 88.655 ms
+direct-flush diagnostic 1800.0 Hz: 129.984 ms
+direct-flush diagnostic 2200.0 Hz: 87.076 ms
+direct-flush diagnostic 2600.0 Hz: 41.835 ms
+barge rep=0 off=100 conformant=true ack=57.745
+barge rep=0 off=982 conformant=true ack=84.536
+barge rep=0 off=1510 conformant=true ack=132.32
+barge rep=0 off=2118 conformant=true ack=78.468
+duck 0 conformant=true
+duck 1 conformant=true
+complete
