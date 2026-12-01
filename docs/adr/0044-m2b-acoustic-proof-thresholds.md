@@ -255,9 +255,31 @@ sample minima, must match. A truncated, duplicated, concatenated or aborted atte
 cannot pass even if its surviving rows satisfy every numeric threshold. The low-level
 `check()` helper evaluates supplied metrics only; acoustic acceptance uses the CLI.
 
-**Status of confirmation.** v3 was derived after two sessions, so both pass in-sample. Three
-attempts at a separately seeded confirmatory session (seed 203) aborted with the same
-CoreAudio error `1852797029` at 126, 44 and 86 of 145 rows while the Mac's audio plug-in
-registry was reporting invalid objects (`aborted-confirmatory/`, kept and not scored).
-Amendment 1 is not confirmed out of sample until `analyze.py check thresholds.json <session>`
-passes on a complete new session.
+**Status of confirmation (updated 2026-12-01).** Amendment 1 remains **unconfirmed
+out of sample**. v3 was derived after two sessions, so both pass in-sample. Three
+original seed-203 attempts aborted with CoreAudio error `1852797029` at 126, 44 and
+86 of 145 rows (`aborted-confirmatory/`, retained and not scored). Later failed
+attempts and route diagnostics are retained in `abort-diagnosis.md`.
+
+The original-signer bundle built from `718308300bf878e38694522a681ea65e7db6bf34`
+completed two new 145-row seed-203 sessions. Neither passes the unchanged frozen
+v3 gate:
+
+- `route-verified-confirmation-failed/`: completed, but an unrelated SSH-launched
+  volume command lowered system output from 90 to 45 mid-session. This remains
+  recorded as **FAILED**, not a passing route or acoustic proof.
+- `volume-guarded-confirmation-failed/`: completed on 2026-12-01, with all 442
+  armed one-second measurement polls reading 90; prior volume 35 was restored.
+  All latency limits, 60/60 barge, 20/20 capture and 20/20 duck conformance,
+  audible barge tones, zero over-credit and zero missed stimuli pass. The frozen
+  CLI gate nevertheless **FAILS**: word-exact rate 0.75 < 0.80 (15 conservative
+  undercredits at the approximately 1000 ms offset), late duck ratio up to 0.784
+  > 0.70, and one 1400 Hz direct-flush diagnostic has no captured envelope/stop
+  and SNR 0. A successful harness `complete` marker is not acoustic acceptance.
+
+See `docs/acoustic/m2b-followup-2026-11-29/confirmation-status-2026-12-01.md`
+for the bounded diagnosis and evidence hashes. No threshold, detector, trial
+inventory or fixture was changed. Do not treat stable system volume as clearance
+of missing capture or calibration/run mismatch. Confirmation still requires the
+frozen CLI check to pass on a complete new session after the remaining failures
+are understood; repeated unmodified retries are not a remedy.
