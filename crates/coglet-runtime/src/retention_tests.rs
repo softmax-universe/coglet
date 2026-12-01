@@ -10,10 +10,7 @@ use coglet_llm::{
     driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, HttpProvider},
 };
-use std::{
-    collections::BTreeMap, os::unix::fs::PermissionsExt, path::Path,
-    time::Duration,
-};
+use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 #[path = "retention_fixture.rs"]
 mod fixture;
 use fixture::{Mode, Pool};
