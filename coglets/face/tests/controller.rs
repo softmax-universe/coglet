@@ -56,6 +56,40 @@ fn turn(n: u32, seq: u64, text: &str) -> Vec<Event> {
     ]
 }
 #[test]
+fn admitted_cloud_session_does_not_echo_provider_transcript_and_failed_open_keeps_local() {
+    for succeeds in [true, false] {
+        let mut h = Memory::default();
+        h.files.insert(
+            "/code/face/realtime.json".into(),
+            br#"{"route":"openai_realtime"}"#.to_vec(),
+        );
+        run(&mut h, 1, &[event("speech.start", 1, 1, 0, "")]).unwrap();
+        assert_eq!(h.actions.len(), 1);
+        assert_eq!(h.actions[0].capability, "speech.session_open");
+        assert_eq!(
+            h.actions[0].args["route"].as_text(),
+            Some("openai_realtime")
+        );
+        let mut outcome = event("action.outcome", 2, 1, 0, "");
+        outcome.payload = BTreeMap::from([
+            ("id".into(), Value::Text(h.actions[0].id.clone())),
+            (
+                "status".into(),
+                Value::Text(if succeeds { "succeeded" } else { "failed" }.into()),
+            ),
+        ]);
+        run(&mut h, 2, &[outcome]).unwrap();
+        run(&mut h, 3, &[event("speech.end", 3, 1, 1, "actual input")]).unwrap();
+        let echo = h
+            .actions
+            .iter()
+            .filter(|a| a.capability == "speech.speak_chunk")
+            .count();
+        assert_eq!(echo, usize::from(!succeeds));
+    }
+}
+
+#[test]
 fn source_sequence_zero_is_a_valid_first_capture() {
     let mut h = Memory::default();
     run(&mut h, 0, &turn(1, 0, "first")).unwrap();

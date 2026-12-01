@@ -44,7 +44,11 @@ enum Pending {
     Session { session: String },
     /// `speech.work_intent` (ADR-0010): the report becomes the one
     /// `speech.work_result` for this exact `(turn, call, epoch)` tuple.
-    Work { turn: String, epoch: u64 },
+    Work {
+        turn: String,
+        epoch: u64,
+        source: String,
+    },
 }
 fn is_zero(n: &u64) -> bool {
     *n == 0
@@ -56,6 +60,10 @@ struct Capture {
     utterance: Option<String>,
     revision: u64,
     closed: bool,
+    #[serde(default)]
+    provider: bool,
+    #[serde(default)]
+    open_action: Option<String>,
 }
 fn hex_id(s: &str, len: usize) -> bool {
     s.len() == len
@@ -340,6 +348,7 @@ fn route_tools<H: Host>(
                             Pending::Work {
                                 turn: turn.into(),
                                 epoch,
+                                source: event.source.clone(),
                             },
                         );
                         emit_action(
@@ -361,10 +370,30 @@ fn route_tools<H: Host>(
                 // Adapter-fenced cancellation (barge-in, close, revoke) or the
                 // terminal echo of our own result: the call is finished.
                 if let Some(call) = event.payload.get("call").and_then(Value::as_text) {
-                    state.pending.remove(call);
+                    if let Some(Pending::Work {
+                        turn,
+                        epoch: pending_epoch,
+                        source,
+                    }) = state.pending.get(call)
+                    {
+                        if source == &event.source
+                            && event.payload.get("turn").and_then(Value::as_text)
+                                == Some(turn.as_str())
+                            && epoch(&event.payload)? == *pending_epoch
+                        {
+                            state.pending.remove(call);
+                        }
+                    }
                 }
             }
             "intent.report" => {
+                if !event
+                    .source
+                    .strip_prefix("hub:")
+                    .is_some_and(|id| hex_id(id, 64))
+                {
+                    continue;
+                }
                 let (Some(call), Some(status)) = (
                     event.payload.get("call").and_then(Value::as_text),
                     event
@@ -378,7 +407,7 @@ fn route_tools<H: Host>(
                 let Some(pending) = state.pending.remove(call) else {
                     continue;
                 };
-                let Pending::Work { turn, epoch } = pending else {
+                let Pending::Work { turn, epoch, .. } = pending else {
                     continue; // tool_call path already got its one result.
                 };
                 // Only the report's own summary is carried, bounded; never a
@@ -445,6 +474,36 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::Conflict);
     }
     state.last_step = Some(ctx.step);
+    let realtime_route = ctx
+        .read_file("/code/face/realtime.json")?
+        .map(|raw| {
+            serde_json::from_slice::<BTreeMap<String, String>>(&raw)
+                .map_err(|_| HostError::InvalidArgument)
+        })
+        .transpose()?;
+    let realtime_route = realtime_route
+        .as_ref()
+        .and_then(|config| config.get("route"));
+    if realtime_route
+        .is_some_and(|route| !matches!(route.as_str(), "openai_realtime" | "gemini_live"))
+    {
+        return Err(HostError::InvalidArgument);
+    }
+    for event in events
+        .iter()
+        .filter(|e| e.kind == "action.outcome" && valid_source(&e.source))
+    {
+        for capture in state.sources.values_mut() {
+            if capture.open_action.is_some()
+                && capture.open_action.as_deref()
+                    == event.payload.get("id").and_then(Value::as_text)
+            {
+                capture.provider =
+                    event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
+                capture.open_action = None;
+            }
+        }
+    }
     say_from_router(ctx, &own, &mut state, events)?;
     route_tools(ctx, &own, &mut state, events)?;
     for event in events {
@@ -480,6 +539,26 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 capture.utterance = Some(utterance.into());
                 capture.revision = 0;
                 capture.closed = false;
+                capture.provider = false;
+                if let Some(route) = realtime_route {
+                    let id = ctx.next_id()?;
+                    let session = ctx.next_id()?;
+                    capture.open_action = Some(id.clone());
+                    ctx.emit(&Action {
+                        id,
+                        coglet: own.clone(),
+                        capability: "speech.session_open".into(),
+                        args: BTreeMap::from([
+                            ("session".into(), Value::Text(session)),
+                            ("route".into(), Value::Text(route.clone())),
+                        ]),
+                        deadline: ctx
+                            .logical_time
+                            .checked_add(30_000_000)
+                            .ok_or(HostError::InvalidArgument)?,
+                        correlation_id: event.correlation_id.clone(),
+                    })?;
+                }
             }
             continue;
         }
@@ -501,7 +580,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         if transcript.len() > 16384 {
             return Err(HostError::InvalidArgument);
         }
-        if transcript.trim().is_empty() {
+        if capture.provider || transcript.trim().is_empty() {
             continue;
         }
         let mut end = transcript.len().min(MAX_TEXT_BYTES);

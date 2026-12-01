@@ -15,7 +15,7 @@ final class RuntimeSurfaceBackend: SurfaceNativeBackend {
         if operation.hasPrefix("softmax.app.") {
             guard let app else { throw NativeSurfaceError("unavailable") }; return app
         }
-        guard ["speech.speak_chunk", "expression.set_expression", "speech.tool_result", "speech.work_result"].contains(operation) else {
+        guard ["speech.speak_chunk", "expression.set_expression", "speech.tool_result", "speech.work_result", "speech.session_open", "speech.session_close"].contains(operation) else {
             throw NativeSurfaceError("unavailable")
         }
         return face

@@ -32,6 +32,7 @@ import SoftmaxCore
         let manager = RealtimeSessionManager(preferred: shell.preferredVoiceRoute, tokens: AppRealtimeTokens(shell: shell))
         manager.localSpeechAvailable = SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
         session = RealtimeVoiceSession(manager: manager)
+        session.requiresSessionAdmission = true
         session.onRoute = { [weak shell] route, reason in
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
@@ -52,6 +53,7 @@ import SoftmaxCore
         // Runtime event forwarding is installed separately; it never invokes an
         // app executor directly or infers an execution grant from a tool name.
         session.onEvent = { [weak shell] event in shell?.deliverRealtimeEvent(event) }
+        session.onFence = { [weak shell] incarnation in shell?.fenceRealtimeGeneration(incarnation) }
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, enabled else { return }

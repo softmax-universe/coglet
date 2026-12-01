@@ -101,6 +101,33 @@ fn arg<'a>(a: &'a Action, k: &str) -> &'a Value {
 }
 
 #[test]
+fn stale_or_foreign_work_done_cannot_release_a_live_tuple() {
+    let mut h = Memory::default();
+    run(
+        &mut h,
+        1,
+        &[work_intent(1, 7, "ask", map(&[("question", "status?")]))],
+    )
+    .unwrap();
+    let mut stale = work_event("speech.work_done", 2, 7, vec![]);
+    stale
+        .payload
+        .insert("epoch".into(), Value::Integer(2.into()));
+    run(&mut h, 2, &[stale]).unwrap();
+    let mut foreign = work_event("speech.work_done", 3, 7, vec![]);
+    foreign.source = format!("surface:{}", "e".repeat(64));
+    run(&mut h, 3, &[foreign]).unwrap();
+    let mut forged = report(7, "succeeded", "not an authorized report");
+    forged.source = format!("surface:{}", "b".repeat(64));
+    run(&mut h, 4, &[forged]).unwrap();
+    assert_eq!(h.actions.len(), 1);
+    run(&mut h, 5, &[report(7, "succeeded", "verified answer")]).unwrap();
+    assert_eq!(h.actions.len(), 2);
+    assert_eq!(h.actions[1].capability, "speech.work_result");
+    assert_eq!(h.actions[1].args["epoch"], Value::Integer(3.into()));
+}
+
+#[test]
 fn provider_tool_calls_normalize_to_allowlisted_tools() {
     assert_eq!(
         tools::normalize(

@@ -33,14 +33,35 @@ import FoundationNetworking
         let source = FakeTokens(result: .success(.init(route: route, token: "ephemeral-test", expiresAt: Date().addingTimeInterval(100), model: "test")))
         return RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: route, tokens: source), sockets: harness.make)
     }
-    private func settle() async { for _ in 0..<20 { await Task.yield() } }
+    private func settle(_ harness: SessionSocketHarness) async {
+        for _ in 0..<1000 {
+            if harness.receive != nil { return }
+            await Task.yield()
+        }
+        XCTFail("provider setup did not install its deterministic socket callback")
+    }
+
+    func testReadyProviderCannotReceiveAudioUntilSDKAdmittedSessionOpen() async {
+        let h = SessionSocketHarness(), voice = session(h)
+        voice.requiresSessionAdmission = true
+        voice.begin(operation: 1); await settle(h)
+        h.receive?("{\"type\":\"session.updated\"}")
+        voice.submit(utterance())
+        XCTAssertFalse(h.socket.types.contains("input_audio_buffer.append"))
+        var accepted = false
+        voice.openSpeechSession(id: String(repeating: "a", count: 32), route: VoiceRoute.openaiRealtime.rawValue) { accepted = $0 }
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(h.socket.types.filter { $0 == "input_audio_buffer.commit" }.count, 1)
+        voice.close()
+        XCTAssertFalse(voice.workResult(call: "old", status: "succeeded", value: ["summary": "stale"]))
+    }
 
     func testWarmDoesNotSendInputAndWaitsForProviderReady() async {
         let h = SessionSocketHarness()
         let voice = session(h)
-        voice.warm(); await settle()
+        voice.warm(); await settle(h)
         XCTAssertEqual(h.socket.types, ["session.update"])
-        voice.warm(); await settle()
+        voice.warm(); await settle(h)
         XCTAssertEqual(h.requests, 1, "setup in progress is not a second socket")
         voice.begin(operation: 1); voice.submit(utterance())
         XCTAssertFalse(h.socket.types.contains("input_audio_buffer.append"))
@@ -55,7 +76,7 @@ import FoundationNetworking
         let s = session(h)
         var fallback: [Utterance] = []
         s.onFallback = { fallback.append($0) }
-        s.begin(operation: 1); await settle(); h.disconnected?()
+        s.begin(operation: 1); await settle(h); h.disconnected?()
         s.submit(utterance())
         XCTAssertEqual(fallback.count, 1)
         XCTAssertEqual(s.route, .localMac)
@@ -67,7 +88,7 @@ import FoundationNetworking
         let voice = session(h)
         var fallbacks = 0
         voice.onFallback = { _ in fallbacks += 1 }
-        voice.begin(operation: 1); await settle()
+        voice.begin(operation: 1); await settle(h)
         h.receive?("{\"type\":\"session.updated\"}"); voice.submit(utterance())
         h.disconnected?()
         XCTAssertEqual(fallbacks, 0, "submitted cloud work may already have effects")
@@ -78,7 +99,7 @@ import FoundationNetworking
         let voice = session(h)
         var events = 0, audio = 0
         voice.onEvent = { _ in events += 1 }; voice.onAudio = { _ in audio += 1 }
-        voice.begin(operation: 1); await settle()
+        voice.begin(operation: 1); await settle(h)
         let callback = h.receive
         voice.close()
         let before = events
@@ -104,7 +125,7 @@ import FoundationNetworking
         var events: [SpeechSessionEvent] = []
         s.onEvent = { events.append($0) }
         s.onAudio = { _ in } // Receiving audio is not evidence it was heard.
-        s.begin(operation: 1); await settle()
+        s.begin(operation: 1); await settle(h)
         h.receive?("{\"type\":\"session.updated\"}")
         s.submit(utterance())
         let data = try JSONSerialization.data(withJSONObject: ["type": "response.output_audio.delta", "item_id": "provider-item",

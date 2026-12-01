@@ -17,15 +17,36 @@ import SoftmaxRuntime
             await previous?.value
             guard let self, let voice, voice.session.incarnation == sessionGeneration,
                   runtime.generation == generation else { return }
-            let accepted = await runtime.submitSpeechObservation(kind: event.kind, payload: event.runtimePayload, generation: generation)
+            let accepted = await runtime.submitSpeechObservation(kind: event.kind, payload: event.runtimePayload, providerGeneration: sessionGeneration.uuidString, generation: generation)
             if !accepted, case .toolCall(_, let call, _, _) = event {
                 _ = voice.session.toolResult(call: call, status: "failed", value: ["code": "unavailable",
                     "message": "The installed Face runtime has no authorized tool route."])
             }
         }
     }
+    func fenceRealtimeGeneration(_ incarnation: UUID) {
+        let generation = runtime.generation, previous = realtimeEventDelivery
+        realtimeEventDelivery = Task { [weak self] in
+            await previous?.value
+            await self?.runtime.fenceSpeech(providerGeneration: incarnation.uuidString, generation: generation)
+        }
+    }
     /// Only SDK-admitted actions reach this method via RuntimeHost.onAction.
     func performRealtimeAction(_ action: RuntimeAction) -> Bool {
+        if action.capability == "speech.session_open" {
+            guard let voice = realtimeVoice, case .text(let id)? = action.arguments["session"],
+                  case .text(let route)? = action.arguments["route"] else { runtime.complete(action, error: "unavailable"); return true }
+            voice.session.openSpeechSession(id: id, route: route) { [weak self] accepted in
+                self?.runtime.complete(action, error: accepted ? nil : "unavailable")
+            }
+            return true
+        }
+        if action.capability == "speech.session_close" {
+            let accepted: Bool
+            if case .text(let id)? = action.arguments["session"] { accepted = realtimeVoice?.session.closeSpeechSession(id: id) ?? false }
+            else { accepted = false }
+            runtime.complete(action, error: accepted ? nil : "not_found"); return true
+        }
         guard action.capability == "speech.tool_result" || action.capability == "speech.work_result" else { return false }
         guard let voice = realtimeVoice, case .text(let call)? = action.arguments["call"] else {
             runtime.complete(action, error: "not_found"); return true

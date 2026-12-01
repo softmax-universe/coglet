@@ -72,6 +72,13 @@ fn app_name(app: &str) -> bool {
 /// Normalize a provider tool request. Unknown names, extra keys, missing or
 /// oversized fields are rejected (`None`) and are never routed.
 pub fn normalize(name: &str, arguments: &Value) -> Option<FaceTool> {
+    // Wire operations use dotted names; provider declarations use short names.
+    let name = match name {
+        "face.do" => "do",
+        "face.ask" => "ask",
+        "face.remember" => "remember",
+        other => other,
+    };
     let args = arguments.as_map()?;
     let allowed: &[&str] = match name {
         "do" => &["app", "request"],

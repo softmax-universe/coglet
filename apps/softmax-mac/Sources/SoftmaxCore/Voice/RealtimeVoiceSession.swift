@@ -9,6 +9,7 @@ import FoundationNetworking
 @MainActor public final class RealtimeVoiceSession {
     public typealias SocketFactory = (URLRequest, @escaping @MainActor (String) -> Void, @escaping @MainActor () -> Void) -> any RealtimeSocket
     public var onEvent: ((SpeechSessionEvent) -> Void)?
+    public var onFence: ((UUID) -> Void)?
     public var onAudio: (([PCMFrame]) throws -> Void)?
     public var onAudioEnd: (() -> Void)?
     public var onStopAudio: (() -> Void)?
@@ -26,6 +27,10 @@ import FoundationNetworking
     private var generation = UUID()
     public var incarnation: UUID { generation }
     private var ready = false
+    public var requiresSessionAdmission = false
+    private var admittedSession: String?
+    private var openCompletion: ((Bool) -> Void)?
+    private var admissionDeadline: Task<Void, Never>?
     private var settingUp = false
     public var isTurnActive: Bool { turn != nil }
     private var turn: UInt64?
@@ -53,6 +58,7 @@ import FoundationNetworking
             guard generation == current, !Task.isCancelled else { return }
             connecting = nil; route = decision.route
             guard let token = decision.token else {
+                let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
                 onRoute?(route, decision.reason); finishPendingLocally(); return
             }
             let endpoint = token.url.flatMap { RealtimeTokenReceipt.endpoint($0, route: route) }
@@ -86,8 +92,17 @@ import FoundationNetworking
     public func begin(operation: UInt64) {
         // Expired grants/tokens are not reused simply because a socket is warm.
         if ready && !manager.tokenStillUsable(margin: 0) { close() }
-        turn = operation; pending = nil; began = false; submitted = false; calls.removeAll()
+        turn = operation; pending = nil; began = false; submitted = false; admittedSession = nil
         utteranceID = NativeIDs().next()
+        admissionDeadline?.cancel()
+        if requiresSessionAdmission && (manager.preferred == .openaiRealtime || manager.preferred == .geminiLive) {
+            let current = generation
+            admissionDeadline = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                guard let self, generation == current, admittedSession == nil else { return }
+                failed(reason: "session_admission_unavailable")
+            }
+        }
         if manager.preferred == .openaiRealtime || manager.preferred == .geminiLive {
             onEvent?(.start(utterance: utteranceID!, positionMs: 0))
         }
@@ -111,7 +126,7 @@ import FoundationNetworking
         _ = openai?.beginTurn(positionMs: 0, utterance: utteranceID) ?? gemini?.beginTurn(positionMs: 0, utterance: utteranceID)
     }
     private func sendPending() {
-        guard let pending, ready else { return }
+        guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
         self.pending = nil; submitted = true; beginProviderTurn()
         var encoder = RealtimePCMEncoder(rate: route == .geminiLive ? 16_000 : 24_000)
         for frame in pending.frames {
@@ -137,6 +152,7 @@ import FoundationNetworking
         if output.ready {
             settingUp = false; ready = true; deadline?.cancel(); deadline = nil
             onRoute?(route, nil); onReady?()
+            let completion = openCompletion; openCompletion = nil; completion?(true)
             beginProviderTurn(); sendPending()
         }
         guard turn != nil else { return } // No unsolicited output while prewarming.
@@ -181,6 +197,15 @@ import FoundationNetworking
         close()
         stoppingForBarge = false; pendingBarge = interrupted
     }
+    public func openSpeechSession(id: String, route requested: String, completion: @escaping (Bool) -> Void) {
+        guard requested == manager.preferred.rawValue, turn != nil, admittedSession == nil || admittedSession == id else { completion(false); return }
+        admittedSession = id; admissionDeadline?.cancel(); admissionDeadline = nil
+        if ready { completion(true); sendPending() }
+        else { openCompletion = completion; warm() }
+    }
+    public func closeSpeechSession(id: String) -> Bool {
+        guard admittedSession == id else { return false }; close(); return true
+    }
     public func toolResult(call: String, status: String, value: [String: Any]? = nil) -> Bool {
         guard calls.contains(call) else { return false }
         return bridge?.toolResult(call: call, status: status, value: value) ?? false
@@ -193,6 +218,9 @@ import FoundationNetworking
         if ready && !manager.tokenStillUsable(margin: 0) { failed(reason: "token_expired") }
     }
     public func close() {
+        onFence?(generation)
+        admissionDeadline?.cancel(); admissionDeadline = nil
+        let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil
         ready = false; settingUp = false; turn = nil; pending = nil; began = false; calls.removeAll(); bridge = nil
         if rendering { onStopAudio?() }

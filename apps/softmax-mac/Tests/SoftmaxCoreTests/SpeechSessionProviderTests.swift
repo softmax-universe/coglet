@@ -232,11 +232,18 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(output.contains("\"status\":\"started\""), output)
 
         let before = socket.sent.count
-        XCTAssertTrue(bridge.workResult(call: native, status: "succeeded", value: ["status": "succeeded", "summary": "sunny, 21C"]))
-        XCTAssertFalse(bridge.workResult(call: native, status: "succeeded", value: ["summary": "again"]), "report injected once")
+        XCTAssertFalse(bridge.workResult(call: native, status: "succeeded", value: ["summary": "must not answer twice"]))
+        XCTAssertEqual(socket.sent.count, before)
+        let next = t.receive(json(["type": "response.function_call_arguments.done", "call_id": "call_2", "name": "ask",
+                                   "arguments": json(["question": "weather?"])]))
+        guard case .toolCall(_, let workCall, _, _)? = next.events.first else { return XCTFail("missing work call") }
+        XCTAssertTrue(bridge.workResult(call: workCall, status: "succeeded", value: ["summary": "sunny, 21C"]))
+        XCTAssertFalse(bridge.workResult(call: workCall, status: "succeeded", value: ["summary": "again"]))
         XCTAssertEqual(socket.sent.count, before + 2)
-        let content = (socket.sent[before]["item"] as! [String: Any])["content"] as! [[String: Any]]
-        XCTAssertTrue((content[0]["text"] as! String).contains("sunny, 21C"))
+        let item = socket.sent[before]["item"] as! [String: Any]
+        XCTAssertEqual(item["type"] as? String, "function_call_output")
+        XCTAssertEqual(item["call_id"] as? String, "call_2")
+        XCTAssertTrue((item["output"] as! String).contains("sunny, 21C"))
 
         XCTAssertTrue(FaceWorkBridge.spoken(status: "failed", value: ["code": "x", "message": "app closed"]).contains("app closed"))
     }

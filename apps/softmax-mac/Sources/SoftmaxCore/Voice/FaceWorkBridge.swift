@@ -39,7 +39,12 @@ extension GeminiLiveTransport: RealtimeVoiceTransport {}
     @discardableResult
     public func workResult(call: String, status: String, value: [String: Any]) -> Bool {
         guard let transport, finished.insert(call).inserted else { return false }
-        transport.inject(text: Self.spoken(status: status, value: value))
+        guard !acked.contains(call) else { return false }
+        acked.insert(call)
+        // Work profile holds the provider function open until verified completion.
+        // Complete that exact function; an unrelated injected message would leave
+        // its pending call unanswered and could claim success without evidence.
+        transport.toolResult(call: call, output: ["status": status, "value": value])
         return true
     }
 

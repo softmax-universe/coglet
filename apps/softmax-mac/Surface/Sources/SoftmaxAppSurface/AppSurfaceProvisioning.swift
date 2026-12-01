@@ -31,7 +31,9 @@ public struct AppSurfaceProvisioning {
         } else { catalog = nil }
         // Preserve the existing production speech subset, not every SDK builtin.
         let builtins = SurfaceOperation.builtins.filter {
-            ["speech.start", "speech.end", "speech.speak_chunk", "expression.set_expression"].contains($0.name)
+            ["speech.start", "speech.partial", "speech.end", "speech.position", "speech.barge_in",
+             "speech.speak_chunk", "expression.set_expression", "speech.session_open", "speech.session_close",
+             "speech.tool_result", "speech.work_intent", "speech.work_done", "speech.work_result", "speech.work_state"].contains($0.name)
         }
         // The bundled ADR-0030 catalog is immutable and remains the persistence
         // identity. The finite qualified operation set does not infer grants:
@@ -42,7 +44,8 @@ public struct AppSurfaceProvisioning {
             "softmax.app.invoke", "softmax.app.control_changed",
             "softmax.app.set_setting", "softmax.app.invoke_sensitive"]
         let available = builtins + (catalog?.operations.filter { foundation.contains($0.name) } ?? [])
-        let requested = Set(subscriptions + required)
+        // Hub and runtime observations are not adapter capabilities.
+        let requested = Set(subscriptions.filter { !["intent.report", "action.outcome"].contains($0) } + required)
         guard requested.isSubset(of: Set(available.map(\.name))) else { throw AppSurfaceFailure.unsupported }
         let selected = requested.union(["speech.start", "speech.end"])
         operationNames = selected
