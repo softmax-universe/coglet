@@ -1,0 +1,28 @@
+ok   gap control: stop is 181.81 ms faster than a non-stopping adapter at worst (ok >= 60)
+ok   barge_to_acoustic_duck_ms p95=27.99 <= 85
+ok   barge_to_acoustic_duck_ms max=28.44 <= 90
+ok   barge_to_acoustic_stop_ms p95=76.65 <= 130
+ok   barge_to_acoustic_stop_ms max=125.16 <= 145
+ok   play_to_acoustic_onset_ms p95=36.45 <= 90
+ok   play_to_acoustic_onset_ms max=42.25 <= 95
+ok   ptt_press_call_ms p95=0.78 <= 5
+ok   ptt_press_call_ms max=1.42 <= 25
+ok   ptt_press_to_first_capture_ms p95=6.39 <= 15
+ok   ptt_press_to_first_capture_ms max=6.56 <= 30
+ok   ptt_release_to_end_event_ms p95=0.29 <= 5
+ok   ptt_release_to_end_event_ms max=0.3 <= 25
+ok   stimulus_scheduled_to_capture_ms p95=19.58 <= 45
+ok   stimulus_scheduled_to_capture_ms max=19.9 <= 45
+ok   heard |played-acoustic| p95=39.04 <= 135
+ok   heard |played-acoustic| max=91.94 <= 140
+ok   over_credited_runs=0 max 0
+ok   conformance barge: 60/60
+ok   conformance capture: 20/20
+ok   conformance duck: 20/20
+ok   stimulus_missed=0
+info route_setter_recoveries=1
+FAIL every direct-flush diagnostic must have a measured acoustic stop
+FAIL every direct-flush diagnostic must have at least 12 dB tone SNR
+FAIL word_exact_rate=0.75 min 0.8
+FAIL duck late level ratio out of range
+FAIL

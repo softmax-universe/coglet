@@ -1,0 +1,191 @@
+{
+  "conformance": {
+    "barge": {
+      "conformant": 60,
+      "runs": 60
+    },
+    "capture": {
+      "conformant": 20,
+      "runs": 20
+    },
+    "duck": {
+      "conformant": 20,
+      "runs": 20
+    }
+  },
+  "direct_flush_diagnostic": {
+    "1000": {
+      "max": 50.15,
+      "mean": 47.52,
+      "min": 42.85,
+      "n": 5,
+      "p50": 47.62,
+      "p95": 50.0,
+      "p99": 50.12
+    },
+    "1400": {
+      "max": 219.4,
+      "mean": 96.54,
+      "min": 61.53,
+      "n": 5,
+      "p50": 68.25,
+      "p95": 189.3,
+      "p99": 213.38
+    },
+    "1800": {
+      "max": 114.92,
+      "mean": 111.9,
+      "min": 108.55,
+      "n": 5,
+      "p50": 112.05,
+      "p95": 114.74,
+      "p99": 114.88
+    },
+    "2200": {
+      "max": 44.46,
+      "mean": 39.6,
+      "min": 36.21,
+      "n": 5,
+      "p50": 37.77,
+      "p95": 44.23,
+      "p99": 44.41
+    },
+    "2600": {
+      "max": 42.5,
+      "mean": 37.35,
+      "min": 32.74,
+      "n": 5,
+      "p50": 37.62,
+      "p95": 41.87,
+      "p99": 42.37
+    }
+  },
+  "duck": {
+    "late_level_ratio": {
+      "n": 0
+    },
+    "late_snr_db": {
+      "n": 0
+    },
+    "level_ratio": {
+      "max": 0.59,
+      "mean": 0.54,
+      "min": 0.53,
+      "n": 20,
+      "p50": 0.54,
+      "p95": 0.55,
+      "p99": 0.58
+    },
+    "level_snr_db": {
+      "max": 20.3,
+      "mean": 16.52,
+      "min": 10.99,
+      "n": 20,
+      "p50": 17.28,
+      "p95": 19.57,
+      "p99": 20.15
+    },
+    "render_continued": 20,
+    "tone_missing": 20
+  },
+  "gap_control": {
+    "n": 0,
+    "natural_fall_ms": {
+      "n": 0
+    },
+    "separation_ms": {
+      "n": 0
+    }
+  },
+  "heard_truncation": {
+    "abs_error_ms": {
+      "max": 79.93,
+      "mean": 28.32,
+      "min": 2.36,
+      "n": 21,
+      "p50": 17.14,
+      "p95": 79.84,
+      "p99": 79.91
+    },
+    "over_credited_runs": 9,
+    "played_minus_acoustic_ms": {
+      "max": -2.36,
+      "mean": -28.32,
+      "min": -79.93,
+      "n": 21,
+      "p50": -17.14,
+      "p95": -3.14,
+      "p99": -2.52
+    },
+    "runs_with_heard_measure": 21,
+    "word_exact_rate": 0.5714
+  },
+  "latency_ms": {
+    "barge_to_acoustic_duck_ms": {
+      "max": 46.84,
+      "mean": 42.95,
+      "min": 12.74,
+      "n": 20,
+      "p50": 44.47,
+      "p95": 46.61,
+      "p99": 46.79
+    },
+    "barge_to_acoustic_stop_ms": {
+      "max": 118.26,
+      "mean": 65.43,
+      "min": 39.1,
+      "n": 21,
+      "p50": 54.12,
+      "p95": 116.79,
+      "p99": 117.96
+    },
+    "play_to_acoustic_onset_ms": {
+      "max": 42.59,
+      "mean": 37.5,
+      "min": 32.65,
+      "n": 21,
+      "p50": 37.76,
+      "p95": 41.66,
+      "p99": 42.4
+    },
+    "ptt_press_call_ms": {
+      "max": 1.76,
+      "mean": 0.81,
+      "min": 0.56,
+      "n": 60,
+      "p50": 0.78,
+      "p95": 1.07,
+      "p99": 1.58
+    },
+    "ptt_press_to_first_capture_ms": {
+      "max": 6.83,
+      "mean": 4.68,
+      "min": 1.44,
+      "n": 20,
+      "p50": 4.61,
+      "p95": 6.72,
+      "p99": 6.81
+    },
+    "ptt_release_to_end_event_ms": {
+      "max": 0.3,
+      "mean": 0.26,
+      "min": 0.24,
+      "n": 20,
+      "p50": 0.26,
+      "p95": 0.28,
+      "p99": 0.29
+    },
+    "stimulus_scheduled_to_capture_ms": {
+      "max": 19.15,
+      "mean": 18.53,
+      "min": 17.58,
+      "n": 20,
+      "p50": 18.67,
+      "p95": 19.02,
+      "p99": 19.12
+    }
+  },
+  "noisy_runs_excluded": 0,
+  "stimulus_missed": 0,
+  "tone_missing_at_barge": 39
+}

@@ -1,0 +1,32 @@
+ok   barge_to_acoustic_duck_ms p95=46.61 <= 85
+ok   barge_to_acoustic_duck_ms max=46.84 <= 90
+ok   ptt_press_call_ms p95=1.07 <= 5
+ok   ptt_press_call_ms max=1.76 <= 25
+ok   ptt_press_to_first_capture_ms p95=6.72 <= 15
+ok   ptt_press_to_first_capture_ms max=6.83 <= 30
+ok   ptt_release_to_end_event_ms p95=0.28 <= 5
+ok   ptt_release_to_end_event_ms max=0.3 <= 25
+ok   stimulus_scheduled_to_capture_ms p95=19.02 <= 45
+ok   stimulus_scheduled_to_capture_ms max=19.15 <= 45
+ok   conformance barge: 60/60
+ok   conformance capture: 20/20
+ok   conformance duck: 20/20
+ok   stimulus_missed=0
+info route_setter_recoveries=1
+FAIL gap control: only 0 runs (< 22)
+FAIL every barge run must have finite nonnegative barge_to_acoustic_stop_ms
+FAIL every barge run must have finite nonnegative play_to_acoustic_onset_ms
+FAIL every barge run must have audible tone at barge
+FAIL every barge run must have finite heard error
+FAIL every barge run must have heard word and over-credit measurements
+FAIL barge_to_acoustic_stop_ms: only 21 samples (< 30)
+FAIL play_to_acoustic_onset_ms: only 21 samples (< 30)
+FAIL heard abs_error: only 21 samples
+FAIL over_credited_runs=9 max 0
+FAIL word_exact_rate=0.5714 min 0.8
+FAIL duck level ratio out of range: {'n': 20, 'min': 0.53, 'p50': 0.54, 'p95': 0.55, 'p99': 0.58, 'max': 0.59, 'mean': 0.54}
+FAIL duck must have pre-barge tone and continued rendered playback in every run
+FAIL every duck run must have late_level_ratio
+FAIL duck level_snr_db below required SNR
+FAIL every duck run must have late_snr_db
+FAIL
