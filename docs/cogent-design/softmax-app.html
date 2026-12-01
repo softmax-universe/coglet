@@ -303,12 +303,12 @@ to the coglets it runs. Each is granted separately.</p>
 </tr>
 <tr>
 <td>Screen (<code>screen.perception</code>)</td>
-<td>Request an on-demand screen frame (<code>ScreenCaptureKit</code>, excluding Softmax windows) or, when separately granted, the frontmost document's backing text.</td>
+<td>Request an on-demand screen frame (<code>ScreenCaptureKit</code>, excluding Softmax windows) or, when separately granted, the frontmost document's backing text. Cloud frame egress (e.g. to Gemini Live) requires a separate explicit opt-in.</td>
 <td>Active window metadata and private frame handles (never raw pixels on the control wire).</td>
 </tr>
 <tr>
-<td>Overlay (<code>display.overlay</code>)</td>
-<td>Point, highlight, pin cards, draw speech-paced 2D sketches (JSC → Core Animation) or interactive 3D diagrams (JSC → Metal) over apps.</td>
+<td>Overlay (<code>overlay.control</code>)</td>
+<td>Point, highlight, pin cards, draw speech-paced 2D sketches (Core Animation, with procedural scripts isolated in <code>SoftmaxOverlayWorker</code>) or interactive 3D diagrams (Metal) over apps.</td>
 <td>User card button clicks and instant <code>Escape</code> / window-close dismissals.</td>
 </tr>
 <tr>
@@ -323,7 +323,7 @@ to the coglets it runs. Each is granted separately.</p>
 </tr>
 <tr>
 <td>Connected apps</td>
-<td>Ask to connect installed apps, the signed-in Chromium browser (<code>browser.*</code>), MCP/Composio services (<code>mcp.*</code>), or as a last resort a single supervised macOS step (<code>macos.step</code>).</td>
+<td>Ask to connect installed apps, the signed-in Chromium browser (<code>browser.*</code>), MCP/Composio services (<code>mcp.*</code>), or as a last resort a single individually confirmed macOS step (<code>macos.step</code>).</td>
 <td>Which apps are installed, which the user agreed to connect, and when the user pulls a kill switch.</td>
 </tr>
 </tbody>
@@ -620,10 +620,11 @@ Face coglet does the deciding directly.</p>
 <li><strong>Whether transcripts are kept</strong> by default, and for how long.</li>
 </ul>
 <h2 id="it-runs-coglets-locally">It runs coglets locally<a class="headerlink" href="#it-runs-coglets-locally" title="Permanent link">#</a></h2>
-<p>The app hosts a <a href="coglets-and-runtime.html#runtime">runtime</a> in a bundled helper
-process (<code>Contents/Helpers/cogletd</code> over a private <code>0600</code> local socket so a
-runtime or guest fault cannot crash the Mac UI; see
-<a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049</a>), and like every
+<p>The app hosts a <a href="coglets-and-runtime.html#runtime">runtime</a> — currently embedded
+in-process in the <code>apps/softmax-mac</code> walking skeleton, and planned to move into
+a bundled helper process (<code>Contents/Helpers/cogletd</code> over a private <code>0600</code> Unix
+domain socket so a runtime or guest fault cannot crash the Mac UI; see
+<a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049</a>) — and like every
 runtime that joins a cogent it runs a <a href="index.html#hub">hub</a>: a router and an
 optimizer. The coglets that need to be close to the user run there too, on the
 user's machine:</p>

@@ -44,11 +44,11 @@ to the coglets it runs. Each is granted separately.
 | Listening | Nothing to do; the app captures and transcribes. | When the user starts and stops speaking, and the transcript. |
 | Speaking | Say a chunk of text, stop, give a short acknowledgement. | How much has actually been played, and when the user interrupts. |
 | Orb | Set the orb's expression. | Its current expression. |
-| Screen (`screen.perception`) | Request an on-demand screen frame (`ScreenCaptureKit`, excluding Softmax windows) or, when separately granted, the frontmost document's backing text. | Active window metadata and private frame handles (never raw pixels on the control wire). |
-| Overlay (`display.overlay`) | Point, highlight, pin cards, draw speech-paced 2D sketches (JSC → Core Animation) or interactive 3D diagrams (JSC → Metal) over apps. | User card button clicks and instant `Escape` / window-close dismissals. |
+| Screen (`screen.perception`) | Request an on-demand screen frame (`ScreenCaptureKit`, excluding Softmax windows) or, when separately granted, the frontmost document's backing text. Cloud frame egress (e.g. to Gemini Live) requires a separate explicit opt-in. | Active window metadata and private frame handles (never raw pixels on the control wire). |
+| Overlay (`overlay.control`) | Point, highlight, pin cards, draw speech-paced 2D sketches (Core Animation, with procedural scripts isolated in `SoftmaxOverlayWorker`) or interactive 3D diagrams (Metal) over apps. | User card button clicks and instant `Escape` / window-close dismissals. |
 | Push-to-talk | Nothing to do. | When the key is pressed and released. |
 | Menu | Add and remove menu items. | Which item the user chose. |
-| Connected apps | Ask to connect installed apps, the signed-in Chromium browser (`browser.*`), MCP/Composio services (`mcp.*`), or as a last resort a single supervised macOS step (`macos.step`). | Which apps are installed, which the user agreed to connect, and when the user pulls a kill switch. |
+| Connected apps | Ask to connect installed apps, the signed-in Chromium browser (`browser.*`), MCP/Composio services (`mcp.*`), or as a last resort a single individually confirmed macOS step (`macos.step`). | Which apps are installed, which the user agreed to connect, and when the user pulls a kill switch. |
 
 Listening, speaking and the orb are defined in detail below. Screen perception
 and native overlays are specified in
@@ -175,10 +175,11 @@ The same events and actions for either engine:
 
 ## It runs coglets locally
 
-The app hosts a [runtime](coglets-and-runtime.md#runtime) in a bundled helper
-process (`Contents/Helpers/cogletd` over a private `0600` local socket so a
-runtime or guest fault cannot crash the Mac UI; see
-[ADR-0049](../adr/0049-softmax-mac-companion-adapters.md)), and like every
+The app hosts a [runtime](coglets-and-runtime.md#runtime) — currently embedded
+in-process in the `apps/softmax-mac` walking skeleton, and planned to move into
+a bundled helper process (`Contents/Helpers/cogletd` over a private `0600` Unix
+domain socket so a runtime or guest fault cannot crash the Mac UI; see
+[ADR-0049](../adr/0049-softmax-mac-companion-adapters.md)) — and like every
 runtime that joins a cogent it runs a [hub](README.md#hub): a router and an
 optimizer. The coglets that need to be close to the user run there too, on the
 user's machine:

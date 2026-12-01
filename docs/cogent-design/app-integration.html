@@ -368,20 +368,20 @@ then carries its skills as scripts.</p>
 </tr>
 <tr>
 <td>Chrome / Chromium</td>
-<td>a signed MV3 extension + Native Messaging host (<code>SoftmaxBrowserHost</code>)</td>
-<td><code>browser.open</code>, <code>browser.snapshot</code>, <code>browser.extract</code>, <code>browser.batch</code>, <code>browser.commit</code> (task tab groups, toolbar kill switch)</td>
+<td>a signed MV3 extension + Native Messaging host (<code>SoftmaxBrowserHost</code>) over <code>0600</code> UDS</td>
+<td><code>browser.open</code>, <code>browser.snapshot</code>, <code>browser.extract</code>, <code>browser.batch</code>, <code>browser.commit</code> (task tab groups, host-enforced sensitive barrier, toolbar kill switch)</td>
 <td><code>BrowserCoglet</code></td>
 </tr>
 <tr>
 <td>SaaS &amp; local tools</td>
-<td>a generic MCP / Composio bridge (<code>SoftmaxMCPHost</code>)</td>
-<td><code>mcp.catalog</code>, <code>mcp.call</code>, <code>mcp.write_call</code> (vault-leased secrets, write approval tiers)</td>
+<td>a generic MCP / Composio bridge (<code>SoftmaxMCPHost</code>) over <code>0600</code> UDS</td>
+<td><code>mcp.catalog</code>, <code>mcp.call</code>, <code>mcp.write_call</code> (vault-leased secrets, host-pinned tool manifest, mandatory person write confirmation)</td>
 <td><code>AppCoglet</code> / domain coglets</td>
 </tr>
 <tr>
 <td>Unadapted Mac apps</td>
 <td><code>macos.automation</code> / <code>macos.step</code> fallback</td>
-<td>allowlisted <code>macos.script</code> (AppleScript / Shortcuts), then single-step user-confirmed <code>macos.step</code> with instant <code>Escape</code> kill switch</td>
+<td>allowlist-only <code>macos.script</code> (Shortcuts / pinned AppleScript templates), then individually user-confirmed <code>macos.step</code> with instant <code>Escape</code> kill switch</td>
 <td><code>AppCoglet</code> / <code>Face</code></td>
 </tr>
 <tr>
