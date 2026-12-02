@@ -35,6 +35,7 @@ fn coglet_id(c: &str) -> String {
     format!("coglet:{}", c.repeat(64))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup_authorized_store(
     dir: &tempfile::TempDir,
     household: &str,

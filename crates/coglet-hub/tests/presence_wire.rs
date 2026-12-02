@@ -143,7 +143,7 @@ fn presence_temporal_fixture_outcomes_match_spec() {
                 "failed set mutated revision in `{name}`"
             );
         } else {
-            let snap = res.expect(&format!("case `{name}` must succeed"));
+            let snap = res.unwrap_or_else(|e| panic!("case `{name}` must succeed: {e:?}"));
             assert_eq!(snap["revision"], case["revision"], "case `{name}`");
         }
     }
