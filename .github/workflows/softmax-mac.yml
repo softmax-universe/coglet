@@ -74,7 +74,9 @@ jobs:
     # currently saturated by swift.yml/wamr-platforms.yml and lack macOS 26 GUI
     # snapshot parity.
     runs-on: macos-latest
-    timeout-minutes: 90
+    # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework
+    # (~92m before populating CAS/rust-cache; warm runs drop to ~44-55m).
+    timeout-minutes: 120
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
