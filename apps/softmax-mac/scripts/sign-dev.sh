@@ -39,7 +39,7 @@ for helper in softmax-hub-link cogletd coglet-hub; do
   fi
 done
 if [[ -f "$app_dir/Contents/Helpers/SoftmaxOverlayWorker" ]]; then
-  codesign --force --sign "$identity" --identifier com.softmax.overlay-worker --timestamp=none \
+  codesign --force --sign "$identity" --options runtime --identifier com.softmax.overlay-worker --timestamp=none \
     --entitlements "$root/OverlayWorker/worker.entitlements" "$app_dir/Contents/Helpers/SoftmaxOverlayWorker"
 fi
 codesign --force --sign "$identity" --timestamp=none "$app_dir"

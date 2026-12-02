@@ -148,7 +148,7 @@ private func verifySandboxDenials() throws {
     let signalResult = kill(getppid(), 0)
     try denied(signalResult, errno)
     var bootstrap: mach_port_t = 0
-    guard task_get_bootstrap_port(mach_task_self_, &bootstrap) == KERN_SUCCESS else {
+    guard task_get_special_port(mach_task_self_, TASK_BOOTSTRAP_PORT, &bootstrap) == KERN_SUCCESS else {
         throw OverlayWorkerFailure.permissionDenied
     }
     defer { mach_port_deallocate(mach_task_self_, bootstrap) }

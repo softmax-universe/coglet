@@ -109,7 +109,16 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
         let visible = parts.filter(\.visible)
         let needsRebuild = geometry != parts.map(\.geometry)
         if needsRebuild {
-            try replaceScene(OverlayThreeScene(parts: parts.map(\.geometry)))
+            if parts.isEmpty {
+                lastCommand?.waitUntilCompleted()
+                lastCommand = nil
+                meshes.removeAll()
+                geometry.removeAll()
+                for label in labels { label.layer.removeFromSuperlayer() }
+                labels.removeAll()
+            } else {
+                try replaceScene(OverlayThreeScene(parts: parts.map(\.geometry)))
+            }
         }
         let visibleIDs = Set(visible.map(\.partID))
         var next = meshes

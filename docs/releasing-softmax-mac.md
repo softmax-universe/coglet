@@ -50,7 +50,20 @@ intentional; do not send private signing material to untrusted self-hosted runne
 The app is not App Sandbox enabled: the two network entries document intended
 network capabilities and apply if sandboxing is introduced; they do not restrict
 an unsandboxed app. No JIT, unsigned executable memory, get-task-allow or library
-validation exemption is granted. For Developer ID releases only, `release.py`
+validation exemption is granted to the outer app. Only the isolated
+`Contents/Helpers/SoftmaxOverlayWorker` receives `com.apple.security.cs.allow-jit`:
+JavaScriptCore's supported JIT is confined to this fresh, short-lived helper,
+never the app process. The helper is hardened and signed with identifier
+`com.softmax.overlay-worker` under the same Team ID as the app. Release readback
+rejects a wrong helper identity, missing hardened runtime, extra helper
+entitlements, or JIT granted to the outer app. Its Seatbelt profile denies files,
+network, fork/exec, signals to other processes, Mach service lookup, IOKit opens,
+POSIX shared memory and preference/sysctl writes before admitting guest input.
+Startup probes fail closed on file, TCP/UDP, spawn, signal and service-lookup
+policy failures. The parent samples physical footprint every millisecond and
+kills at 64 MB / 50 ms for sketches (256 MB / 500 ms for figures); these are
+watchdog thresholds, not a kernel-enforced heap limit or a zero-overshoot promise.
+For Developer ID releases only, `release.py`
 requires and embeds the CMS provisioning profile and adds its exact authorized
 `com.apple.application-identifier` and `com.apple.developer.team-identifier` to
 the outer app signature. The application identifier is the private default Data

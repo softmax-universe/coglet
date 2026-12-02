@@ -204,6 +204,70 @@ final class OverlayThreeTests: XCTestCase {
         XCTAssertEqual(adapter.metalStages.count, 0)
     }
 
+    @MainActor
+    func testEqualTopologyRedrawUndoAndUploadFailureAreTransactional() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let original = triangle()
+        let changed = triangle(positions: [0,0,0, 2,0,0, 0,1,0])
+        let spec = OverlayFigureSpec(partID: "p1", kind: "box")
+        let stage = try OverlayMetalStageView(frame: CGRect(x: 0, y: 0, width: 200, height: 160),
+                                             scene: OverlayThreeScene(parts: [original]))
+        defer { stage.clear() }
+        let runtime = OverlayFigureRuntime()
+        try runtime.load(scene: OverlayThreeScene(parts: [original]), specs: [spec])
+        try runtime.attach(stage)
+        let redraw = OverlayFigureEdit(op: .redraw, targetPart: "p1",
+                                      added: [OverlayFigurePartState(spec: spec, geometry: changed)])
+        stage.rejectNextUpload = true
+        XCTAssertThrowsError(try runtime.apply(redraw))
+        XCTAssertEqual(runtime.parts[0].geometry, original)
+        XCTAssertEqual(runtime.undoDepth, 0)
+        XCTAssertEqual(stage.renderedGeometry, [original])
+        _ = try runtime.apply(redraw)
+        XCTAssertEqual(stage.renderedGeometry, [changed], "same counts are not geometry identity")
+        _ = try runtime.apply(OverlayFigureEdit(op: .undo))
+        XCTAssertEqual(stage.renderedGeometry, [original])
+        _ = try runtime.apply(OverlayFigureEdit(op: .erase, targetPart: "p1"))
+        XCTAssertEqual(stage.allocatedBufferCount, 0)
+        _ = try runtime.apply(OverlayFigureEdit(op: .undo))
+        XCTAssertEqual(stage.renderedGeometry, [original])
+    }
+
+    @MainActor
+    func testLabelEditsFollowPartStateAndEraseUndo() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let t = triangle()
+        let part = OverlayThreePart(part_id: "p1", vertex_count: t.vertex_count, index_count: t.index_count,
+                                   positions: t.positions, normals: t.normals, uvs: t.uvs,
+                                   indices: t.indices, label: "native label")
+        let stage = try OverlayMetalStageView(frame: CGRect(x: 0, y: 0, width: 200, height: 160),
+                                             scene: OverlayThreeScene(parts: [part]))
+        defer { stage.clear() }
+        var state = OverlayFigurePartState(spec: OverlayFigureSpec(partID: "p1", kind: "label"), geometry: part)
+        state.tone = .coral; state.scaleMilli = 2000; state.dx = 500; state.highlighted = true
+        try stage.apply([state])
+        let label = try XCTUnwrap(stage.renderedLabelLayers.first)
+        XCTAssertEqual(label.fontSize, 26)
+        XCTAssertGreaterThan(label.shadowOpacity, 0)
+        XCTAssertFalse(label.isHidden)
+        state.visible = false
+        try stage.apply([state])
+        XCTAssertTrue(label.isHidden)
+        state.visible = true
+        try stage.apply([state])
+        XCTAssertFalse(label.isHidden)
+    }
+
+    @MainActor
+    func testSynchronousReplacementInvalidatesPendingBuildEvenWithoutLiveItem() throws {
+        let adapter = OverlayAdapter()
+        defer { adapter.shutdown() }
+        _ = adapter.beginBuild(id: "same", kind: .figure)
+        XCTAssertNotNil(adapter.buildTickets["same"])
+        adapter.cleanupPreviousKindIfChanged(id: "same", newKind: .point)
+        XCTAssertNil(adapter.buildTickets["same"])
+    }
+
     /// Also runnable on Linux by extracting this raw JS literal and invoking node.
     func testActualPinnedThreeGeometryWithNode() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

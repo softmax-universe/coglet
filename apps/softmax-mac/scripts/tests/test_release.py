@@ -199,6 +199,48 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertIn('"$backup/previous"', doc)
         self.assertIn('"$backup/existed"', doc)
 
+    def test_overlay_helper_signing_is_hardened_and_jit_is_helper_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = Path(d)/'Softmax.app'
+            helper = app/'Contents/Helpers/SoftmaxOverlayWorker'
+            helper.parent.mkdir(parents=True)
+            helper.write_bytes(b'\xcf\xfa\xed\xfe\0')
+            calls = []
+            with patch.object(release, 'run', side_effect=lambda *a, **k: calls.append(tuple(map(str, a))) or ''):
+                release.sign_tree(app, '-', 'adhoc')
+            signed = [c for c in calls if '--sign' in c]
+            worker = next(c for c in signed if c[-1] == str(helper))
+            self.assertIn('runtime', worker)
+            self.assertEqual(worker[worker.index('--identifier')+1], 'com.softmax.overlay-worker')
+            self.assertEqual(plistlib.loads((SCRIPTS.parent/'OverlayWorker/worker.entitlements').read_bytes()),
+                             {'com.apple.security.cs.allow-jit': True})
+            self.assertNotIn('com.apple.security.cs.allow-jit',
+                             plistlib.loads((SCRIPTS.parent/'release.entitlements').read_bytes()))
+
+    def test_overlay_signature_readback_rejects_identity_entitlements_and_runtime_drift(self):
+        from types import SimpleNamespace
+        import copy
+        worker = {'Identifier': 'com.softmax.overlay-worker', 'TeamIdentifier': release.TEAM,
+                  'CodeDirectory v': '20500 size=123 flags=0x10000(runtime)'}
+        outer = {'Identifier': 'com.softmax.app', 'TeamIdentifier': release.TEAM}
+        ent = {'com.apple.security.cs.allow-jit': True}
+        def result(fields, values):
+            return SimpleNamespace(stdout=plistlib.dumps(values),
+                stderr='\n'.join(k+'='+v for k,v in fields.items()).encode())
+        with patch.object(release.subprocess, 'run', side_effect=[result(worker, ent), result(outer, {})]):
+            release.verify_overlay_signing(Path('Softmax.app'), 'developer-id')
+        cases = []
+        for key, value in [('Identifier', 'wrong'), ('TeamIdentifier', 'OTHER'), ('CodeDirectory v', '20500 flags=0x0(none)')]:
+            bad = copy.deepcopy(worker); bad[key] = value
+            cases.append((bad, ent, outer, {}))
+        cases.extend([(worker, {}, outer, {}), (worker, {**ent, 'extra': True}, outer, {}),
+                      (worker, ent, outer, ent), (worker, ent, {**outer, 'TeamIdentifier': 'OTHER'}, {})])
+        for fields, values, app_fields, app_values in cases:
+            with self.subTest(fields=fields, values=values, app_values=app_values), patch.object(
+                release.subprocess, 'run', side_effect=[result(fields, values), result(app_fields, app_values)]):
+                with self.assertRaisesRegex(RuntimeError, 'signing policy mismatch'):
+                    release.verify_overlay_signing(Path('Softmax.app'), 'developer-id')
+
     def test_notary_rejection_is_fatal(self):
         with patch.object(release,'run',side_effect=['{"id":"test-rejection","status":"Invalid"}',None]):
             with self.assertRaises(RuntimeError): release.notarize(Path('app.zip'),Path('temp'))

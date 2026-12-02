@@ -197,7 +197,7 @@ struct OverlayFigureModel: Equatable, Sendable {
             guard let index = parts.firstIndex(where: { $0.partID == target && $0.visible }) else {
                 throw OverlayError.notFound("figure part not found")
             }
-            parts[index].visible = false
+            parts.remove(at: index) // undo retains the bounded previous snapshot, not hidden live geometry
         case .highlight:
             let params = try Params(edit.params, allowed: ["tone"])
             guard let target = edit.targetPart else {
