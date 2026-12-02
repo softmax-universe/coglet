@@ -1,6 +1,8 @@
 import XCTest
 import AppKit
+#if canImport(SoftmaxBrowser)
 @testable import SoftmaxBrowser
+#endif
 
 /// Real AppKit windows and button actions, not signed-browser/extension proof.
 final class NativeBrowserConsentTests: XCTestCase {
