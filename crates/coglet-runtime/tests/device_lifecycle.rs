@@ -3780,6 +3780,7 @@ async fn hub_receipt_request_validation_and_fixtures() {
         // validates outgoing requests and would otherwise hide receiver bugs.
         use coglet_proto::transport::{OperationHandler, RequestContext};
         let context = || RequestContext {
+            invocation: std::sync::Arc::new(()),
             peer: env.config.hub,
             local: env.config.device,
             deadline: tokio::time::Instant::now() + Duration::from_secs(5),

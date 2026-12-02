@@ -16,7 +16,7 @@
 //! the transport resets it before the registration is dropped and waits for it.
 use super::*;
 use crate::execution::PrivateStamp;
-use coglet_proto::transport::ReplyPublication;
+use coglet_proto::transport::{PublicationRefused, ReplyPublication};
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
@@ -90,9 +90,9 @@ impl Drop for ReadPublication {
 impl ReplyPublication for ReadPublication {
     fn with_poll(
         &self,
-        poll: &mut dyn FnMut() -> std::result::Result<(), ()>,
-    ) -> std::result::Result<(), ()> {
-        let binding = self.binding.as_ref().ok_or(())?;
+        poll: &mut dyn FnMut() -> std::result::Result<(), PublicationRefused>,
+    ) -> std::result::Result<(), PublicationRefused> {
+        let binding = self.binding.as_ref().ok_or(PublicationRefused)?;
         self.handler
             .private_read_enter(binding, &mut || {
                 if self.seen.has_changed().unwrap_or(true) {
@@ -100,7 +100,7 @@ impl ReplyPublication for ReadPublication {
                 }
                 poll().map_err(|_| "permission_denied".into())
             })
-            .map_err(|_| ())
+            .map_err(|_| PublicationRefused)
     }
 
     fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {

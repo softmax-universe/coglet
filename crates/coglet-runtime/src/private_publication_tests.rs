@@ -9,7 +9,7 @@ use super::*;
 use coglet_proto::{
     private_ownership::{Preparation, Terms},
     signing,
-    transport::{ALPN, ReplyPublication, Role, Session},
+    transport::{ALPN, PublicationRefused, ReplyPublication, Role, Session},
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::sync::atomic::AtomicUsize;
@@ -78,8 +78,8 @@ struct HeldPublication {
 impl ReplyPublication for HeldPublication {
     fn with_poll(
         &self,
-        poll: &mut dyn FnMut() -> std::result::Result<(), ()>,
-    ) -> std::result::Result<(), ()> {
+        poll: &mut dyn FnMut() -> std::result::Result<(), PublicationRefused>,
+    ) -> std::result::Result<(), PublicationRefused> {
         if !self.gate.hold.load(Ordering::SeqCst) {
             return self.inner.with_poll(poll);
         }
@@ -91,7 +91,7 @@ impl ReplyPublication for HeldPublication {
             .wait_timeout_while(released, Duration::from_secs(20), |r| !*r)
             .unwrap();
         if !*released {
-            return Err(());
+            return Err(PublicationRefused);
         }
         drop(released);
         self.inner.with_poll(poll)

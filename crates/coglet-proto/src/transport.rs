@@ -203,11 +203,11 @@ async fn publish_guarded(
             let result = auth.with_poll(&mut || {
                 let mut cx = Context::from_waker(&waker);
                 match Pin::new(&mut owned.stream.send).poll_write(&mut cx, &bytes[written..]) {
-                    Poll::Ready(Ok(0)) | Poll::Ready(Err(_)) => return Err(()),
+                    Poll::Ready(Ok(0)) | Poll::Ready(Err(_)) => return Err(PublicationRefused),
                     Poll::Ready(Ok(n)) => {
                         advanced = n;
                         if written + n == bytes.len() {
-                            owned.stream.send.finish().map_err(|_| ())?;
+                            owned.stream.send.finish().map_err(|_| PublicationRefused)?;
                             finished = true;
                         }
                     }
@@ -249,6 +249,10 @@ async fn publish_guarded(
     }
 }
 
+/// Uniform non-disclosing refusal at the publication boundary.
+#[derive(Debug, Clone, Copy)]
+pub struct PublicationRefused;
+
 /// Handler-owned publication fence for ONE successful unary reply. The default
 /// (`OperationHandler::publication` returning `None`) preserves the ordinary
 /// write. The transport runs `with_poll` on a blocking worker with ownership of
@@ -268,7 +272,10 @@ async fn publish_guarded(
 pub trait ReplyPublication: Send + Sync + 'static {
     /// Run one synchronous poll inside the same fresh Authority/WAL critical
     /// section on a blocking worker. Pending must end that critical section.
-    fn with_poll(&self, poll: &mut dyn FnMut() -> Result<(), ()>) -> Result<(), ()>;
+    fn with_poll(
+        &self,
+        poll: &mut dyn FnMut() -> Result<(), PublicationRefused>,
+    ) -> Result<(), PublicationRefused>;
     /// Notification after an actual Pending write poll, with all checks' guards
     /// released. Implementations must not block; useful for bounded accounting.
     fn pending(&self) {}
