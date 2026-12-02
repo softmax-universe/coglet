@@ -152,6 +152,7 @@ export class BrowserBridge {
       tab = await this.api.tabs.get(id);
     }
     this.live(epoch);
+    assert(!tab.status || tab.status === 'complete', 'deadline_exceeded', 'page did not finish loading');
     return tab;
   }
   async fenceMutating(tabId, allow) {
@@ -172,7 +173,7 @@ export class BrowserBridge {
   task(ctx) {
     assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
     let t = this.tasks.get(ctx.task_id);
-    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null, suspended: this.stopped}; this.tasks.set(t.id, t); }
+    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null, suspended: true}; this.tasks.set(t.id, t); }
     return t;
   }
   async tab(id, task, ctx, resuming = false) {

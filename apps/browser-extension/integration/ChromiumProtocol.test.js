@@ -51,6 +51,7 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       try{return {result:await fixture.bridge.dispatch(op,args,ctx,fixture.bridge.epoch)};}
       catch(e){return {error:e.code||String(e)};}
     },{op,args,ctx});
+    await dispatch('task.begin');
     let opened;
     await t.test('open creates named group beside user tab and settles document',async()=>{
       const r=await dispatch('browser.open',{url:origin+'/task'});assert.ok(r.result,JSON.stringify(r));opened=r.result;
@@ -127,6 +128,7 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
         const {bridge}=__testProduction;await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
         const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/retry'},ctx,bridge.epoch);
         const other={...ctx,task_id:'other-task'};
+        await bridge.dispatch('task.begin',{},other,bridge.epoch);
         await bridge.dispatch('task.join_active',{},other,bridge.epoch);
         const remove=chrome.tabs.remove;
         chrome.tabs.remove=async id=>{if(id===tab.tab_id)throw new Error('injected transient failure');return remove(id);};

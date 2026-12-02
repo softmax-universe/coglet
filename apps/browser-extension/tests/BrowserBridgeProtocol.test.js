@@ -20,7 +20,7 @@ function fake() {
   const dom = async (_id,m) => m.op==='snapshot' ? {nodes:[],truncated:false} : m.op==='prepare' ? {target:'button: Send'} : {};
   return {bridge:new BrowserBridge(api,m=>sent.push(m),dom),tabs,removed,groups,sent};
 }
-async function open(f) { return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},context,f.bridge.epoch); }
+async function open(f) { if(!f.bridge.tasks.has(context.task_id))await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},context,f.bridge.epoch); }
 test('BrowserBridgeProtocolTests: task group beside user tab; scratch cleanup never closes user', async () => {
   const f=fake(); const t=await open(f);
   assert.equal(f.tabs.get(t.tab_id).index,1); assert.equal(f.groups.length,1);
@@ -33,7 +33,7 @@ for (const why of ['result','waiting']) test(`BrowserBridgeProtocolTests: retain
   await f.bridge.dispatch('task.end',{},context,0); assert.deepEqual(f.removed,[]);
 });
 test('BrowserBridgeProtocolTests: join user tab restores original group and refuses close', async () => {
-  const f=fake(); f.tabs.get(1).groupId=22;
+  const f=fake();await f.bridge.dispatch('task.begin',{},context,0); f.tabs.get(1).groupId=22;
   await f.bridge.dispatch('task.join_active',{},context,0);
   await assert.rejects(f.bridge.dispatch('browser.close',{tab_id:1},context,0),{code:'permission_denied'});
   await f.bridge.dispatch('task.end',{},context,0);
