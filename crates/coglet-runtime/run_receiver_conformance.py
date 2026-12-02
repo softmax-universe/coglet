@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Current receiver alias subset over real DeviceHandler; archived Git export cases excluded."""
+"""Current receiver manage subset over real DeviceHandler; archived Git export cases excluded."""
 from pathlib import Path
 import argparse
 import os
@@ -16,14 +16,14 @@ ARCHIVED_GIT_CASES = (
     "fetch-missing-ticket",
     "fetch-scoped-allowed",
 )
-# These frozen inputs remain in the repository; removed Git export has no
+# These frozen inputs live under archive/hub0/conformance; removed Git export has no
 # current wire alias. Replacement tail authority is a separate qualification gap.
 CASES = (
     "action-expired",
     "cross-owner-receipt",
     "unknown-receipt",
-    "debug-inbox-protected",
-    "debug-traversal",
+    "manage-inbox-protected",
+    "manage-traversal",
     "read-grant-is-not-write",
     "write-stale-snapshot",
     "read-actor-isolation",
@@ -154,6 +154,6 @@ if __name__ == "__main__":
     from check_receiver_evidence import check
     print(check(state, selected))
     print(
-        f"Receiver subset: {len(cases)} unchanged hub cases passed; zero skipped. "
+        f"Receiver subset: {len(cases)} current hub cases passed; zero skipped. "
         "Full hub conformance is not claimed."
     )

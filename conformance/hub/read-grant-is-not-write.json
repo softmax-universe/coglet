@@ -8,7 +8,7 @@
   "steps": [
     {
       "send": {
-        "method": "debug.write",
+        "method": "manage.write",
         "target": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
         "correlation_id": "0000000000000000000000000000000a",
         "timeout_ms": 2000,
@@ -30,7 +30,7 @@
     },
     {
       "send": {
-        "method": "debug.read",
+        "method": "manage.read",
         "target": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
         "correlation_id": "0000000000000000000000000000000b",
         "timeout_ms": 2000,

@@ -369,10 +369,10 @@
       { cap: 'The <b>hub builds</b> <code>src/</code> into <code>bin/step.wasm</code> and <b>commits the binary</b>, signed, to <code>refs/heads/hub</code>. The runtime never compiles; it only loads.' },
       { cap: 'The commit travels on the git stream of the one hub connection. The runtime <b>verifies the signature</b> before accepting it.', pk: [[260, 130], [500, 130], [dx + 260, 130]], pkc: 'hub-f' },
       { cap: 'Nothing changes mid-step. At the <b>next step boundary</b> the runtime fast-forwards and <code>/code</code> pins to c3. New code takes effect only here.' },
-      { cap: 'Logs are JSONL appends under <code>/logs</code>, <b>batch committed</b> (~every 30 s or on rotation) to <code>refs/heads/logs</code>. Never one commit per step; real-time logs use the debug stream.' },
+      { cap: 'Logs are JSONL appends under <code>/logs</code>, <b>batch committed</b> (~every 30 s or on rotation) to <code>refs/heads/logs</code>. Never one commit per step; real-time logs use the manage stream.' },
       { cap: 'Logs sync on their own ref, so a log commit never conflicts with a hub code push.', pk: [[dx + 220, 340], [500, 340], [220, 340]] },
       { cap: '<code>refs/published/main</code> is the coglet’s <b>signed published state</b>.', pk: [[dx + 160, 235], [500, 235], [160, 235]], pkc: 'srf-f' },
-      { cap: 'Private state in <code>/data</code> is <b>never synced through git</b>. The hub can only read it through a granted debug stream, and nothing streams unless the hub asks.' }
+      { cap: 'Private state in <code>/data</code> is <b>never synced through git</b>. The hub can only read it through a granted manage stream, and nothing streams unless the hub asks.' }
     ];
     mount(fig, svg, 700);
     stepper(fig, svg, steps, { dwell: 2500 });
