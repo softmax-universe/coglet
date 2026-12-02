@@ -103,6 +103,45 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.tail-wal-reopen".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+[implementations.fixtures."hub2.manage-read-actor-isolation".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-read-ended-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-read-grant-is-not-write".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-read-missing-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-read-scoped-allowed".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-status-actor-isolation".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-status-ended-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-status-missing-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-status-scoped-allowed".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-write-applied-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-write-path-limits".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-write-stale-snapshot".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-write-wal-reopen".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
@@ -204,4 +243,43 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.tail-wal-reopen".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-actor-isolation".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-ended-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-grant-is-not-write".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-missing-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-scoped-allowed".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-status-actor-isolation".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-status-ended-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-status-missing-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-status-scoped-allowed".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-write-applied-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-write-path-limits".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-write-stale-snapshot".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-write-wal-reopen".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

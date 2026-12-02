@@ -241,29 +241,34 @@
       "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
     },
     "read-actor-isolation": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-read-actor-isolation",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "read-ended-ticket": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-read-ended-ticket",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "read-grant-is-not-write": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-read-grant-is-not-write",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "read-missing-ticket": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-read-missing-ticket",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "read-scoped-allowed": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-read-scoped-allowed",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "single-step-requires-pause": {
       "status": "pending",
@@ -281,24 +286,28 @@
       "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
     },
     "status-actor-isolation": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-status-actor-isolation",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "status-ended-ticket": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-status-ended-ticket",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "status-missing-ticket": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-status-missing-ticket",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "status-scoped-allowed": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-status-scoped-allowed",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "unknown-receipt": {
       "status": "implemented",
@@ -307,9 +316,10 @@
       "requirement": "router2.0 not_found nondisclosure under full receipt and original-method actor grants; actual retained manage.patch receipt with independent reopened original SQL scope oracle"
     },
     "write-stale-snapshot": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-write-stale-snapshot",
+      "method": "manage.write",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     }
   },
   "additional_pending": [
@@ -321,6 +331,9 @@
     "removed-method-and-version-refusal"
   ],
   "supplemental_cases": [
+    "manage-write-applied-retry",
+    "manage-write-path-limits",
+    "manage-write-wal-reopen",
     "patch-staging-retry",
     "receipt-original-scope",
     "tail-cumulative-credit",

@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 32)
-        self.assertEqual(len(pending), 38)
+        self.assertEqual(len(active), 45)
+        self.assertEqual(len(pending), 28)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -129,10 +129,54 @@ class Router2GateTests(unittest.TestCase):
         deny = json.loads((ROOT / "conformance/hub2/tail-foreign-actor.json").read_text())
         self.assertEqual(deny["steps"][-1]["match"]["error.code"], "permission_denied")
 
+    def test_manage_inputs_are_reproducible_current_names_with_independent_state(self):
+        import importlib.util
+        from unittest.mock import patch
+        path = ROOT / "crates/coglet-runtime/tools/generate_router2_manage_cases.py"
+        spec = importlib.util.spec_from_file_location("router2_manage_inputs", path)
+        assert spec is not None and spec.loader is not None
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        with tempfile.TemporaryDirectory(prefix="router2-manage-reproduce-") as directory:
+            destination = Path(directory)
+            with patch.object(generator, "ROOT", destination):
+                generator.generate()
+            generated = sorted(destination.rglob("*.json"))
+            self.assertEqual(len(generated), 14)  # 13 cases + expected state
+            for item in generated:
+                relative = item.relative_to(destination)
+                self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
+        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        # The Python Git-tree hash must be non-trivially different after one applied write.
+        self.assertNotEqual(expected["hashes"]["initial"], expected["hashes"]["written"])
+        for name, state in expected["cases"].items():
+            applied = bool(state["operations"])
+            self.assertEqual(state["hash"] == expected["hashes"]["written"], applied, name)
+            self.assertEqual(state["pending"], [], name)
+            body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            methods = {s["send"]["method"] for s in body["steps"] if "send" in s}
+            self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status"}, name)
+            self.assertFalse(any("debug" in m for m in methods), name)
+            for step in body["steps"]:
+                request = step.get("send")
+                if request and request["method"] == "manage.write":
+                    self.assertNotIn("context", request, name)  # actor/ticket belong in params
+                    self.assertIn("actor", request["params"], name)
+                elif request:
+                    self.assertIn("actor", request["context"], name)
+        # Denials expect the unchanged baseline, not an observed-reply-derived state.
+        for name in ("manage-read-actor-isolation", "manage-read-grant-is-not-write",
+                     "manage-write-stale-snapshot", "manage-write-path-limits"):
+            self.assertEqual(expected["cases"][name]["operations"], {}, name)
+            self.assertEqual(expected["cases"][name]["hash"], expected["hashes"]["initial"], name)
+        self.assertEqual([m["error.code"] for m in (s["match"] for s in json.loads(
+            (ROOT / "conformance/hub2/manage-write-path-limits.json").read_text())["steps"] if "match" in s)
+            if "error.code" in m], ["permission_denied"] * 3)
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name.startswith(("patch-", "receipt-", "tail-")):
+            if name.startswith(("patch-", "receipt-", "tail-", "manage-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Reproduce router2 manage.read/manage.write/hub.status cases and expected state.
+
+Everything here is neutral Python: the minimal ABI wasm and CBOR provenance come
+from the preinstall conformance helper, and the Git SHA-256 snapshot tree hash is
+recomputed below over every /code, /data and /logs file. The Rust peer checks its
+own code-tree hash against this and compares reopened WAL files, receipts, audit
+and staged changes to the expected maps. Synthetic trusted-local staging/state
+producer only: not native guest execution, git-push-activate or daemon restart.
+"""
+from pathlib import Path
+import hashlib
+import importlib.util
+import json
+
+ROOT = Path(__file__).resolve().parents[3]
+TOOLS = ROOT / 'crates/coglet-runtime/tools/manage-preinstall-conformance.py'
+spec = importlib.util.spec_from_file_location('preinstall_inputs', TOOLS)
+assert spec is not None and spec.loader is not None
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+wire = module.wire
+
+HUB = '8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394'
+TARGET = 'coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1'
+FOREIGN = 'hub:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c'
+ACTOR = 'hub:' + HUB
+T66, T77, T88 = '66' * 16, '77' * 16, '88' * 16
+DATA = '/data/test.txt'
+NOTE = '/data/notes/note.txt'  # hub-write-path admits only [a-zA-Z0-9_./-]
+NOTE_TEXT = 'héllo\n"quoted" \\ backslash'
+STALE = 'ee' * 32
+STEP = 0  # exactly one synthetic committed producer step
+
+
+def obj(kind, raw):
+    return hashlib.sha256(kind.encode() + b' ' + str(len(raw)).encode() + b'\0' + raw).digest()
+
+
+def snapshot_tree(files):
+    """ABI snapshot hash: Git SHA-256 tree over /code, /data and /logs files."""
+    root = {}
+    for path, raw in files.items():
+        parts = path[1:].split('/')
+        node = root
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = raw
+
+    def tree(node):
+        entries = []
+        for name, child in node.items():
+            is_dir = isinstance(child, dict)
+            digest = tree(child) if is_dir else obj('blob', child)
+            mode = b'40000' if is_dir else b'100644'
+            entries.append((name.encode() + (b'/' if is_dir else b''), mode + b' ' + name.encode() + b'\0' + digest))
+        return obj('tree', b''.join(value for _, value in sorted(entries)))
+    return tree(root).hex()
+
+
+def code_files():
+    mod = module.wasm()
+    record = dict(version='2.0', source_tree='aa' * 32, recipe_sha256='bb' * 32, policy_sha256='cc' * 32,
+                  transform_sha256='dd' * 32, original_sha256=hashlib.sha256(mod).hexdigest(),
+                  rewritten_sha256=hashlib.sha256(mod).hexdigest())
+    manifest = dict(version='1.0', id=TARGET, subscriptions=[], required_capabilities=[], exclusive_outputs=[],
+                    budgets=dict(compute=10000, compute_mode='fixture.interpreter', memory_pages=2,
+                                 wall_time_us=2000000, max_events=16, host_bytes=65536))
+    return {'bin/step.wasm': mod, 'build/provenance.cbor': wire.encode(record),
+            'manifest.json': json.dumps(manifest, separators=(',', ':')).encode()}
+
+
+def cid(n):
+    return f'{n:02x}' * 16
+
+
+def ctx(actor, ticket=None):
+    return dict(actor=actor, **({'ticket': ticket} if ticket else {}))
+
+
+def read(op, actor, ticket=None, path=DATA, offset=0, limit=64):
+    return dict(correlation_id=cid(op), method='manage.read', target=TARGET,
+                params=dict(path=path, offset=offset, limit=limit), context=ctx(actor, ticket), timeout_ms=2000)
+
+
+def status(op, actor, ticket=None):
+    return dict(correlation_id=cid(op), method='hub.status', target=TARGET, params={},
+                context=ctx(actor, ticket), timeout_ms=2000)
+
+
+def write(op, path, text, expected_hash, actor=ACTOR, ticket=None):
+    # manage.write carries actor/ticket in params, never in request context.
+    return dict(correlation_id=cid(op), method='manage.write', target=TARGET,
+                params=dict(path=path, text=text, expected_hash=expected_hash, **ctx(actor, ticket)),
+                timeout_ms=2000)
+
+
+def error(op, code):
+    return {'correlation_id': cid(op), 'type': 'error', 'error.code': code}
+
+
+def receipt(op, state, step=None, code=None):
+    return {'operation_id': cid(op), 'state': state, 'step': step, 'error': code}
+
+
+def send(value):
+    return dict(send=value)
+
+
+def match(value):
+    return dict(match=value, within_ms=8000)
+
+
+def dump(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
+
+
+def generate():
+    code = code_files()
+    base = {'/code/' + p: raw for p, raw in code.items()}
+    h_code = module.code_tree({p: raw.hex() for p, raw in code.items()})
+    s0 = {**base, DATA: b'original'}
+    h0 = snapshot_tree(s0)
+    s1 = {**s0, NOTE: NOTE_TEXT.encode()}
+    h1 = snapshot_tree(s1)
+    hexed = lambda files: {p: raw.hex() for p, raw in sorted(files.items())}
+    scope = lambda actor, method: dict(actor=actor, ticket=None, method=method)
+
+    def state(files, operations=None, audit=None, changes=None):
+        return dict(files=hexed(files), hash=snapshot_tree(files), operations=operations or {},
+                    audit=audit or [], changes=changes or [], pending=[])
+
+    def read_ok(op, actor, ticket, text='original', path=DATA, h=h0):
+        return [send(read(op, actor, ticket, path=path)),
+                match({'correlation_id': cid(op), 'type': 'reply', 'result.text': text,
+                       'result.snapshot_hash': h, 'result.next_offset': len(text.encode()),
+                       'result.eof': True, 'result.step': STEP})]
+
+    def status_ok(op, actor, ticket):
+        return [send(status(op, actor, ticket)),
+                match({'correlation_id': cid(op), 'type': 'reply', 'result.state': 'stopped',
+                       'result.pending': 0, 'result.step': STEP,
+                       'result.generation': 5, 'result.live_tree': h_code})]
+
+    def audit(op, outcome, before, after, actor=ACTOR):
+        return dict(operation_id=cid(op), actor=actor, ticket=None, method='manage.write', target=TARGET,
+                    step=STEP, before_hash=before, after_hash=after, outcome=outcome)
+
+    applied_ops = {cid(60): dict(receipt=receipt(60, 'applied', STEP), scope=scope(ACTOR, 'manage.write'),
+                                 params=write(60, NOTE, NOTE_TEXT, h0)['params'])}
+    applied_audit = [audit(60, 'queued', h0, h0), audit(60, 'applied', h0, h1)]
+    applied_changes = [dict(actor=ACTOR, ticket=None, target=TARGET, audit_id=cid(60), method='manage.write',
+                            path=NOTE, before=None, after=NOTE_TEXT.encode().hex())]
+    applied = state(s1, applied_ops, applied_audit, applied_changes)
+    baseline = state(s0)
+    quiescent_read = lambda op: read_ok(op, ACTOR, None)
+
+    cases = {}
+
+    def add(name, description, steps, expected):
+        cases[name] = (dict(name=name, peer_role='hub', fixtures=['hub2.' + name], description=description,
+                            timeout_ms=20000, steps=steps), expected)
+
+    add('manage-read-scoped-allowed',
+        'Scoped coglet actor+ticket reads committed /data through current manage.read; hash is Python-computed.',
+        read_ok(40, TARGET, T66), baseline)
+    add('manage-read-actor-isolation', 'A ticket granted to another actor is permission_denied before disclosure.',
+        [send(read(41, TARGET, T77)), match(error(41, 'permission_denied'))] + quiescent_read(52), baseline)
+    add('manage-read-ended-ticket', 'A provisioned then ended ticket is permission_denied before disclosure.',
+        [send(read(42, TARGET, T88)), match(error(42, 'permission_denied'))] + quiescent_read(53), baseline)
+    add('manage-read-missing-ticket', 'Omitting the ticket selects only absent non-ticket authority.',
+        [send(read(43, TARGET)), match(error(43, 'permission_denied'))] + quiescent_read(54), baseline)
+    add('manage-read-grant-is-not-write',
+        'Read/status authority never implies manage.write; denial leaves state unchanged and the read still works.',
+        [send(write(44, NOTE, 'intervention', h0, actor=FOREIGN)), match(error(44, 'permission_denied'))]
+        + read_ok(45, FOREIGN, None), baseline)
+    add('manage-write-stale-snapshot',
+        'Wrong expected_hash is atomic conflict: no ledger/audit row and original data remains.',
+        [send(write(46, NOTE, 'intervention', STALE)), match(error(46, 'conflict'))] + read_ok(47, TARGET, T66),
+        baseline)
+    add('manage-status-scoped-allowed', 'Scoped hub.status on the installed stopped coglet.',
+        status_ok(48, TARGET, T66), baseline)
+    add('manage-status-actor-isolation', 'Another actor ticket cannot disclose status.',
+        [send(status(49, TARGET, T77)), match(error(49, 'permission_denied'))] + status_ok(55, ACTOR, None),
+        baseline)
+    add('manage-status-ended-ticket', 'Ended ticket cannot disclose status.',
+        [send(status(50, TARGET, T88)), match(error(50, 'permission_denied'))] + status_ok(56, ACTOR, None),
+        baseline)
+    add('manage-status-missing-ticket', 'Missing ticket cannot disclose status.',
+        [send(status(51, TARGET)), match(error(51, 'permission_denied'))] + status_ok(57, ACTOR, None), baseline)
+    write_req = write(60, NOTE, NOTE_TEXT, h0)
+    changed = lambda op: read_ok(op, ACTOR, None, text=NOTE_TEXT, path=NOTE, h=h1)
+    applied_match = match({'correlation_id': cid(60), 'type': 'reply', 'result.operation_id': cid(60),
+                           'result.state': 'applied', 'result.step': STEP, 'result.error': None})
+    add('manage-write-applied-retry',
+        'Correct expected_hash applies exactly once; exact retry is idempotent, changed intent conflicts.',
+        [send(write_req), applied_match] + changed(61)
+        + [send(write_req), applied_match,
+           send(write(60, NOTE, 'changed intent', h0)), match(error(60, 'conflict'))] + changed(62), applied)
+    outside = '/data/outside.txt'
+    add('manage-write-path-limits',
+        'Pinned write path denies out-of-scope, traversal and empty-component paths despite a correct expected_hash.',
+        [send(write(63, outside, 'x', h0)), match(error(63, 'permission_denied')),
+         send(write(64, '/data/notes/../outside.txt', 'x', h0)), match(error(64, 'permission_denied')),
+         send(write(65, '/data/notes//empty.txt', 'x', h0)), match(error(65, 'permission_denied'))]
+        + read_ok(66, ACTOR, None), baseline)
+    add('manage-write-wal-reopen',
+        'Applied write survives handler/SQL/WAL reopen; original receipt/audit/hash remain after retry.',
+        [send(write_req), applied_match, send(read(67, ACTOR, None, path=NOTE)),
+         match({'correlation_id': cid(67), 'type': 'reply', 'result.text': NOTE_TEXT, 'result.snapshot_hash': h1}),
+         send(write_req), applied_match], applied)
+
+    for name, (body, _) in cases.items():
+        dump(ROOT / 'conformance/hub2' / f'{name}.json', body)
+    dump(ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json', dict(
+        target=TARGET, actor=ACTOR, foreign_actor=FOREIGN, code_revision=h_code,
+        code_files={p: raw.hex() for p, raw in sorted(code.items())},
+        initial_writes=[dict(path=DATA, hex=b'original'.hex())],
+        hashes=dict(initial=h0, written=h1),
+        cases={name: expected for name, (_, expected) in cases.items()}))
+
+
+if __name__ == '__main__':
+    generate()

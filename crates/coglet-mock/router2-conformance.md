@@ -140,3 +140,40 @@ Additional narrow checks:
 
     cargo test --locked -p coglet-runtime --example router2_tail_peer
     cargo clippy --locked -p coglet-runtime --example router2_tail_peer -- -D warnings
+
+## Current manage.read / manage.write / hub.status tranche
+
+`router2_manage_peer` places the actual runtime `DeviceHandler` behind either
+router's accepted, negotiated 2.0 connection and sends every frame raw (one unary
+stream per operation). It uses only canonical `manage.read`, `manage.write` and
+`hub.status`; the removed debug names are not on the wire. Trusted-local signed
+staging, `hub.install` and a synthetic Engine producing `/data/test.txt` through
+`RuntimeService::run_next` are prerequisites only: not `git-push-activate`,
+native guest execution or daemon restart.
+
+`generate_router2_manage_cases.py` is neutral Python. It assembles the ABI wasm
+and provenance, recomputes the ABI Git SHA-256 snapshot hash (`manage.read`
+`snapshot_hash`, `manage.write.expected_hash`), and writes both the 13 cases and
+`router2-manage-expected.json`. The peer refuses to run if its Rust code-tree hash
+disagrees. Fixed identities and hub-write-path limits (`/data/[a-zA-Z0-9_./-]`)
+come from the schema; `manage.write` carries actor/ticket in params, never context.
+
+After each case the original handler is retired and `router2_manage_oracle.rs`
+independently reopens the WAL (`DurableStore`, read-only) and requires the exact
+Python-expected files (code, data, logs), receipt ledger, scope, audit rows and
+staged changes. Denial cases (foreign/ended/missing ticket, read-not-write, stale
+hash, path limits) expect the **unchanged baseline**, so an effect, a leaked
+operation row or a corrupted committed file is rejected. The applied cases expect
+exactly one applied receipt/audit/change; retry returns the same receipt and a
+changed-intent retry is `conflict`; WAL reopen retains them. Oracle unit controls
+mutate committed files, ledger, receipt, audit and staged-change rows.
+
+Ten legacy identities migrate (read/status scoped/actor/ended/missing, read-not-write,
+write-stale-snapshot). `manage-write-applied-retry`, `manage-write-path-limits` and
+`manage-write-wal-reopen` are supplemental. Still pending: pause/step, inbox, queue
+pressure, action expiry, durable queued/revocation crash atomicity, start-missing-capability,
+native receiver, all-method relay, CI, exact-head review and merge. The gate remains
+INCOMPLETE (exit 2).
+
+    cargo test --locked -j2 -p coglet-runtime --example router2_manage_peer
+    cargo clippy --locked -j2 -p coglet-runtime --example router2_manage_peer -- -D warnings
