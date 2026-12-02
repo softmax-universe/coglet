@@ -90,11 +90,11 @@ Adapter
 | Its capability list and its grants | |
 | A notice when its off-switch is pulled | |
 
-**Mounted like a device.** Inside a runtime, an adapter is mounted into the
-repository under `/net/<adapter>/`. A coglet granted it sees its catalog there:
-listing reads the tools it offers, writing a call stages an action, and the
-outcome comes back in the next input. Secrets stay in the adapter. Detail:
-[Secrets and adapters](secrets.md#adapters-as-mounts).
+**Capability-granted boundary.** Inside a runtime, an adapter is exposed
+through the runtime's adapter protocol and capability grants. A coglet granted
+it sees the tools and events it offers, stages actions at step commit, and
+receives each outcome in a subsequent input. Secrets stay in the adapter.
+Detail: [Secrets and adapters](secrets.md#adapters-as-mounts).
 
 Detail: [App integration](app-integration.md#adapter).
 
@@ -197,20 +197,21 @@ the coglet code**, and **providing and managing capabilities**.
 **What it does.** It loads each coglet and runs its event loop. It **delivers events** to the coglets that subscribed to them, and **carries
 what a coglet asks for** to the right place: an adapter, another coglet, a
 model. It also serves each
-coglet's manage port, so the coglet's own code never has to. It mounts each
-adapter it connects to into its repositories, and it can be connected to
-several adapters at once.
+coglet's manage port, so the coglet's own code never has to. It registers each
+adapter it connects to for the coglets granted to use it, and it can be
+connected to several adapters at once.
 
 **Any app can host a runtime**, by embedding it or by running `cogletd` beside
 it: a game, Blender, a browser, a phone app, or the [Softmax app](softmax-app.md),
 which is one host among many. A runtime can also run on a server or on Softmax
 infrastructure.
 
-![Two runtimes joined by their routers. Each exposes an unforged repository in which every coglet is a user, mounts the adapters it connects to, and has pluggable execution engines and capabilities it provides, such as a database, a key-value store and random numbers. Messages pass between coglets inside a runtime and between runtimes through their routers.](diagrams/runtime.svg)
+![Two runtimes joined by their routers. Each hosts isolated coglet filesystems and journals, connects adapters for granted coglets, and has pluggable execution engines and capabilities it provides, such as a database, a key-value store and random numbers. Messages pass between coglets inside a runtime and between runtimes through their routers.](diagrams/runtime.svg)
 
-*Two runtimes whose routers peer. Each exposes an unforged repository; every
-coglet in it is a user, and the adapters it connects to are mounted into it. Each coglet has the colour of the engine it runs on, and
-the arrows down show which of the runtime's capabilities it uses.*
+*Two runtimes whose routers peer. Each hosts its coglets' isolated filesystems
+and connects adapters for granted coglets. Each coglet has the colour of the
+engine it runs on, and the arrows down show which of the runtime's capabilities
+it uses.*
 
 **Execution engines.** A runtime may have several execution engines, one for
 each language a policy's code can be written in: for example BASIC, WASM,
@@ -236,14 +237,12 @@ Either way the coglets see the same thing.
 
 ```idl
 Runtime
-  repositories() -> [Repo]
-      The unforged repositories it exposes.
-  run(coglet, Repo)
-      Add a coglet as a user of the repository and run its event loop.
+  run(coglet)
+      Load a coglet with its isolated filesystem and run its event loop.
   stop(coglet)
   connect(adapter)
-      Open a link to an adapter, learn its capabilities and grants, and mount it
-      under /net/<adapter>/.
+      Open a link to an adapter, learn its capabilities and grants, and expose
+      it to granted coglets.
   join(cogent)
       Start this runtime's hub and peer it with the cogent's other hubs.
 ```
@@ -412,9 +411,9 @@ the router, optimizer, memory and factory are wherever they run.*
 6. The factory writes the new skill, tests it against a local Blender
    simulator, and returns the patch in its ticket result to the optimizer.
 7. The **optimizer** applies the patch to the Blender coglet (`patch` on its
-   manage port, carried by the router): a merge into its `policy` ref, which is
-   how skills arrive. The router sends a `FeatureUpdate` to Face, which tells
-   the user it can now draw tori.
+   manage port, carried by the router): a signed `manage.patch` applied to
+   `/code/skills/` between steps, which is how skills arrive. The router sends a
+   `FeatureUpdate` to Face, which tells the user it can now draw tori.
 
 **Ownership (decided 2026-12-01):** The **optimizer** files tickets with the
 factory and applies (or rolls back) the resulting patches through the manage

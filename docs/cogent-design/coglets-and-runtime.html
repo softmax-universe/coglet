@@ -121,7 +121,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <nav>
   <div class="brand">Coglets and runtime</div>
   <div class="sub">Generated from coglets-and-runtime.md. Do not edit.</div>
-  <div class="pages"><a href="index.html">Cogent</a><a href="coglets-and-runtime.html" class="here">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged</a><a href="unforged-staging.html">Staged integration</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on unforged</a></div>
+  <div class="pages"><a href="index.html">Cogent</a><a href="coglets-and-runtime.html" class="here">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged (dropped)</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
   <input id="filter" type="search" placeholder="Filter types and APIs" aria-label="Filter">
   <ul>
   <li class="h2"><a href="#anatomy-of-a-coglet">Anatomy of a coglet</a></li><li class="h2"><a href="#front-end">Front end</a></li><li class="h3"><a href="#registering-the-manifest">Registering: the manifest</a></li><li class="h3"><a href="#handling-events">Handling events</a></li><li class="h3"><a href="#what-wakes-a-coglet">What wakes a coglet</a></li><li class="h3"><a href="#the-inbox">The inbox</a></li><li class="h3"><a href="#asking-for-things">Asking for things</a></li><li class="h2"><a href="#manage-port">Manage port</a></li><li class="h2"><a href="#runtime">Runtime</a></li><li class="h3"><a href="#where-a-request-goes">Where a request goes</a></li><li class="h3"><a href="#messages-between-coglets">Messages between coglets</a></li><li class="h3"><a href="#runtime-and-router">Runtime and router</a></li><li class="h2"><a href="#shared-types">Shared types</a></li><li class="h3"><a href="#scalars">Scalars</a></li><li class="h3"><a href="#event"><code>Event</code></a></li><li class="h3"><a href="#action"><code>Action</code></a></li><li class="h3"><a href="#accept"><code>Accept</code></a></li><li class="h3"><a href="#outcome"><code>Outcome</code></a></li><li class="h3"><a href="#error"><code>Error</code></a></li><li class="h3"><a href="#versions">Versions</a></li><li class="h2"><a href="#names-used-in-the-spec">Names used in the spec</a></li>
@@ -643,12 +643,12 @@ peer hubs (<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>, a
 2026-12-01 to drop Unforged repository storage in favor of <code>coglet-hub</code> and
 direct CAOS cold-path compute; see <a href="../plan.md">docs/plan.md</a>).</p>
 <div class="codehilite idl"><pre><span class="nc">Runtime</span>
-  <span class="nf">repositories</span>() -&gt; <span class="ty">[Repo]</span>
-  <span class="nf">run</span>(<span class="ty">coglet, Repo</span>)
-      <span class="sd">Add the coglet as a user of the repository and run its event loop.</span>
+  <span class="nf">run</span>(<span class="ty">coglet</span>)
+      <span class="sd">Load the coglet with its isolated filesystem and run its event loop.</span>
   <span class="nf">stop</span>(<span class="ty">coglet</span>)
   <span class="nf">connect</span>(<span class="ty">adapter</span>)
-      <span class="sd">Open a link to an adapter, learn its capabilities and grants, and mount it.</span>
+      <span class="sd">Open a link to an adapter, learn its capabilities and grants, and expose</span>
+      <span class="sd">it to granted coglets.</span>
   <span class="nf">join</span>(<span class="ty">cogent</span>)
       <span class="sd">Start this runtime&#x27;s hub, a router and an optimizer, and peer it with the</span>
       <span class="sd">cogent&#x27;s other hubs.</span></pre></div>

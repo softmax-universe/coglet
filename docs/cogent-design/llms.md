@@ -1,4 +1,4 @@
-# LLMs on unforged
+# LLMs on coglets
 
 > **2026-12-01 Note:** Coglet has dropped Unforged integration
 > ([docs/plan.md](../plan.md)). The core ideas below — treating models as an
@@ -11,8 +11,9 @@ How coglets use language models: a model is just another adapter, an agent
 loop is a chain of steps, and long-running harnesses run beside the cogent, not
 inside a step. Part of the [cogent design](README.md).
 
-Status: `proposed`. This changes the ABI, so it is a later stage in
-[Staged integration](unforged-staging.md), not a change to make now.
+Status: `proposed`. This changes the ABI, so it is a future standalone ABI
+revision (formerly tracked under [Staged integration](unforged-staging.md), now
+superseded), not a change to make now.
 
 ## A model is just another adapter
 

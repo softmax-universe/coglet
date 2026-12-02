@@ -1,13 +1,15 @@
 # ADR-0035: State hash is the git SHA-256 tree id
 
-- Status: Proposed
+- Status: Accepted & implemented; retained standalone (2026-12-01, independent of dropped Unforged integration)
 - Date: 2026-11-25
 - Authors: David Bloomin (design), Coglet orchestrator
 - Related PR: #179; implementation card `coglet: state hash = git SHA-256 tree id`
 - Supersedes / superseded by: amends [ADR-0006](0006-coglet-abi.md) and the
   `spec-v0` ABI frozen by [ADR-0009](0009-spec-v0-freeze.md); supersedes the tree
   identity clause of [ADR-0031](0031-manage-port-and-filesystem-patches.md) §2.
-  First stage of [staged unforged integration](../cogent-design/unforged-staging.md).
+  Originally Stage 0 of [staged unforged integration](../cogent-design/unforged-staging.md);
+  retained standalone after Unforged integration was dropped on 2026-12-01
+  ([docs/plan.md](../plan.md)).
 
 ## Context
 
@@ -156,8 +158,12 @@ that a stage-1 state hash equals a later root tree id.
   above.
 - PR #164 has to adopt the git tree id before it merges, or this change waits
   for the router protocol's next major version (see Versioning).
-- Later stages (proof test, hosted cold path, router on unforged, one effect
-  path) each need their own ADR and start only after the previous stage passes.
+- **2026-12-01 update:** Later Unforged stages (Stages 2–4: hosted cold path on
+  Unforged, router on Unforged / withdrawn [ADR-0042](0042-router-on-unforged.md),
+  and Unforged `/net` mounts) were dropped in favor of targeting CAOS directly
+  for hosted cold-path compute ([docs/plan.md](../plan.md)). This ADR's SHA-256
+  Git tree state hash remains the authoritative filesystem state hash
+  standalone.
 
 ## Verification
 

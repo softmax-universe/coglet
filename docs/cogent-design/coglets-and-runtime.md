@@ -271,12 +271,12 @@ direct CAOS cold-path compute; see [docs/plan.md](../plan.md)).
 
 ```idl
 Runtime
-  repositories() -> [Repo]
-  run(coglet, Repo)
-      Add the coglet as a user of the repository and run its event loop.
+  run(coglet)
+      Load the coglet with its isolated filesystem and run its event loop.
   stop(coglet)
   connect(adapter)
-      Open a link to an adapter, learn its capabilities and grants, and mount it.
+      Open a link to an adapter, learn its capabilities and grants, and expose
+      it to granted coglets.
   join(cogent)
       Start this runtime's hub, a router and an optimizer, and peer it with the
       cogent's other hubs.
