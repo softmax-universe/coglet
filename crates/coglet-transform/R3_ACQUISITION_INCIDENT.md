@@ -49,16 +49,98 @@ refusal, one invocation (no retry), operation/exit diagnostics, and no sentinel
 leakage. This reproduces an acquisition fault and the diagnostic gap, NOT the
 unknown original hosted cause. All previous tests remain in the exact inventory.
 
+## Bounded client failure classification
+
+A failed trusted client now drains stderr concurrently, retaining at most 16 KiB
+in memory and discarding the rest. Raw stderr is never printed or persisted.
+The existing operation/exit and Transport refusal are unchanged. On non-success
+exit only, a second fixed-label line reports `class=` and `stderr=`. The parser
+recognizes exactly one `gh: ... (HTTP ddd)` line (optional CRLF, ASCII 100–599),
+then maps to an allowlist: http-401/403/404/410/429/500/502/503/504/other. Ambiguous,
+malformed or truncated input gives unknown. A 403 label is NOT a rate-limit claim.
+These are client-reported text labels, not independently verified HTTP causes.
+Real gh formatting is not assumed; non-matching text honestly yields unknown.
+`stderr=empty|present|truncated|read-error|timeout|panic|unavailable` distinguishes
+missing diagnostic text from an unrecognized message without exposing it.
+Success stderr has no effect on acceptance or output bytes. No retries are added.
+
+The drain starts immediately after spawn and keeps draining after its retention
+bound. Failure collection waits at most two seconds: inherited stderr writers
+cannot introduce an unbounded join. Successful fetches do not wait on diagnostic
+collection. A reader may remain detached until an inherited writer closes; this
+is a documented bounded-memory diagnostic limitation, not a qualification bypass.
+Thread startup failure kills/reaps the child and refuses. Logging remains best
+effort. No command, token, trust/pin, public error, wire or ABI boundary changes.
+
+Tests retain all four existing transform lib tests and add two pure classifier/
+drain tests to the exact inventory. The executing client regression covers all
+four acquisition stages, secret/token/URL sentinels, non-UTF8, malformed/ambiguous
+status text, empty stderr, large/interleaved pipes and exact no-retry call counts.
+Its parent watchdog prevents a deadlocked control from hanging indefinitely.
+A noisy full successful fetch must retain byte-identical responses and archives
+without emitting diagnostics. The new synthetic strings demonstrate parser and
+failure handling, NOT the unknown historical hosted cause.
+
+The approved next experiment is at most ONE new opt-in full-authenticated capture,
+maximum 20 samples, stop first failure, no retries or retry-to-green. Preserve
+all previous failed attempts. Explicit cleanup: test private directories use RAII;
+controlled reader threads are released/joined; local unused private build targets
+are cleaned after verification; hosted ephemeral runner workspace is discarded
+at job teardown. Only fixed-label diagnostics enter logs/artifacts, never raw client
+stderr. Archive and independently read back failed evidence before artifact expiry.
+No clean sample count automatically resolves the incident. Original Stage2 is
+archived under retirement; do not reopen it or infer Stage2PASS.
+
 ## Policy and outstanding gates
 
-The same-tree failure/pass meets AGENTS.md 21–23 and docs/ci-quarantine.md 38–43.
-No external-acquisition exemption exists. The Coglet Orchestrator must disposition
-the mandated owner/quarantine PR and stability obligations while preserving the
-mandatory authenticated `check_r3.py` positive: zero skips, no quarantine, no
-retries. This diagnostic patch does not settle or silently exempt that conflict.
-Shared CI coordination was requested from the active PR #288 owner:
-https://github.com/softmax-universe/coglet/pull/288#issuecomment-7324460914
-No workflow or quarantine-policy change is included here.
+The same-tree failure/pass meets the general quarantine trigger in AGENTS.md and
+`docs/ci-quarantine.md`. The Coglet Orchestrator explicitly dispositioned this
+mandatory security/publication gate outside quarantine, while retaining this
+owner and the incident OPEN:
+https://github.com/softmax-universe/coglet/pull/289#issuecomment-7328909349
+That disposition authorized diagnostics landing, not root-cause resolution or
+Stage2 qualification. Mandatory zero skips, no quarantine and no retries remain.
+
+### Opt-in recurrence capture
+
+Following the owner's approved finite capture design, `stability` has an opt-in
+`workflow_dispatch` input `r3_acquisition`. It is mutually exclusive with
+`native_simulator`; neither scheduled nor push-triggered stability invokes it.
+The `repeats` input does not affect this mode. Its fixed 20 samples each run the
+complete, unfiltered existing `check_r3.py --publication` inventory (including
+all protected-file, wrong-head and foreign-issuer negatives and authenticated
+acquisition of both pinned native artifacts), then the original x86 runtime.
+The arm job independently validates downloaded samples, executes every native
+arm runtime, and invokes the original pair aggregator for every sample. Current
+publication/runtime names are imported from `check_r3.py`, not duplicated.
+Required `rust.yml` remains the sole native component qualification authority;
+component tests are neither removed nor needlessly repeated twenty times.
+
+`scripts/ci/r3_capture.py` requires the actual event SHA/run/attempt and a clean
+exact checkout. Each invocation uses a fresh directory and original seals.
+Publication tokens never reach runtime or aggregation children. Duplicate
+publication digests, missing/extra files or samples, skipped reports, wrong
+identities, and cross-wired runtime/publication bytes fail closed. Informational
+fsynced ledgers are not qualification authority. The first failure ends capture
+without retry; prior successes and partial failure bytes are retained, with no
+aggregate-complete marker after a failure. No failed result is turned green.
+
+Run the deterministic harness controls with
+`python3 scripts/ci/test_r3_capture.py -v`. They are labelled synthetic parser
+controls, not live acquisition proof. The opt-in jobs run them as prerequisites;
+required jobs are unchanged and do not silently claim to exercise the new tests.
+Evidence is uploaded even on failure, named by exact SHA/attempt, retained for
+seven days; archive it off-host before expiration or rerunning. Twenty samples
+retain roughly 1.5 GB of publication evidence plus runtimes. Existing runners
+and stability's serial concurrency group are reused, so a long capture can delay
+ordinary stability. Only the first sample has a cold build: warm sequential
+samples do not reproduce the original concurrent merge-queue conditions.
+
+Twenty clean samples are bounded recurrence evidence, NOT proof of historical
+root cause, NOT an automatic deflaking/closure threshold, and NOT Stage2PASS.
+Any recurrence remains a failed run requiring diagnosis; historical cause stays
+UNKNOWN unless actual evidence identifies it. Source/run/result ledgers belong
+in PR comments or card attachments, not trailing qualification commits.
 
 Still required: establish an honest underlying cause or retain explicit
 uncertainty, implement/test any actual deterministic fix, obtain the orchestrator
