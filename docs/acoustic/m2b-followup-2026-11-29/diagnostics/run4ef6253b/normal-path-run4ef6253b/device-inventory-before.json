@@ -1,0 +1,65 @@
+[
+  {
+    "id": 79,
+    "uid": [
+      0,
+      "1E6DE476-0000-0000-0A1D-0104B5502278"
+    ],
+    "name": [
+      0,
+      "LG ULTRAWIDE"
+    ],
+    "input_streams": [
+      0,
+      []
+    ],
+    "output_streams": [
+      0,
+      [
+        80
+      ]
+    ]
+  },
+  {
+    "id": 94,
+    "uid": [
+      0,
+      "AppleUSBAudioEngine:Unknown Manufacturer:Unknown USB Audio Device:9EDD88D0:3"
+    ],
+    "name": [
+      0,
+      "Unknown USB Audio Device"
+    ],
+    "input_streams": [
+      0,
+      [
+        95
+      ]
+    ],
+    "output_streams": [
+      0,
+      []
+    ]
+  },
+  {
+    "id": 73,
+    "uid": [
+      0,
+      "BuiltInSpeakerDevice"
+    ],
+    "name": [
+      0,
+      "Mac mini Speakers"
+    ],
+    "input_streams": [
+      0,
+      []
+    ],
+    "output_streams": [
+      0,
+      [
+        74
+      ]
+    ]
+  }
+]
