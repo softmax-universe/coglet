@@ -353,6 +353,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         let owners = active ? taskOwners : []
         turn &+= 1
         let tasks = cancelAllLocked()
+        tabs = nil
         taskOwners = []
         endingOwners.formUnion(owners)
         let handlers = self.handlers

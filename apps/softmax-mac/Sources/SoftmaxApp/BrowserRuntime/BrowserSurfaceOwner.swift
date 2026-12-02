@@ -24,6 +24,14 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
             self.mailbox = mailbox
             self.adapter = adapter
         }
+        // Route Stop immediately, including while the old incarnation is
+        // cleaning up. The adapter's relay is lock-protected and nonisolated.
+        adapter.setEventHandler { [weak self, weak adapter] operation, payload in
+            guard let self, let adapter,
+                  let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
+            let current = self.lock.withLock { self.adapter === adapter ? self.mailbox : nil }
+            current?.observe(operation: operation, payload: bytes)
+        }
         mailbox.setHandlers(.init(
             wake: { [weak self] in Task { await self?.drain() } },
             fence: { [adapter, lane, weak mailbox] fence in
@@ -33,22 +41,24 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                     let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
                     lane.submit { await killed.value }
                 case .endTask(let owner):
-                    lane.submit {
+                    let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
+                    lane.submit { [weak mailbox] in
+                        await killed.value
                         // Failed cleanup retains custody and blocks a successor
-                        // begin. Reconnection may make cleanup possible again.
-                        while !(await adapter.endTask(cogletID: owner)) {
-                            try? await Task.sleep(for: .milliseconds(250))
+                        // begin. Bound retries: a disconnected adapter must not
+                        // retain this lane forever. A later begin retries the
+                        // adapter's retained custody before sending task.begin.
+                        for attempt in 0..<2 {
+                            if await adapter.endTask(cogletID: owner) {
+                                mailbox?.didEndTask(owner: owner)
+                                return
+                            }
+                            if attempt == 0 { try? await Task.sleep(for: .milliseconds(250)) }
                         }
-                        mailbox?.didEndTask(owner: owner)
+                        mailbox?.retire()
                     }
                 }
             }))
-        lane.submit { [adapter, mailbox] in
-            await adapter.setEventHandler { [weak mailbox] operation, payload in
-                guard let mailbox, let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
-                mailbox.observe(operation: operation, payload: bytes)
-            }
-        }
         let newPump = Task.detached { [weak self] in
             while !Task.isCancelled {
                 await self?.drain()
@@ -62,15 +72,15 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     }
 
     func detach() {
-        let (mailbox, adapter, pump) = lock.withLock {
-            let previous = (self.mailbox, self.adapter, self.pump)
+        let (mailbox, pump) = lock.withLock {
+            let previous = (self.mailbox, self.pump)
             self.mailbox = nil; self.adapter = nil; self.pump = nil
             return previous
         }
         pump?.cancel()
         mailbox?.retire()
         mailbox?.setHandlers(nil)
-        if let adapter { lane.submit { await adapter.setEventHandler(nil) } }
+
     }
 
     private func drain() async {
@@ -79,7 +89,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         let command = next.command
         let startsTask = next.startsTask
         let task = lane.submit {
-            let result = await Self.execute(command, startsTask: startsTask, adapter: adapter)
+            let result = await Self.execute(command, startsTask: startsTask, adapter: adapter, mailbox: mailbox)
             // Do not retire the running slot until the final native read has
             // returned: no later task may overtake this effect's bookkeeping.
             if command.isCurrent, !Task.isCancelled {
@@ -91,10 +101,18 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     }
 
     private static func execute(_ command: BrowserSurfaceCommand, startsTask: Bool,
-                                adapter: BrowserBridgeAdapter) async -> BrowserSurfaceResult {
+                                adapter: BrowserBridgeAdapter, mailbox: BrowserSurfaceMailbox) async -> BrowserSurfaceResult {
         guard command.isCurrent, !Task.isCancelled else { return .cancelled }
         do {
-            if startsTask { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel) }
+            if startsTask {
+                do { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel) }
+                catch {
+                    // nextRunnable already reserved the task start. No later
+                    // command may skip begin after a failed/ambiguous start.
+                    if command.isCurrent { mailbox.retire() }
+                    throw error
+                }
+            }
             guard command.isCurrent, !Task.isCancelled else { return .cancelled }
             let args = try CogletTypes.CBORCodec.decodeProfile(command.args)
             let value = try await adapter.handle(command.operation, args: args, cogletID: command.owner,

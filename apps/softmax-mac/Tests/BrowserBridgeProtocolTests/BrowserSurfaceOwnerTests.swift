@@ -24,10 +24,13 @@ private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
     private var reply: (@Sendable (Data) -> Void)?
     private var holdEnds = true
     private var failEnd = false
+    private var alwaysFailEnd = false
     private var holdFirstBegin = true
 
     func connect(_ reply: @escaping @Sendable (Data) -> Void) { lock.withLock { self.reply = reply } }
-    func configure(failEnd: Bool = false) { lock.withLock { self.failEnd = failEnd } }
+    func configure(failEnd: Bool = false, alwaysFailEnd: Bool = false) {
+        lock.withLock { self.failEnd = failEnd; self.alwaysFailEnd = alwaysFailEnd }
+    }
     var all: [BrowserJSON] { lock.withLock { messages } }
     var operations: [String] { all.compactMap { $0["operation"]?.stringValue } }
     func close() {}
@@ -37,7 +40,7 @@ private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
             messages.append(message)
             let op = message["operation"]?.stringValue
             if op == "task.begin", holdFirstBegin { holdFirstBegin = false; return (false, false) }
-            if op == "task.end", failEnd { failEnd = false; return (true, true) }
+            if op == "task.end", failEnd || alwaysFailEnd { failEnd = false; return (true, true) }
             return (op != "task.end" || !holdEnds, false)
         }
         if decision.0 { respond(message, failure: decision.1) }
@@ -135,5 +138,50 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
             XCTFail("revoked action should fail")
         } catch let error as BrowserBridgeError { XCTAssertEqual(error.code, "cancelled") }
         XCTAssertTrue(transport.all.isEmpty)
+    }
+
+    func testToolbarStopDuringOldCleanupClosesSuccessorImmediately() async throws {
+        let (adapter, transport) = await fixture()
+        let native = BrowserSurfaceOwner(), old = try mailbox(), successor = try mailbox()
+        native.attach(mailbox: old, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(old, "old")
+        await eventually("old begin dispatched") { transport.operations.contains("task.begin") }
+        native.attach(mailbox: successor, adapter: adapter)
+        try enqueue(successor, "new")
+        await eventually("old cleanup pending") { transport.operations.contains("task.end") }
+        await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
+        XCTAssertTrue(successor.isControlClosed, "Stop must route synchronously, not wait behind cleanup")
+        transport.releaseEnd()
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(transport.operations.contains("browser.snapshot"))
+    }
+
+    func testPermanentCleanupFailureIsBoundedAndNeverResumesOldTask() async throws {
+        let (adapter, transport) = await fixture()
+        transport.configure(alwaysFailEnd: true)
+        let native = BrowserSurfaceOwner(), old = try mailbox()
+        native.attach(mailbox: old, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(old, "old")
+        await eventually("old begin dispatched") { transport.operations.contains("task.begin") }
+        old.endTasks()
+        await eventually("cleanup attempted twice") { transport.operations.filter { $0 == "task.end" }.count == 2 }
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(transport.operations.filter { $0 == "task.end" }.count, 2, "no infinite retry loop")
+        XCTAssertThrowsError(try enqueue(old, "retired"))
+        let successor = try mailbox()
+        native.attach(mailbox: successor, adapter: adapter)
+        try enqueue(successor, "blocked")
+        await eventually("successor retries retained cleanup instead of begin") { transport.operations.filter { $0 == "task.end" }.count >= 3 }
+        XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 1)
+        XCTAssertFalse(transport.operations.contains("browser.snapshot"))
+        transport.configure()
+        transport.releaseEnd()
+        let recovered = try mailbox()
+        native.attach(mailbox: recovered, adapter: adapter)
+        try enqueue(recovered, "recovered")
+        await eventually("shared lane recovers after cleanup becomes possible") { transport.operations.contains("browser.snapshot") }
+        XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 2)
     }
 }

@@ -52,6 +52,19 @@ public struct BrowserPolicySnapshot: Sendable, Equatable {
 
 public typealias BrowserEventHandler = @Sendable (String, CBORValue) -> Void
 
+/// Synchronous routing only; no native effects/consent or adapter state lives here.
+/// A toolbar Stop must not wait behind a native work lane to find its mailbox.
+private final class BrowserEventRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: BrowserEventHandler?
+    init(_ handler: BrowserEventHandler?) { self.handler = handler }
+    func set(_ handler: BrowserEventHandler?) { lock.withLock { self.handler = handler } }
+    func emit(_ operation: String, _ payload: CBORValue) {
+        let handler = lock.withLock { self.handler }
+        handler?(operation, payload)
+    }
+}
+
 /// Native adapter for `browser.control` / `browser.sensitive`. It speaks only to the
 /// authenticated host connection and never evaluates guest code.
 public actor BrowserBridgeAdapter {
@@ -62,7 +75,7 @@ public actor BrowserBridgeAdapter {
     private let consent: any BrowserConsentPresenting
     private let frameStore: PrivateFrameStore
     private let requestTimeoutNs: UInt64
-    private var eventHandler: BrowserEventHandler?
+    private nonisolated let eventRelay: BrowserEventRelay
 
     private var transport: (any BrowserBridgeTransport)?
     private var transportGeneration: UInt64 = 0
@@ -84,10 +97,10 @@ public actor BrowserBridgeAdapter {
         self.consent = consent
         self.frameStore = frameStore
         self.requestTimeoutNs = requestTimeoutNs
-        self.eventHandler = eventHandler
+        self.eventRelay = BrowserEventRelay(eventHandler)
     }
 
-    public func setEventHandler(_ handler: BrowserEventHandler?) { eventHandler = handler }
+    public nonisolated func setEventHandler(_ handler: BrowserEventHandler?) { eventRelay.set(handler) }
 
     public var isConnected: Bool { transport != nil }
 
@@ -128,7 +141,7 @@ public actor BrowserBridgeAdapter {
             if operation == "browser.stopped", payload["reason"]?.stringValue == "user_toolbar_stop" {
                 await kill(reason: "user_toolbar_stop", notifyExtension: false)
             } else if let cbor = Self.cbor(from: payload) {
-                eventHandler?(operation, cbor)
+                eventRelay.emit(operation, cbor)
             }
         case .kill(let reason):
             _ = reason
@@ -143,14 +156,14 @@ public actor BrowserBridgeAdapter {
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         failAll(.cancelled)
         frames.removeAll()
-        await consent.cancelAll()
-        _ = await frameStore.purge(reason: .sessionClosed)
         // Internal task cancellation already has a synchronous mailbox fence.
         // It must not masquerade as a person/connection Stop delivered later
         // into a newly opened turn (or a successor mailbox).
         if emitEvent {
             emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
         }
+        await consent.cancelAll()
+        _ = await frameStore.purge(reason: .sessionClosed)
     }
 
     public func shutdown() async {
@@ -162,6 +175,11 @@ public actor BrowserBridgeAdapter {
     // MARK: Task lifecycle (host-only operations)
 
     public func beginTask(cogletID: String, label: String?) async throws {
+        // A previous incarnation may have failed its bounded cleanup. Never
+        // resume that same extension task and silently inherit its authority.
+        if activeTasks.contains(cogletID), !(await endTask(cogletID: cogletID)) {
+            throw BrowserBridgeError.unavailable("previous browser task cleanup is incomplete")
+        }
         activeTasks.insert(cogletID)
         _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label))
     }
@@ -366,11 +384,12 @@ public actor BrowserBridgeAdapter {
 
     private func timeoutRequest(_ id: String) async {
         guard pending[id] != nil else { return }
+        let cleanup = pendingOperation[id] == "task.end"
         // Revoke subsequent steps before reporting timeout. An already dispatched effect
         // cannot be undone; cancellation is not a rollback guarantee.
         if let transport, let data = try? BrowserEnvelope.encodeKill(reason: "runtime_kill") { try? transport.send(data) }
         resume(id, .failure(.deadlineExceeded))
-        await kill(reason: "runtime_kill")
+        await kill(reason: "runtime_kill", emitEvent: !cleanup)
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }
@@ -391,7 +410,7 @@ public actor BrowserBridgeAdapter {
     }
 
     private func emit(_ operation: String, reason: String) {
-        eventHandler?(operation, .map([CBORMapEntry("reason", .text(reason))]))
+        eventRelay.emit(operation, .map([CBORMapEntry("reason", .text(reason))]))
     }
 
     // MARK: JSON <-> CBOR
