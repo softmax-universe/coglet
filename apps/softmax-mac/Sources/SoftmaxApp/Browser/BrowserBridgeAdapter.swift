@@ -140,11 +140,11 @@ public actor BrowserBridgeAdapter {
     /// tell the extension to stop, emit `browser.stopped`.
     public func kill(reason: String, notifyExtension: Bool = true) async {
         killGeneration &+= 1
+        if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         failAll(.cancelled)
         frames.removeAll()
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
-        if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
     }
 
@@ -351,7 +351,10 @@ public actor BrowserBridgeAdapter {
 
     private func timeoutRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        // Deadline revokes the entire turn; never leave Chromium executing after a timeout.
+        // Revoke subsequent steps before reporting timeout. An already dispatched effect
+        // cannot be undone; cancellation is not a rollback guarantee.
+        if let transport, let data = try? BrowserEnvelope.encodeKill(reason: "runtime_kill") { try? transport.send(data) }
+        resume(id, .failure(.deadlineExceeded))
         await kill(reason: "runtime_kill")
     }
     private func cancelRequest(_ id: String) async {

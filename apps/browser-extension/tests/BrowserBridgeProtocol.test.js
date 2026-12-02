@@ -81,6 +81,7 @@ async function documentFixture(html) {
 test('BrowserBridgeProtocolTests: unconditional password, OTP, payment and passkey redaction', async () => {
   const f=await documentFixture('<p>Public</p><input type="password" value="PASSWORD"><input autocomplete="section-x one-time-code" value="OTP"><input autocomplete="cc-number" value="CARD"><input autocomplete="username webauthn" value="PASSKEY">');
   const wire=JSON.stringify(f.snap); for (const s of ['PASSWORD','OTP','CARD','PASSKEY']) assert.ok(!wire.includes(s));
+  assert.equal(f.snap.nodes.filter(n=>n.name==='[redacted]').length, 4);
   for (const n of f.snap.nodes.filter(n=>n.name==='[redacted]')) {
     const r=await f.run({op:'step',nav_seq:0,step:{kind:'type',ref:n.ref,text:'x'}});
     assert.equal(r.error.code,'permission_denied');
@@ -99,4 +100,26 @@ test('BrowserBridgeProtocolTests: fixed extractors omit credential fields', asyn
   const f=await documentFixture('<main><p>public text</p><input type="password" value="secret"><textarea>private draft</textarea></main>');
   const r=await f.run({op:'extract',nav_seq:0,mode:'article',max_bytes:1024});
   assert.ok(r.result.text.includes('public text')); assert.ok(!r.result.text.includes('private draft')); assert.ok(!r.result.text.includes('secret')); f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: consent invalidated by form action or payload change', async () => {
+  const f=await documentFixture('<form action="/send" method="post"><input name="recipient" value="Alice"><button>Send</button></form>');
+  const node=f.snap.nodes.find(n=>n.role==='button');
+  const step={kind:'click',ref:node.ref};
+  for (const change of [() => {f.d.window.document.querySelector('form').action='/changed';},
+    () => {f.d.window.document.querySelector('input').value='Mallory';}]) {
+    const prepared=await f.run({op:'prepare',nav_seq:0,step});
+    assert.ok(prepared.result?.token,JSON.stringify(prepared));
+    change();
+    const result=await f.run({op:'commit',nav_seq:0,step,resolved:prepared.result});
+    assert.equal(result.error.code,'conflict');
+  }
+  f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: stopped executor resumes only new work and cancels old wait', async () => {
+  const f=await documentFixture('<p>hello</p>');
+  const old=f.run({op:'step',nav_seq:0,step:{kind:'wait_for',text:'never',timeout_ms:1000}});
+  await f.run({op:'stop'}); await f.run({op:'resume'});
+  assert.equal((await old).error.code,'cancelled');
+  const fresh=await f.run({op:'snapshot',nav_seq:1,max_nodes:32});
+  assert.ok(fresh.result.nodes.length>0); f.d.window.close();
 });

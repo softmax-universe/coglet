@@ -55,11 +55,16 @@ public indirect enum BrowserJSON: Sendable, Equatable {
         if let string = any as? String { return .string(string) }
         if let number = any as? NSNumber {
             if CFGetTypeID(number) == CFBooleanGetTypeID() { return .bool(number.boolValue) }
-            if CFNumberIsFloatType(number) { throw BrowserBridgeError.invalidArgument("floating point numbers are not allowed") }
-            if number.uint64Value > UInt64(Int64.max) && number.int64Value < 0 {
+            let encoding = String(cString: number.objCType)
+            guard encoding != "f", encoding != "d" else {
+                throw BrowserBridgeError.invalidArgument("floating point numbers are not allowed")
+            }
+            // Do not use uint64Value to range-check signed values: -1 converts to
+            // UInt64.max and would incorrectly reject upward scroll deltas.
+            guard let integer = Int64(number.stringValue) else {
                 throw BrowserBridgeError.invalidArgument("integer out of range")
             }
-            return .int(number.int64Value)
+            return .int(integer)
         }
         if let array = any as? [Any] { return .array(try array.map { try convert($0, depth: depth + 1) }) }
         if let object = any as? [String: Any] {

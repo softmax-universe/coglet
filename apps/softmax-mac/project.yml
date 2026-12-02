@@ -49,6 +49,10 @@ targets:
         buildPhase: resources
       - path: Resources/Catalogs/screen.catalog.v1.sha256
         buildPhase: resources
+      - path: Resources/Catalogs/browser.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/browser.catalog.v1.sha256
+        buildPhase: resources
     dependencies:
       - target: SoftmaxCore
       - package: FaceMac

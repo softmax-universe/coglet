@@ -92,8 +92,10 @@ final class BrowserBridgeProtocolTests: XCTestCase {
 
     func testJSONRejectsFloatsAndOversize() {
         XCTAssertThrowsError(try BrowserJSON.parse(Data(#"{"a":1.5}"#.utf8), maxBytes: 1_000))
+        XCTAssertThrowsError(try BrowserJSON.parse(Data(#"{"a":18446744073709551615}"#.utf8), maxBytes: 1_000))
         XCTAssertThrowsError(try BrowserJSON.parse(Data(#"{"a":1}"#.utf8), maxBytes: 3))
         XCTAssertEqual(try BrowserJSON.parse(Data(#"{"a":true,"b":7}"#.utf8), maxBytes: 100), obj(["a": .bool(true), "b": .int(7)]))
+        XCTAssertEqual(try BrowserJSON.parse(Data(#"{"dy_px":-1}"#.utf8), maxBytes: 100), obj(["dy_px": .int(-1)]))
     }
 
     // MARK: Envelope / framing
