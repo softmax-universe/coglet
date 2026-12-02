@@ -603,7 +603,7 @@
       ['events ↑ actions ↓', 'surface events, hub actions', 4, 'ok'],
       ['inbox.append', '→ /data/inbox.jsonl, between steps', 5, 'ok'],
       ['health', 'probation signals', 5, 'ok'],
-      ['manage.read', 'tail logs · read /data · inspect step', 6, 'ok'],
+      ['manage.read', 'read granted /data paths', 6, 'ok'],
       ['manage.write', 'queued writes to /data', 7, 'bad']
     ];
     streams.forEach(function (s, i) {
@@ -623,7 +623,7 @@
       { cap: 'Each operation opens <b>its own QUIC stream</b> on the same connection: lifecycle, and the <b>manage port</b>: signed patches to <code>/code</code> and a tail of <code>/logs</code>.', pk: [[[262, 186], [738, 186]], [[738, 222], [262, 222]]], pkc: 'hub-f' },
       { cap: 'Surface events flow up and actions flow down. The hub routes everything; coglets never talk directly.', pk: [[[262, 258], [738, 258]], [[738, 258], [262, 258]]] },
       { cap: '<b>inbox.append</b>: the hub appends to <code>/data/inbox.jsonl</code> between steps (steering messages, LLM responses, factory notes). <b>health</b> feeds probation.', pk: [[738, 294], [262, 294]], pkc: 'hub-f' },
-      { cap: 'Grants are <b>per method</b>. A ticket granted <b>manage.read</b> may tail logs, read <code>/data</code>, inspect a step, pause and single-step. Nothing streams unless the hub asks.', pk: [[262, 402], [738, 402]] },
+      { cap: 'Grants are <b>per method</b>. <b>manage.read</b> reads granted <code>/data</code> paths. Log tails, pause and single-step each require their own method grant; read authority never grants control. Nothing streams unless the hub asks.', pk: [[262, 402], [738, 402]] },
       { cap: '<b>manage.write</b> is a separate grant; without it the stream is refused. With it, writes queue and apply only between steps, and each one lands in an audit log.' }
     ];
     mount(fig, svg, 700);

@@ -13,6 +13,7 @@ class ManageVocabulary(unittest.TestCase):
     def test_current_hub_cases_emit_canonical_management_methods(self):
         cases = list((ROOT / 'conformance/hub').glob('*.json'))
         self.assertTrue(cases)
+        allowed = set(json.loads((ROOT / 'spec/messages/hub.schema.json').read_text())['$defs']['hub-method']['enum'])
         seen = set()
         for path in cases:
             case = json.loads(path.read_text())
@@ -29,8 +30,8 @@ class ManageVocabulary(unittest.TestCase):
             for step in case['steps']:
                 frame = step.get('send', {})
                 method = frame.get('method', '')
-                self.assertFalse(method.startswith('debug.'), (path, method))
-                self.assertFalse(method.startswith('hub.git.'), (path, method))
+                if method:
+                    self.assertIn(method, allowed, (path, method))
                 seen.add(method)
                 for event in frame.get('events', []):
                     self.assertNotEqual(event.get('kind'), 'runtime.debug_step', path)
@@ -40,12 +41,14 @@ class ManageVocabulary(unittest.TestCase):
         archive = ROOT / 'archive/hub0/conformance'
         paths = sorted(archive.glob('*.json'))
         self.assertEqual(len(paths), 16)
+        allowed = set(json.loads((ROOT / 'spec/messages/hub.schema.json').read_text())['$defs']['hub-method']['enum'])
         for path in paths:
             self.assertFalse((ROOT / 'conformance/hub' / path.name).exists())
             case = json.loads(path.read_text())
+            self.assertEqual(case['name'], path.stem)
             methods = {s.get(action, {}).get('method') for s in case['steps']
-                       for action in ('send', 'match')}
-            self.assertTrue(methods & {'hub.git.fetch', 'hub.git.push'}, path)
+                       for action in ('send', 'match')} - {None}
+            self.assertTrue(methods - allowed, path)
 
     def test_current_display_traces_use_manage_wakes(self):
         path = ROOT / 'tools/visualizer/tests/fixtures/native-cli-wamr-trace.json'

@@ -220,7 +220,9 @@ refs/heads/logs</pre>
   <table class="t">
     <thead><tr><th>Method</th><th>What it does</th><th>Grant</th></tr></thead>
     <tbody>
-      <tr><td><code>manage.read</code></td><td>tail logs, read <code>/data</code>, inspect a step's inputs and outputs, pause, single-step</td><td>per ticket</td></tr>
+      <tr><td><code>manage.read</code></td><td>read granted <code>/data</code> paths from a committed snapshot</td><td>per ticket</td></tr>
+      <tr><td><code>manage.tail_log</code></td><td>tail <code>/logs</code> from a durable byte offset</td><td>separate method grant</td></tr>
+      <tr><td><code>manage.pause</code> / <code>manage.step</code></td><td>pause / single-step a paused coglet</td><td>separate per-method grants</td></tr>
       <tr><td><code>manage.write</code></td><td>queued writes to <code>/data</code>, applied between steps, allowed on live games</td><td>per ticket, separate</td></tr>
       <tr><td><code>inbox.append</code></td><td>steering messages, LLM answers, factory notes → <code>/data/inbox.jsonl</code></td><td>hub</td></tr>
     </tbody>

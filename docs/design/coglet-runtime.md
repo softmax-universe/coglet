@@ -192,7 +192,7 @@ Per-coglet policy is a file the kernel reads: required gates, whether human appr
 
 - Factory workers and the user debug coglets, always **through the router**, never by connecting directly. The router already holds the connection and enforces grants.
 - A manage session is scoped to a ticket with separate per-method grants: read, write, tail logs, pause and single-step.
-- **Debug writes are allowed on live games**: the router uses them to steer a coglet through complicated situations, not just to fix bugs.
+- **Manage writes are allowed on live games**: the router uses them to steer a coglet through complicated situations, not just to fix bugs.
 - Writes land only between steps, and every one goes to the audit log, so traces separate coglet decisions from router intervention (important for training data).
 - The router opens the streams for the ticket and closes them when the ticket ends.
 
