@@ -15,11 +15,11 @@ public extension View {
     @MainActor
     func cogletPickerChoice<Selection: Equatable>(
         id: String, registry: ControlRegistry, window: String, route: String, label: String,
-        selection: Binding<Selection>, choice: Selection,
+        selection: Binding<Selection>, choice: Selection, sensitive: Bool = false,
         failure: @escaping (ControlRegistryFailure) -> Void
     ) -> some View {
         coglet(id: id, registry: registry, window: window, route: route,
-            role: "button", label: label, verbs: ["press"],
+            role: "button", label: label, sensitive: sensitive, verbs: ["press"],
             value: { .map([.init("kind", .text("boolean")),
                            .init("value", .boolean(selection.wrappedValue == choice))]) },
             failure: failure,
@@ -35,7 +35,7 @@ public extension View {
     @MainActor
     func cogletPickerSelection<Selection: Equatable>(
         id: String, registry: ControlRegistry, window: String, route: String, label: String,
-        selection: Binding<Selection>, choices: [(value: Selection, wire: String)],
+        selection: Binding<Selection>, choices: [(value: Selection, wire: String)], sensitive: Bool = false,
         failure: @escaping (ControlRegistryFailure) -> Void
     ) -> some View {
         let declared = choices
@@ -43,7 +43,7 @@ public extension View {
         let wellFormed = !declared.isEmpty && declared.count <= 127 && Set(wires).count == wires.count
             && wires.allSatisfy { (try? CBORCodec.validate("app-selection", .text($0))) != nil }
         return coglet(id: id, registry: registry, window: window, route: route,
-            role: "picker", label: label, verbs: ["select"],
+            role: "picker", label: label, sensitive: sensitive, verbs: ["select"],
             value: {
                 guard wellFormed else { throw ControlRegistryFailure.invalidRegistration }
                 let current = selection.wrappedValue
