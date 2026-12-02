@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   source:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
       sha: ${{ steps.select.outputs.sha }}
       scope: ${{ steps.select.outputs.scope }}
@@ -55,13 +55,16 @@ jobs:
   transform-native:
     needs: [source]
     if: needs.source.outputs.run-rust == 'true'
+    name: transform-native (${{ matrix.label }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - runner: blacksmith-8vcpu-ubuntu-2404
+            label: ubuntu-24.04
             arch: x86_64
-          - runner: ubuntu-24.04-arm
+          - runner: blacksmith-4vcpu-ubuntu-2404-arm
+            label: ubuntu-24.04-arm
             arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
@@ -91,7 +94,7 @@ jobs:
   transform-publication:
     needs: [source]
     if: needs.source.outputs.run-rust == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
       actions: read
@@ -151,7 +154,7 @@ jobs:
   transform-runtime-arm:
     needs: [source, transform-publication]
     if: needs.source.outputs.run-rust == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     steps:
       - name: Report R3 generation qualification
         env:
@@ -200,7 +203,7 @@ jobs:
     if: needs.source.outputs.run-rust == 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -223,7 +226,7 @@ jobs:
   rust-core:
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
     if: always() && needs.source.outputs.run-rust == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - name: Source selection and both native architecture legs are mandatory
         run: |
@@ -351,7 +354,7 @@ jobs:
     # Preserve the required context; fail closed on any unexpected skip/cancel/failure.
     needs: [source, transform-native, transform-publication, transform-runtime-arm, rust-core, factory]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: All selected exact-source qualification legs are mandatory
         run: |

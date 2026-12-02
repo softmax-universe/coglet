@@ -31,7 +31,7 @@ jobs:
     # reviewing this run's prepare artifacts. Until it exists the proofs cannot pass,
     # so they are skipped instead of showing red on every PR. Rerun this workflow
     # after publishing the candidate to get the proofs.
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
       exists: ${{ steps.check.outputs.exists }}
     steps:
@@ -66,7 +66,7 @@ jobs:
     # merge, an operator validates/downloads this run's artifacts and publishes a
     # candidate-only release. Rerun failed proof jobs, without changing the head.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: write
       actions: read
