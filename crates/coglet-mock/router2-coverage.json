@@ -344,6 +344,15 @@
     "patch-staging-retry",
     "receipt-original-scope",
     "tail-cumulative-credit",
-    "tail-wal-reopen"
+    "tail-wal-reopen",
+    "refusal-removed-before-enroll-git-fetch",
+    "refusal-removed-before-enroll-git-push",
+    "refusal-removed-before-enroll-git-refs",
+    "refusal-removed-enrolled-git-fetch",
+    "refusal-removed-enrolled-git-push",
+    "refusal-removed-enrolled-git-refs",
+    "refusal-version-obsolete-not-consumed",
+    "refusal-version-obsolete-then-2-0-control",
+    "refusal-version-reenroll-obsolete"
   ]
 }

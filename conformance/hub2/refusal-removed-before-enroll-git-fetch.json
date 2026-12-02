@@ -1,0 +1,29 @@
+{
+  "name": "refusal-removed-before-enroll-git-fetch",
+  "peer_role": "device",
+  "fixtures": [
+    "hub2.refusal-removed-before-enroll-git-fetch"
+  ],
+  "description": "Supplemental malformed-schema regression: removed name resets stream1 with no durable effect; same-link 2.0 control follows. Not typed invalid_argument or dated debug alias qualification.",
+  "steps": [
+    {
+      "send": {
+        "method": "hub.git.fetch",
+        "target": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+        "correlation_id": "00000000000000000000000000000001",
+        "timeout_ms": 2000,
+        "params": {
+          "ref": "refs/heads/logs"
+        },
+        "context": {
+          "actor": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "ticket": "66666666666666666666666666666666"
+        }
+      }
+    },
+    {
+      "expect_close": true,
+      "within_ms": 2000
+    }
+  ]
+}

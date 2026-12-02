@@ -41,7 +41,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 52)
+        self.assertEqual(len(active), 61)
         self.assertEqual(len(pending), 21)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
@@ -190,10 +190,47 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(msg["event"]["payload"]["text"], "hello\nworld λ")
             self.assertEqual(msg["index"], 0)
 
+    def test_refusal_vectors_are_reproducible_without_retiring_incomplete_group(self):
+        import importlib.util
+        from unittest.mock import patch
+        path = HERE / "generate_router2_refusal_cases.py"
+        spec = importlib.util.spec_from_file_location("router2_refusal_inputs", path)
+        assert spec is not None and spec.loader is not None
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        with tempfile.TemporaryDirectory(prefix="router2-refusal-reproduce-") as directory:
+            destination = Path(directory)
+            with patch.object(generator, "ROOT", destination):
+                names = generator.generate()
+            self.assertEqual(len(names), 9)
+            for name in names:
+                relative = Path(f"conformance/hub2/{name}.json")
+                self.assertEqual((destination / relative).read_bytes(), (ROOT / relative).read_bytes())
+        active, pending = gate.inventory()
+        self.assertTrue(set(names) <= set(active))
+        self.assertIn("removed-method-and-version-refusal", pending)
+        # Negative removed-Git vectors are supplemental observations, never a
+        # shortcut to mark the legacy activation/publication acceptance done.
+        self.assertIn("git-push-activate", pending)
+        re_enroll = json.loads((ROOT / "conformance/hub2/refusal-version-reenroll-obsolete.json").read_text())
+        requests = [s["send"] for s in re_enroll["steps"] if "send" in s]
+        self.assertEqual([s["method"] for s in requests],
+                         ["hub.enroll", "hub.health", "hub.enroll", "hub.health"])
+        self.assertEqual(requests[0]["params"]["offer"]["versions"], ["1.0"])
+        self.assertEqual(requests[2]["params"]["offer"]["versions"], ["2.0"])
+        for name in names:
+            body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            sends = [s["send"] for s in body["steps"] if "send" in s]
+            if name.startswith("refusal-removed-"):
+                self.assertEqual(body["steps"][-1], {"expect_close": True, "within_ms": 2000})
+                self.assertEqual(sum(s.get("method", "").startswith("hub.git.") for s in sends), 1)
+            else:
+                self.assertTrue(all(s["method"] in ("hub.enroll", "hub.health") for s in sends))
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name.startswith(("patch-", "receipt-", "tail-", "manage-")):
+            if name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

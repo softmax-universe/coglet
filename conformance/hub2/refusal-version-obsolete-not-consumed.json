@@ -1,0 +1,106 @@
+{
+  "name": "refusal-version-obsolete-not-consumed",
+  "peer_role": "device",
+  "fixtures": [
+    "hub2.refusal-version-obsolete-not-consumed"
+  ],
+  "description": "Obsolete-only offers leave invite, peer, grants and all durable tables unchanged; health remains unauthenticated.",
+  "steps": [
+    {
+      "send": {
+        "method": "hub.enroll",
+        "target": null,
+        "correlation_id": "00000000000000000000000000000001",
+        "timeout_ms": 2000,
+        "params": {
+          "offer": {
+            "versions": [
+              "0.1"
+            ]
+          },
+          "invite": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "00000000000000000000000000000001",
+        "type": "error",
+        "error.code": "unsupported_version"
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "method": "hub.enroll",
+        "target": null,
+        "correlation_id": "00000000000000000000000000000002",
+        "timeout_ms": 2000,
+        "params": {
+          "offer": {
+            "versions": [
+              "1.0"
+            ]
+          },
+          "invite": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "00000000000000000000000000000002",
+        "type": "error",
+        "error.code": "unsupported_version"
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "method": "hub.enroll",
+        "target": null,
+        "correlation_id": "00000000000000000000000000000003",
+        "timeout_ms": 2000,
+        "params": {
+          "offer": {
+            "versions": [
+              "1.0",
+              "0.1"
+            ]
+          },
+          "invite": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "00000000000000000000000000000003",
+        "type": "error",
+        "error.code": "unsupported_version"
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "method": "hub.health",
+        "target": null,
+        "correlation_id": "00000000000000000000000000000004",
+        "timeout_ms": 2000,
+        "params": {
+          "device": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "uptime_ms": 1,
+          "queue_depth": 0,
+          "available_bytes": 1048576,
+          "coglets": []
+        }
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "00000000000000000000000000000004",
+        "type": "error",
+        "error.code": "unauthenticated"
+      },
+      "within_ms": 2000
+    }
+  ]
+}

@@ -16,6 +16,10 @@ required-features = ["test-controls"]
 name = "router2_conformance_peer"
 required-features = ["test-controls"]
 
+[[example]]
+name = "router2_refusal_peer"
+required-features = ["test-controls"]
+
 [dependencies]
 rusqlite = { version = "0.38", features = ["bundled"] }
 coglet-hub = { path = "../coglet-hub" }
