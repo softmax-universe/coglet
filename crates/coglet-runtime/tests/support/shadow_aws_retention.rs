@@ -3,6 +3,8 @@
 use super::*;
 #[path = "shadow_pool_authority.rs"]
 mod authority_tests;
+#[path = "shadow_secret_rotation.rs"]
+mod rotation_tests;
 use coglet_llm::aws_secrets::AwsSecretStore;
 use std::os::unix::fs::PermissionsExt;
 
@@ -55,7 +57,15 @@ impl Pool {
     fn start(mode: Mode, canary: String) -> Self {
         Self::with_hook(mode, canary, None)
     }
-    fn with_hook(mode: Mode, canary: String, mut hook: Option<Box<dyn FnOnce() + Send>>) -> Self {
+    fn with_hook(mode: Mode, canary: String, hook: Option<Box<dyn FnOnce() + Send>>) -> Self {
+        Self::with_canaries(mode, vec![canary], hook)
+    }
+    fn with_canaries(
+        mode: Mode,
+        canaries: Vec<String>,
+        mut hook: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Self {
+        assert!(!canaries.is_empty());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}/v1/complete", listener.local_addr().unwrap());
@@ -72,6 +82,7 @@ impl Pool {
                     }
                     Err(e) => panic!("pool accept: {e}"),
                 };
+                let canary = &canaries[h.load(Ordering::SeqCst).min(canaries.len() - 1)];
                 stream
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();

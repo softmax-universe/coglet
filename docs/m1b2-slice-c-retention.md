@@ -112,11 +112,19 @@ AWS error/timeout; ambiguous cases retain reservation and produce no settled tra
 
 This qualifies a trusted-local embedding over a receiver Authority file, NOT a
 remote router service or installed product rollout. Host provisioning must protect
-that file and pins, and supply an authenticated transport. Rotating AWS values
-within one native session and natural native `/logs` content controls remain
-separate gaps; scripted controls do not become native evidence.
+that file and pins, and supply an authenticated transport. The separate
+`native_shadow_aws_pool_rotates_secret_in_one_session` selector retains one actual
+daemon session, gateway and AuthorizedPool/AwsSecretStore for two turns. The fake
+AWS executable returns distinct A/B values; the TCP pool verifies each exact
+header, while both raw/hex canaries are scanned after each settled native turn,
+after process restart and in the four-step trace independently replayed without
+the provider. Two lookups/two HTTP calls and no resend are required. This is
+synthetic dispatch-time rotation, not real AWS staging or deployed credentials.
+The pinned product guest never emits `/logs`; that absence is asserted rather
+than fabricating native log content. Natural native `/logs` positive coverage
+remains separate from the scripted selector's log controls.
 
-## Remaining qualification gaps
+## Remaining scripted-selector limitations (not the native selector above)
 
 - Engine execution is scripted, not a compiled guest or actual `cogletd` child.
 - Authorization/revocation is a host-policy fixture, not the authenticated device
