@@ -158,10 +158,23 @@ extension OverlayAdapter {
             if let previousStage, previousStage !== stage { detachStage(previousStage) }
             cleanupPreviousKindIfChanged(id: id, newKind: .figure)
             speechPacer.clear(id: id)
-            stage.isHidden = stream != nil
-            panel.canvasView.addSubview(stage)
-            if interactive { panel.canvasView.registerInteractiveView(stage) }
-            interactiveStageDisplays[id] = interactive ? displayID : nil
+            let title = try values["title"].map { try ProceduralWire.string($0) } ?? "Figure"
+            let card = OverlayFigureCardView(frame: frame, stage: stage, title: title)
+            card.isHidden = stream != nil
+            card.onClose = { [weak self] in self?.removeSingleItem(id: id, emitDismissedReason: .userClose) }
+            card.onMove = { [weak self] moved in
+                guard let self, let old = self.proceduralItems[id] else { return }
+                let rect = OverlayDisplayRect(displayID: displayID,
+                    x: Int64((display.frame.origin.x + moved.minX).rounded()),
+                    y: Int64((display.frame.origin.y + moved.minY).rounded()),
+                    width: UInt64(max(1, moved.width.rounded())), height: UInt64(max(1, moved.height.rounded())),
+                    scaleMilli: display.scaleMilli)
+                self.proceduralItems[id] = OverlayItemSummary(id: id, kind: .figure, displayID: displayID,
+                                                              bounds: rect, partCount: old.partCount)
+            }
+            panel.canvasView.addSubview(card)
+            panel.canvasView.registerInteractiveView(card)
+            interactiveStageDisplays[id] = displayID
             partIDs = scene.parts.map(\.part_id)
         } else if let document {
             let runtime = OverlaySketchRuntime.layerBacked(canvasSize: frame.size)
@@ -248,8 +261,15 @@ extension OverlayAdapter {
     /// Unregisters the stage from hit testing, clears its GPU resources and removes the view
     /// (the store only clears; the view would otherwise stay mounted on the canvas).
     func detachStage(_ stage: OverlayMetalStageView) {
-        (stage.superview as? OverlayCanvasView)?.unregisterInteractiveView(stage)
-        stage.removeFromSuperview() // clears
+        if let card = stage.superview as? OverlayFigureCardView {
+            (card.superview as? OverlayCanvasView)?.unregisterInteractiveView(card)
+            card.onClose = nil; card.onMove = nil
+            stage.removeFromSuperview()
+            card.removeFromSuperview()
+        } else {
+            (stage.superview as? OverlayCanvasView)?.unregisterInteractiveView(stage)
+            stage.removeFromSuperview()
+        }
     }
 
     func teardownStage(_ id: String) {

@@ -41,7 +41,7 @@ var OverlayThree = (() => {
       function n(k,d,lo,hi) { const v = Object.hasOwn(p,k) ? p[k] : d; if (!Number.isInteger(v) || v < lo || v > hi) throw failure('invalid_argument: '+k); return v; }
       const dim = (k,d=1000) => n(k,d,1,1000000)/1000;
       const seg = (k,d=32) => { const v=n(k,d,3,2147483647); vertexBudget(v); return v; };
-      if (['sphere','torus','tube'].includes(kind)) vertexBudget((seg('segments')+1)*(seg('rings',16)+1));
+      if (['sphere','torus','tube'].includes(kind)) vertexBudget((seg('segments')+1)*(seg('rings',kind==='tube'?8:16)+1));
       if (kind==='cylinder') vertexBudget(6*seg('segments')+4);
       if (kind==='cone') vertexBudget(4*seg('segments')+3);
       if (kind==='lathe') vertexBudget(4*(seg('segments')+1));

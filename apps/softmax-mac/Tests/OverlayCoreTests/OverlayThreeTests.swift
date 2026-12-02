@@ -89,6 +89,32 @@ final class OverlayThreeTests: XCTestCase {
         XCTAssertEqual(second.allocatedBufferCount, 0)
     }
 
+    @MainActor
+    func testFloatingCardTitleAndEscapeClearReleaseMetal() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let adapter = OverlayAdapter()
+        defer { adapter.shutdown() }
+        let stage = try adapter.metalStages.install(id: "figure", scene: OverlayThreeScene(parts: [triangle()]),
+                                                   frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+        let card = OverlayFigureCardView(frame: CGRect(x: 20, y: 30, width: 320, height: 240), stage: stage, title: "Native diagram")
+        XCTAssertEqual(card.title, "Native diagram")
+        XCTAssertTrue(stage.superview === card)
+        XCTAssertLessThan(stage.frame.height, card.frame.height)
+        try adapter.acquireExclusiveResource(owner: "face")
+        adapter.recordLiveItem(id: "figure", kind: .figure)
+        XCTAssertTrue(adapter.triggerEscapeKillSwitch())
+        XCTAssertEqual(adapter.metalStages.count, 0)
+        XCTAssertTrue(stage.isCleared)
+        XCTAssertNil(stage.device)
+        XCTAssertNil(stage.superview)
+        XCTAssertNil(card.superview)
+        let second = try adapter.metalStages.install(id: "again", scene: OverlayThreeScene(parts: [triangle()]), frame: card.frame)
+        adapter.recordLiveItem(id: "again", kind: .figure)
+        try adapter.clear(OverlayTargetPayload(), owner: "face")
+        XCTAssertTrue(second.isCleared)
+        XCTAssertEqual(adapter.metalStages.count, 0)
+    }
+
     /// Also runnable on Linux by extracting this raw JS literal and invoking node.
     func testActualPinnedThreeGeometryWithNode() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

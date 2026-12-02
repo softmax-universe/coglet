@@ -1260,7 +1260,10 @@ public final class OverlayAdapter {
             self.pointerStage.revealItem(id: overlayID)
             // Sketches pace per part (`onReleasePart`); a whole-overlay beat only reveals the rest.
             if self.sketches[overlayID] != nil { self.revealSketchParts(id: overlayID, parts: nil) }
-            self.metalStages.stage(for: overlayID)?.isHidden = false
+            if let stage = self.metalStages.stage(for: overlayID) {
+                stage.isHidden = false
+                (stage.superview as? OverlayFigureCardView)?.isHidden = false
+            }
             self.completePendingActions(forOverlayID: overlayID, outcome: .succeeded)
         }
         speechPacer.onReleasePart = { [weak self] overlayID, partID in
@@ -1350,7 +1353,7 @@ public final class OverlayAdapter {
         reconcileInteractiveCounts()
     }
 
-    private func removeSingleItem(id: String, emitDismissedReason: OverlayDismissReason?) {
+    func removeSingleItem(id: String, emitDismissedReason: OverlayDismissReason?) {
         let existed = liveItemKinds.removeValue(forKey: id) != nil
         liveItemOrder.removeAll { $0 == id }
         clearProceduralItem(id)
