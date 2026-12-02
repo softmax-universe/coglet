@@ -1,0 +1,16 @@
+{
+  "route-stage-observer-run3cfe8ab9.py": "2423a28397814188729a7d6418de4b092c9a43b6bb23b4ac88ee5012ef1bedd7",
+  "route-stage-preflight-run3cfe8ab9/list-devices.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "route-stage-preflight-run3cfe8ab9/list-devices.stdout": "23cf5e55c776bc3fa2ab425efd52a75c171752b60d7ab597fc13345c0f1def5e",
+  "route-stage-preflight-run3cfe8ab9/permission-status.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "route-stage-preflight-run3cfe8ab9/permission-status.stdout": "3ffdbb2e9a2f5f3bc31561297e04134d3296883ec04ec695884ed1918aca77d4",
+  "route-stage-run3cfe8ab9/device-ids.json": "e9404b044a37c21c73ae1803d885282209e19b253a22fc16549c1468497788e3",
+  "route-stage-run3cfe8ab9/device-inventory-after.json": "0f0d44a296e26d4a4cf70d2e321527cfd7fbd93e7cc2d33658902ee975eae00c",
+  "route-stage-run3cfe8ab9/diagnostic/capture-progress.jsonl": "ab6d4bcfe95d4c12835edc4f17ac700558e8331f44394f3dec74b7bc2747df3d",
+  "route-stage-run3cfe8ab9/diagnostic/lifecycle.jsonl": "5bcf58529de8cc539cf9beef47ce1b2696f1a703e1ad879f9e74cf8b3e328d50",
+  "route-stage-run3cfe8ab9/launch-command.json": "cb09a7f0b8b860471878a15169b22a4a55a3aaac7df702cbaaf376c799b99a7a",
+  "route-stage-run3cfe8ab9/process-routes.jsonl": "3340c5e2267713c82cc0138a478ef8117b5ac18167e0ebd5898c35caf7cee5a7",
+  "route-stage-run3cfe8ab9/stderr.txt": "6785021a217fbd1b2a148f230fc8b69aa4db681405e3d03e1934616e2c9c38e0",
+  "route-stage-run3cfe8ab9/stdout.txt": "01ebfef2e5a44b788870c87a4a314d6d5f3a14ffdd8482b47c152b0f61baab76",
+  "route-stage-run3cfe8ab9-binary-correspondence.json": "aea34a8333c310346610b2295df51c3b05276e35959e76ef6bbda23d6400492d"
+}

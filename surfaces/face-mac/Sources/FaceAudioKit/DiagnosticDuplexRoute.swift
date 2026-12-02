@@ -34,8 +34,8 @@ final class DiagnosticDuplexRoute {
                 [kAudioSubDeviceUIDKey: input.uid, kAudioSubDeviceDriftCompensationKey: true],
                 [kAudioSubDeviceUIDKey: output.uid, kAudioSubDeviceDriftCompensationKey: false]]]
         }
-        func validate(active: [AudioDeviceID], fullUIDs: [String]) throws {
-            guard active.count == 2, Set(active) == Set([input.id, output.id]),
+        func validate(activeUIDs: [String], fullUIDs: [String]) throws {
+            guard activeUIDs.count == 2, Set(activeUIDs) == Set([input.uid, output.uid]),
                   fullUIDs == [input.uid, output.uid] else {
                 throw FaceAudioError.deviceUnavailable("diagnostic aggregate membership differs from exact pair")
             }
@@ -76,13 +76,18 @@ final class DiagnosticDuplexRoute {
     private static func check(_ status: OSStatus) throws {
         guard status == noErr else { throw FaceAudioError.coreAudio(status) }
     }
-    private static func endpoint(_ id: AudioDeviceID) throws -> Endpoint {
+    private static func uid(_ id: AudioObjectID) throws -> String {
         var a = address(kAudioDevicePropertyDeviceUID)
         var value: Unmanaged<CFString>?
         var bytes = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         try check(AudioObjectGetPropertyData(id, &a, 0, nil, &bytes, &value))
         guard let value else { throw FaceAudioError.deviceUnavailable("missing diagnostic endpoint UID") }
         let uid = value.takeRetainedValue() as String
+        guard bytes == UInt32(MemoryLayout<Unmanaged<CFString>?>.size) else { throw FaceAudioError.invalidFormat }
+        return uid
+    }
+    private static func endpoint(_ id: AudioDeviceID) throws -> Endpoint {
+        let uid = try uid(id)
         func supports(_ scope: AudioObjectPropertyScope) throws -> Bool {
             var a = address(kAudioDevicePropertyStreams, scope: scope); var n: UInt32 = 0
             try check(AudioObjectGetPropertyDataSize(id, &a, 0, nil, &n))
@@ -125,6 +130,7 @@ final class DiagnosticDuplexRoute {
         try check(AudioObjectGetPropertyData(id, &a, 0, nil, &n, &values))
         guard let values else { throw FaceAudioError.deviceUnavailable("missing full diagnostic membership") }
         let full = values.takeRetainedValue() as NSArray
+        guard n == UInt32(MemoryLayout<Unmanaged<CFArray>?>.size) else { throw FaceAudioError.invalidFormat }
         guard let uids = full as? [String] else { throw FaceAudioError.invalidFormat }
         a = address(kAudioAggregateDevicePropertyActiveSubDeviceList); n = 0
         try check(AudioObjectGetPropertyDataSize(id, &a, 0, nil, &n))
@@ -137,7 +143,9 @@ final class DiagnosticDuplexRoute {
             try check(AudioObjectGetPropertyData(id, &a, 0, nil, &n, $0.baseAddress!))
         }
         guard n == expected else { throw FaceAudioError.invalidFormat }
-        try pair.validate(active: active, fullUIDs: uids)
+        // Active IDs identify AudioSubDevice objects, NOT physical AudioDevices.
+        // Resolve their inherited device UID instead of comparing unlike IDs.
+        try pair.validate(activeUIDs: active.map { try uid($0) }, fullUIDs: uids)
     }
     @MainActor func bind(engine: AVAudioEngine) throws {
         // Materialize BOTH nodes and disable VP before binding their shared I/O.

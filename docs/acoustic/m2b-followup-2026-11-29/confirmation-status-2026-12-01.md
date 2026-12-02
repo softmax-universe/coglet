@@ -1,5 +1,29 @@
 # Seed-203 confirmation status: FAILED, not merge clearance
 
+## Latest bounded route localization (2026-12-02, run 3cfe8ab9)
+
+The new original-signer `3805e4a3` bundle was verified against all 37 raw
+file-backed Mach-O sections and fresh app microphone status 3. Exactly two
+soundless cycles isolate route reversion to inputNode materialization: selected
+LG AU 79 becomes default aggregate 147 immediately at that step and remains so
+through start. Independent exact-PID observation has 30/30 active-output samples
+on physical Mac mini Speakers 73, input USB 94 (fresh UID inventory retained).
+36 samples total; both cycles capture 38,400 measured frames, no starvation or
+setter recovery. No playback/volume/default/consent/service change. Volume 35
+before/after. Reproduce with `diagnostics/route-stage-summary.py`.
+
+`diagnostics/input-node-exact-pair-experiment.md` defines the next soundless-only
+opt-in experiment and its restrictions. New source creates an owned private
+exact-pair aggregate only with `FACE_AUDIO_DIAGNOSTIC_EXACT_PAIR=1`, default
+input, explicit output, AEC off and the reused-host diagnostic mode. Both node
+units are materialized before binding. Full and active sub-device UID membership,
+AU retention and cleanup are checked; no system default fallback or mutation.
+It is not hardware-verified or a production fix, and deliberately rejects AEC
+and mixed-direction endpoint pairs. Native build/tests and a NEW owner-signed
+bundle are prerequisites, not implied successes. Both complete frozen seed-203
+failures remain unchanged; no full proof was rerun. Production routing/AEC parity,
+the acoustic failures, final independent review and green CI remain outstanding.
+
 The original-signer FaceAcoustic bundle built from
 `718308300bf878e38694522a681ea65e7db6bf34` was reused without rebuilding or
 re-signing. Strict codesign verification passed and fresh read-only microphone

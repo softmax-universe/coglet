@@ -42,7 +42,9 @@ The experiment resolves the current default input and requested output, requires
 DISTINCT input-only and output-only endpoints (the present rig), and creates a
 unique private, non-stacked aggregate with exactly those two UIDs. The output is
 the main clock, input has drift compensation. It verifies full ordered UID
-membership plus exact active device IDs. No system default is mutated.
+membership plus exact active sub-device UIDs. Active IDs identify AudioSubDevice
+objects, not the physical AudioDevices; their inherited device UID is read before
+comparison. No system default is mutated.
 
 Both engine I/O nodes and VP-off state are materialized before binding their
 CurrentDevice to that aggregate, before input format, connections, taps or prepare.

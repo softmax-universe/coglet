@@ -58,13 +58,14 @@ private func diagnosticPair() throws -> DiagnosticDuplexRoute.Pair {
     }
     @Test func validatesExactMembershipAndRejectsMissingExtraWrongOrReorderedUIDs() throws {
         let pair = try diagnosticPair()
-        try pair.validate(active: [79, 94], fullUIDs: ["usb-input", "lg-output"])
-        let invalidActive: [[AudioDeviceID]] = [[94], [94, 73], [94, 79, 73], [94, 94]]
+        try pair.validate(activeUIDs: ["lg-output", "usb-input"], fullUIDs: ["usb-input", "lg-output"])
+        let invalidActive = [["usb-input"], ["usb-input", "default-output"],
+                             ["usb-input", "lg-output", "default-output"], ["usb-input", "usb-input"]]
         for active in invalidActive {
-            #expect(throws: (any Error).self) { try pair.validate(active: active, fullUIDs: ["usb-input", "lg-output"]) }
+            #expect(throws: (any Error).self) { try pair.validate(activeUIDs: active, fullUIDs: ["usb-input", "lg-output"]) }
         }
         for uids in [["lg-output", "usb-input"], ["usb-input", "default-output"], ["usb-input"]] {
-            #expect(throws: (any Error).self) { try pair.validate(active: [94, 79], fullUIDs: uids) }
+            #expect(throws: (any Error).self) { try pair.validate(activeUIDs: ["usb-input", "lg-output"], fullUIDs: uids) }
         }
     }
     @Test func createFailureWithAllocatedIDDestroysItOnce() throws {

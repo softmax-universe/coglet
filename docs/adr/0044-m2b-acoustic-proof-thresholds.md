@@ -304,3 +304,13 @@ polls observe the default output, not a certified LG volume. Routing and
 out-of-sample acoustic clearance remain
 withheld; verify actual running LG output after a grounded fix before another
 held-out run. No frozen limit or detector was changed.
+
+**Input-node localization (2026-12-02, run `3cfe8ab9`).** Two original-signer,
+soundless traced cycles at `3805e4a3` isolate the first route reversion to
+inputNode materialization (LG 79 to default aggregate 147); 30/30 active-output
+observer samples independently confirm physical Mac mini Speakers 73, not LG.
+Fresh UID mapping, raw/signed section correspondence and partial-phase telemetry
+are retained under `diagnostics/run3cfe8ab9/`; see the confirmation-status
+document. An opt-in soundless-only private exact-pair experiment is staged, not
+hardware-qualified or a production/AEC fix. Routing and frozen acoustic
+acceptance remain withheld. No threshold, detector or fixture was changed.
