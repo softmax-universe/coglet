@@ -10,6 +10,9 @@ for arg in "$@"; do
   fi
 done
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "${COGLET_PARALLEL_PROCESSES:-0}" = "1" ]; then
+  exec python3 "$here/cargo_test_parallel.py" --quarantine -- "$@"
+fi
 args=$(python3 "$here/quarantine.py" rust-args)
 extra=()
 if [ -n "$args" ]; then mapfile -t extra <<< "$args"; fi

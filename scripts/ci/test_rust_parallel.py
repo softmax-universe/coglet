@@ -17,26 +17,27 @@ def jobs():
 class ParallelQualification(unittest.TestCase):
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
-        self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'rust-core', 'rust'})
+        self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'rust-core', 'rust-e2e', 'rust'})
         self.assertIn('    needs: [source]\n', workflow['factory'])
         self.assertIn('    needs: [source]\n', workflow['rust-core'])
+        self.assertIn('    needs: [source]\n', workflow['rust-e2e'])
         self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-arm]\n', workflow['r3-aggregate'])
-        for name in ('factory', 'r3-aggregate', 'rust-core'):
+        for name in ('factory', 'r3-aggregate', 'rust-core', 'rust-e2e'):
             job = workflow[name]
             self.assertIn('    runs-on: blacksmith-8vcpu-ubuntu-2404\n', job)
             self.assertEqual(job.count('uses: actions/checkout@v4'), 1)
             self.assertIn('ref: ${{ needs.source.outputs.sha }}', job)
             self.assertNotIn('continue-on-error', job)
         aggregate = workflow['rust']
-        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, factory]\n', aggregate)
+        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-e2e, factory]\n', aggregate)
         self.assertIn('    if: always()\n', aggregate)
         self.assertNotIn('actions/checkout', aggregate)
 
     def test_required_aggregate_executes_and_rejects_every_non_success(self):
         aggregate = jobs()['rust']
         shell = aggregate.split('        run: |\n', 1)[1]
-        dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'factory')
-        legs = ('transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'factory')
+        dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-e2e', 'factory')
+        legs = ('transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-e2e', 'factory')
         def run(values, run_rust='true'):
             script = shell.replace('${{ needs.source.outputs.run-rust }}', run_rust)
             for dep in dependencies:
@@ -75,8 +76,9 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('scripts/ci/cargo-test --locked -p coglet-transform', workflow['r3-aggregate'])
         self.assertIn('check_r3.py --aggregate', workflow['r3-aggregate'])
         core = workflow['rust-core']
+        e2e = workflow['rust-e2e']
         # Pin all pre-split execution steps, including multiline commands and
-        # artifacts: only owned Factory and R3 aggregation legs move out.
+        # artifacts across the parallel rust-core and rust-e2e legs.
         for command in (
             'cargo fmt --all -- --check',
             'cargo clippy --workspace --all-targets --locked -- -D warnings',
@@ -84,9 +86,13 @@ class ParallelQualification(unittest.TestCase):
             'scripts/ci/cargo-test --workspace --exclude coglet-transform --locked',
             'scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle',
             'scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot',
+            'cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored',
+        ):
+            with self.subTest(job='rust-core', command=command):
+                self.assertIn(command, core)
+        for command in (
             'cargo build -p coglet-guest-rust --target wasm32-wasip1 --locked',
             'bash sdk/guest-rust/build-guests.sh',
-            'cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored',
             'python3 sdk/guest-rust/tests/test_wasm.py -v',
             'python3 sdk/guest-rust/tests/build_reference_cases.py --check',
             'for engine in mock wamr; do',
@@ -100,12 +106,12 @@ class ParallelQualification(unittest.TestCase):
             'name: runtime-surface02-',
             'cargo run --quiet -p coglet-runtime --bin cogletd',
         ):
-            with self.subTest(command=command):
-                self.assertIn(command, core)
+            with self.subTest(job='rust-e2e', command=command):
+                self.assertIn(command, e2e)
 
     def test_shared_union_closure_and_single_capture_preserve_bundle_modes(self):
         workflow = jobs()
-        for name in ('rust-core', 'factory'):
+        for name in ('rust-core', 'rust-e2e', 'factory'):
             job = workflow[name]
             self.assertEqual(job.count('uses: ./.github/actions/dependency-restore'), 1)
             self.assertIn('job: rust\n', job)
@@ -114,6 +120,7 @@ class ParallelQualification(unittest.TestCase):
             self.assertIn("release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}", job)
             self.assertIn("enable-cache: ${{ inputs.bundle-mode != 'proof' }}", job)
         self.assertNotIn('dependency-capture', workflow['factory'])
+        self.assertNotIn('dependency-capture', workflow['rust-e2e'])
         core = workflow['rust-core']
         self.assertEqual(core.count('uses: ./.github/actions/dependency-capture'), 1)
         fetch = "if: inputs.bundle-mode == 'prepare'\n        run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml"
