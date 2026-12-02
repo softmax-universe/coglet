@@ -370,7 +370,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let (adapter, transport) = await makeAdapter(consent: true, delayNs: 500_000_000) { request, ok in
             request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON())] : []
         }
-        async let outcome: Result<BrowserJSON, Error> = {
+        async let outcome: Result<BrowserJSON, Swift.Error> = {
             do { return .success(try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1")) }
             catch { return .failure(error) }
         }()
@@ -393,7 +393,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
                                            eventHandler: { op, _ in events.mutate { $0.append(op) } })
         let transport = Scripted()
         let generation = await adapter.attach(transport)
-        async let outcome: Result<BrowserJSON, Error> = {
+        async let outcome: Result<BrowserJSON, Swift.Error> = {
             do { return .success(try await adapter.perform("browser.tabs", args: obj([:]), cogletID: "c1")) }
             catch { return .failure(error) }
         }()
