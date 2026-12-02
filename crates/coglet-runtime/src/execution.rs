@@ -893,13 +893,18 @@ impl RuntimeService {
         )?
         .len();
         let mut next = self.state.clone();
+        // Both terminal receipts and ordinary authenticated hub.inbox appends
+        // reserve their wake while staging. Sealing must queue only appends
+        // supplied by this call, not duplicate already durable queued wakes.
         let staged_count = next
             .staged_boundary
             .as_ref()
             .map(|s| {
                 s.changes
                     .iter()
-                    .filter(|c| c["method"] == "runtime.receipt")
+                    .filter(|c| {
+                        matches!(c["method"].as_str(), Some("runtime.receipt" | "hub.inbox"))
+                    })
                     .count()
             })
             .unwrap_or(0);
