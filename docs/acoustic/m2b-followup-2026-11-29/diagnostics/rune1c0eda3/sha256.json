@@ -1,0 +1,20 @@
+{
+  "exact-pair-observer-rune1c0eda3.py": "21eeee6ada426e5a077f06df5c050615d55df1cd1d77e8b879e5a592e7c334c2",
+  "exact-pair-preflight-rune1c0eda3/binary-correspondence.json": "26a88d8778886a11c472a8caaea1064422690c2f17556562db7c6070bd229b69",
+  "exact-pair-preflight-rune1c0eda3/list-devices.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "exact-pair-preflight-rune1c0eda3/list-devices.stdout": "23cf5e55c776bc3fa2ab425efd52a75c171752b60d7ab597fc13345c0f1def5e",
+  "exact-pair-preflight-rune1c0eda3/permission-status.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "exact-pair-preflight-rune1c0eda3/permission-status.stdout": "3ffdbb2e9a2f5f3bc31561297e04134d3296883ec04ec695884ed1918aca77d4",
+  "exact-pair-rune1c0eda3/defaults-after.json": "ce7b5882ab002ba5ae2e9e693ad905c5308188d15774a745d2d9c017dbecffa0",
+  "exact-pair-rune1c0eda3/defaults-before.json": "ce7b5882ab002ba5ae2e9e693ad905c5308188d15774a745d2d9c017dbecffa0",
+  "exact-pair-rune1c0eda3/device-ids.json": "e9404b044a37c21c73ae1803d885282209e19b253a22fc16549c1468497788e3",
+  "exact-pair-rune1c0eda3/device-inventory-after.json": "0f0d44a296e26d4a4cf70d2e321527cfd7fbd93e7cc2d33658902ee975eae00c",
+  "exact-pair-rune1c0eda3/device-inventory-before.json": "0f0d44a296e26d4a4cf70d2e321527cfd7fbd93e7cc2d33658902ee975eae00c",
+  "exact-pair-rune1c0eda3/diagnostic/capture-progress.jsonl": "7b100f8bb1ae8e5e0538484e7e7fc40c88f818a169cdad7e98ed220d441bda1e",
+  "exact-pair-rune1c0eda3/diagnostic/lifecycle.jsonl": "39acb11f9ad22c6d36f68b9cb68b2bf6d2b3b2840ee05aebdc3d39f9a3b86d0b",
+  "exact-pair-rune1c0eda3/launch-command.json": "86658355b70987ee8b3614075b073a3b6cec04d56de94a204b8db06597a5a928",
+  "exact-pair-rune1c0eda3/process-routes.jsonl": "f38e7633b7e9ed0e3f74603bf6afc40c0ee141a54ec4a78f45bdc53f65238786",
+  "exact-pair-rune1c0eda3/stderr.txt": "d8e325b4864789b7ab6264339f4b0d4ddfaba3e0c72bc60101e263f66bad0f71",
+  "exact-pair-rune1c0eda3/stdout.txt": "01ebfef2e5a44b788870c87a4a314d6d5f3a14ffdd8482b47c152b0f61baab76",
+  "exact-pair-rune1c0eda3/volume-before-after.json": "f739dc51f0522505ec0d8a4787097a5cf7665968e45272943087c22f7014d212"
+}

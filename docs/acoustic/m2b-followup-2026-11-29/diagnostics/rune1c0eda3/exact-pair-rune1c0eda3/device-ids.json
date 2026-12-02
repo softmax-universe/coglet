@@ -1,0 +1,18 @@
+{
+  "default_input": [
+    0,
+    94
+  ],
+  "default_output": [
+    0,
+    73
+  ],
+  "devices": [
+    0,
+    [
+      79,
+      94,
+      73
+    ]
+  ]
+}
