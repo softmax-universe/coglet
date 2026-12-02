@@ -23,14 +23,14 @@ async fn enrollment_selects_current_router_and_refused_offer_keeps_original_invi
         })
     };
     let refused = kernel
-        .handle(context(), request(json!(["2.1"]), json!(invite), 1))
+        .handle(context(), request(json!(["1.0"]), json!(invite), 1))
         .await;
     assert_eq!(refused["error"]["code"], "unsupported_version", "{refused}");
     let enrolled = kernel
         .handle(context(), request(json!(["2.1", "2.0"]), json!(invite), 2))
         .await;
     assert_eq!(
-        enrolled["result"]["selection"]["version"], "2.0",
+        enrolled["result"]["selection"]["version"], "2.1",
         "{enrolled}"
     );
     let recovered = kernel

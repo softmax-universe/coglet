@@ -132,6 +132,8 @@ struct Inner {
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
+    /// ADR-0045 runtime-local presence tracker learned from the configured hub.
+    presence: Mutex<crate::presence::PresenceTracker>,
     /// Per target: the debug step whose trace receipt this process has
     /// verified/published. Serializes receipt publication; never persisted (a
     /// restart re-verifies from the durable committed boundary).
@@ -193,6 +195,10 @@ impl DeviceHandler {
             .keys()
             .map(|id| (id.clone(), Arc::new(tokio::sync::Notify::new())))
             .collect();
+        let presence = crate::presence::PresenceTracker::new(
+            format!("hub:{}", config.hub),
+            config.targets.keys().cloned(),
+        );
         let handler = Self {
             inner: Arc::new(Inner {
                 config,
@@ -209,6 +215,7 @@ impl DeviceHandler {
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
+                presence: Mutex::new(presence),
                 #[cfg(feature = "native-engine")]
                 trace_published: Mutex::new(BTreeMap::new()),
             }),
@@ -229,6 +236,60 @@ impl DeviceHandler {
 
     pub fn config(&self) -> &DeviceConfig {
         &self.inner.config
+    }
+
+    pub fn presence_snapshot(&self) -> Option<crate::presence::PresenceSnapshot> {
+        self.inner
+            .presence
+            .lock()
+            .ok()
+            .and_then(|p| p.snapshot().cloned())
+    }
+
+    pub fn should_forward_to_router(&self, sender: &str, target: &str) -> bool {
+        self.inner
+            .presence
+            .lock()
+            .map_or(true, |p| p.should_forward_to_router(sender, target))
+    }
+
+    pub fn received_check_ins(&self) -> Vec<crate::presence::DeliveredCheckIn> {
+        self.inner
+            .presence
+            .lock()
+            .map(|p| p.check_ins().to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn received_presence_requests(&self) -> Vec<crate::presence::ForwardedPresenceRequest> {
+        self.inner
+            .presence
+            .lock()
+            .map(|p| p.forwarded_requests().to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn build_presence_request(
+        &self,
+        hosted_coglet: &str,
+        urgency: &str,
+        reason: &str,
+        correlation_id: &str,
+        timeout_ms: u64,
+        ticket: Option<&str>,
+    ) -> Result<Value> {
+        self.inner
+            .presence
+            .lock()
+            .map_err(|_| "unavailable".to_owned())?
+            .build_stamped_request(
+                hosted_coglet,
+                urgency,
+                reason,
+                correlation_id,
+                timeout_ms,
+                ticket,
+            )
     }
 
     /// Complete restart admission before binding any device endpoint. Integrity
@@ -871,6 +932,28 @@ impl DeviceHandler {
         let Some(method) = request["method"].as_str() else {
             return fail(&request, "invalid_argument");
         };
+        if matches!(
+            method,
+            "presence.changed" | "presence.check_in" | "presence.request"
+        ) {
+            let sender_hub = format!("hub:{}", context.peer);
+            let outcome = match self.inner.presence.lock() {
+                Ok(mut tracker) => match method {
+                    "presence.changed" => tracker.apply_changed(&sender_hub, &request),
+                    "presence.check_in" => tracker.apply_check_in(&sender_hub, &request),
+                    "presence.request" => tracker.apply_forwarded_request(&sender_hub, &request),
+                    _ => unreachable!(),
+                },
+                Err(_) => Err("unavailable".into()),
+            };
+            return match outcome {
+                Ok(result) => reply(&request, result),
+                Err(error) => fail(&request, wire(error)),
+            };
+        }
+        if matches!(method, "presence.get" | "presence.set") {
+            return fail(&request, "permission_denied");
+        }
         let Some(coglet) = request["target"].as_str().map(str::to_owned) else {
             return fail(&request, "invalid_argument");
         };
