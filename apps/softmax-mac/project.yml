@@ -21,17 +21,11 @@ packages:
     path: Surface
   CogletSurfaceSDK:
     path: ../../sdk/surface-swift
-targets:
+  # Runtime and App must import the same module identity. A second framework
+  # target named SoftmaxCore races the transitive Swift package's module output.
   SoftmaxCore:
-    type: framework
-    platform: macOS
-    sources: [Sources/SoftmaxCore]
-    dependencies:
-      - package: FaceMac
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.core
-        GENERATE_INFOPLIST_FILE: YES
+    path: .
+targets:
   SoftmaxApp:
     type: application
     platform: macOS
@@ -54,7 +48,7 @@ targets:
       - path: Resources/Catalogs/browser.catalog.v1.sha256
         buildPhase: resources
     dependencies:
-      - target: SoftmaxCore
+      - package: SoftmaxCore
       - package: FaceMac
       - package: Sparkle
       - package: SoftmaxRuntime
@@ -122,7 +116,7 @@ targets:
       - path: Sources/SoftmaxApp/Screen
       - path: Tests/BrowserBridgeProtocolTests
     dependencies:
-      - target: SoftmaxCore
+      - package: SoftmaxCore
       - package: CogletSurfaceSDK
         product: CogletTypes
       - package: CogletSurfaceSDK
@@ -136,7 +130,7 @@ targets:
     platform: macOS
     sources: [Tests/SoftmaxCoreTests]
     dependencies:
-      - target: SoftmaxCore
+      - package: SoftmaxCore
       - package: FaceMac
     settings:
       base:
