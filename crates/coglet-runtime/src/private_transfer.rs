@@ -35,11 +35,13 @@ fn valid_source(source: &str) -> bool {
 #[derive(Debug)]
 pub struct PrivateExportPermit {
     _fence: OwnedRwLockReadGuard<()>,
+    instance: String,
     target: String,
     source: String,
     kind: String,
     actor: String,
     epoch: u64,
+    revision: u64,
 }
 impl PrivateExportPermit {
     pub fn target(&self) -> &str {
@@ -222,7 +224,31 @@ impl DeviceHandler {
         .await
     }
 
-    /// Step 2 of the ADR saga. Verifies the router-signed preparation against
+    /// Trusted-local administrator approval of the EXACT transfer intent for
+    /// every hosted role. The signed digest binds both targets, both runtimes,
+    /// delegation generations, source, kinds and epochs. Merely presenting a
+    /// router signature to `prepare_private_transfer` cannot create this pin.
+    /// This is local configuration, not an RPC or a grant/lease installation.
+    pub async fn pin_private_transfer(&self, preparation: &Preparation) -> Result<()> {
+        preparation
+            .verify(&self.inner.config.hub.to_string())
+            .map_err(|_| deny())?;
+        let roles = self.private_roles(&preparation.terms())?;
+        let prep = preparation.clone();
+        self.private_blocking(move |h| {
+            for (_, coglet) in &roles {
+                h.private_service(coglet)?
+                    .lock()
+                    .map_err(|_| "unavailable")?
+                    .private_pin_transfer(&prep)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Step 2 of the ADR saga. Requires prior trusted-local `pin_private_transfer`
+    /// approval of BOTH participants/source. Verifies the preparation against
     /// the pinned router, local target pins and delegation generations; durably
     /// installs a pending deny-all binding (purging the old owner's private
     /// queue/leases and invalidating its source sessions) in each hosted
@@ -255,22 +281,57 @@ impl DeviceHandler {
             Ok(())
         })
         .await?;
+        let (prep, work_roles) = (preparation.clone(), roles.clone());
+        let (retained, complete) = self
+            .private_blocking(move |h| {
+                let mut retained: Option<Ack> = None;
+                let mut complete = true;
+                for (_, coglet) in &work_roles {
+                    let ack = h
+                        .private_service(coglet)?
+                        .lock()
+                        .map_err(|_| "unavailable")?
+                        .private_retained_ack(&prep, &h.inner.config.device.to_string())?;
+                    if let Some(ack) = ack {
+                        if retained
+                            .as_ref()
+                            .is_some_and(|old| old.encode() != ack.encode())
+                        {
+                            return Err(deny());
+                        }
+                        retained = Some(ack);
+                    } else {
+                        complete = false;
+                    }
+                }
+                Ok((retained, complete))
+            })
+            .await?;
+        // Exact historical retries return custody only. Never re-fence or wait
+        // for a newer owner's publications, and never require a new signature.
+        if complete {
+            return retained.ok_or_else(deny);
+        }
         // The fence is already durable, so new permits are refused. Wait out
         // existing ones before this ack may assert old publication is fenced.
         for (_, coglet) in &roles {
             self.drain_private_fence(coglet).await?;
         }
-        // The signature asserts that publication is already fenced, not that
-        // cancellation is queued. Do not create it before the durable/drain
-        // barrier, even when no bytes would have been returned yet.
-        let ack = Ack::sign(preparation, runtime_key).map_err(|_| deny())?;
+        let ack = match retained {
+            Some(ack) => ack,
+            None => Ack::sign(preparation, runtime_key).map_err(|_| deny())?,
+        };
         let (prep, retained_ack) = (preparation.clone(), ack.clone());
         self.private_blocking(move |h| {
             for (_, coglet) in &roles {
                 h.private_service(coglet)?
                     .lock()
                     .map_err(|_| "unavailable")?
-                    .private_acknowledge(&prep, &retained_ack)?;
+                    .private_acknowledge(
+                        &prep,
+                        &retained_ack,
+                        &h.inner.config.device.to_string(),
+                    )?;
             }
             Ok(())
         })
@@ -282,7 +343,7 @@ impl DeviceHandler {
     /// retained durable preparation and listing this runtime's ack digest can
     /// activate the new owner at the new epoch; the old owner becomes a
     /// tombstone. Installs no actor binding, adapter lease or peer grant.
-    /// Identical retry is a no-op.
+    /// Identical historical retry is lookup-only, even after a later transfer.
     pub async fn commit_private_transfer(&self, commit: &Commit) -> Result<()> {
         let terms = commit.terms();
         let roles = self.private_roles(&terms)?;
@@ -301,7 +362,7 @@ impl DeviceHandler {
     }
 
     /// Fresh bounded check + short publication fence for ONE transport poll.
-    /// Never waits (`unavailable` when a prepare holds the fence). The WAL
+    /// Never waits (uniform refusal when a prepare holds the fence). The WAL
     /// binding, not any process-local flag, is authoritative. Blocking WAL
     /// access on first use: call from a blocking context.
     pub fn authorize_private_export(
@@ -318,31 +379,36 @@ impl DeviceHandler {
             .cloned()
             .ok_or_else(deny)?
             .try_read_owned()
-            .map_err(|_| "unavailable".to_owned())?;
-        let epoch = self
+            .map_err(|_| deny())?;
+        let (epoch, revision) = self
             .private_service(target)?
             .lock()
             .map_err(|_| "unavailable")?
             .private_check(source, kind, actor)?;
         Ok(PrivateExportPermit {
             _fence: fence,
+            instance: self.inner.daemon_instance.clone(),
             target: target.to_owned(),
             source: source.to_owned(),
             kind: kind.to_owned(),
             actor: actor.to_owned(),
             epoch,
+            revision,
         })
     }
 
     /// Final check immediately before bytes leave: the same exact binding and
     /// epoch must still be current. Required for any value obtained earlier.
     pub fn recheck_private_export(&self, permit: &PrivateExportPermit) -> Result<()> {
-        let epoch = self
+        if permit.instance != self.inner.daemon_instance {
+            return Err(deny());
+        }
+        let binding = self
             .private_service(&permit.target)?
             .lock()
             .map_err(|_| "unavailable")?
             .private_check(&permit.source, &permit.kind, &permit.actor)?;
-        if epoch == permit.epoch {
+        if binding == (permit.epoch, permit.revision) {
             Ok(())
         } else {
             Err(deny())

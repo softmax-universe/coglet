@@ -10,6 +10,343 @@ use rusqlite::Connection;
 
 const SECRET: &str = "secret-utterance-payload";
 
+fn observation_request(n: u64, target: &SecretKey, device: &SecretKey) -> crate::operator::Request {
+    crate::operator::Request::parse(
+        &serde_json::to_vec(&json!({
+            "version":"local-2", "operation_id":id(n), "timeout_ms":100,
+            "op":"manage.tail_log", "params":{"device":device.public().to_string(),
+            "target":cog(target), "tail":{"from_offset":0}}
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+}
+fn observation_basis() -> crate::operator::private::ObservationBasis {
+    crate::operator::private::ObservationBasis {
+        actor: cog(&key(20)),
+        grant_generation: 1,
+        delegation_generation: 1,
+        policy_sha256: "44".repeat(32),
+        monotonic_epoch: "55".repeat(16),
+    }
+}
+fn admit_observation(store: &mut Store, request: &crate::operator::Request) {
+    store
+        .attach_admit(
+            crate::operator::PeerIdentity {
+                uid: 7,
+                gid: None,
+                pid: None,
+            },
+            request,
+            &observation_basis(),
+            1000,
+            u64::MAX,
+        )
+        .unwrap();
+}
+fn observation_result() -> Value {
+    json!({"hex":hex::encode(SECRET), "next_offset":SECRET.len()})
+}
+
+#[tokio::test]
+async fn ownership_operator_results_retire_both_targets_and_survive_reopen() {
+    let fx = Fx::new();
+    let k = fx.ready().await;
+    let mut store = fx.store();
+    let old = observation_request(101, &fx.a, &fx.dev_a);
+    let new = observation_request(102, &fx.b, &fx.dev_b);
+    let pending = observation_request(103, &fx.a, &fx.dev_a);
+    let unrelated = observation_request(104, &key(30), &fx.dev_a);
+    // Even results retained under a predecessor device belong to this target.
+    let historical = observation_request(105, &fx.b, &key(31));
+    for r in [&old, &new, &unrelated, &historical] {
+        admit_observation(&mut store, r);
+        store.attach_commit(7, r, observation_result()).unwrap();
+        assert_eq!(
+            store.attach_retrieve(7, r).unwrap()["result"],
+            observation_result()
+        );
+    }
+    admit_observation(&mut store, &pending);
+    let raw = fx.raw();
+    let permanent: Vec<(Vec<u8>, String)> = raw
+        .prepare("SELECT intent,response FROM operator_operations ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    let prep = k
+        .prepare_private_transfer(
+            "admin",
+            fx.req(201, &fx.a, 1, &fx.b, &["speech.start"]),
+            &fx.hub,
+        )
+        .await
+        .unwrap();
+    for r in [&old, &new, &pending, &historical] {
+        assert!(matches!(store.attach_retrieve(7, r), Err(Error::Denied)));
+    }
+    assert!(matches!(
+        store.attach_commit(7, &pending, observation_result()),
+        Err(Error::Denied)
+    ));
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='purged' AND payload IS NULL AND reserved=0"
+        ),
+        4
+    );
+    for (n, target, device) in [(106, &fx.a, &fx.dev_a), (107, &fx.b, &fx.dev_b)] {
+        let r = observation_request(n, target, device);
+        assert!(matches!(
+            store.attach_admit(
+                crate::operator::PeerIdentity {
+                    uid: 7,
+                    gid: None,
+                    pid: None
+                },
+                &r,
+                &observation_basis(),
+                1000,
+                u64::MAX
+            ),
+            Err(Error::Denied)
+        ));
+    }
+    assert_eq!(count(&raw, "SELECT count(*) FROM operator_operations"), 5);
+    assert_eq!(
+        store.attach_retrieve(7, &unrelated).unwrap()["result"],
+        observation_result()
+    );
+    // Independent reopen while prepared keeps both the purge and durable fence.
+    drop(store);
+    let reopened = fx.store();
+    for r in [&old, &new, &pending, &historical] {
+        assert!(reopened.attach_retrieve(7, r).is_err());
+    }
+    assert!(reopened.private_policy(&fx.source).unwrap().unwrap().fenced);
+    drop(reopened);
+    let acks = fx.acks(&prep);
+    k.commit_private_transfer("admin", &id(201), &acks, &fx.hub)
+        .await
+        .unwrap();
+    let mut reopened = fx.store();
+    for r in [&old, &new, &pending, &historical] {
+        assert!(reopened.attach_retrieve(7, r).is_err());
+    }
+    assert!(
+        reopened
+            .attach_commit(7, &pending, observation_result())
+            .is_err()
+    );
+    let after: Vec<(Vec<u8>, String)> = raw
+        .prepare("SELECT intent,response FROM operator_operations ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        after, permanent,
+        "purge must not rewrite permanent intent or receipts"
+    );
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM private_transfer WHERE state='committed' AND ack_digests IS NOT NULL"
+        ),
+        1
+    );
+    // Terminal retries must not retire freshly admitted observations.
+    let fresh = observation_request(108, &fx.b, &fx.dev_b);
+    admit_observation(&mut reopened, &fresh);
+    reopened
+        .attach_commit(7, &fresh, observation_result())
+        .unwrap();
+    k.commit_private_transfer("admin", &id(201), &acks, &fx.hub)
+        .await
+        .unwrap();
+    assert_eq!(
+        fx.store().attach_retrieve(7, &fresh).unwrap()["result"],
+        observation_result()
+    );
+    assert_eq!(
+        fx.store().attach_retrieve(7, &unrelated).unwrap()["result"],
+        observation_result()
+    );
+}
+
+#[tokio::test]
+async fn ownership_operator_purge_audit_failure_rolls_back_prepare() {
+    let fx = Fx::new();
+    let k = fx.ready().await;
+    let mut store = fx.store();
+    let old = observation_request(111, &fx.a, &fx.dev_a);
+    let new = observation_request(112, &fx.b, &fx.dev_b);
+    let pending = observation_request(113, &fx.b, &fx.dev_b);
+    for r in [&old, &new] {
+        admit_observation(&mut store, r);
+        store.attach_commit(7, r, observation_result()).unwrap();
+    }
+    admit_observation(&mut store, &pending);
+    let raw = fx.raw();
+    let audits = count(&raw, "SELECT count(*) FROM audit");
+    // Fail AFTER both purges and insertion/fencing, not just before mutation.
+    raw.execute_batch("CREATE TRIGGER fail_transfer_audit BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.phase')='prepared' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;").unwrap();
+    assert!(
+        k.prepare_private_transfer(
+            "admin",
+            fx.req(202, &fx.a, 1, &fx.b, &["speech.start"]),
+            &fx.hub
+        )
+        .await
+        .is_err()
+    );
+    assert!(!store.private_policy(&fx.source).unwrap().unwrap().fenced);
+    assert_eq!(count(&raw, "SELECT count(*) FROM private_transfer"), 0);
+    assert_eq!(count(&raw, "SELECT count(*) FROM audit"), audits);
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='purged'"
+        ),
+        0
+    );
+    for r in [&old, &new] {
+        assert_eq!(
+            store.attach_retrieve(7, r).unwrap()["result"],
+            observation_result()
+        );
+    }
+    // Reservation was rolled back too: a real late completion still succeeds.
+    store
+        .attach_commit(7, &pending, observation_result())
+        .unwrap();
+    assert_eq!(
+        fx.store().attach_retrieve(7, &pending).unwrap()["result"],
+        observation_result()
+    );
+}
+
+#[tokio::test]
+async fn ownership_operator_legacy_preparation_gates_and_first_commit_purges_atomically() {
+    let fx = Fx::new();
+    let k = fx.ready().await;
+    let mut store = fx.store();
+    let old = observation_request(121, &fx.a, &fx.dev_a);
+    let new = observation_request(122, &fx.b, &fx.dev_b);
+    let pending = observation_request(123, &fx.b, &fx.dev_b);
+    for r in [&old, &new] {
+        admit_observation(&mut store, r);
+        store.attach_commit(7, r, observation_result()).unwrap();
+    }
+    admit_observation(&mut store, &pending);
+    let raw = fx.raw();
+    let retained: Vec<(String, i64, Option<String>, String)> = raw
+        .prepare("SELECT id,reserved,payload,state FROM operator_private ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    let prep = k
+        .prepare_private_transfer(
+            "admin",
+            fx.req(203, &fx.a, 1, &fx.b, &["speech.start"]),
+            &fx.hub,
+        )
+        .await
+        .unwrap();
+    // Model an independently reopened PRE-FIX prepared database: the genuine
+    // attach API created these payloads/reservations, but old prepare retained
+    // them. This isolates the new gates from prepare's eager purge.
+    for (id, reserved, payload, state) in &retained {
+        raw.execute(
+            "UPDATE operator_private SET reserved=?2,payload=?3,state=?4 WHERE uid=7 AND id=?1",
+            params![id, reserved, payload, state],
+        )
+        .unwrap();
+    }
+    drop(store);
+    let mut reopened = fx.store();
+    for r in [&old, &new, &pending] {
+        assert!(matches!(reopened.attach_retrieve(7, r), Err(Error::Denied)));
+    }
+    assert!(matches!(
+        reopened.attach_commit(7, &pending, observation_result()),
+        Err(Error::Denied)
+    ));
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='committed'"
+        ),
+        2
+    );
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='reserved'"
+        ),
+        1
+    );
+    let audits = count(&raw, "SELECT count(*) FROM audit");
+    raw.execute_batch("CREATE TRIGGER fail_commit_audit BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.phase')='committed' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;").unwrap();
+    let acks = fx.acks(&prep);
+    assert!(
+        k.commit_private_transfer("admin", &id(203), &acks, &fx.hub)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='committed' AND payload IS NOT NULL"
+        ),
+        2
+    );
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='reserved' AND reserved>0"
+        ),
+        1
+    );
+    assert_eq!(count(&raw, "SELECT count(*) FROM audit"), audits);
+    assert!(reopened.private_policy(&fx.source).unwrap().unwrap().fenced);
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM private_transfer WHERE state='prepared' AND ack_digests IS NULL"
+        ),
+        1
+    );
+    raw.execute_batch("DROP TRIGGER fail_commit_audit").unwrap();
+    k.commit_private_transfer("admin", &id(203), &acks, &fx.hub)
+        .await
+        .unwrap();
+    assert_eq!(
+        count(
+            &raw,
+            "SELECT count(*) FROM operator_private WHERE state='purged' AND payload IS NULL AND reserved=0"
+        ),
+        3
+    );
+    drop(reopened);
+    let mut reopened = fx.store();
+    for r in [&old, &new, &pending] {
+        assert!(reopened.attach_retrieve(7, r).is_err());
+    }
+    assert!(
+        reopened
+            .attach_commit(7, &pending, observation_result())
+            .is_err()
+    );
+}
+
 #[test]
 fn ownership_upgrade_withholds_unclassified_legacy_private_payloads() {
     let dir = tempfile::tempdir().unwrap();

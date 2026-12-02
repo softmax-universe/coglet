@@ -53,15 +53,34 @@ pub(crate) struct CompletedTransfer {
     pub(crate) commit_digest: String,
 }
 
+/// Exact signed terminal artifacts; retry custody never changes live policy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CompletedArtifacts {
+    preparation: String,
+    ack: String,
+    commit: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PrivateBinding {
     pub(crate) epoch: u64,
+    /// Monotonic local revocation revision: revoke/re-grant at the same owner
+    /// epoch must never resurrect an already captured publication permit.
+    #[serde(default)]
+    export_revision: u64,
     pub(crate) role: PrivateRole,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pending: Option<PendingTransfer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) last: Option<CompletedTransfer>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    completed: BTreeMap<String, CompletedArtifacts>,
+    /// Trusted-local approval of the exact signed intent, including BOTH
+    /// participants/source/generations. Router signature alone is not this pin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approved_preparation: Option<String>,
 }
 
 /// Administrator-visible state. `Fenced` means a preparation is pending: all
@@ -170,9 +189,12 @@ impl RuntimeService {
                 }
                 PrivateBinding {
                     epoch: 1,
+                    export_revision: 0,
                     role: PrivateRole::Owner { kinds, actors },
                     pending: None,
                     last: None,
+                    completed: BTreeMap::new(),
+                    approved_preparation: None,
                 }
             }
             Provision::Observer { epoch } => {
@@ -181,9 +203,12 @@ impl RuntimeService {
                 }
                 PrivateBinding {
                     epoch,
+                    export_revision: 0,
                     role: PrivateRole::Observer,
                     pending: None,
                     last: None,
+                    completed: BTreeMap::new(),
+                    approved_preparation: None,
                 }
             }
         };
@@ -239,7 +264,15 @@ impl RuntimeService {
         if !actors.contains(actor) {
             return Ok(());
         }
+        let revision = binding
+            .export_revision
+            .checked_add(1)
+            .ok_or("resource_exhausted: private export revision")?;
         let mut next = self.state.clone();
+        next.private_bindings
+            .get_mut(source)
+            .ok_or_else(deny)?
+            .export_revision = revision;
         if let Some(PrivateRole::Owner { actors, .. }) =
             next.private_bindings.get_mut(source).map(|b| &mut b.role)
         {
@@ -248,15 +281,20 @@ impl RuntimeService {
         self.commit_managed(next)
     }
 
-    /// Uniform non-disclosing answer: Ok(epoch) only for the exact current,
+    /// Uniform non-disclosing answer: Ok((epoch, revision)) only for the exact current,
     /// unfenced owner binding of this actor and exact kind.
-    pub(crate) fn private_check(&self, source: &str, kind: &str, actor: &str) -> Result<u64> {
+    pub(crate) fn private_check(
+        &self,
+        source: &str,
+        kind: &str,
+        actor: &str,
+    ) -> Result<(u64, u64)> {
         let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
         match (&binding.role, &binding.pending) {
             (PrivateRole::Owner { kinds, actors }, None)
                 if kinds.iter().any(|k| k == kind) && actors.contains(actor) =>
             {
-                Ok(binding.epoch)
+                Ok((binding.epoch, binding.export_revision))
             }
             _ => Err(deny()),
         }
@@ -270,6 +308,16 @@ impl RuntimeService {
         let terms = preparation.terms();
         let source = terms.source.as_str();
         let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        if let Some(done) = binding.completed.get(&terms.transfer_id) {
+            return if done.preparation == hex::encode(preparation.encode()) {
+                Ok(())
+            } else {
+                Err(deny())
+            };
+        }
+        if binding.approved_preparation.as_deref() != Some(preparation.digest().as_str()) {
+            return Err(deny());
+        }
         if let Some(pending) = &binding.pending {
             if pending.transfer_id == terms.transfer_id
                 && pending.preparation_digest == preparation.digest()
@@ -291,7 +339,8 @@ impl RuntimeService {
             (Role::Old, PrivateRole::Owner { kinds, .. })
                 if binding.epoch == terms.old_epoch
                     && terms.event_kinds.iter().all(|k| kinds.contains(k)) => {}
-            (Role::New, PrivateRole::Observer | PrivateRole::Revoked) => {}
+            (Role::New, PrivateRole::Observer | PrivateRole::Revoked)
+                if binding.epoch <= terms.old_epoch => {}
             _ => return Err("conflict: private owner or epoch mismatch".into()),
         }
         let mut next = self.state.clone();
@@ -315,6 +364,42 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Called ONLY through the local administrator API. Retains exact intent
+    /// before preparation; changing an in-progress decision is forbidden.
+    pub(crate) fn private_pin_transfer(&mut self, preparation: &Preparation) -> Result<()> {
+        let terms = preparation.terms();
+        let binding = self
+            .state
+            .private_bindings
+            .get(&terms.source)
+            .ok_or_else(deny)?;
+        if let Some(done) = binding.completed.get(&terms.transfer_id) {
+            return if done.preparation == hex::encode(preparation.encode()) {
+                Ok(())
+            } else {
+                Err(deny())
+            };
+        }
+        if binding
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.preparation_digest != preparation.digest())
+            || binding.epoch >= terms.new_epoch
+        {
+            return Err(deny());
+        }
+        let digest = preparation.digest();
+        if binding.approved_preparation.as_ref() == Some(&digest) {
+            return Ok(());
+        }
+        let mut next = self.state.clone();
+        next.private_bindings
+            .get_mut(&terms.source)
+            .ok_or_else(deny)?
+            .approved_preparation = Some(digest);
+        self.commit_managed(next)
+    }
+
     /// Called only after the receiver has installed every local fence and
     /// drained publication critical sections. Signing must not precede that
     /// barrier; a failure to retain the ack leaves the pending deny-all state.
@@ -322,8 +407,12 @@ impl RuntimeService {
         &mut self,
         preparation: &Preparation,
         ack: &Ack,
+        runtime: &str,
     ) -> Result<Ack> {
-        ack.verify(preparation, ack.runtime()).map_err(|_| deny())?;
+        ack.verify(preparation, runtime).map_err(|_| deny())?;
+        if let Some(retained) = self.private_retained_ack(preparation, runtime)? {
+            return Ok(retained);
+        }
         let terms = preparation.terms();
         let pending = self
             .state
@@ -335,13 +424,6 @@ impl RuntimeService {
             || pending.transfer_id != terms.transfer_id
         {
             return Err(deny());
-        }
-        if let Some(retained) = &pending.ack {
-            let old = decode_ack(retained)?;
-            if old.encode() != ack.encode() {
-                return Err(deny());
-            }
-            return Ok(old);
         }
         let mut next = self.state.clone();
         let pending = next
@@ -355,6 +437,42 @@ impl RuntimeService {
         Ok(ack.clone())
     }
 
+    /// Verify retained identity and exact preparation before returning an ack.
+    /// Lookup is independent of current epochs: historical retry is not authority.
+    pub(crate) fn private_retained_ack(
+        &self,
+        preparation: &Preparation,
+        runtime: &str,
+    ) -> Result<Option<Ack>> {
+        let terms = preparation.terms();
+        let binding = self
+            .state
+            .private_bindings
+            .get(&terms.source)
+            .ok_or_else(deny)?;
+        let encoded = hex::encode(preparation.encode());
+        let retained = if let Some(done) = binding.completed.get(&terms.transfer_id) {
+            if done.preparation != encoded {
+                return Err(deny());
+            }
+            Some(&done.ack)
+        } else if let Some(pending) = &binding.pending {
+            if pending.preparation != encoded {
+                return Err(deny());
+            }
+            pending.ack.as_ref()
+        } else {
+            return Ok(None);
+        };
+        retained
+            .map(|bytes| {
+                let ack = decode_ack(bytes)?;
+                ack.verify(preparation, runtime).map_err(|_| deny())?;
+                Ok(ack)
+            })
+            .transpose()
+    }
+
     /// Activate the new owner / tombstone the old one only for the retained
     /// preparation, a router-signed certificate listing OUR ack digest, and
     /// unchanged `router` pin. Identical retry returns Ok without effects.
@@ -362,6 +480,13 @@ impl RuntimeService {
         let terms = commit.terms();
         let source = terms.source.as_str();
         let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        if let Some(done) = binding.completed.get(&terms.transfer_id) {
+            return if done.commit == hex::encode(commit.encode()) {
+                Ok(())
+            } else {
+                Err(deny())
+            };
+        }
         let Some(pending) = &binding.pending else {
             return match &binding.last {
                 Some(last)
@@ -413,7 +538,16 @@ impl RuntimeService {
             preparation_digest: pending.preparation_digest.clone(),
             commit_digest: commit.digest(),
         });
+        entry.completed.insert(
+            terms.transfer_id.clone(),
+            CompletedArtifacts {
+                preparation: pending.preparation.clone(),
+                ack: pending.ack.clone().ok_or_else(deny)?,
+                commit: hex::encode(commit.encode()),
+            },
+        );
         entry.pending = None;
+        entry.approved_preparation = None;
         self.commit_managed(next)
     }
 }

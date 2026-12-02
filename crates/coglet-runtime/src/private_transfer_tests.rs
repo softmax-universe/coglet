@@ -286,8 +286,8 @@ async fn export_is_denied_until_explicitly_provisioned_and_exact_afterwards() {
 async fn two_runtime_transfer_fences_activates_new_owner_and_blocks_replay() {
     let hub = key(1);
     let (a, b) = (coglet(10), coglet(11));
-    let old = Host::new(&hub, 2, &[(a.clone(), 9)]);
-    let new = Host::new(&hub, 3, &[(b.clone(), 4)]);
+    let mut old = Host::new(&hub, 2, &[(a.clone(), 9)]);
+    let mut new = Host::new(&hub, 3, &[(b.clone(), 4)]);
     old.h()
         .provision_private_owner(
             &a,
@@ -307,6 +307,8 @@ async fn two_runtime_transfer_fences_activates_new_owner_and_blocks_replay() {
         &hub,
         terms(&hub, (&old, &a), (&new, &b), (1, 2), "ab", &["speech.end"]),
     );
+    old.h().pin_private_transfer(&prep).await.unwrap();
+    new.h().pin_private_transfer(&prep).await.unwrap();
     let ack_old = old
         .h()
         .prepare_private_transfer(&prep, &old.key)
@@ -361,12 +363,27 @@ async fn two_runtime_transfer_fences_activates_new_owner_and_blocks_replay() {
     let status = old.status(&a).await.unwrap();
     assert_eq!((status.epoch, status.state), (2, PrivateState::Revoked));
     denied(old.permit(&a, "speech.end", "alice"));
-    // Identical commit retry is a no-op; completed preparation cannot rerun.
+    // Terminal retries return original artifacts without replaying activation.
     old.h().commit_private_transfer(&commit).await.unwrap();
     new.h().commit_private_transfer(&commit).await.unwrap();
     assert_eq!(new.status(&b).await.unwrap().epoch, 2);
-    denied(old.h().prepare_private_transfer(&prep, &old.key).await);
-    denied(new.h().prepare_private_transfer(&prep, &new.key).await);
+    assert_eq!(
+        old.h()
+            .prepare_private_transfer(&prep, &old.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack_old.encode()
+    );
+    assert_eq!(
+        new.h()
+            .prepare_private_transfer(&prep, &new.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack_new.encode()
+    );
+    let original_commit = commit.clone();
     // Old owner cannot be re-provisioned over its tombstone.
     assert!(
         old.h()
@@ -380,6 +397,8 @@ async fn two_runtime_transfer_fences_activates_new_owner_and_blocks_replay() {
         &hub,
         terms(&hub, (&new, &b), (&old, &a), (2, 3), "cd", &["speech.end"]),
     );
+    old.h().pin_private_transfer(&back).await.unwrap();
+    new.h().pin_private_transfer(&back).await.unwrap();
     let stale = sign_prep(
         &hub,
         terms(&hub, (&old, &a), (&new, &b), (1, 2), "ef", &["speech.end"]),
@@ -396,12 +415,83 @@ async fn two_runtime_transfer_fences_activates_new_owner_and_blocks_replay() {
         .prepare_private_transfer(&back, &old.key)
         .await
         .unwrap();
+    // Retrying older receipts must not clear the higher pending fence.
+    old.h()
+        .commit_private_transfer(&original_commit)
+        .await
+        .unwrap();
+    assert_eq!(
+        old.h()
+            .prepare_private_transfer(&prep, &old.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack_old.encode()
+    );
+    assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Fenced);
+    assert_eq!(
+        old.status(&a).await.unwrap().transfer_id,
+        Some(back.terms().transfer_id)
+    );
     let commit = Commit::sign(&back, &[ack_a, ack_b], &hub).unwrap();
     old.h().commit_private_transfer(&commit).await.unwrap();
     new.h().commit_private_transfer(&commit).await.unwrap();
     assert_eq!(old.status(&a).await.unwrap().epoch, 3);
     assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Owner);
     assert_eq!(new.status(&b).await.unwrap().state, PrivateState::Revoked);
+    denied(new.permit(&b, "speech.end", "alice"));
+    old.restart().await;
+    new.restart().await;
+    // Earlier receipts survive a later transfer, without lowering epoch or
+    // reactivating the former owner / inheriting its old actor binding.
+    old.h()
+        .commit_private_transfer(&original_commit)
+        .await
+        .unwrap();
+    new.h()
+        .commit_private_transfer(&original_commit)
+        .await
+        .unwrap();
+    assert_eq!(
+        old.h()
+            .prepare_private_transfer(&prep, &old.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack_old.encode()
+    );
+    assert_eq!(
+        new.h()
+            .prepare_private_transfer(&prep, &new.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack_new.encode()
+    );
+    assert_eq!(old.status(&a).await.unwrap().epoch, 3);
+    assert_eq!(new.status(&b).await.unwrap().epoch, 3);
+    let mut conflicting = prep.terms();
+    conflicting.event_kinds = kinds(&["speech.start"]);
+    let conflicting = sign_prep(&hub, conflicting);
+    denied(
+        old.h()
+            .prepare_private_transfer(&conflicting, &old.key)
+            .await,
+    );
+    let fake_commit = Commit::sign(
+        &conflicting,
+        &[
+            Ack::sign(&conflicting, &old.key).unwrap(),
+            Ack::sign(&conflicting, &new.key).unwrap(),
+        ],
+        &hub,
+    )
+    .unwrap();
+    denied(old.h().commit_private_transfer(&fake_commit).await);
+    denied(new.h().commit_private_transfer(&fake_commit).await);
+    assert_eq!(old.status(&a).await.unwrap().epoch, 3);
+    assert_eq!(new.status(&b).await.unwrap().state, PrivateState::Revoked);
+    denied(old.permit(&a, "speech.end", "alice"));
     denied(new.permit(&b, "speech.end", "alice"));
 }
 
@@ -430,6 +520,7 @@ async fn prepare_waits_for_in_flight_publication_and_fence_survives_cancellation
             &["speech.end"],
         ),
     );
+    host.h().pin_private_transfer(&prep).await.unwrap();
     // An in-flight publication keeps the ack from being signed...
     let pending = tokio::time::timeout(
         Duration::from_millis(300),
@@ -506,6 +597,8 @@ async fn restart_retains_fence_and_binding_without_startup_fallback() {
         &hub,
         terms(&hub, (&old, &a), (&new, &b), (1, 2), "ab", &["speech.end"]),
     );
+    old.h().pin_private_transfer(&prep).await.unwrap();
+    new.h().pin_private_transfer(&prep).await.unwrap();
     let ack_old = old
         .h()
         .prepare_private_transfer(&prep, &old.key)
@@ -639,6 +732,7 @@ async fn artifacts_not_bound_to_local_pins_and_state_are_refused_without_effects
     assert_eq!(new.status(&b).await.unwrap().state, PrivateState::Observer);
 
     // A second transfer while one is pending conflicts; same ID, other bytes too.
+    old.h().pin_private_transfer(&prep).await.unwrap();
     old.h()
         .prepare_private_transfer(&prep, &old.key)
         .await
@@ -660,6 +754,228 @@ async fn artifacts_not_bound_to_local_pins_and_state_are_refused_without_effects
             .await,
     );
     assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Fenced);
+}
+
+#[tokio::test]
+async fn local_intent_pin_binds_both_participants_and_survives_restart() {
+    let hub = key(1);
+    let (a, b) = (coglet(10), coglet(11));
+    let mut old = Host::new(&hub, 2, &[(a.clone(), 9)]);
+    let new = Host::new(&hub, 3, &[(b.clone(), 4)]);
+    old.h()
+        .provision_private_owner(&a, &source(), kinds(&["speech.end"]), actors(&["alice"]))
+        .await
+        .unwrap();
+    new.h()
+        .provision_private_observer(&b, &source(), 1)
+        .await
+        .unwrap();
+    let good = terms(&hub, (&old, &a), (&new, &b), (1, 2), "ab", &["speech.end"]);
+    let prep = sign_prep(&hub, good.clone());
+    // Correct router signature and local owner/source pins alone are NOT
+    // approval of the other participant or transfer intent.
+    assert_eq!(
+        old.h()
+            .prepare_private_transfer(&prep, &old.key)
+            .await
+            .unwrap_err(),
+        "permission_denied"
+    );
+    assert_eq!(
+        new.h()
+            .prepare_private_transfer(&prep, &new.key)
+            .await
+            .unwrap_err(),
+        "permission_denied"
+    );
+    old.h().pin_private_transfer(&prep).await.unwrap();
+    old.restart().await;
+    // Attacker controls a correctly router-signed alternate artifact. Changing
+    // ANY remote participant field still cannot consume this local approval.
+    let mut alternatives = Vec::new();
+    let mut t = good.clone();
+    t.new_coglet = coglet(77);
+    alternatives.push(t);
+    let mut t = good.clone();
+    t.new_runtime = key(78).public().to_string();
+    alternatives.push(t);
+    let mut t = good.clone();
+    t.new_delegation_generation += 1;
+    alternatives.push(t);
+    let mut t = good.clone();
+    t.transfer_id = "cd".repeat(16);
+    alternatives.push(t);
+    for t in alternatives {
+        assert_eq!(
+            old.h()
+                .prepare_private_transfer(&sign_prep(&hub, t), &old.key)
+                .await
+                .unwrap_err(),
+            "permission_denied"
+        );
+        assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Owner);
+        old.permit(&a, "speech.end", "alice").unwrap();
+    }
+    let ack = old
+        .h()
+        .prepare_private_transfer(&prep, &old.key)
+        .await
+        .unwrap();
+    let mut t = good.clone();
+    t.new_delegation_generation += 1;
+    assert!(
+        old.h()
+            .pin_private_transfer(&sign_prep(&hub, t))
+            .await
+            .is_err(),
+        "cannot replace a pending intent pin"
+    );
+    // A runtime ack self-claim cannot replace local identity, even with valid
+    // signed participant bytes. The old runtime retains only its own ack.
+    let service = old
+        .h()
+        .inner
+        .services
+        .lock()
+        .unwrap()
+        .get(&a)
+        .unwrap()
+        .clone();
+    let foreign_ack = Ack::sign(&prep, &new.key).unwrap();
+    assert_eq!(
+        service
+            .lock()
+            .unwrap()
+            .private_acknowledge(&prep, &foreign_ack, &old.key.public().to_string())
+            .unwrap_err(),
+        "permission_denied"
+    );
+    assert_eq!(
+        old.h()
+            .prepare_private_transfer(&prep, &old.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack.encode()
+    );
+    assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Fenced);
+    denied(old.permit(&a, "speech.end", "alice"));
+    // Other participant still requires independent local approval.
+    assert_eq!(
+        new.h()
+            .prepare_private_transfer(&prep, &new.key)
+            .await
+            .unwrap_err(),
+        "permission_denied"
+    );
+    new.h().pin_private_transfer(&prep).await.unwrap();
+    new.h()
+        .prepare_private_transfer(&prep, &new.key)
+        .await
+        .unwrap();
+    denied(new.permit(&b, "speech.end", "alice"));
+    // A future observer pin must not accept an artifact with an older source
+    // epoch merely because its proposed new epoch is higher still.
+    let ahead = Host::new(&hub, 3, &[(b.clone(), 4)]);
+    ahead
+        .h()
+        .provision_private_observer(&b, &source(), 2)
+        .await
+        .unwrap();
+    let mut stale = good.clone();
+    stale.new_epoch = 3;
+    let stale = sign_prep(&hub, stale);
+    ahead.h().pin_private_transfer(&stale).await.unwrap();
+    assert!(
+        ahead
+            .h()
+            .prepare_private_transfer(&stale, &ahead.key)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        ahead.status(&b).await.unwrap().state,
+        PrivateState::Observer
+    );
+    assert_eq!(ahead.status(&b).await.unwrap().epoch, 2);
+    denied(ahead.permit(&b, "speech.end", "alice"));
+}
+
+#[tokio::test]
+async fn private_permit_is_instance_bound_and_fence_contention_is_nondisclosing() {
+    let hub = key(1);
+    let a = coglet(10);
+    let mut host = Host::new(&hub, 2, &[(a.clone(), 9)]);
+    host.h()
+        .provision_private_owner(&a, &source(), kinds(&["speech.end"]), actors(&["alice"]))
+        .await
+        .unwrap();
+    let permit = host.permit(&a, "speech.end", "alice").unwrap();
+    host.h().recheck_private_export(&permit).unwrap();
+    host.restart().await;
+    // Same durable actor/source/epoch is not the same publication fence.
+    assert_eq!(
+        host.h().recheck_private_export(&permit).unwrap_err(),
+        "permission_denied"
+    );
+    drop(permit);
+    let fresh = host.permit(&a, "speech.end", "alice").unwrap();
+    host.h().recheck_private_export(&fresh).unwrap();
+    drop(fresh);
+    let fence = host.h().inner.private_fences.get(&a).unwrap().clone();
+    let held = fence.write_owned().await;
+    for actor in ["alice", "mallory"] {
+        assert_eq!(
+            host.permit(&a, "speech.end", actor).unwrap_err(),
+            "permission_denied"
+        );
+    }
+    assert_eq!(
+        host.permit(&coglet(99), "speech.end", "mallory")
+            .unwrap_err(),
+        "permission_denied"
+    );
+    drop(held);
+    host.permit(&a, "speech.end", "alice").unwrap();
+    assert_eq!(
+        host.permit(&a, "speech.end", "mallory").unwrap_err(),
+        "permission_denied"
+    );
+}
+
+#[tokio::test]
+async fn actor_rebind_cannot_resurrect_a_pre_revocation_private_permit() {
+    let hub = key(1);
+    let a = coglet(10);
+    let host = Host::new(&hub, 2, &[(a.clone(), 9)]);
+    host.h()
+        .provision_private_owner(&a, &source(), kinds(&["speech.end"]), actors(&["alice"]))
+        .await
+        .unwrap();
+    let held = host.permit(&a, "speech.end", "alice").unwrap();
+    // Cancellation while waiting for the held publication fence must leave the
+    // revocation durable. Later local re-grant is not authority for that permit.
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(300),
+            host.h().unbind_private_actor(&a, &source(), "alice")
+        )
+        .await
+        .is_err()
+    );
+    assert!(host.status(&a).await.unwrap().actors.is_empty());
+    denied(host.h().recheck_private_export(&held));
+    host.h()
+        .bind_private_actor(&a, &source(), 1, "alice")
+        .await
+        .unwrap();
+    assert_eq!(
+        host.h().recheck_private_export(&held).unwrap_err(),
+        "permission_denied"
+    );
+    drop(held);
+    let fresh = host.permit(&a, "speech.end", "alice").unwrap();
+    host.h().recheck_private_export(&fresh).unwrap();
 }
 
 #[tokio::test]

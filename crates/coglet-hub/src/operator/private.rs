@@ -163,6 +163,13 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        #[cfg(feature = "private-ownership-foundation")]
+        Self::private_attach_guard_in(
+            &tx,
+            request.value()["params"]["target"]
+                .as_str()
+                .ok_or(Error::Invalid)?,
+        )?;
         let old: Option<String> = tx
             .query_row(
                 "SELECT admission FROM operator_observations WHERE uid=?1 AND id=?2",
@@ -269,6 +276,13 @@ impl Store {
         tests::before_commit();
         let mut committed_here = false;
         let mut response = self.operator_terminal(uid, request, "applied", None, |tx| {
+            #[cfg(feature = "private-ownership-foundation")]
+            Self::private_attach_guard_in(
+                tx,
+                request.value()["params"]["target"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?,
+            )?;
             let n = tx.execute(
                 "UPDATE operator_private SET payload=?3,reserved=?4,state='committed' \
                  WHERE uid=?1 AND id=?2 AND state='reserved' AND ?4<=reserved",
@@ -319,6 +333,18 @@ impl Store {
     /// Authorized exact retry returns ORIGINAL bytes, not a new sample. The
     /// service MUST reauthorize and compare original pins before calling this.
     pub fn attach_retrieve(&self, uid: u32, request: &Request) -> Result<Value> {
+        // Keep ownership, receipt, retirement and payload reads in one SQLite
+        // snapshot. This local snapshot is NOT a per-poll transport export lease.
+        #[cfg(feature = "private-ownership-foundation")]
+        let _snapshot =
+            rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Deferred)?;
+        #[cfg(feature = "private-ownership-foundation")]
+        Self::private_attach_guard_in(
+            &self.db,
+            request.value()["params"]["target"]
+                .as_str()
+                .ok_or(Error::Invalid)?,
+        )?;
         let mut response = saved_in(&self.db, uid, request)?;
         let id = request.value()["operation_id"]
             .as_str()

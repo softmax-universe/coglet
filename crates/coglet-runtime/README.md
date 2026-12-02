@@ -104,6 +104,26 @@ inbox confirmation with one provider call. Fresh fixture socket paths preserve
 stale socket entries instead of pretending the daemon recovers them. This is
 public synthetic listener/gateway composition, not compiled product, app
 operation, private disclosure, whole-suite, or deployed service qualification.
+## Experimental private ownership foundation
+
+`private-ownership-foundation` is default-off and is NOT H-private
+qualification or a safe product mode. It currently provides local configuration,
+WAL custody and publication-fence primitives only. The existing authenticated
+manage receiver/transport, retained-record classification and guest observation
+admission are not yet joined to this policy. Do not enable it in a product.
+
+The ADR-0038 local sequence is initial owner/observer provisioning, then explicit
+`DeviceHandler::pin_private_transfer` on each participant, followed by prepare,
+router commit and runtime commit. The local pin retains the exact signed intent
+(including both targets/runtimes, source, generations and epochs) in the existing
+WAL. A router signature by itself does not provision that approval. No operation
+installs an actor grant, peer grant or adapter lease as a side effect of transfer.
+
+Completed signed artifacts are retained for lookup-only historical retries;
+replaying one cannot clear a higher pending fence or lower the live epoch.
+Private publication permits are process-instance and revocation-revision bound:
+restarting, or revoking/rebinding the same actor, cannot resurrect an old permit.
+These are component guarantees, not authenticated stream-disclosure proof.
 
 ## Verification
 

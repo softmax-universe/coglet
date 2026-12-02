@@ -219,6 +219,32 @@ pub(crate) fn tombstone_matches(stored: &[u8], encoded: &[u8]) -> bool {
 }
 
 impl Store {
+    /// Unclassified operator observations cannot be scoped to a source/epoch.
+    /// Check under the caller's writer transaction or consistent read snapshot.
+    pub(crate) fn private_attach_guard_in(db: &Connection, target: &str) -> Result<()> {
+        let pending: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM private_transfer WHERE state='prepared' AND (old_coglet=?1 OR new_coglet=?1))",
+            [target], |r| r.get(0),
+        )?;
+        if pending {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    /// Retained results have no authenticated source/epoch classification, so
+    /// retire the entire target, including reservations and historical devices.
+    fn private_purge_attach_in(tx: &Transaction<'_>, target: &str) -> Result<()> {
+        let devices = tx.prepare(
+            "SELECT DISTINCT device FROM operator_private WHERE target=?1 AND state IN ('reserved','committed')",
+        )?.query_map([target], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for device in devices {
+            crate::operator::private::attach_purge_authority_in(tx, &device, Some(target), None)?;
+        }
+        Ok(())
+    }
+
     /// Fail-closed admission for private kinds, inside the caller's IMMEDIATE
     /// writer transaction (so independent connections observe the same fence).
     /// Returns the captured epoch for a private event, `None` for nonprivate.
@@ -455,6 +481,8 @@ impl Store {
             event_kinds: req.event_kinds.clone(),
         };
         terms.validate().map_err(ownership)?;
+        Self::private_purge_attach_in(&tx, &terms.old_coglet)?;
+        Self::private_purge_attach_in(&tx, &terms.new_coglet)?;
         tx.execute(
             "INSERT INTO private_transfer(transfer_id,source,old_coglet,new_coglet,actor,terms,state) VALUES(?1,?2,?3,?4,?5,?6,'prepared')",
             params![
@@ -551,6 +579,10 @@ impl Store {
             }
         }
         let kinds = serde_json::to_string(&terms.event_kinds)?;
+        // Only the first commit retires payloads; terminal retries above must
+        // never purge observations admitted under the subsequently active owner.
+        Self::private_purge_attach_in(&tx, &terms.old_coglet)?;
+        Self::private_purge_attach_in(&tx, &terms.new_coglet)?;
         let changed = tx.execute(
             "UPDATE private_policy SET owner=?1,epoch=?2,kinds=?3,phase='active' WHERE source=?4 AND phase='fenced' AND epoch=?5",
             params![terms.new_coglet, terms.new_epoch.to_string(), kinds, terms.source, terms.old_epoch.to_string()],
