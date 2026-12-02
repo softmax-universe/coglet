@@ -91,7 +91,11 @@ fn fetch_logs_snapshot_is_crate_owned_and_self_consistent() {
 #[test]
 fn every_frozen_receiver_case_input_exists_and_parses() {
     let cases = runner_cases();
-    assert_eq!(cases.len(), 21, "current manage receiver subset is 21 cases");
+    assert_eq!(
+        cases.len(),
+        21,
+        "current manage receiver subset is 21 cases"
+    );
     let archived = quoted_block(
         &read(&crate_dir().join("run_receiver_conformance.py")),
         "ARCHIVED_GIT_CASES = (",
