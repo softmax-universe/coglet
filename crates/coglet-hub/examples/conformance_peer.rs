@@ -111,9 +111,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let remote = accepting.await?.map_err(|_| "accept failed")?;
     let server = tokio::spawn(remote.serve(Arc::new(kernel.clone())));
-    let enrolled=session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}})).await?;
+    let enrolled=session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await?;
     if enrolled["type"] != "reply" {
-        return Err("fixture enrollment failed".into());
+        return Err(format!("fixture enrollment failed for {case}: {enrolled}").into());
     }
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
