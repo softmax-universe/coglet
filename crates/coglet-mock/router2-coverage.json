@@ -278,9 +278,8 @@
       "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "single-step-requires-pause": {
-      "status": "implemented",
-      "replacement": "manage-step-requires-pause",
-      "proof": "Actual granted wire step on persisted running/unpaused receiver; original WAL bytes unchanged and running status positive control. Trusted-local setup, not native execution."
+      "status": "pending",
+      "reason": "Supplemental manage-step-requires-pause observes running/unpaused conflict and unchanged original WAL. Native paused-step positive control is still required before migration is qualified."
     },
     "start-before-enroll": {
       "status": "implemented",
@@ -353,6 +352,7 @@
     "refusal-removed-enrolled-git-refs",
     "refusal-version-obsolete-not-consumed",
     "refusal-version-obsolete-then-2-0-control",
-    "refusal-version-reenroll-obsolete"
+    "refusal-version-reenroll-obsolete",
+    "manage-step-requires-pause"
   ]
 }

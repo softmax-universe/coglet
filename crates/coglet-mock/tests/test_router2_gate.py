@@ -42,7 +42,7 @@ class Router2GateTests(unittest.TestCase):
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
         self.assertEqual(len(active), 62)
-        self.assertEqual(len(pending), 20)
+        self.assertEqual(len(pending), 21)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
