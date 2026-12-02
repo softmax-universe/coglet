@@ -4,23 +4,26 @@
 
 A **cogent** is one logical agent. It has an **identity**, a **name** and an
 **owner**, and it runs as a **collection of coglets** spread over many runtimes.
-Each runtime exposes **unforged repositories**; each coglet is a **user** in one,
-and **adapters** are mounted into it like devices. Every runtime runs a **hub**,
-a smart **router** plus an **optimizer** that improves it, and the hubs peer to
-hold the cogent together. There is no centre: memory, factories and databases
-are coglets just like Face or the Blender coglet. The cogent is **present** on a
-few of them at a time, the ones it is paying attention to, and the rest run on
-their own. This is the design, split into pieces so they can be built in
-parallel.
+Each runtime hosts coglets on plain content-addressed filesystems (`/code`,
+`/data`, `/logs`, [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md) +
+[ADR-0035](../adr/0035-state-hash-git-tree-id.md)), exposes **adapters** as
+capability boundaries, and runs a **hub** — a smart **router** plus an
+**optimizer** that improves it — whose routers peer to hold the cogent together.
+Hosted cold-path execution (replays, forks, factory gates) targets **CAOS
+directly** without an Unforged layer ([docs/plan.md](../plan.md)). There is no
+centre: memory, factories and databases are coglets just like Face or the
+Blender coglet. The cogent is **present** on a few of them at a time, the ones
+it is paying attention to, and the rest run on their own. This is the design,
+split into pieces so they can be built in parallel.
 
 Pages: [Coglets and runtime](coglets-and-runtime.md) ·
 [App integration](app-integration.md) ·
 [The Softmax app](softmax-app.md) ·
 [Cognitive architecture](cognitive-architecture.md) ·
-[Coglets on unforged](unforged.md) ·
-[Staged integration](unforged-staging.md) ·
 [Secrets and adapters](secrets.md) ·
-[LLMs on unforged](llms.md)
+[LLMs on coglets](llms.md) ·
+[Coglets on unforged (dropped)](unforged.md) ·
+[Unforged staging (superseded)](unforged-staging.md)
 
 ![A cogent has no centre: every runtime it uses, on a laptop, a robot, a phone, in the Softmax Universe and on a Softmax-hosted runtime, runs a hub (a router and an optimizer), and the hubs' routers peer. Devices run Face and the coglets for their apps; the hosted runtime runs the factory, memory and a database. The cogent is present on Face and Blender on the laptop; the rest run on their own.](diagrams/cogent.svg)
 
@@ -114,14 +117,16 @@ in any language its runtime supports.
 A coglet can use several adapters at once, and several coglets can use the same
 one. On a robot, both the face and the controller use the camera.
 
-**A user in a repository.** A coglet lives in an unforged repository as a
-**user**: it has its own key and signs what it changes, its own namespace of
-refs (`refs/users/<coglet>/…`), and its own grants. It sees its own tree as its
-filesystem, `/code`, `/data` and `/logs`, and nothing of other users' trees
-unless granted. Each step it takes is a commit; each patch it receives is a
-merge. **Skills arrive by patch**: a new skill is a commit on the coglet's
-`policy` ref, merged in between steps. Detail:
-[Coglets on unforged](unforged.md).
+**Isolated identity and filesystem.** Each coglet has its own identity key,
+grants, and private virtual filesystem (`/code`, `/data`, `/logs`), with state
+hashed as a SHA-256 Git tree ID ([ADR-0035](../adr/0035-state-hash-git-tree-id.md))
+and updated between steps via signed `manage.patch` files
+([ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)). It sees nothing
+of other coglets' files unless explicitly granted. **Skills arrive by patch**: a
+new skill is a signed patch applied to `/code/skills/` between steps. (The
+earlier proposal to store coglets as Unforged Git refs was dropped on
+2026-12-01; see [docs/plan.md](../plan.md) and historical
+[Coglets on unforged](unforged.md).)
 
 ![A coglet in the middle, with the apps it uses through adapters on the left, the capabilities its runtime provides below, and its manager on the right, sending patches and receiving logs.](diagrams/coglet.svg)
 
@@ -183,10 +188,11 @@ for another.
 
 ## Runtime
 
-A runtime supports running a set of coglets. It exposes one or more
-**unforged repositories**, runs coglets in them as users, and manages
-**routing events**, **executing the coglet code**, and **providing and managing
-capabilities**.
+A runtime supports running a set of coglets. It hosts each coglet's isolated
+filesystem and journal (`coglet-fs` + durable WAL on devices; `coglet-hub`
+SQLite + SHA-256 CAS on routers; direct **CAOS** workers for hosted cold-path
+replays, forks, and factory gates), and manages **routing events**, **executing
+the coglet code**, and **providing and managing capabilities**.
 
 **What it does.** It loads each coglet and runs its event loop. It **delivers events** to the coglets that subscribed to them, and **carries
 what a coglet asks for** to the right place: an adapter, another coglet, a

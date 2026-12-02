@@ -129,8 +129,15 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 </nav>
 <main>
 <h1 id="llms-on-unforged">LLMs on unforged<a class="headerlink" href="#llms-on-unforged" title="Permanent link">#</a></h1>
-<p>How coglets use language models when they run on unforged
-(<a href="unforged.html">Coglets on unforged</a>): a model is just another adapter, an agent
+<blockquote>
+<p><strong>2026-12-01 Note:</strong> Coglet has dropped Unforged integration
+(<a href="../plan.md">docs/plan.md</a>). The core ideas below — treating models as an
+adapter with recorded outcomes, unrolling agent loops into metered steps, a
+Wasm prompt runner, and keeping heavy coding harnesses as external adapters —
+remain valid on <code>coglet-runtime</code>, <code>coglet-hub</code>, and direct <strong>CAOS</strong> cold-path
+caching, without requiring Unforged repositories or <code>/net</code> mounts.</p>
+</blockquote>
+<p>How coglets use language models: a model is just another adapter, an agent
 loop is a chain of steps, and long-running harnesses run beside the cogent, not
 inside a step. Part of the <a href="index.html">cogent design</a>.</p>
 <p>Status: <code>proposed</code>. This changes the ABI, so it is a later stage in

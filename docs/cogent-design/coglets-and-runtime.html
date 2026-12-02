@@ -634,11 +634,14 @@ needs its own grant, and reading is off unless granted.</p>
   <span class="na">manager</span>  <span class="ty">SourceId</span>  <span class="sd">Who is asking.</span>
   <span class="na">ticket</span>   <span class="ty">Id?</span>       <span class="sd">The factory ticket that authorizes it, if any.</span></pre></div>
 <h2 id="runtime">Runtime<a class="headerlink" href="#runtime" title="Permanent link">#</a></h2>
-<p>A runtime supports running a set of coglets. It exposes one or more unforged
-repositories and runs each coglet in one as a <strong>user</strong>, with its own refs and
-grants. It manages routing events, executing the coglet code, and providing and
-managing capabilities, and it mounts each adapter it connects to under
-<code>/net/&lt;adapter&gt;/</code> (<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>).</p>
+<p>A runtime supports running a set of coglets. It hosts each coglet's isolated
+filesystem (<code>/code</code>, <code>/data</code>, <code>/logs</code>), durable journal, identity, and grants
+(<a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a>,
+<a href="../adr/0035-state-hash-git-tree-id.md">ADR-0035</a>), manages routing events,
+executing coglet code, and providing capabilities, and connects to adapters and
+peer hubs (<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>, amended
+2026-12-01 to drop Unforged repository storage in favor of <code>coglet-hub</code> and
+direct CAOS cold-path compute; see <a href="../plan.md">docs/plan.md</a>).</p>
 <div class="codehilite idl"><pre><span class="nc">Runtime</span>
   <span class="nf">repositories</span>() -&gt; <span class="ty">[Repo]</span>
   <span class="nf">run</span>(<span class="ty">coglet, Repo</span>)

@@ -54,6 +54,7 @@ Build the coglet framework as cleanly factored pieces in the right repos:
 | Ticket & patch ownership | The **Optimizer** files Factory tickets (`ticket.submit`) and applies/rolls back `manage.patch`es; the **Router** handles real-time fast-loop routing/presence and forwards `feature.request`s. David 2026-12-01. |
 | ADR-0020 wire/crate rename | Stages 2.1–2.6 (flag-day wire/crate rename of `hub`/`surface`) are dropped/deferred; use `router`/`adapter` in prose and new APIs without churning existing wire/crate identifiers. David 2026-12-01. |
 | ADR & ledger ceremony | ADRs are required only for breaking changes to frozen wire protocols, Wasm ABI, or security/privacy boundaries; qualification evidence lives in PR comments/attachments rather than trailing ledger commits. David 2026-12-01. |
+| Hosted cold path & router storage (No Unforged) | Drop Unforged integration for Coglet (withdrawing ADR-0042 and dropping the Unforged repository/runner clauses of ADR-0040, `unforged.md`, and `unforged-staging.md` Stages 1–4). Keep ADR-0035 SHA-256 Git tree state hashes, ADR-0031 plain-filesystem patches (`manage.patch`), `cogletd` + WAMR on devices, and `coglet-hub` (SQLite + `coglet-fs` SHA-256 CAS + iroh QUIC) for router storage. Hosted cold-path replays, forks, and factory gates target **CAOS directly** via a dedicated network-free Coglet/WAMR CAOS worker rather than layering Unforged between Coglet and CAOS. David 2026-12-01. |
 
 ## Repo layout (`softmax-universe/coglet`)
 

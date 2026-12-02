@@ -129,9 +129,14 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 </nav>
 <main>
 <h1 id="coglets-and-unforged-staged-integration">Coglets and unforged: staged integration<a class="headerlink" href="#coglets-and-unforged-staged-integration" title="Permanent link">#</a></h1>
-<p>Status: proposed. Owner: David. Date: 2026-11-24.</p>
-<p>This page decides how much of <a href="unforged.html">Coglets on unforged</a> to adopt now.
-Part of the <a href="index.html">cogent design</a>.</p>
+<p>Status: <strong>superseded / dropped (2026-12-01, David)</strong> — Stages 1–4 are cancelled; Stage 0 (<a href="../adr/0035-state-hash-git-tree-id.md">ADR-0035</a> SHA-256 Git tree state hash) is implemented and retained standalone. See <a href="../plan.md">docs/plan.md</a>.</p>
+<blockquote>
+<p><strong>2026-12-01 Decision:</strong> Coglet no longer uses Unforged.
+- <strong>Kept:</strong> <a href="../adr/0035-state-hash-git-tree-id.md">ADR-0035</a> (SHA-256 Git tree state hash), <a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a> (plain filesystem <code>/code</code>, <code>/data</code>, <code>/logs</code> + signed <code>manage.patch</code>), <code>cogletd</code> + WAMR on devices, and <code>coglet-hub</code> (SQLite + <code>coglet-fs</code> SHA-256 CAS + iroh QUIC) for router storage.
+- <strong>Dropped:</strong> Unforged Stage 2 (<code>t_01a21c4b5645783f</code>), Stage 3 Unforged router storage (<a href="../adr/0042-router-on-unforged.md">ADR-0042</a>, withdrawn), Stage 4 Unforged <code>/net</code> mounts, and Baby Bear M7 Unforged cutover (<code>t_01a2218bc911bf01</code>).
+- <strong>Replacement for hosted cold path:</strong> Replays, forks, and factory gates target <strong>CAOS directly</strong> via a dedicated, network-free Coglet/WAMR CAOS worker (avoiding the 4-layer Unforged wrapper, <code>CaosDriverRunner</code>/<code>fd 3</code> bypasses, SHA-256↔SHA-1 translation overhead, and SQLite+reftable dual-store reconciliation).</p>
+<p>The original staged plan below is retained for historical context only.</p>
+</blockquote>
 <h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">#</a></h2>
 <p>Keep coglet and unforged separate for now. Make one change immediately: the
 coglet state hash becomes the git SHA-256 tree id of the coglet's files.

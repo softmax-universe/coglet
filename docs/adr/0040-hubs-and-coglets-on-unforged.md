@@ -1,7 +1,7 @@
 # ADR-0040: Coglets live in unforged repos; hubs and smart routers
 
-- Status: Proposed
-- Date: 2026-11-25
+- Status: **Amended (2026-12-01, David)** — Unforged repository/user storage clauses (§1–§2, §4 `/net` mount mechanism) are **dropped**; hub = router + optimizer (§5–§6), coglet kinds (§3), attending-router presence, and Face delegation (§7) remain active direction (`docs/plan.md`)
+- Date: 2026-11-25 (amended 2026-12-01)
 - Authors: David Bloomin (design), David's Claude Code session
 - Related PR: #210
 - Supersedes / superseded by: amends [ADR-0020](0020-vocabulary.md): "hub" is
@@ -12,12 +12,12 @@
   its "or through their own runtime" (local messages now go through the local
   router too), and "the router" as the one holder in §2, now the attending
   router (§5 below).
-  Supersedes the direction of
-  [ADR-0031](0031-manage-port-and-filesystem-patches.md) §2–§5 (no Git inside a
-  coglet). The implementation order of
-  [ADR-0035](0035-state-hash-git-tree-id.md) and the
-  [staged integration](../cogent-design/unforged-staging.md) page still applies:
-  this ADR sets the target, not the schedule.
+  **2026-12-01 amendment:** Coglet drops Unforged integration (`docs/plan.md`).
+  [ADR-0031](0031-manage-port-and-filesystem-patches.md) (plain filesystem +
+  signed `manage.patch`) and [ADR-0035](0035-state-hash-git-tree-id.md)
+  (SHA-256 Git tree state hashes) remain the authoritative storage contract;
+  `coglet-hub` (SQLite + `coglet-fs` CAS + iroh QUIC) owns router storage and
+  hosted cold-path compute targets **CAOS directly**.
 
 ## Context
 

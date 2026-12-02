@@ -260,11 +260,14 @@ OnBehalfOf
 
 ## Runtime
 
-A runtime supports running a set of coglets. It exposes one or more unforged
-repositories and runs each coglet in one as a **user**, with its own refs and
-grants. It manages routing events, executing the coglet code, and providing and
-managing capabilities, and it mounts each adapter it connects to under
-`/net/<adapter>/` ([ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)).
+A runtime supports running a set of coglets. It hosts each coglet's isolated
+filesystem (`/code`, `/data`, `/logs`), durable journal, identity, and grants
+([ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md),
+[ADR-0035](../adr/0035-state-hash-git-tree-id.md)), manages routing events,
+executing coglet code, and providing capabilities, and connects to adapters and
+peer hubs ([ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md), amended
+2026-12-01 to drop Unforged repository storage in favor of `coglet-hub` and
+direct CAOS cold-path compute; see [docs/plan.md](../plan.md)).
 
 ```idl
 Runtime
