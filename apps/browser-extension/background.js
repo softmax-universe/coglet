@@ -1,4 +1,5 @@
-import {BrowserBridge, BridgeError} from './bridge.js';
+import {BrowserBridge} from './bridge.js';
+import {createDOMExecutor} from './executor.js';
 let port;
 const send = message => {
   if (!port) return;
@@ -7,23 +8,28 @@ const send = message => {
     port.postMessage({id: message.id, result: {}});
   } else port.postMessage(message);
 };
-const dom = async (tabId, message) => {
-  await chrome.scripting.executeScript({target: {tabId}, world: 'MAIN', files: ['intercept.js']});
-  await chrome.scripting.executeScript({target: {tabId}, world: 'ISOLATED', files: ['content.js']});
-  const [response] = await chrome.scripting.executeScript({target: {tabId}, world: 'ISOLATED',
-    func: async m => globalThis.SoftmaxDOM(m), args: [message]});
-  if (response?.result?.error) throw new BridgeError(response.result.error.code, response.result.error.message);
-  if (!response?.result || !('result' in response.result)) throw new BridgeError('unavailable');
-  return response.result.result;
+const dom = createDOMExecutor(chrome, id => bridge.tabs.get(id)?.policy);
+const ownershipKey = 'softmax.taskOwnership.v1';
+const store = {
+  load: async () => {
+    await chrome.storage.session.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'});
+    return (await chrome.storage.session.get(ownershipKey))[ownershipKey];
+  },
+  save: value => chrome.storage.session.set({[ownershipKey]: value})
 };
-const bridge = new BrowserBridge(chrome, send, dom);
-// Persisted state deliberately does NOT resume automation after an MV3 worker restart.
-// Reconnection requires the host to begin a fresh turn. Existing orphan tabs are left
-// visible rather than risking deletion of a user tab without proven ownership.
+const bridge = new BrowserBridge(chrome, send, dom, store);
+// Recovery restores cleanup ownership only, never authority or consent. Native
+// task.begin is mandatory before a recovered task can act again.
+const ready = bridge.restore();
+const failed = () => {
+  void bridge.stop('extension_disconnected');
+  void chrome.action.setBadgeText({text: 'ERR'});
+};
+ready.catch(failed);
 function connect() {
   if (port) return;
   port = chrome.runtime.connectNative('com.softmax.browser');
-  port.onMessage.addListener(m => bridge.run(m));
+  port.onMessage.addListener(m => { void ready.then(() => bridge.run(m)).catch(failed); });
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     port = null; void bridge.stop('extension_disconnected');
@@ -36,12 +42,22 @@ chrome.action.onClicked.addListener(() => {
   chrome.action.setBadgeBackgroundColor({color: '#b42318'});
 });
 chrome.webNavigation.onCommitted.addListener(details => {
-  if (details.frameId === 0) void bridge.navigated(details.tabId, details.url);
+  bridge.viewChanged();
+  if (details.frameId === 0) void ready.then(() => bridge.navigated(details.tabId, details.url, details.documentId)).catch(failed);
 });
 chrome.webNavigation.onHistoryStateUpdated.addListener(details => {
-  if (details.frameId === 0) void bridge.navigated(details.tabId, details.url);
+  bridge.viewChanged();
+  if (details.frameId === 0) void ready.then(() => bridge.navigated(details.tabId, details.url, details.documentId)).catch(failed);
 });
-chrome.tabs.onRemoved.addListener(id => bridge.tabs.delete(id));
-chrome.runtime.onStartup.addListener(connect);
-chrome.runtime.onInstalled.addListener(connect);
-connect();
+chrome.tabs.onActivated.addListener(() => bridge.viewChanged());
+chrome.tabs.onUpdated.addListener(() => bridge.viewChanged());
+chrome.tabs.onReplaced.addListener((_added, removed) => {
+  bridge.viewChanged(); void ready.then(() => bridge.removed(removed)).catch(failed);
+});
+chrome.tabs.onRemoved.addListener(id => {
+  bridge.viewChanged(); void ready.then(() => bridge.removed(id)).catch(failed);
+});
+const connectWhenReady = () => { void ready.then(connect).catch(failed); };
+chrome.runtime.onStartup.addListener(connectWhenReady);
+chrome.runtime.onInstalled.addListener(connectWhenReady);
+connectWhenReady();

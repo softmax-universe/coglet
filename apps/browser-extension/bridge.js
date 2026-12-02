@@ -25,14 +25,83 @@ export function cleanURL(url) {
   u.search = ''; return u.href.slice(0, 2048);
 }
 export class BrowserBridge {
-  constructor(api, send, dom) {
+  constructor(api, send, dom, store = null) {
     this.api = api; this.send = send; this.dom = dom;
-    this.tasks = new Map(); this.tabs = new Map(); this.nonces = new Map();
+    this.tasks = new Map(); this.tabs = new Map(); this.nonces = new Map(); this.intents = new Map();
     this.epoch = 0; this.stopped = false; this.pending = new Set();
+    this.store = store; this.writes = Promise.resolve(); this.storageFailed = false;
+    this.viewEpoch = 0;
+  }
+  // session storage survives worker suspension, not a browser-session restart.
+  // Tab IDs are unique within that session; never infer ownership from a URL,
+  // group title, persistent local storage, or a page-provided message.
+  persist() {
+    if (!this.store) return Promise.resolve();
+    const value = {version: 1, tasks: [...this.tasks.values()].map(({id, label, group}) => ({id, label, group})),
+      intents: [...this.intents].map(([token, s]) => ({token, ...s})),
+      tabs: [...this.tabs].map(([id, s]) => ({id, task: s.task, owned: s.owned,
+        nav: s.nav, keep: s.keep || false, window: s.window, group: s.group,
+        ...(s.scratch ? {scratch: s.scratch} : {}),
+        previousGroup: s.previousGroup ?? -1}))};
+    this.writes = this.writes.then(() => this.store.save(value)).catch(() => {
+      this.storageFailed = true; this.stopped = true; this.epoch++; this.nonces.clear();
+      throw new BridgeError('unavailable', 'session ownership storage failed');
+    });
+    return this.writes;
+  }
+  async restore() {
+    this.stopped = true;
+    if (!this.store) return;
+    const saved = await this.store.load();
+    if (!saved) return;
+    assert(saved.version === 1 && Array.isArray(saved.tabs) && saved.tabs.length <= 128 &&
+      Array.isArray(saved.tasks) && saved.tasks.length <= 128 &&
+      (saved.intents === undefined || Array.isArray(saved.intents) && saved.intents.length <= 128), 'unavailable');
+    for (const t of saved.tasks) {
+      if (!(t && typeof t.id === 'string' && t.id.length > 0 && t.id.length <= 256 &&
+        typeof t.label === 'string' && t.label.length <= 64 &&
+        (t.group === null || Number.isSafeInteger(t.group)))) continue;
+      this.tasks.set(t.id, {id: t.id, label: t.label, group: t.group});
+    }
+    for (const s of saved.tabs) {
+      if (!(s && Number.isSafeInteger(s.id) && s.id >= 0 && this.tasks.has(s.task) &&
+        typeof s.owned === 'boolean' && Number.isSafeInteger(s.nav) && s.nav >= 0 &&
+        Number.isSafeInteger(s.window) && Number.isSafeInteger(s.group) &&
+        Number.isSafeInteger(s.previousGroup) && [false, 'result', 'waiting'].includes(s.keep))) continue;
+      let tab;
+      try { tab = await this.api.tabs.get(s.id); } catch { await this.fenceMutating(s.id, true); continue; }
+      const unfinished = s.owned && s.group === -1 && typeof s.scratch === 'string' &&
+        tab.url === this.api.runtime.getURL('scratch.html') + '#' + s.scratch;
+      // A user moving a tab out of our group relinquishes it, not reclaims it.
+      if (tab.windowId !== s.window || !unfinished && (tab.groupId !== s.group || s.group < 0 && !s.owned)) {
+        await this.fenceMutating(s.id, true); continue;
+      }
+      this.tabs.set(s.id, {...s, group: tab.groupId, nav: s.nav + 1, suspended: true, policy: {}});
+      await this.fenceMutating(s.id, false);
+      await this.dom(s.id, {op: 'stop'}).catch(() => {});
+    }
+    for (const s of saved.intents || []) {
+      if (!s || !/^[0-9a-f-]{36}$/.test(s.token) || !this.tasks.has(s.task) || !Number.isSafeInteger(s.window)) continue;
+      const url = this.api.runtime.getURL('scratch.html') + '#' + s.token;
+      // A write-ahead random nonce names an extension-owned blank page, never a
+      // signed-in user URL. This covers worker death inside tabs.create itself.
+      for (const tab of await this.api.tabs.query({windowId: s.window})) {
+        if (tab.url !== url || this.tabs.has(tab.id)) continue;
+        this.tabs.set(tab.id, {task: s.task, owned: true, nav: 1, keep: false,
+          window: tab.windowId, group: tab.groupId, previousGroup: -1, suspended: true, policy: {}});
+        await this.fenceMutating(tab.id, false);
+      }
+    }
+    await this.persist();
+  }
+  viewChanged() { this.viewEpoch++; }
+  async removed(id) {
+    this.viewChanged(); this.tabs.delete(id); this.nonces.clear(); await this.persist();
   }
   async stop(reason = 'user_toolbar_stop', notify = true) {
     // Synchronous revocation precedes every await, including an outstanding consent.
     this.stopped = true; this.epoch++; this.nonces.clear();
+    for (const s of this.tabs.values()) s.suspended = true;
     for (const abort of this.pending) abort();
     this.pending.clear();
     if (notify) {
@@ -58,7 +127,14 @@ export class BrowserBridge {
       this.send({id, error: {code: e.code || 'internal', message: e.code ? e.message.slice(0, 256) : 'browser operation failed'}});
     } finally { this.pending.delete(rejectStop); }
   }
-  live(epoch) { assert(epoch === this.epoch && !this.stopped, 'cancelled'); }
+  live(epoch) { assert(epoch === this.epoch && !this.stopped && !this.storageFailed, 'cancelled'); }
+  liveTask(task, epoch) {
+    this.live(epoch); assert(this.tasks.get(task.id) === task && !task.ended, 'cancelled', 'task ended');
+  }
+  pruneTask(task) {
+    if (task.ended && this.tasks.get(task.id) === task &&
+        ![...this.tabs.values(), ...this.intents.values()].some(s => s.task === task.id)) this.tasks.delete(task.id);
+  }
   async settle(id, epoch, timeoutMs = 15000) {
     const deadline = Date.now() + timeoutMs;
     let tab = await this.api.tabs.get(id);
@@ -72,25 +148,29 @@ export class BrowserBridge {
   }
   async fenceMutating(tabId, allow) {
     const dnr = this.api.declarativeNetRequest;
-    if (!dnr?.updateSessionRules) return;
-    const ruleId = 10_000 + (tabId % 1_000_000);
+    assert(dnr?.updateSessionRules, 'unavailable', 'network barrier unavailable');
+    // Tab IDs are session-unique. Never modulo them into colliding rule IDs.
+    assert(Number.isInteger(tabId) && tabId >= 0 && tabId < 2147483647, 'unavailable');
+    const ruleId = tabId + 1;
     const removeRuleIds = [ruleId];
     const addRules = allow ? [] : [{
       id: ruleId, priority: 1, action: {type: 'block'},
       condition: {tabIds: [tabId], requestMethods: ['post', 'put', 'delete', 'patch'],
         resourceTypes: ['main_frame', 'sub_frame', 'xmlhttprequest', 'other']}
     }];
-    try { await dnr.updateSessionRules({removeRuleIds, addRules}); } catch { /* host permission may be missing */ }
+    try { await dnr.updateSessionRules({removeRuleIds, addRules}); }
+    catch { throw new BridgeError('permission_denied', 'network barrier installation failed'); }
   }
   task(ctx) {
     assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
     let t = this.tasks.get(ctx.task_id);
-    if (!t) { t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null}; this.tasks.set(t.id, t); }
+    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null}; this.tasks.set(t.id, t); }
     return t;
   }
-  async tab(id, task, ctx) {
+  async tab(id, task, ctx, resuming = false) {
     const owned = this.tabs.get(id);
     assert(owned?.task === task.id, 'permission_denied', 'tab is not part of this task');
+    assert(resuming || !owned.suspended, 'cancelled', 'native task.begin required after restart or Stop');
     const tab = await this.api.tabs.get(id);
     allowedURL(tab.url, ctx);
     return tab;
@@ -103,40 +183,56 @@ export class BrowserBridge {
     assert(state.nav === seq, 'conflict', 'page navigated');
     return {tab_id: id, nav_seq: seq, url: cleanURL(tab.url), title: (tab.title || '').slice(0, 256), ...result};
   }
-  async navigated(id, url) {
+  async navigated(id, url, documentId) {
     const state = this.tabs.get(id); if (!state) return;
     state.nav++; this.nonces.clear();
+    this.viewChanged(); await this.persist();
     try { allowedURL(url, state.policy); }
-    catch { await this.dom(id, {op: 'stop'}).catch(() => {}); return; }
+    catch { await this.dom(id, {op: 'stop'}, documentId).catch(() => {}); return; }
     this.send({type: 'event', operation: 'browser.navigated', payload: {tab_id: id, nav_seq: state.nav, url: cleanURL(url)}});
   }
   async finish(task) {
-    const actions = [];
+    task.ended = true;
+    let failed = false;
     for (const [id, s] of this.tabs) {
       if (s.task !== task.id) continue;
-      this.tabs.delete(id);
-      if (s.owned && !s.keep) actions.push(this.api.tabs.remove(id));
-      else if (!s.owned) {
-        actions.push(s.previousGroup >= 0 ? this.api.tabs.group({tabIds: [id], groupId: s.previousGroup}) : this.api.tabs.ungroup([id]));
-      }
-      actions.push(this.fenceMutating(id, true));
+      s.suspended = true;
+      await this.dom(id, {op: 'stop'}).catch(() => {});
+      try {
+        if (s.owned && !s.keep) await this.api.tabs.remove(id);
+        else if (!s.owned) {
+          try {
+            if (s.previousGroup >= 0) await this.api.tabs.group({tabIds: [id], groupId: s.previousGroup});
+            else await this.api.tabs.ungroup([id]);
+          } catch { await this.api.tabs.ungroup([id]); }
+        }
+        await this.fenceMutating(id, true);
+        this.tabs.delete(id);
+      } catch { failed = true; } // Keep failed cleanup in session storage for retry.
     }
-    this.tasks.delete(task.id); this.nonces.clear();
-    await Promise.allSettled(actions); return {};
+    // Preserve create intents until the callback removes the blank tab or records
+    // its ID. Worker death during task.end must not erase cleanup ownership.
+    this.pruneTask(task); this.nonces.clear(); await this.persist();
+    assert(!failed, 'unavailable', 'task cleanup incomplete'); return {};
   }
   async dispatch(op, a, ctx, epoch) {
     const task = this.task(ctx);
     if (op === 'task.end') return this.finish(task);
     if (op === 'task.begin') {
+      assert(!task.ended, 'cancelled', 'previous turn is still cleaning up');
       // Only the trusted native app can begin a NEW turn after Stop.
       for (const [id, state] of this.tabs) {
         if (state.task !== task.id) continue;
-        await this.tab(id, task, ctx);
+        await this.tab(id, task, ctx, true);
+        state.policy = ctx; // Fresh host policy is required by the document executor.
         await this.dom(id, {op: 'resume'});
+        assert(epoch === this.epoch && !this.storageFailed, 'cancelled');
+        state.suspended = false; state.policy = ctx;
       }
-      this.stopped = false; return {};
+      assert(epoch === this.epoch && !this.storageFailed, 'cancelled');
+      this.stopped = false; await this.persist(); return {};
     }
-    this.live(epoch);
+    this.liveTask(task, epoch);
     if (op === 'browser.tabs') {
       const result = [];
       for (const [id, s] of this.tabs) {
@@ -153,21 +249,42 @@ export class BrowserBridge {
       allowedURL(a.url, ctx);
       let tab;
       if (a.tab_id !== undefined) {
-        await this.tab(a.tab_id, task, ctx); this.live(epoch);
+        assert(this.tabs.get(a.tab_id)?.owned, 'permission_denied', 'cannot navigate a joined user tab');
+        await this.tab(a.tab_id, task, ctx); this.liveTask(task, epoch);
         tab = await this.api.tabs.update(a.tab_id, {url: a.url});
       } else {
+        assert(this.tabs.size < 128, 'unavailable');
         const [active] = await this.api.tabs.query({active: true, lastFocusedWindow: true});
-        assert(active, 'unavailable', 'no active browser window'); this.live(epoch);
-        tab = await this.api.tabs.create({url: a.url, active: false, windowId: active.windowId, index: active.index + 1});
+        assert(active, 'unavailable', 'no active browser window'); this.liveTask(task, epoch);
+        this.liveTask(task, epoch);
+        const token = crypto.randomUUID();
+        this.intents.set(token, {task: task.id, window: active.windowId}); await this.persist();
+        this.liveTask(task, epoch);
+        tab = await this.api.tabs.create({url: this.api.runtime.getURL('scratch.html') + '#' + token,
+          active: false, windowId: active.windowId, index: active.index + 1});
+        try { this.liveTask(task, epoch); }
+        catch (e) {
+          await this.api.tabs.remove(tab.id); this.intents.delete(token); this.pruneTask(task);
+          await this.persist(); throw e;
+        }
         // Record ownership immediately, even if group creation or Stop races.
-        this.tabs.set(tab.id, {task: task.id, owned: true, nav: 0, keep: false, policy: ctx});
+        this.tabs.set(tab.id, {task: task.id, owned: true, nav: 0, keep: false, policy: ctx,
+          window: tab.windowId, group: -1, scratch: token});
+        this.intents.delete(token);
+        await this.persist();
         await this.fenceMutating(tab.id, false);
         try {
-          this.live(epoch);
+          this.liveTask(task, epoch);
           task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
+          this.tabs.get(tab.id).group = task.group; await this.persist();
           await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue', collapsed: false});
-          this.live(epoch);
-        } catch (e) { await this.api.tabs.remove(tab.id); this.tabs.delete(tab.id); throw e; }
+          this.liveTask(task, epoch);
+          tab = await this.api.tabs.update(tab.id, {url: a.url});
+        } catch (e) {
+          try { await this.api.tabs.remove(tab.id); this.tabs.delete(tab.id); await this.fenceMutating(tab.id, true); }
+          finally { await this.persist(); }
+          throw e;
+        }
       }
       await this.settle(tab.id, epoch);
       return this.snapshot(tab.id, ctx, {max_nodes: 128});
@@ -176,20 +293,24 @@ export class BrowserBridge {
     if (op === 'task.join_active') {
       const [tab] = await this.api.tabs.query({active: true, lastFocusedWindow: true});
       assert(tab && !this.tabs.has(tab.id), 'permission_denied'); allowedURL(tab.url, ctx);
-      this.tabs.set(tab.id, {task: task.id, owned: false, nav: 0, previousGroup: tab.groupId, policy: ctx});
+      assert(this.tabs.size < 128, 'unavailable');
+      this.tabs.set(tab.id, {task: task.id, owned: false, nav: 0, previousGroup: tab.groupId, policy: ctx,
+        window: tab.windowId, group: -1});
+      await this.persist();
       await this.fenceMutating(tab.id, false);
       task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
+      this.tabs.get(tab.id).group = task.group; await this.persist();
       await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue'}); return {};
     }
-    const tab = await this.tab(a.tab_id, task, ctx); this.live(epoch);
+    const tab = await this.tab(a.tab_id, task, ctx); this.liveTask(task, epoch);
     const state = this.tabs.get(tab.id);
     state.policy = ctx;
     if (op === 'browser.keep') {
-      assert(state.owned, 'permission_denied'); assert(['result', 'waiting'].includes(a.why)); state.keep = a.why; return {};
+      assert(state.owned, 'permission_denied'); assert(['result', 'waiting'].includes(a.why)); state.keep = a.why; await this.persist(); return {};
     }
     if (op === 'browser.close') {
       assert(state.owned, 'permission_denied', 'never close a user tab');
-      await this.api.tabs.remove(tab.id); this.tabs.delete(tab.id); return {};
+      await this.api.tabs.remove(tab.id); this.tabs.delete(tab.id); await this.fenceMutating(tab.id, true); await this.persist(); return {};
     }
     if (op === 'browser.snapshot') {
       assert(Number.isInteger(a.max_nodes) && a.max_nodes >= 32 && a.max_nodes <= 512);
@@ -207,11 +328,11 @@ export class BrowserBridge {
       assert(a.nav_seq === state.nav, 'conflict', 'stale nav_seq');
       let completed = 0, stop = 'done';
       for (const step of a.steps) {
-        this.live(epoch); if (a.nav_seq !== state.nav) { stop = 'navigated'; break; }
+        this.liveTask(task, epoch); if (a.nav_seq !== state.nav) { stop = 'navigated'; break; }
         try {
           await this.dom(tab.id, {op: 'step', step, nav_seq: a.nav_seq,
             sensitive_origin: ctx.sensitive_origins?.includes(originOf(tab.url)) || false});
-          this.live(epoch); completed++;
+          this.liveTask(task, epoch); completed++;
         } catch (e) {
           if (e.code === 'cancelled') throw e;
           stop = e.code === 'dialog' ? 'dialog' : (e.code === 'conflict' ? 'navigated' : 'error');
@@ -224,7 +345,7 @@ export class BrowserBridge {
     if (op === 'browser.prepare_commit') {
       assert(a.nav_seq === state.nav, 'conflict');
       const resolved = await this.dom(tab.id, {op: 'prepare', step: a.step, nav_seq: a.nav_seq});
-      this.live(epoch);
+      this.liveTask(task, epoch);
       const nonce = crypto.randomUUID();
       this.nonces.set(nonce, {tab: tab.id, nav: state.nav, epoch, task: task.id, step: JSON.stringify(a.step), resolved, expires: Date.now() + 60000});
       return {origin: originOf(tab.url), target: resolved.target, action: a.step.kind, nonce, nav_seq: state.nav};
@@ -235,23 +356,28 @@ export class BrowserBridge {
         n.epoch === epoch && n.expires > Date.now() && n.step === JSON.stringify(a.step), 'permission_denied', 'native consent required');
       await this.fenceMutating(tab.id, true);
       try {
+        this.liveTask(task, epoch);
         await this.dom(tab.id, {op: 'commit', step: a.step, nav_seq: state.nav, resolved: n.resolved});
       } finally {
         await this.fenceMutating(tab.id, false);
       }
-      this.live(epoch);
+      this.liveTask(task, epoch);
       const current = await this.api.tabs.get(tab.id); allowedURL(current.url, ctx);
       return {tab_id: tab.id, nav_seq: state.nav, url: cleanURL(current.url)};
     }
     if (op === 'browser.screenshot') {
       // captureVisibleTab is never allowed to accidentally capture another user tab.
       assert(tab.active, 'permission_denied', 'activate the task tab before screenshot');
-      await this.dom(tab.id, {op: 'screenshot_check'}); this.live(epoch);
+      const view = this.viewEpoch, nav = state.nav;
+      const check = await this.dom(tab.id, {op: 'screenshot_check'}); this.liveTask(task, epoch);
+      assert(typeof check.token === 'string' && check.token.length > 0, 'unavailable', 'screenshot fence token missing');
       const [active] = await this.api.tabs.query({active: true, windowId: tab.windowId});
       assert(active?.id === tab.id, 'conflict');
-      const dataURL = await this.api.tabs.captureVisibleTab(tab.windowId, {format: 'png'}); this.live(epoch);
+      const dataURL = await this.api.tabs.captureVisibleTab(tab.windowId, {format: 'png'}); this.liveTask(task, epoch);
       const [after] = await this.api.tabs.query({active: true, windowId: tab.windowId});
-      assert(after?.id === tab.id && tab.url === after.url, 'conflict');
+      assert(after?.id === tab.id && tab.url === after.url && nav === state.nav && view === this.viewEpoch, 'conflict');
+      await this.dom(tab.id, {op: 'screenshot_check', token: check.token}); this.liveTask(task, epoch);
+      assert(nav === state.nav && view === this.viewEpoch, 'conflict');
       // The only raw-pixel route is private native messaging, never a guest result.
       return {__privateFrame: dataURL};
     }

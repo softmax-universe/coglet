@@ -9,7 +9,7 @@ use std::path::PathBuf;
 const FAMILIES: [(&str, usize); 5] = [
     ("screen", 5),
     ("overlay", 12),
-    ("browser", 12),
+    ("browser", 11), // ADR-0049: browser.eval is not a permitted operation.
     ("mcp", 5),
     ("macos", 4),
 ];
@@ -34,6 +34,9 @@ fn every_companion_catalog_loads_with_its_reviewed_pin() {
         let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         assert_eq!(json["namespace"], family);
         assert_eq!(json["operations"].as_object().unwrap().len(), operations);
+        if family == "browser" {
+            assert!(json["operations"].get("browser.eval").is_none());
+        }
         // A different pin or a single changed byte never enables the catalog.
         let wrong = digest(b"not the catalog");
         assert!(TrustedExtensionCatalog::from_pinned_bytes(&raw, &wrong).is_err());

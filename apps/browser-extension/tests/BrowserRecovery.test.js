@@ -1,0 +1,142 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {JSDOM} from 'jsdom';
+import {BrowserBridge} from '../bridge.js';
+const context={task_id:'task-a',allowed_origins:['https://example.com'],blocked_origins:[]};
+function fake() {
+  const tabs=new Map([[1,{id:1,url:'https://example.com',active:true,windowId:1,index:0,groupId:-1}]]);
+  const removed=[]; let next=2, group=8, value;
+  const store={load:async()=>structuredClone(value),save:async v=>{value=structuredClone(v);}};
+  const api={declarativeNetRequest:{updateSessionRules:async()=>{}},runtime:{getURL:path=>`chrome-extension://softmax/${path}`},tabs:{
+    get:async id=>{assert.ok(tabs.has(id)); return {...tabs.get(id)};},
+    query:async q=>[...tabs.values()].filter(t=>(!q.active||t.active)&&(!q.windowId||q.windowId===t.windowId)).map(t=>({...t})),
+    create:async a=>{const t={...a,id:next++,groupId:-1};tabs.set(t.id,t);return {...t};},
+    update:async(id,a)=>{Object.assign(tabs.get(id),a);return {...tabs.get(id)};},
+    remove:async id=>{removed.push(id);tabs.delete(id);},
+    group:async a=>{const id=a.groupId??group++;for(const t of a.tabIds)tabs.get(t).groupId=id;return id;},
+    ungroup:async ids=>{for(const id of ids)tabs.get(id).groupId=-1;},
+    captureVisibleTab:async()=> 'data:image/png;base64,PRIVATE'
+  },tabGroups:{update:async()=>{}}};
+  const sent=[];
+  const dom=async(_id,m)=>m.op==='snapshot'?{nodes:[],truncated:false}:m.op==='prepare'?{target:'button: Send'}:{token:'document:0'};
+  const f={tabs,removed,sent,store,api,value:()=>value};
+  f.bridge=new BrowserBridge(api,m=>sent.push(m),dom,store);
+  f.restart=async()=>{const b=new BrowserBridge(api,m=>sent.push(m),f.bridge.dom,store);await b.restore();f.bridge=b;};
+  return f;
+}
+async function open(f,ctx=context){return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},ctx,f.bridge.epoch);}
+test('BrowserBridgeProtocolTests: MV3 restart restores cleanup ownership but no authority or nonce',async()=>{
+  const f=fake(),t=await open(f);
+  const p=await f.bridge.dispatch('browser.prepare_commit',{tab_id:t.tab_id,nav_seq:0,step:{kind:'click',ref:'e1'}},context,0);
+  await f.restart();
+  assert.equal(f.bridge.stopped,true);assert.equal(f.bridge.nonces.size,0);assert.equal(f.bridge.tabs.get(t.tab_id).nav,1);
+  assert.ok(!JSON.stringify(f.value()).includes('allowed_origins'));
+  await assert.rejects(f.bridge.dispatch('browser.snapshot',{tab_id:t.tab_id,max_nodes:32},context,0),{code:'cancelled'});
+  await f.bridge.dispatch('task.begin',{},context,0);
+  await assert.rejects(f.bridge.dispatch('browser.commit',{tab_id:t.tab_id,nav_seq:1,step:{kind:'click',ref:'e1'},authorization_nonce:p.nonce},context,0),{code:'permission_denied'});
+  await f.bridge.dispatch('task.end',{},context,0);assert.deepEqual(f.removed,[t.tab_id]);assert.ok(f.tabs.has(1));
+});
+test('BrowserBridgeProtocolTests: recovery retains kept tabs and returns joined user tabs',async()=>{
+  const f=fake(),t=await open(f);
+  await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+  f.tabs.get(1).groupId=22;await f.bridge.dispatch('task.join_active',{},context,0);
+  await f.restart();await f.bridge.dispatch('task.end',{},context,0);
+  assert.deepEqual(f.removed,[]);assert.equal(f.tabs.get(1).groupId,22);assert.equal(f.value().tabs.length,0);
+});
+test('BrowserBridgeProtocolTests: recovery never adopts moved tabs or IDs from a fresh browser session',async()=>{
+  const f=fake(),t=await open(f);f.tabs.get(t.tab_id).groupId=77;await f.restart();
+  assert.equal(f.bridge.tabs.size,0);await f.bridge.dispatch('task.end',{},context,0);assert.deepEqual(f.removed,[]);
+  const fresh=new BrowserBridge(f.api,()=>{},f.bridge.dom,{load:async()=>undefined,save:async()=>{}});
+  await fresh.restore();assert.equal(fresh.tabs.size,0);
+});
+test('BrowserBridgeProtocolTests: begin one recovered task cannot resume another',async()=>{
+  const f=fake(),a=await open(f),other={...context,task_id:'task-b'},b=await open(f,other);
+  await f.restart();await f.bridge.dispatch('task.begin',{},context,0);
+  await assert.rejects(f.bridge.dispatch('browser.snapshot',{tab_id:b.tab_id,max_nodes:32},other,0),{code:'cancelled'});
+  await f.bridge.dispatch('browser.snapshot',{tab_id:a.tab_id,max_nodes:32},context,0);
+});
+test('BrowserBridgeProtocolTests: session write failure is sticky and cannot be resumed',async()=>{
+  const f=fake(),t=await open(f);f.bridge.store={save:async()=>{throw new Error('quota');}};
+  await assert.rejects(f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'result'},context,0),{code:'unavailable'});
+  await assert.rejects(f.bridge.dispatch('task.begin',{},context,f.bridge.epoch),{code:'cancelled'});
+});
+test('BrowserBridgeProtocolTests: Stop during recovered begin cannot reenable executor',async()=>{
+  const f=fake();await open(f);await f.restart();
+  let release;f.bridge.dom=async(_id,m)=>m.op==='resume'?new Promise(r=>{release=r;}):{};
+  const begin=f.bridge.dispatch('task.begin',{},context,0);
+  await new Promise(r=>setTimeout(r,0));await f.bridge.stop();release({});
+  await assert.rejects(begin,{code:'cancelled'});assert.equal(f.bridge.stopped,true);
+});
+function activate(f,t){f.tabs.get(1).active=false;f.tabs.get(t.tab_id).active=true;}
+test('BrowserBridgeProtocolTests: successful screenshot uses private frame route only',async()=>{
+  const f=fake(),t=await open(f);activate(f,t);
+  const r=await f.bridge.dispatch('browser.screenshot',{tab_id:t.tab_id},context,0);
+  assert.ok(r.__privateFrame);assert.equal(Object.keys(r).length,1);
+});
+for(const race of ['tab ABA','navigation ABA','DOM ABA','Stop'])test(`BrowserBridgeProtocolTests: screenshot discards ${race} pixels`,async()=>{
+  const f=fake(),t=await open(f);activate(f,t);
+  f.api.tabs.captureVisibleTab=async()=>{
+    if(race==='tab ABA'){f.bridge.viewChanged();f.bridge.viewChanged();}
+    if(race==='navigation ABA'){await f.bridge.navigated(t.tab_id,'https://example.com/other');await f.bridge.navigated(t.tab_id,'https://example.com/task');}
+    if(race==='DOM ABA')f.bridge.dom=async()=>{throw Object.assign(new Error('conflict'),{code:'conflict'});};
+    if(race==='Stop')await f.bridge.stop();
+    return 'data:image/png;base64,PRIVATE';
+  };
+  await f.bridge.run({id:'capture',operation:'browser.screenshot',args:{tab_id:t.tab_id},context});
+  assert.ok(f.sent.find(m=>m.id==='capture').error);assert.ok(!JSON.stringify(f.sent).includes('PRIVATE'));
+});
+const content=await readFile(new URL('../content.js',import.meta.url),'utf8');
+function documentFixture(html){
+  const d=new JSDOM(html,{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  d.window.TextEncoder=TextEncoder;d.window.TextDecoder=TextDecoder;d.window.eval(content);
+  return {d,run:m=>d.window.SoftmaxDOM(m)};
+}
+test('BrowserBridgeProtocolTests: screenshot refuses hidden credentials and uninspectable content',async()=>{
+  for(const html of ['<input type="password" hidden>','<input autocomplete="section-login one-time-code">','<iframe></iframe>','<secret-login></secret-login>']){
+    const f=documentFixture(html);assert.equal((await f.run({op:'screenshot_check'})).error.code,'permission_denied');f.d.window.close();
+  }
+});
+test('BrowserBridgeProtocolTests: screenshot detects transient credential and document replacement',async()=>{
+  const f=documentFixture('<p>public</p>'),g=documentFixture('<p>public</p>');
+  const before=(await f.run({op:'screenshot_check'})).result;
+  const input=f.d.window.document.createElement('input');input.type='password';f.d.window.document.body.append(input);input.remove();
+  assert.equal((await f.run({op:'screenshot_check',token:before.token})).error.code,'conflict');
+  assert.equal((await g.run({op:'screenshot_check',token:before.token})).error.code,'conflict');
+  f.d.window.close();g.d.window.close();
+});
+
+test('BrowserBridgeProtocolTests: task.end during tabs.create never persists an ownerless tab',async()=>{
+  const f=fake(),create=f.api.tabs.create;let release,entered;
+  const started=new Promise(r=>{entered=r;});
+  f.api.tabs.create=async a=>{const tab=await create(a);entered();return new Promise(r=>{release=()=>r(tab);});};
+  const opening=open(f);await started;await f.bridge.dispatch('task.end',{},context,0);release();
+  await assert.rejects(opening,{code:'cancelled'});
+  assert.equal(f.value().tabs.length,0);assert.equal(f.value().tasks.length,0);assert.deepEqual(f.removed,[2]);
+  await f.restart();assert.equal(f.bridge.tabs.size,0);
+});
+for(const stage of ['create','group'])test(`BrowserBridgeProtocolTests: worker death inside tabs.${stage} leaves recoverable scratch ownership`,async()=>{
+  const f=fake(),original=f.api.tabs[stage];let entered;
+  const started=new Promise(r=>{entered=r;});
+  f.api.tabs[stage]=async a=>{
+    // In create the side effect occurred but the worker never received its ID.
+    // In group it dies before receiving the grouping result.
+    if(stage==='create')await original(a);
+    entered();return new Promise(()=>{});
+  };
+  void open(f);await started;await f.restart();
+  assert.equal(f.bridge.tabs.size,1);assert.equal(f.bridge.stopped,true);
+  await f.bridge.dispatch('task.end',{},context,0);assert.deepEqual(f.removed,[2]);assert.ok(f.tabs.has(1));
+});
+test('BrowserBridgeProtocolTests: bad session row cannot wedge valid ownership recovery',async()=>{
+  const f=fake(),t=await open(f),saved=structuredClone(f.value());
+  saved.tabs.push({id:999,task:'missing'});saved.tasks.push(null);
+  f.store.load=async()=>saved;await f.restart();
+  assert.equal(f.bridge.tabs.size,1);await f.bridge.dispatch('task.end',{},context,0);assert.deepEqual(f.removed,[t.tab_id]);
+});
+test('BrowserBridgeProtocolTests: a stale executor without screenshot fence tokens never captures',async()=>{
+  const f=fake(),t=await open(f);activate(f,t);let captured=false;
+  f.bridge.dom=async()=>({});f.api.tabs.captureVisibleTab=async()=>{captured=true;return 'PRIVATE';};
+  await assert.rejects(f.bridge.dispatch('browser.screenshot',{tab_id:t.tab_id},context,0),{code:'unavailable'});
+  assert.equal(captured,false);
+});

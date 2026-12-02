@@ -15,6 +15,16 @@ bridge with a deterministic Chromium API fixture. They are not signed-browser
 integration proof. The test-only use of jsdom's eval loads a fixed local file;
 no such evaluator exists in the extension or guest API.
 
+Optional real Chromium API proof (requires the Playwright browser download):
+
+    npx playwright install chromium
+    npm run test:chromium
+
+This uses an ephemeral unpacked test extension with a static permission for the
+local HTTP fixture only. It exercises real tab grouping, network rules, isolated
+world injection, password redaction, and session ownership recovery. It does not
+exercise signed Native Messaging, five vendor browsers, or native person consent.
+
 Permission setup requires both an explicit exact origin permission in this
 extension's options page and an allowlisted origin in Softmax Settings. Clicking
 the toolbar action always means Stop, not start/resume. A new host task.begin
@@ -40,13 +50,21 @@ Release gates still outstanding:
 - drag_at / dismiss_banner / Tab-focus / dialog halt are implemented as host
   DOM heuristics. upload still fails closed (no FileList from a filesystem
   path). Native OS key synthesis is not claimed.
-- MV3 worker-restart still does not resume automation; orphan tabs are left
-  visible. browser.open now waits for tab.status complete before snapshot.
+- MV3 worker recovery restores bounded cleanup ownership from trusted-context
+  storage.session, never consent or authority. A fresh host task.begin must
+  re-authorize each task. Browser-session restarts do not restore tab ownership.
+  Write-ahead random nonces on extension-owned blank pages cover worker death
+  inside tabs.create/group; moved user tabs are never inferred from group titles.
+  browser.open waits for tab.status complete before snapshot. Real worker-kill
+  and five-vendor qualification remain required.
 - Batch errors return `{completed, stop, snapshot}` on the native result wire
   (stop=error|dialog|navigated) instead of dropping partial progress.
-- Screenshot capture currently requires the task tab to be active and refuses
-  visible secure fields/iframes instead of returning potentially sensitive pixels.
-  Real-browser race/redaction qualification is still required.
+- Screenshot capture requires the task tab to be active and Chrome to grant
+  captureVisibleTab access (activeTab requires an actual toolbar gesture).
+  It refuses even hidden secure fields, frames and uninspectable shadow/custom
+  elements. Document/DOM mutation and tab activation/navigation generation checks
+  discard raced pixels before the private native route. Real-browser capture
+  race/redaction qualification is still required.
 
 The draft must not be merged or described as shipping S4a until these gates,
 independent exact-head approval, green CI, and the main merge queue are complete.

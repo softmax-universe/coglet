@@ -81,7 +81,9 @@ final class RuntimeBrowserSurfaceUnitTests: XCTestCase {
         XCTAssertThrowsError(try backend.read(operation: "browser.tabs", args: .map([]), owner: "o", now: 1_000)) { XCTAssertEqual(($0 as? NativeSurfaceError)?.code, "unavailable") }
         let tabs: CBORValue = .map([.init("connected", .boolean(true)), .init("browser", .text("Chrome")), .init("tabs", .array([]))])
         XCTAssertTrue(mailbox.publishTabs(try CBORCodec.encodeProfile(tabs)))
-        XCTAssertEqual(try backend.read(operation: "browser.tabs", args: .map([]), owner: "o", now: 1_000), tabs)
+        let cached = try backend.read(operation: "browser.tabs", args: .map([]), owner: "o", now: 1_000)
+        // CBOR maps are unordered; decoding yields canonical wire-key order.
+        XCTAssertEqual(try CBORCodec.encodeProfile(cached), try CBORCodec.encodeProfile(tabs))
         XCTAssertThrowsError(try backend.read(operation: "browser.snapshot", args: .map([]), owner: "o", now: 1_000))
     }
 

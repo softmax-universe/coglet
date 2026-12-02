@@ -4,6 +4,15 @@
   if (globalThis.SoftmaxDOM) return;
   let refs = new Map(), reverse = new WeakMap(), seq = null, count = 0, stopped = false, generation = 0;
   const prepared = new Map();
+  // Fence the capture interval, including an ABA mutation (credential inserted
+  // then removed) and a different Document at the same URL. No pixels leave the
+  // worker unless both checks return the same isolated-world token.
+  const documentToken = crypto.randomUUID();
+  let visualRevision = 0;
+  const visualObserver = new MutationObserver(() => { visualRevision++; });
+  visualObserver.observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
+  addEventListener('scroll', () => { visualRevision++; }, true);
+  addEventListener('resize', () => { visualRevision++; }, true);
   function effectState(el) {
     const form = el?.form || el?.closest('form');
     // This stays inside the isolated world: no form payload or raw HTML crosses the bridge.
@@ -98,9 +107,14 @@
     }
     if (m.op === 'screenshot_check') {
       // Fail closed rather than ever returning credential or cross-frame pixels.
-      if ([...document.querySelectorAll('input,textarea,[role="dialog"],iframe')].some(e =>
-        (secure(e) || e.localName === 'iframe') && e.getClientRects().length)) fail();
-      return {};
+      // Hidden credential fields can become visible through CSS without a DOM
+      // mutation. Closed shadow trees and custom elements cannot be inspected.
+      if ([...document.querySelectorAll('*')].some(e => secure(e) ||
+        ['iframe','object','embed'].includes(e.localName) || e.localName.includes('-') || e.shadowRoot)) fail();
+      if (visualObserver.takeRecords().length) visualRevision++;
+      const token = `${documentToken}:${visualRevision}:${innerWidth}:${innerHeight}:${scrollX}:${scrollY}`;
+      if (m.token !== undefined && m.token !== token) fail('conflict');
+      return {token};
     }
     if (seq !== m.nav_seq) fail('conflict');
     const step = m.step;
