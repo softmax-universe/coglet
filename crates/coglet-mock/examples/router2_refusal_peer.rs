@@ -165,7 +165,10 @@ fn check_enrollment_audit(
     }
     expected.sort();
     if &expected != new {
-        return Err("enrollment original-ID/audit provenance differs".into());
+        return Err(format!(
+            "enrollment original-ID/audit provenance differs: expected {expected:?}, actual {new:?}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -247,6 +250,8 @@ async fn main() -> Result<()> {
         .await?;
     // The harness-sent enrollment cases begin unenrolled; the others begin
     // from an actually enrolled, negotiated 2.0 session.
+    let db = router.state_path().join("kernel.db");
+    let provisioned = snapshot(&db).await?;
     let pre_enrolled = pre_enrolled(&case);
     let raw = device.connect(router.addr(), ALPN).await?;
     // Keep the Session alive for the fixture enrollment only; every operation
@@ -256,13 +261,11 @@ async fn main() -> Result<()> {
     } else {
         None
     };
-    let db = router.state_path().join("kernel.db");
     let mut baseline = snapshot(&db).await?;
     if pre_enrolled {
-        let mut empty_audit = baseline.clone();
-        empty_audit.insert("audit".into(), vec![]);
+        allowed_changes(&provisioned, &baseline, "hub.enroll")?;
         check_enrollment_audit(
-            &empty_audit,
+            &provisioned,
             &baseline,
             &device.id().to_string(),
             &json!("ff".repeat(16)),

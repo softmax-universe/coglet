@@ -278,9 +278,9 @@
       "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "single-step-requires-pause": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-step-requires-pause",
+      "proof": "Actual granted wire step on persisted running/unpaused receiver; original WAL bytes unchanged and running status positive control. Trusted-local setup, not native execution."
     },
     "start-before-enroll": {
       "status": "implemented",

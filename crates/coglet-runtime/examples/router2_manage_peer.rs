@@ -43,11 +43,12 @@ const CASES: &[&str] = &[
     "manage-write-traversal",
     "manage-inbox-durable-dedup",
     "manage-inbox-conflicting-id",
+    "manage-step-requires-pause",
 ];
 const TICKET_66: &str = "66666666666666666666666666666666";
 const TICKET_77: &str = "77777777777777777777777777777777";
 const TICKET_88: &str = "88888888888888888888888888888888";
-const METHODS: [&str; 7] = [
+const METHODS: [&str; 8] = [
     "manage.patch",
     "hub.install",
     "hub.receipt",
@@ -55,6 +56,7 @@ const METHODS: [&str; 7] = [
     "manage.read",
     "manage.write",
     "hub.inbox",
+    "manage.step",
 ];
 
 /// Synthetic state producer through the real committed WAL boundary.
@@ -266,6 +268,25 @@ async fn main() -> Result<(), Error> {
         .managed_setup()
         .clone();
     produce(&handler, &target, &setup, &expected)?;
+    if case == "manage-step-requires-pause" {
+        // Actual persisted running/unpaused state, not native execution or hub.start proof.
+        handler
+            .share_service(&target)
+            .ok_or("missing runtime")?
+            .lock()
+            .map_err(|_| "poisoned runtime")?
+            .managed_start()?;
+    }
+    let original_wal = root
+        .path()
+        .join("wal")
+        .join(digest(target.as_bytes()))
+        .join("state.wal");
+    let guard_before = if case == "manage-step-requires-pause" {
+        Some(std::fs::read(&original_wal)?)
+    } else {
+        None
+    };
     eprintln!("COGLET_ROUTER_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
@@ -325,6 +346,11 @@ async fn main() -> Result<(), Error> {
         .join("wal")
         .join(digest(target.as_bytes()))
         .join("state.wal");
+    if let Some(before) = guard_before
+        && std::fs::read(&original_wal)? != before
+    {
+        return Err("rejected step changed original WAL bytes".into());
+    }
     tokio::task::spawn_blocking(move || oracle::verify(&wal, &case_expected)).await??;
     endpoint.close().await;
     router.close().await?;

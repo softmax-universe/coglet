@@ -258,6 +258,18 @@ def generate():
         [send(inbox(80)), inbox_applied, send(inbox(80, changed_message)), match(error(80, 'conflict')),
          send(inbox(82, changed_message)), match(error(82, 'conflict'))] + read_inbox, delivered)
 
+    step_request = dict(correlation_id=cid(90), method='manage.step', target=TARGET, params={},
+                        context=ctx(ACTOR), timeout_ms=2000)
+    guard_state = state(s0)
+    guard_state['managed_flags'] = dict(running=True, paused=False)
+    add('manage-step-requires-pause',
+        'Actual granted manage.step conflicts on installed running/unpaused runtime; no new operation, wake or step. '
+        'Running state is a trusted-local prerequisite, not native guest execution or hub.start qualification.',
+        [send(step_request), match(error(90, 'conflict')),
+         send(status(91, ACTOR)), match({'correlation_id': cid(91), 'type': 'reply',
+              'result.state': 'running', 'result.pending': 0, 'result.step': STEP,
+              'result.generation': 5, 'result.live_tree': h_code})], guard_state)
+
     for name, (body, want) in cases.items():
         want['base_files'] = hexed(s0)
         want['has_staged_boundary'] = bool(want['changes'])

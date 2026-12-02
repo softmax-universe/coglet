@@ -79,6 +79,12 @@ fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, Er
 /// logs), the receipt ledger, the audit trail and staged boundary changes must
 /// match, so both an unexpected effect and a missing effect are rejected.
 pub fn check(state: &Value, expected: &Value) -> Result<(), Error> {
+    if let Some(flags) = expected.get("managed_flags")
+        && (state["managed"]["running"] != flags["running"]
+            || state["managed"]["paused"] != flags["paused"])
+    {
+        return Err("managed running/paused state differs".into());
+    }
     if state["runtime"]["files"] != expected["base_files"] {
         return Err("committed base files differ (staged overlay cannot hide corruption)".into());
     }
@@ -187,7 +193,23 @@ mod tests {
             Value::Null
         };
         json!({"runtime":{"files":expected["base_files"]},"staged_boundary":staged,
+            "managed":expected["managed_flags"],
             "receiver":expected["receiver"], "router":{"queue":expected["router_queue"],"next_ordinal":expected["router_next_ordinal"]}})
+    }
+
+    #[test]
+    fn step_guard_oracle_requires_running_unpaused_state() {
+        let want = case("manage-step-requires-pause");
+        let state = state_of(&want);
+        check(&state, &want).unwrap();
+        for (field, value) in [("running", json!(false)), ("paused", json!(true))] {
+            let mut bad = state.clone();
+            bad["managed"][field] = value;
+            assert!(check(&bad, &want).is_err());
+        }
+        let mut bad = state;
+        bad["receiver"]["active_step"] = json!("leaked step");
+        assert!(check(&bad, &want).is_err());
     }
 
     #[test]

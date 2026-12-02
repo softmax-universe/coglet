@@ -191,6 +191,10 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.refusal-version-reenroll-obsolete".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+
+[implementations.fixtures."hub2.manage-step-requires-pause".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
@@ -379,4 +383,7 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.refusal-version-reenroll-obsolete".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-step-requires-pause".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
