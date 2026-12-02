@@ -141,10 +141,26 @@ until reset. Concurrent identical requests cannot exchange revision captures.
 reset-before-ack, and actual flow-control Pending with pre-connection 1024-byte
 windows plus code-1 reset while the peer is not reading. Separate callback tests
 check the cross-connection Authority writer fence and invocation isolation.
-Remaining gaps: streaming/tail/status/receipt/error surfaces are not on this path;
-grant/delegation expiry/revocation while queued bytes await acknowledgment still
-needs cancellation qualification, as do reconnect/restart transport races. H-private
-is NOT qualified. Do not enable it in a product.
+Independent Authority changes are also rechecked off-reactor while a reply is
+flow-control blocked or waiting for FIN acknowledgment. The target interval is
+250 ms, with at most four concurrent revalidators process-wide and one per stream.
+A two-second freshness deadline fails closed on permit/worker contention. Refusal
+is sticky across monitor-future cancellation and detached workers, including
+panics; late success cannot resurrect a refused stream. Tests exercise independent
+peer/grant/delegation/ticket revocation, combined expiry and clock loss in both
+transport states, with code-1 resets and no additional write poll. Authorized
+controls decode the complete frame and compare its full result. FIN tests use a
+loopback UDP forwarder dropping acknowledgment traffic; flow-control tests keep
+both pre-connection windows at 1024 bytes. Custody/timeout tests are components,
+not additional wire or acceptance qualification.
+
+This is periodic detection, NOT atomic independent revoke-and-drain: timers are
+scheduler-driven, external revoke does not wait for a reset, and bytes already
+received cannot be recalled. Local prepare/unbind remain the explicit synchronous
+drain boundary. Remaining gaps: streaming/tail/status/receipt/error surfaces are
+not on this path; stronger independent-revoke cancellation qualification and
+reconnect/restart transport races remain. H-private is NOT qualified.
+Do not enable it in a product.
 Status/step-result/receipt/error publication, general log positives, action/provider
 paths and archive/sealing consumers still need the full private-observation
 provenance/export review. No test above qualifies those missing paths or the seven

@@ -12,7 +12,7 @@ use coglet_proto::{
     transport::{ALPN, PublicationRefused, ReplyPublication, Role, Session},
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::time::Duration;
 
 struct Enrollment;
@@ -35,6 +35,10 @@ struct Gate {
     cv: std::sync::Condvar,
     entered: AtomicUsize,
     pending: AtomicUsize,
+    polled: AtomicUsize,
+    /// First reply poll arms `cut`; the forwarder then drops peer-to-device.
+    arm_cut: AtomicBool,
+    cut: Arc<AtomicBool>,
 }
 impl Gate {
     fn release(&self) {
@@ -80,6 +84,10 @@ impl ReplyPublication for HeldPublication {
         &self,
         poll: &mut dyn FnMut() -> std::result::Result<(), PublicationRefused>,
     ) -> std::result::Result<(), PublicationRefused> {
+        self.gate.polled.fetch_add(1, Ordering::SeqCst);
+        if self.gate.arm_cut.load(Ordering::SeqCst) {
+            self.gate.cut.store(true, Ordering::SeqCst);
+        }
         if !self.gate.hold.load(Ordering::SeqCst) {
             return self.inner.with_poll(poll);
         }
@@ -114,6 +122,40 @@ fn read(target: &str, path: &str, actor: &str, id: u64) -> Value {
         "context":{"actor":actor},"timeout_ms":10000})
 }
 
+/// Trusted clock sentinel: the handler's clock returns `None` (clock loss).
+const CLOCK_LOST: u64 = u64::MAX;
+const TICKET: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+
+/// Loopback UDP forwarder: device -> hub always; hub -> device unless `cut`.
+fn forward(
+    hub: std::net::SocketAddr,
+    cut: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+) -> std::net::SocketAddr {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let local = socket.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut buffer, mut device) = (vec![0u8; 65536], None);
+        while !stop.load(Ordering::SeqCst) {
+            let Ok((n, from)) = socket.recv_from(&mut buffer) else {
+                continue;
+            };
+            if from == hub {
+                if let (Some(device), false) = (device, cut.load(Ordering::SeqCst)) {
+                    let _ = socket.send_to(&buffer[..n], device);
+                }
+            } else {
+                device = Some(from);
+                let _ = socket.send_to(&buffer[..n], hub);
+            }
+        }
+    });
+    local
+}
+
 struct Fixture {
     connection: iroh::endpoint::Connection,
     _root: tempfile::TempDir,
@@ -129,6 +171,8 @@ struct Fixture {
     path: String,
     owner: String,
     revoked: String,
+    clock: Arc<AtomicU64>,
+    proxy_stop: Arc<AtomicBool>,
     tasks: Vec<
         tokio::task::JoinHandle<std::result::Result<(), coglet_proto::transport::TransportError>>,
     >,
@@ -136,6 +180,7 @@ struct Fixture {
 
 impl Fixture {
     async fn finish(self) {
+        self.proxy_stop.store(true, Ordering::SeqCst);
         for task in &self.tasks {
             task.abort();
         }
@@ -160,6 +205,16 @@ impl Fixture {
 }
 
 async fn fixture(honor_cancel: bool) -> Fixture {
+    fixture_with(honor_cancel, false).await
+}
+
+/// `cut_acks == false` (as in `fixture`): 1024-byte windows make the reply block
+/// in poll_write. `cut_acks == true`: large windows let the whole reply and its
+/// FIN be accepted; the device reaches the peer only through a loopback UDP
+/// forwarder that, from the first reply poll on, drops every peer-to-device
+/// datagram (including ACKs). No byte is acknowledged, so the transport waits in
+/// SendStream::stopped() with no further write poll. Stopped by `finish`.
+async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let serial = NEXT.fetch_add(1, Ordering::SeqCst);
@@ -174,6 +229,9 @@ async fn fixture(honor_cancel: bool) -> Fixture {
     let actor_of = |n: u8| format!("hub:{}", SecretKey::from_bytes(&[n; 32]).public());
     let (revoked, granted_unbound) = (actor_of(21), actor_of(22));
 
+    let window: u32 = if cut_acks { 1 << 20 } else { 1024 };
+    let gate = Arc::new(Gate::default());
+    gate.arm_cut.store(cut_acks, Ordering::SeqCst);
     let endpoint = |secret: SecretKey, alpn: bool| async move {
         let builder = Endpoint::builder(presets::Minimal)
             .clear_ip_transports()
@@ -182,8 +240,8 @@ async fn fixture(honor_cancel: bool) -> Fixture {
             .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
             .transport_config(
                 iroh::endpoint::QuicTransportConfig::builder()
-                    .send_window(1024)
-                    .stream_receive_window(1024u32.into())
+                    .send_window(window.into())
+                    .stream_receive_window(window.into())
                     .build(),
             )
             .secret_key(secret);
@@ -197,7 +255,15 @@ async fn fixture(honor_cancel: bool) -> Fixture {
     let device = endpoint(device_key.clone(), false).await;
     let listener = hub.clone();
     let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
-    let connection = device.connect(hub.addr(), ALPN).await.unwrap();
+    let proxy_stop = Arc::new(AtomicBool::new(false));
+    let target = if cut_acks {
+        let hub_ip = *hub.addr().ip_addrs().next().expect("hub direct address");
+        let via = forward(hub_ip, gate.cut.clone(), proxy_stop.clone());
+        iroh::EndpointAddr::new(hub.id()).with_ip_addr(via)
+    } else {
+        hub.addr()
+    };
+    let connection = device.connect(target, ALPN).await.unwrap();
     let hub_connection = accepted.await.unwrap();
     let hub_session = Session::with_clock(
         hub_connection.clone(),
@@ -233,6 +299,16 @@ async fn fixture(honor_cancel: bool) -> Fixture {
             )
             .unwrap();
     }
+    authority
+        .provision_scope(
+            hub.id(),
+            &Scope {
+                actor: owner.clone(),
+                ticket: Some(TICKET.into()),
+            },
+            &grants[0],
+        )
+        .unwrap();
     let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.read"]});
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(coglet_key.sign(&signing::preimage("delegation",&statement).unwrap()).to_bytes())});
     authority
@@ -283,17 +359,18 @@ async fn fixture(honor_cancel: bool) -> Fixture {
         adapter: None,
         profile: None,
     };
+    let clock = Arc::new(AtomicU64::new(10));
+    let trusted = clock.clone();
     let handler = Arc::new(
         DeviceHandler::new(
             config,
             authority.clone(),
             root.path().join("no-git-validator"),
-            Arc::new(|| Some(10)),
+            Arc::new(move || Some(trusted.load(Ordering::SeqCst)).filter(|t| *t != CLOCK_LOST)),
         )
         .unwrap(),
     );
     let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
-    let gate = Arc::new(Gate::default());
     let held = Arc::new(Held {
         inner: handler.clone(),
         gate: gate.clone(),
@@ -315,11 +392,13 @@ async fn fixture(honor_cancel: bool) -> Fixture {
         hub_session,
         handler,
         gate,
+        proxy_stop,
         coglet,
         source,
         path,
         owner,
         revoked,
+        clock,
         tasks: vec![serving_hub, serving_device],
     }
 }
@@ -675,4 +754,264 @@ async fn prepare_resets_held_private_stream_before_ack() {
     assert_eq!(after["error"]["code"], "permission_denied", "{after}");
     assert!(after.get("result").is_none(), "{after}");
     f.finish().await;
+}
+
+// ---------------------------------------------------------------------------
+// Periodic durable revalidation while NO write poll occurs. Every change below
+// is committed to the shared Authority database through an INDEPENDENT
+// connection / Authority instance (or the trusted clock), never through this
+// handler's local bind/unbind/prepare path, so only the revalidation in
+// `ReplyPublication::cancelled` can observe it. This exercises periodic
+// detection, not instantaneous external revocation or a real-time bound.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+enum Hold {
+    /// Reply blocked in `poll_write` (peer flow credit exhausted).
+    Write,
+    /// Whole reply + FIN accepted; transport awaits `SendStream::stopped()`.
+    Fin,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    GrantRevoked,
+    DelegationRevoked,
+    PeerRevoked,
+    TicketEnded,
+    Expired,
+    ClockLost,
+}
+
+fn authority_path(f: &Fixture) -> std::path::PathBuf {
+    f._root.path().join("authority.db")
+}
+
+fn apply(f: &Fixture, change: Change) {
+    let independent = || Authority::open(authority_path(f)).unwrap();
+    match change {
+        Change::GrantRevoked => {
+            let mut db = rusqlite::Connection::open(authority_path(f)).unwrap();
+            db.busy_timeout(Duration::from_secs(5)).unwrap();
+            let tx = db.transaction().unwrap();
+            Authority::revoke_grant_in(&tx, f.hub.id(), "manage.read", Some(&f.coglet), 8).unwrap();
+            tx.commit().unwrap();
+        }
+        Change::DelegationRevoked => independent()
+            .revoke_delegation(f.hub.id(), &f.coglet)
+            .unwrap(),
+        Change::PeerRevoked => independent().revoke_peer(f.hub.id()).unwrap(),
+        Change::TicketEnded => independent()
+            .end_ticket(&Scope {
+                actor: f.owner.clone(),
+                ticket: Some(TICKET.into()),
+            })
+            .unwrap(),
+        // Grant, scope and delegation all expire at 1000.
+        Change::Expired => f.clock.store(1000, Ordering::SeqCst),
+        Change::ClockLost => f.clock.store(CLOCK_LOST, Ordering::SeqCst),
+    }
+}
+
+/// Send one read, never consume the reply, and wait until the transport is
+/// provably in the requested state with its registration held.
+async fn hold_reply(
+    f: &Fixture,
+    hold: Hold,
+    id: u64,
+    ticket: bool,
+) -> (iroh::endpoint::SendStream, iroh::endpoint::RecvStream) {
+    let mut request = read(&f.coglet, &f.path, &f.owner, id);
+    if ticket {
+        request["context"]["ticket"] = json!(TICKET);
+    }
+    let (mut send, recv) = f.connection.open_bi().await.unwrap();
+    coglet_proto::wire::write_frame(&mut send, &request)
+        .await
+        .unwrap();
+    send.finish().unwrap();
+    match hold {
+        Hold::Write => {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while f.gate.pending.load(Ordering::SeqCst) == 0 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("must observe an actual Pending poll_write");
+        }
+        Hold::Fin => {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while f.gate.polled.load(Ordering::SeqCst) == 0 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("reply never polled");
+            // No later poll: the writer is past its last write, in `stopped()`.
+            // A large reply may take several Ready polls; wait for quiescence.
+            let mut polled = 0;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    polled = f.gate.polled.load(Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    if f.gate.polled.load(Ordering::SeqCst) == polled {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("write polls never quiesced");
+            assert!(polled >= 1);
+            assert_eq!(f.gate.pending.load(Ordering::SeqCst), 0, "FIN state");
+        }
+    }
+    assert_eq!(f.handler.active_private_publications(&f.coglet), 1);
+    (send, recv)
+}
+
+async fn assert_code1_reset(recv: &mut iroh::endpoint::RecvStream) {
+    let result = tokio::time::timeout(Duration::from_secs(3), recv.read_to_end(16384))
+        .await
+        .unwrap();
+    assert!(
+        matches!(result, Err(iroh::endpoint::ReadToEndError::Read(iroh::endpoint::ReadError::Reset(code))) if code == 1u32.into()),
+        "expected actual code-1 reset, got {result:?}"
+    );
+}
+
+fn cut_acks(hold: Hold) -> bool {
+    matches!(hold, Hold::Fin)
+}
+
+/// Negative: change authority WITHOUT any local unbind/prepare while the reply
+/// is blocked; the stream must be reset (code 1) and the registration released
+/// within the detection window.
+async fn revoked_independently(hold: Hold, change: Change) {
+    let f = fixture_with(true, cut_acks(hold)).await;
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    let ticket = matches!(change, Change::TicketEnded);
+    let (_send, mut recv) = hold_reply(&f, hold, 90, ticket).await;
+    // Fresh checks pass while authority is intact: no spurious cancellation.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(
+        f.handler.active_private_publications(&f.coglet),
+        1,
+        "{hold:?}/{change:?}: authorized stream cancelled without a change"
+    );
+    let polled = f.gate.polled.load(Ordering::SeqCst);
+    let changed = std::time::Instant::now();
+    apply(&f, change);
+    tokio::time::timeout(Duration::from_secs(5), f.wait_idle())
+        .await
+        .unwrap_or_else(|_| panic!("{hold:?}/{change:?}: stream never cancelled"));
+    assert!(
+        changed.elapsed() < Duration::from_secs(3),
+        "detection window exceeded: {:?}",
+        changed.elapsed()
+    );
+    assert_eq!(f.handler.active_private_publications(&f.coglet), 0);
+    // Registration release means the reset was QUEUED. A peer that reads before
+    // the RESET_STREAM frame lands can still consume bytes it already holds
+    // (unrecallable); give the loopback frame time to arrive before reading.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_code1_reset(&mut recv).await;
+    assert_eq!(
+        f.gate.polled.load(Ordering::SeqCst),
+        polled,
+        "periodic check, not a resumed write poll, must notice the change"
+    );
+    f.finish().await;
+}
+
+/// Positive control: with authority untouched, a blocked/unacknowledged reply
+/// survives many revalidation intervals and is delivered intact once read.
+async fn authorized_survives(hold: Hold) {
+    let f = fixture_with(true, cut_acks(hold)).await;
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    let (_send, mut recv) = hold_reply(&f, hold, 91, false).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(f.handler.active_private_publications(&f.coglet), 1);
+    let bytes = tokio::time::timeout(Duration::from_secs(5), recv.read_to_end(16384))
+        .await
+        .unwrap()
+        .unwrap_or_else(|e| panic!("{hold:?}: authorized reply was reset: {e:?}"));
+    assert!(bytes.len() >= 4, "complete frame length prefix");
+    let size = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+    assert_eq!(
+        bytes.len(),
+        size + 4,
+        "one complete frame, no trailing bytes"
+    );
+    let reply = coglet_proto::wire::decode(&bytes[4..]).unwrap();
+    assert_eq!(reply["type"], "reply");
+    assert_eq!(reply["correlation_id"], format!("{:032x}", 91));
+    let request = read(&f.coglet, &f.path, &f.owner, 92);
+    let expected = f
+        .handler
+        .handle(
+            RequestContext {
+                peer: f.hub.id(),
+                local: f.device.id(),
+                deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+                invocation: Arc::new(()),
+            },
+            request,
+        )
+        .await;
+    assert_eq!(expected["type"], "reply", "{expected}");
+    assert_eq!(
+        reply["result"], expected["result"],
+        "complete expected result"
+    );
+    assert!(
+        reply["result"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("speech.start")
+    );
+    // Restore the peer-to-device path: retransmission is acknowledged and the
+    // registration is released only now, after delivery.
+    f.gate.cut.store(false, Ordering::SeqCst);
+    f.wait_idle().await;
+    f.finish().await;
+}
+
+macro_rules! revalidation_cases {
+    ($($name:ident: $hold:expr, $change:expr;)*) => {$(
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn $name() {
+            revoked_independently($hold, $change).await;
+        }
+    )*};
+}
+revalidation_cases! {
+    blocked_write_grant_revoked_by_independent_connection: Hold::Write, Change::GrantRevoked;
+    blocked_write_delegation_revoked_by_independent_authority: Hold::Write, Change::DelegationRevoked;
+    blocked_write_peer_revoked_by_independent_authority: Hold::Write, Change::PeerRevoked;
+    blocked_write_ticket_ended_by_independent_authority: Hold::Write, Change::TicketEnded;
+    blocked_write_grant_and_delegation_expiry: Hold::Write, Change::Expired;
+    blocked_write_trusted_clock_loss: Hold::Write, Change::ClockLost;
+    fin_await_grant_revoked_by_independent_connection: Hold::Fin, Change::GrantRevoked;
+    fin_await_delegation_revoked_by_independent_authority: Hold::Fin, Change::DelegationRevoked;
+    fin_await_peer_revoked_by_independent_authority: Hold::Fin, Change::PeerRevoked;
+    fin_await_ticket_ended_by_independent_authority: Hold::Fin, Change::TicketEnded;
+    fin_await_grant_and_delegation_expiry: Hold::Fin, Change::Expired;
+    fin_await_trusted_clock_loss: Hold::Fin, Change::ClockLost;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn blocked_write_authorized_survives_revalidation() {
+    authorized_survives(Hold::Write).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fin_await_authorized_survives_revalidation() {
+    authorized_survives(Hold::Fin).await;
 }

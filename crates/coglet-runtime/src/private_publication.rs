@@ -14,15 +14,43 @@
 //! on that same worker; no guard is handed back across a reactor scheduling gap.
 //! `drain_private_fence` (prepare / unbind) cancels every registered stream;
 //! the transport resets it before the registration is dropped and waits for it.
+//!
+//! Guarantee classes (do not conflate them):
+//! * SYNCHRONOUS, local: prepare / unbind (`cancel_private_publications`) wake
+//!   every registered stream at once and the caller waits for the reset drain.
+//! * SYNCHRONOUS, at a write: every write poll re-runs the full durable check.
+//! * PERIODIC DETECTION, independent Authority state: while the transport is
+//!   blocked on peer flow credit or waiting for FIN acknowledgement NO write
+//!   poll occurs, so `cancelled()` additionally re-runs the same durable check
+//!   every `REVALIDATE_EVERY` on a blocking worker (bounded concurrency, one
+//!   in flight per stream, no lock held while waiting). A peer/grant/scope/
+//!   ticket/delegation revocation or expiry, a trusted-clock loss or the
+//!   request deadline committed by ANOTHER Authority connection therefore
+//!   triggers a reset after the next completed check. Freshness expires after
+//!   `MAX_CHECK_AGE`, including worker/permit queueing, and then fails closed.
+//!   These are scheduler-driven timers, not a real-time guarantee or an atomic
+//!   external revoke-and-drain boundary: bytes already accepted
+//!   by QUIC before the revocation, or sent in that window, cannot be recalled,
+//!   and nothing here makes an external revoke wait for the drain.
 use super::*;
 use crate::execution::PrivateStamp;
 use coglet_proto::transport::{PublicationRefused, ReplyPublication};
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 
 /// Bound on reads between handler return and the transport hook.
 const MAX_PENDING: usize = 256;
+/// Target interval between fresh checks of a stream that is not polling.
+const REVALIDATE_EVERY: Duration = Duration::from_millis(250);
+/// Fail closed if fresh checks cannot complete, including resource queueing.
+const MAX_CHECK_AGE: Duration = Duration::from_secs(2);
+/// Process-wide cap on concurrent off-reactor revalidations.
+static REVALIDATIONS: Semaphore = Semaphore::const_new(4);
+
+#[cfg(test)]
+#[path = "private_publication/revalidation_custody_tests.rs"]
+mod revalidation_custody_tests;
 
 pub(super) struct Registry {
     cancel: watch::Sender<u64>,
@@ -78,6 +106,83 @@ struct ReadPublication {
     binding: Option<Arc<ReadBinding>>,
     registry: Arc<Registry>,
     seen: watch::Receiver<u64>,
+    /// Last fresh durable check (a write poll or a revalidation) that passed.
+    /// Shared with `cancelled()` futures, which the transport re-creates.
+    checked: Arc<std::sync::Mutex<tokio::time::Instant>>,
+    /// At most one revalidation worker per stream.
+    revalidating: Arc<AtomicBool>,
+    /// Sticky across dropped monitor futures and detached blocking workers.
+    refused: watch::Sender<bool>,
+}
+
+struct InFlight(Arc<AtomicBool>);
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn mark(checked: &std::sync::Mutex<tokio::time::Instant>) {
+    if let Ok(mut at) = checked.try_lock() {
+        *at = tokio::time::Instant::now();
+    }
+}
+
+// Includes permit and blocking-pool queueing. A cancelled awaiter does not
+// own the worker verdict; see revalidate_worker below.
+async fn revalidate_bounded(
+    limit: &'static Semaphore,
+    expires: tokio::time::Instant,
+    flight: InFlight,
+    checked: Arc<std::sync::Mutex<tokio::time::Instant>>,
+    refused: watch::Sender<bool>,
+    check: impl FnOnce() -> bool + Send + 'static,
+) -> std::result::Result<(), ()> {
+    let result = tokio::time::timeout_at(expires, async {
+        let permit = limit.acquire().await.map_err(|_| ())?;
+        revalidate_worker(permit, flight, checked, refused.clone(), check)
+            .await
+            .map_err(|_| ())?
+    })
+    .await;
+    if matches!(result, Ok(Ok(()))) {
+        Ok(())
+    } else {
+        refused.send_replace(true);
+        Err(())
+    }
+}
+
+struct RefuseOnDrop(Option<watch::Sender<bool>>);
+impl Drop for RefuseOnDrop {
+    fn drop(&mut self) {
+        if let Some(refused) = &self.0 {
+            refused.send_replace(true);
+        }
+    }
+}
+
+// Record the verdict IN the worker, not in its awaiter: transport readiness
+// can drop the monitor future and detach its JoinHandle at any instant.
+fn revalidate_worker(
+    permit: tokio::sync::SemaphorePermit<'static>,
+    flight: InFlight,
+    checked: Arc<std::sync::Mutex<tokio::time::Instant>>,
+    refused: watch::Sender<bool>,
+    check: impl FnOnce() -> bool + Send + 'static,
+) -> tokio::task::JoinHandle<std::result::Result<(), ()>> {
+    tokio::task::spawn_blocking(move || {
+        let _held = (permit, flight);
+        // Also refuse on panic if the JoinHandle was detached.
+        let mut verdict = RefuseOnDrop(Some(refused));
+        if check() {
+            mark(&checked);
+            verdict.0 = None;
+            Ok(())
+        } else {
+            Err(())
+        }
+    })
 }
 
 impl Drop for ReadPublication {
@@ -92,22 +197,87 @@ impl ReplyPublication for ReadPublication {
         &self,
         poll: &mut dyn FnMut() -> std::result::Result<(), PublicationRefused>,
     ) -> std::result::Result<(), PublicationRefused> {
+        if *self.refused.borrow() {
+            return Err(PublicationRefused);
+        }
         let binding = self.binding.as_ref().ok_or(PublicationRefused)?;
         self.handler
             .private_read_enter(binding, &mut || {
-                if self.seen.has_changed().unwrap_or(true) {
+                if *self.refused.borrow() || self.seen.has_changed().unwrap_or(true) {
                     return Err("permission_denied".into());
                 }
                 poll().map_err(|_| "permission_denied".into())
             })
-            .map_err(|_| PublicationRefused)
+            .map_err(|_| PublicationRefused)?;
+        mark(&self.checked);
+        Ok(())
     }
 
     fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         let mut seen = self.seen.clone();
+        let handler = self.handler.clone();
+        let binding = self.binding.clone();
+        let (checked, revalidating) = (self.checked.clone(), self.revalidating.clone());
+        let refused = self.refused.clone();
+        let mut refusal = refused.subscribe();
         Box::pin(async move {
-            // Sender closed also means the handler is gone: treat as cancelled.
-            let _ = seen.changed().await;
+            let Some(binding) = binding else { return };
+            loop {
+                if *refusal.borrow() {
+                    return;
+                }
+                let last = match checked.try_lock() {
+                    Ok(at) => *at,
+                    Err(_) => {
+                        refused.send_replace(true);
+                        return;
+                    }
+                };
+                let expires = (last + MAX_CHECK_AGE).min(binding.deadline);
+                let due = (last + REVALIDATE_EVERY).min(expires);
+                tokio::select! {
+                    _ = seen.changed() => return,
+                    _ = refusal.changed() => return,
+                    _ = tokio::time::sleep_until(due) => {}
+                }
+                if tokio::time::Instant::now() >= expires {
+                    refused.send_replace(true);
+                    return;
+                }
+                let fresher = checked
+                    .try_lock()
+                    .is_ok_and(|at| *at + REVALIDATE_EVERY > tokio::time::Instant::now());
+                if fresher || revalidating.swap(true, Ordering::SeqCst) {
+                    tokio::select! {
+                        _ = seen.changed() => return,
+                        _ = refusal.changed() => return,
+                        _ = tokio::time::sleep_until(expires.min(tokio::time::Instant::now() + REVALIDATE_EVERY / 4)) => continue,
+                    }
+                }
+                let flight = InFlight(revalidating.clone());
+                let (handler, binding) = (handler.clone(), binding.clone());
+                let check = revalidate_bounded(
+                    &REVALIDATIONS,
+                    expires,
+                    flight,
+                    checked.clone(),
+                    refused.clone(),
+                    move || handler.private_read_enter(&binding, &mut || Ok(())).is_ok(),
+                );
+                // Absolute freshness timer covers BOTH semaphore/blocking-pool
+                // queueing and execution. Detached workers retain their bounds
+                // and record refusal even if this future is dropped at a wake.
+                tokio::select! {
+                    _ = seen.changed() => return,
+                    _ = refusal.changed() => return,
+                    result = check => {
+                        if result.is_err() {
+                            refused.send_replace(true);
+                            return;
+                        }
+                    }
+                }
+            }
         })
     }
 }
@@ -194,6 +364,9 @@ impl DeviceHandler {
             handler: self.clone(),
             binding,
             seen: registry.cancel.subscribe(),
+            checked: Arc::new(std::sync::Mutex::new(tokio::time::Instant::now())),
+            revalidating: Arc::new(AtomicBool::new(false)),
+            refused: watch::channel(false).0,
             registry,
         }))
     }
