@@ -7,6 +7,7 @@ pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;
 pub mod peering;
+pub mod private_ownership;
 pub mod quarantine;
 pub mod realtime;
 /// Exact identities of retained records, never current admission or aliases.

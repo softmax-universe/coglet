@@ -16,6 +16,8 @@ pub use device::{
 };
 #[cfg(all(feature = "device", unix))]
 pub use device::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
+#[cfg(feature = "private-ownership-foundation")]
+pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
 #[cfg(feature = "native-engine")]

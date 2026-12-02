@@ -66,6 +66,8 @@ pub(crate) use managed::CodeRevision;
 pub(crate) use managed::ReceiptScope;
 #[cfg(feature = "device")]
 pub(crate) use managed::StartRecovery;
+#[cfg(feature = "private-ownership-foundation")]
+pub use managed::{PrivateState, PrivateStatus};
 #[cfg(feature = "native-engine")]
 #[path = "detached.rs"]
 mod detached;
@@ -191,6 +193,10 @@ pub(crate) fn log_capacity_gate(
     }
 }
 
+#[cfg(not(feature = "private-ownership-foundation"))]
+#[derive(Clone, Serialize, Deserialize)]
+enum UnavailablePrivateBinding {}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,6 +237,41 @@ struct ServiceState {
     speech_temporal: speech_temporal::SpeechTemporal,
     #[serde(default)]
     heard_pending: BTreeMap<String, live_heard::HeardObservation>,
+    /// ADR-0038 durable per-source private export binding for this target.
+    /// Lives only in this existing WAL frame; absent means no private export.
+    #[cfg(feature = "private-ownership-foundation")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    private_bindings: BTreeMap<String, managed::PrivateBinding>,
+    // A build lacking the ownership implementation must refuse a WAL that
+    // already contains private bindings, never silently ignore its tombstones.
+    #[cfg(not(feature = "private-ownership-foundation"))]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    private_bindings: BTreeMap<String, UnavailablePrivateBinding>,
+}
+
+#[cfg(all(test, not(feature = "private-ownership-foundation")))]
+#[test]
+fn private_binding_downgrade_refuses_nonempty_durable_field() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
+    let setup = &cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "no-effects")
+        .unwrap()["steps"][0]["send"];
+    let dir = tempfile::tempdir().unwrap();
+    let service = RuntimeService::open(&dir.path().join("state.wal"), setup, 128).unwrap();
+    let mut state = serde_json::to_value(&service.state).unwrap();
+    // Old states remain readable in the same build.
+    assert!(serde_json::from_value::<ServiceState>(state.clone()).is_ok());
+    state["private_bindings"] = json!({"surface:retained-source": {
+        "epoch": 2, "role": {"role":"revoked"}
+    }});
+    assert!(
+        serde_json::from_value::<ServiceState>(state).is_err(),
+        "a feature-disabled build must never drop retained ownership tombstones"
+    );
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -581,6 +622,7 @@ impl RuntimeService {
                 private_events: BTreeMap::new(),
                 speech_temporal: speech_temporal::SpeechTemporal::default(),
                 heard_pending: BTreeMap::new(),
+                private_bindings: BTreeMap::new(),
             };
             let messages =
                 crate::boundary::inbox_with_profile(&state.runtime.files, state.contract_profile)?;

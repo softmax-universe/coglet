@@ -13,10 +13,18 @@ mod code_recovery;
 mod gateway_readiness;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
+#[cfg(feature = "private-ownership-foundation")]
+#[path = "private_transfer.rs"]
+mod private_transfer;
 #[path = "producer_ops.rs"]
 mod producer_ops;
 #[cfg(unix)]
 pub use gateway_readiness::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
+#[cfg(feature = "private-ownership-foundation")]
+pub use private_transfer::{PrivateExportPermit, PrivateState, PrivateStatus};
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_transfer_tests.rs"]
+mod private_transfer_tests;
 #[path = "receipt.rs"]
 mod receipt;
 #[cfg(test)]
@@ -170,6 +178,10 @@ struct Inner {
     /// Per-target output gates; empty without a producer profile. Every gate is
     /// created CLOSED here, before any adapter listener exists.
     gates: BTreeMap<String, Arc<OutputGate>>,
+    /// ADR-0038 per-target short publication fences (process-local; the WAL
+    /// binding is the authority, this only orders in-flight publications).
+    #[cfg(feature = "private-ownership-foundation")]
+    private_fences: BTreeMap<String, Arc<tokio::sync::RwLock<()>>>,
     /// Minted fresh per process; never persisted. Leases bind to it.
     daemon_instance: String,
     /// Targets whose emergency obligation THIS process retained.
@@ -258,6 +270,8 @@ impl DeviceHandler {
         );
         let handler = Self {
             inner: Arc::new(Inner {
+                #[cfg(feature = "private-ownership-foundation")]
+                private_fences: private_transfer::new_fences(&config.targets),
                 config,
                 receiver_drains,
                 patch_recovery,

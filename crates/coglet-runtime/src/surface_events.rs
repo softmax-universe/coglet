@@ -151,6 +151,25 @@ impl RuntimeService {
         self.commit_surface_state(next)?;
         Ok(heard)
     }
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn purge_source_private_state(next: &mut ServiceState, source: &str) -> Result<()> {
+        next.heard_pending.retain(|_, p| p.surface != source);
+        let revoked: Vec<_> = next
+            .private_events
+            .iter()
+            .filter_map(|(id, lease)| (lease.surface == source).then_some(*id))
+            .collect();
+        for id in &revoked {
+            next.private_events.remove(id);
+        }
+        let attempted = Self::attempted_ordinals(next)?;
+        next.router
+            .retain_ordinals(|ordinal| !revoked.contains(&ordinal) || attempted.contains(&ordinal));
+        if let Some(epoch) = next.surface_epochs.get_mut(source) {
+            *epoch = epoch.checked_add(1).ok_or("surface epoch exhausted")?;
+        }
+        Ok(())
+    }
     pub(crate) fn purge_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
         #[cfg(feature = "native-engine")]
         self.revoke_execution_source(surface, epoch);

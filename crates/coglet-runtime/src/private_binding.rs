@@ -1,0 +1,424 @@
+//! ADR-0038 runtime-side private export binding. Retained in this target's
+//! existing WAL frame (`ServiceState::private_bindings`), never a second
+//! database and never reconstructed from startup config or old grants.
+//!
+//! Fail-closed state machine per `(target WAL, source)`:
+//!
+//! ```text
+//! absent --provision--> Owner(epoch 1) | Observer(epoch n)
+//! Owner    --prepare(old)--> pending (deny all) --commit--> Revoked(new_epoch)
+//! Observer/Revoked --prepare(new)--> pending (deny all) --commit--> Owner(new_epoch)
+//! ```
+//! Absent, pending, Observer and Revoked all deny private export. Epochs only
+//! increase. A retained pending preparation is never aborted or timed out.
+use super::*;
+use coglet_proto::private_ownership::{Ack, Commit, Preparation, Role};
+use std::collections::BTreeSet;
+
+const MAX_ACTORS: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "role", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum PrivateRole {
+    /// This target may export the listed exact kinds, but only to the explicitly
+    /// bound actors (trusted-local binding, never an asserted actor string).
+    Owner {
+        kinds: Vec<String>,
+        actors: BTreeSet<String>,
+    },
+    /// Explicit local pin that this target does NOT own the source (yet).
+    Observer,
+    /// Tombstone: this target lost ownership. Never falls back to any pin.
+    Revoked,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PendingTransfer {
+    pub(crate) transfer_id: String,
+    pub(crate) new_epoch: u64,
+    pub(crate) is_old: bool,
+    /// Exact retained router-signed preparation bytes and our signed ack.
+    pub(crate) preparation: String,
+    pub(crate) preparation_digest: String,
+    pub(crate) ack: Option<String>,
+    pub(crate) ack_digest: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CompletedTransfer {
+    pub(crate) transfer_id: String,
+    pub(crate) preparation_digest: String,
+    pub(crate) commit_digest: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PrivateBinding {
+    pub(crate) epoch: u64,
+    pub(crate) role: PrivateRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pending: Option<PendingTransfer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last: Option<CompletedTransfer>,
+}
+
+/// Administrator-visible state. `Fenced` means a preparation is pending: all
+/// export is denied and kinds/actors are deliberately not reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrivateState {
+    Owner,
+    Observer,
+    Revoked,
+    Fenced,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateStatus {
+    pub epoch: u64,
+    pub state: PrivateState,
+    pub kinds: Vec<String>,
+    pub actors: Vec<String>,
+    /// Pending transfer ID while fenced.
+    pub transfer_id: Option<String>,
+}
+
+impl PrivateBinding {
+    pub(crate) fn status(&self) -> PrivateStatus {
+        let (state, kinds, actors) = match (&self.pending, &self.role) {
+            (Some(_), _) => (PrivateState::Fenced, vec![], vec![]),
+            (None, PrivateRole::Owner { kinds, actors }) => (
+                PrivateState::Owner,
+                kinds.clone(),
+                actors.iter().cloned().collect(),
+            ),
+            (None, PrivateRole::Observer) => (PrivateState::Observer, vec![], vec![]),
+            (None, PrivateRole::Revoked) => (PrivateState::Revoked, vec![], vec![]),
+        };
+        PrivateStatus {
+            epoch: self.epoch,
+            state,
+            kinds,
+            actors,
+            transfer_id: self.pending.as_ref().map(|p| p.transfer_id.clone()),
+        }
+    }
+}
+
+/// Explicit local administrator provisioning for an absent binding.
+#[derive(Clone, Debug)]
+enum Provision {
+    /// Initial owner at epoch one.
+    Owner {
+        kinds: Vec<String>,
+        actors: BTreeSet<String>,
+    },
+    /// Not the owner; `epoch` is the currently known source epoch (>= 1).
+    Observer { epoch: u64 },
+}
+
+pub(crate) fn valid_actor(actor: &str) -> bool {
+    (1..=256).contains(&actor.len())
+        && actor
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
+}
+
+fn deny() -> String {
+    "permission_denied".into()
+}
+
+impl RuntimeService {
+    pub(crate) fn private_binding(&self, source: &str) -> Option<&PrivateBinding> {
+        self.state.private_bindings.get(source)
+    }
+
+    pub(crate) fn private_provision_owner(
+        &mut self,
+        source: &str,
+        kinds: Vec<String>,
+        actors: BTreeSet<String>,
+    ) -> Result<()> {
+        self.private_provision(source, Provision::Owner { kinds, actors })
+    }
+
+    pub(crate) fn private_provision_observer(&mut self, source: &str, epoch: u64) -> Result<()> {
+        self.private_provision(source, Provision::Observer { epoch })
+    }
+
+    fn private_provision(&mut self, source: &str, provision: Provision) -> Result<()> {
+        let binding = match provision {
+            Provision::Owner { kinds, actors } => {
+                if kinds.is_empty()
+                    || kinds.len() > coglet_proto::private_ownership::MAX_KINDS
+                    || !kinds.iter().all(|k| {
+                        k.strip_prefix("speech.").is_some_and(|c| {
+                            !c.is_empty()
+                                && c.len() <= 32
+                                && c.as_bytes()[0].is_ascii_lowercase()
+                                && c.bytes().all(|b| {
+                                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'
+                                })
+                        })
+                    })
+                    || !kinds.windows(2).all(|w| w[0] < w[1])
+                    || actors.len() > MAX_ACTORS
+                    || !actors.iter().all(|a| valid_actor(a))
+                {
+                    return Err("invalid_argument: private owner provision".into());
+                }
+                PrivateBinding {
+                    epoch: 1,
+                    role: PrivateRole::Owner { kinds, actors },
+                    pending: None,
+                    last: None,
+                }
+            }
+            Provision::Observer { epoch } => {
+                if epoch == 0 {
+                    return Err("invalid_argument: private observer epoch".into());
+                }
+                PrivateBinding {
+                    epoch,
+                    role: PrivateRole::Observer,
+                    pending: None,
+                    last: None,
+                }
+            }
+        };
+        match self.state.private_bindings.get(source) {
+            // Identical retry only. Never overwrites or resurrects.
+            Some(existing) if *existing == binding => return Ok(()),
+            Some(_) => return Err("conflict: private binding exists".into()),
+            None => {}
+        }
+        let mut next = self.state.clone();
+        next.private_bindings.insert(source.to_owned(), binding);
+        self.commit_managed(next)
+    }
+
+    /// Bind one authenticated actor to the CURRENT owner epoch (additive).
+    pub(crate) fn private_bind_actor(
+        &mut self,
+        source: &str,
+        epoch: u64,
+        actor: &str,
+    ) -> Result<()> {
+        if !valid_actor(actor) {
+            return Err("invalid_argument: actor".into());
+        }
+        let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        if binding.epoch != epoch || binding.pending.is_some() {
+            return Err("conflict: stale or fenced owner epoch".into());
+        }
+        let PrivateRole::Owner { actors, .. } = &binding.role else {
+            return Err(deny());
+        };
+        if actors.contains(actor) {
+            return Ok(());
+        }
+        if actors.len() >= MAX_ACTORS {
+            return Err("resource_exhausted: private actors".into());
+        }
+        let mut next = self.state.clone();
+        if let Some(PrivateRole::Owner { actors, .. }) =
+            next.private_bindings.get_mut(source).map(|b| &mut b.role)
+        {
+            actors.insert(actor.to_owned());
+        }
+        self.commit_managed(next)
+    }
+
+    /// Remove an actor binding (revocation). Absent actor is already revoked.
+    pub(crate) fn private_unbind_actor(&mut self, source: &str, actor: &str) -> Result<()> {
+        let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        let PrivateRole::Owner { actors, .. } = &binding.role else {
+            return Ok(());
+        };
+        if !actors.contains(actor) {
+            return Ok(());
+        }
+        let mut next = self.state.clone();
+        if let Some(PrivateRole::Owner { actors, .. }) =
+            next.private_bindings.get_mut(source).map(|b| &mut b.role)
+        {
+            actors.remove(actor);
+        }
+        self.commit_managed(next)
+    }
+
+    /// Uniform non-disclosing answer: Ok(epoch) only for the exact current,
+    /// unfenced owner binding of this actor and exact kind.
+    pub(crate) fn private_check(&self, source: &str, kind: &str, actor: &str) -> Result<u64> {
+        let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        match (&binding.role, &binding.pending) {
+            (PrivateRole::Owner { kinds, actors }, None)
+                if kinds.iter().any(|k| k == kind) && actors.contains(actor) =>
+            {
+                Ok(binding.epoch)
+            }
+            _ => Err(deny()),
+        }
+    }
+
+    /// Durably install the pending deny-all binding for this local `role` and
+    /// retain the exact preparation and our ack. For the old owner the same
+    /// transaction purges private queued/leased state and invalidates the
+    /// source's live adapter sessions. Idempotent for identical bytes.
+    pub(crate) fn private_prepare(&mut self, role: Role, preparation: &Preparation) -> Result<()> {
+        let terms = preparation.terms();
+        let source = terms.source.as_str();
+        let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        if let Some(pending) = &binding.pending {
+            if pending.transfer_id == terms.transfer_id
+                && pending.preparation_digest == preparation.digest()
+                && pending.is_old == (role == Role::Old)
+            {
+                return Ok(());
+            }
+            return Err("conflict: private transfer pending".into());
+        }
+        if binding
+            .last
+            .as_ref()
+            .is_some_and(|l| l.transfer_id == terms.transfer_id)
+            || binding.epoch >= terms.new_epoch
+        {
+            return Err("conflict: stale private transfer".into());
+        }
+        match (role, &binding.role) {
+            (Role::Old, PrivateRole::Owner { kinds, .. })
+                if binding.epoch == terms.old_epoch
+                    && terms.event_kinds.iter().all(|k| kinds.contains(k)) => {}
+            (Role::New, PrivateRole::Observer | PrivateRole::Revoked) => {}
+            _ => return Err("conflict: private owner or epoch mismatch".into()),
+        }
+        let mut next = self.state.clone();
+        if role == Role::Old {
+            Self::purge_source_private_state(&mut next, source)?;
+        }
+        let entry = next
+            .private_bindings
+            .get_mut(source)
+            .expect("checked present");
+        entry.pending = Some(PendingTransfer {
+            transfer_id: terms.transfer_id.clone(),
+            new_epoch: terms.new_epoch,
+            is_old: role == Role::Old,
+            preparation: hex::encode(preparation.encode()),
+            preparation_digest: preparation.digest(),
+            ack: None,
+            ack_digest: None,
+        });
+        self.commit_managed(next)?;
+        Ok(())
+    }
+
+    /// Called only after the receiver has installed every local fence and
+    /// drained publication critical sections. Signing must not precede that
+    /// barrier; a failure to retain the ack leaves the pending deny-all state.
+    pub(crate) fn private_acknowledge(
+        &mut self,
+        preparation: &Preparation,
+        ack: &Ack,
+    ) -> Result<Ack> {
+        ack.verify(preparation, ack.runtime()).map_err(|_| deny())?;
+        let terms = preparation.terms();
+        let pending = self
+            .state
+            .private_bindings
+            .get(&terms.source)
+            .and_then(|b| b.pending.as_ref())
+            .ok_or_else(deny)?;
+        if pending.preparation_digest != preparation.digest()
+            || pending.transfer_id != terms.transfer_id
+        {
+            return Err(deny());
+        }
+        if let Some(retained) = &pending.ack {
+            let old = decode_ack(retained)?;
+            if old.encode() != ack.encode() {
+                return Err(deny());
+            }
+            return Ok(old);
+        }
+        let mut next = self.state.clone();
+        let pending = next
+            .private_bindings
+            .get_mut(&terms.source)
+            .and_then(|b| b.pending.as_mut())
+            .ok_or_else(deny)?;
+        pending.ack = Some(hex::encode(ack.encode()));
+        pending.ack_digest = Some(ack.digest());
+        self.commit_managed(next)?;
+        Ok(ack.clone())
+    }
+
+    /// Activate the new owner / tombstone the old one only for the retained
+    /// preparation, a router-signed certificate listing OUR ack digest, and
+    /// unchanged `router` pin. Identical retry returns Ok without effects.
+    pub(crate) fn private_commit(&mut self, router: &str, commit: &Commit) -> Result<()> {
+        let terms = commit.terms();
+        let source = terms.source.as_str();
+        let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        let Some(pending) = &binding.pending else {
+            return match &binding.last {
+                Some(last)
+                    if last.transfer_id == terms.transfer_id
+                        && last.commit_digest == commit.digest() =>
+                {
+                    Ok(())
+                }
+                _ => Err(deny()),
+            };
+        };
+        let bytes = hex::decode(&pending.preparation).map_err(|_| "corrupt private pending")?;
+        let preparation =
+            Preparation::decode(&bytes).map_err(|_| "corrupt private pending".to_owned())?;
+        preparation
+            .verify(router)
+            .map_err(|_| "corrupt private pending".to_owned())?;
+        if preparation.digest() != pending.preparation_digest
+            || pending.transfer_id != terms.transfer_id
+        {
+            return Err(deny());
+        }
+        commit.verify(router, &preparation).map_err(|_| deny())?;
+        if !pending
+            .ack_digest
+            .as_ref()
+            .is_some_and(|digest| commit.ack_digests().contains(digest))
+        {
+            return Err(deny());
+        }
+        let mut next = self.state.clone();
+        let entry = next
+            .private_bindings
+            .get_mut(source)
+            .expect("checked present");
+        entry.epoch = pending.new_epoch;
+        entry.role = if pending.is_old {
+            PrivateRole::Revoked
+        } else {
+            // Activation grants no actor, adapter lease or peer grant: actors
+            // must be bound again, explicitly and locally, at the new epoch.
+            PrivateRole::Owner {
+                kinds: terms.event_kinds.clone(),
+                actors: BTreeSet::new(),
+            }
+        };
+        entry.last = Some(CompletedTransfer {
+            transfer_id: pending.transfer_id.clone(),
+            preparation_digest: pending.preparation_digest.clone(),
+            commit_digest: commit.digest(),
+        });
+        entry.pending = None;
+        self.commit_managed(next)
+    }
+}
+
+fn decode_ack(hexed: &str) -> Result<Ack> {
+    let bytes = hex::decode(hexed).map_err(|_| "corrupt private pending".to_owned())?;
+    Ack::decode(&bytes).map_err(|_| "corrupt private pending".to_owned())
+}

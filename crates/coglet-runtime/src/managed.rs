@@ -12,6 +12,14 @@ use policy_emergency::EmergencyRecord;
 #[path = "policy_state.rs"]
 mod policy_state;
 
+#[cfg(feature = "private-ownership-foundation")]
+#[path = "private_binding.rs"]
+mod private_binding;
+#[cfg(feature = "private-ownership-foundation")]
+pub(crate) use private_binding::PrivateBinding;
+#[cfg(feature = "private-ownership-foundation")]
+pub use private_binding::{PrivateState, PrivateStatus};
+
 /// Retained start/stop receipts. Entries are never evicted.
 const OPERATION_LEDGER: usize = 4096;
 

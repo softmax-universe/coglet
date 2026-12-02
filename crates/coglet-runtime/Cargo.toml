@@ -11,6 +11,8 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 # Embedded C ABI consumers disable defaults; iroh DNS is not iOS-qualified.
 default = ["device"]
 device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
+# Partial ADR-0038 foundation only. No manage/private-read qualification.
+private-ownership-foundation = ["device"]
 # Explicit release-only M1 qualification target; does not enable fixture
 # constructors in production binaries (they are never called there).
 m1-tests = ["native-engine"]
