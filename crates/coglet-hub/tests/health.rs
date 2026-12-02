@@ -43,6 +43,7 @@ async fn health_uses_accepted_local_elapsed_time_and_exact_connection_lifetimes(
         .await
         .unwrap();
     let ctx = || RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer: device,
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),

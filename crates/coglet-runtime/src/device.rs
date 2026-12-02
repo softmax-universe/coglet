@@ -14,6 +14,12 @@ mod gateway_readiness;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
 #[cfg(feature = "private-ownership-foundation")]
+#[path = "private_publication.rs"]
+mod private_publication;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_publication_tests.rs"]
+mod private_publication_tests;
+#[cfg(feature = "private-ownership-foundation")]
 #[path = "private_transfer.rs"]
 mod private_transfer;
 #[path = "producer_ops.rs"]
@@ -185,6 +191,12 @@ struct Inner {
     /// binding is the authority, this only orders in-flight publications).
     #[cfg(feature = "private-ownership-foundation")]
     private_fences: BTreeMap<String, Arc<tokio::sync::RwLock<()>>>,
+    /// Active private transport publications per target (cancel + drain).
+    #[cfg(feature = "private-ownership-foundation")]
+    private_publications: private_publication::Registries,
+    /// Reads awaiting their transport publication hook (bounded, expiring).
+    #[cfg(feature = "private-ownership-foundation")]
+    private_pending_reads: Mutex<BTreeMap<String, private_publication::PendingRead>>,
     /// Minted fresh per process; never persisted. Leases bind to it.
     daemon_instance: String,
     /// Targets whose emergency obligation THIS process retained.
@@ -275,6 +287,10 @@ impl DeviceHandler {
             inner: Arc::new(Inner {
                 #[cfg(feature = "private-ownership-foundation")]
                 private_fences: private_transfer::new_fences(&config.targets),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_publications: private_publication::new_registries(&config.targets),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_pending_reads: Mutex::new(BTreeMap::new()),
                 config,
                 receiver_drains,
                 patch_recovery,
@@ -1651,6 +1667,16 @@ impl OperationHandler for DeviceHandler {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(self.handle_lifecycle(context, request))
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    fn publication(
+        &self,
+        context: &RequestContext,
+        request: &Value,
+        reply: &Value,
+    ) -> Option<Arc<dyn coglet_proto::transport::ReplyPublication>> {
+        self.private_read_publication(context, request, reply)
     }
 }
 

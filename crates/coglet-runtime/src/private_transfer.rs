@@ -194,6 +194,10 @@ impl DeviceHandler {
     }
 
     async fn drain_private_fence(&self, target: &str) -> Result<()> {
+        // The durable change is already committed, so any new publication poll
+        // is refused. Cancel every registered transport (reset before release)
+        // and wait for each to drop, THEN wait out in-flight poll guards.
+        self.cancel_private_publications(target, DRAIN).await?;
         let fence = self
             .inner
             .private_fences

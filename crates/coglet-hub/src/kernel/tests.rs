@@ -12,6 +12,7 @@ async fn enrollment_selects_current_router_and_refused_offer_keeps_original_invi
         .await
         .unwrap();
     let context = || RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer,
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),

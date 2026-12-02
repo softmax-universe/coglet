@@ -75,6 +75,8 @@ pub(crate) use managed::StartRecovery;
 pub use managed::{PrivateState, PrivateStatus};
 #[cfg(all(test, feature = "private-ownership-foundation"))]
 pub(crate) use private_admission_tests::seed_classified_heard;
+#[cfg(feature = "private-ownership-foundation")]
+pub(crate) use private_read::PrivateStamp;
 #[cfg(feature = "native-engine")]
 #[path = "detached.rs"]
 mod detached;

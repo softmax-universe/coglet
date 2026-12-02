@@ -30,6 +30,11 @@ use std::collections::BTreeSet;
 #[cfg(feature = "private-ownership-foundation")]
 const MAX_SOURCES: usize = 64;
 
+/// `(source, kind, ownership epoch, local export revision)` captured at the
+/// moment a read was authorized. A later revoke/rebind changes the revision.
+#[cfg(feature = "private-ownership-foundation")]
+pub(crate) type PrivateStamp = (String, String, u64, u64);
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct FileProvenance {
@@ -112,7 +117,7 @@ impl RuntimeService {
     /// Fresh classification only. Does not bind a request; callers hold the
     /// per-target export fence and re-run this immediately before replying.
     #[cfg(feature = "private-ownership-foundation")]
-    pub(crate) fn private_read_gate(&self, actor: &str, path: &str) -> Result<()> {
+    pub(crate) fn private_read_gate(&self, actor: &str, path: &str) -> Result<Vec<PrivateStamp>> {
         if path == heard::PATH {
             return self.private_file_authorized(actor, path);
         }
@@ -139,7 +144,7 @@ impl RuntimeService {
         // provenance in this slice. A private-bearing target must not launder
         // its observations through a copied /data or /logs file. Deny the
         // whole unknown export, including nonexistent paths, even for an owner.
-        self.private_unclassified_export_gate()
+        self.private_unclassified_export_gate().map(|()| Vec::new())
     }
 
     #[cfg(feature = "private-ownership-foundation")]
@@ -169,19 +174,25 @@ impl RuntimeService {
     }
 
     #[cfg(feature = "private-ownership-foundation")]
-    fn private_sources_authorized(&self, actor: &str, entry: &FileProvenance) -> Result<()> {
+    fn private_sources_authorized(
+        &self,
+        actor: &str,
+        entry: &FileProvenance,
+    ) -> Result<Vec<PrivateStamp>> {
         if entry.tainted {
             return Err(deny());
         }
+        let mut stamps = Vec::new();
         for p in &entry.sources {
             // Exact current owner/kind/actor binding AND the contribution's own
             // epoch: never today's epoch applied to older bytes.
-            let (epoch, _) = self.private_check(&p.source, &p.kind, actor)?;
+            let (epoch, revision) = self.private_check(&p.source, &p.kind, actor)?;
             if epoch != p.ownership_epoch || p.owner != self.heard_owner() {
                 return Err(deny());
             }
+            stamps.push((p.source.clone(), p.kind.clone(), epoch, revision));
         }
-        Ok(())
+        Ok(stamps)
     }
 
     /// Conservative per-step accumulation, run while building the step inputs:
@@ -289,7 +300,7 @@ impl RuntimeService {
     }
 
     #[cfg(feature = "private-ownership-foundation")]
-    fn private_file_authorized(&self, actor: &str, path: &str) -> Result<()> {
+    fn private_file_authorized(&self, actor: &str, path: &str) -> Result<Vec<PrivateStamp>> {
         let entry = self
             .state
             .private_file_provenance
@@ -307,14 +318,6 @@ impl RuntimeService {
         if !entry.hashes.contains(&file_digest(file)) {
             return Err(deny());
         }
-        for p in &entry.sources {
-            // Exact current owner/kind/actor binding AND the contribution's own
-            // epoch: never today's epoch applied to older bytes.
-            let (epoch, _) = self.private_check(&p.source, &p.kind, actor)?;
-            if epoch != p.ownership_epoch || p.owner != self.heard_owner() {
-                return Err(deny());
-            }
-        }
-        Ok(())
+        self.private_sources_authorized(actor, entry)
     }
 }

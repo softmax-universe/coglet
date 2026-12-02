@@ -834,6 +834,7 @@ async fn ownership_kernel_relay_uses_overlay_without_rewriting_registration() {
     let k = fx.ready().await;
     k.open_window(Duration::from_secs(60)).await.unwrap();
     let context = |peer| RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer,
         local: fx.hub.public(),
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),

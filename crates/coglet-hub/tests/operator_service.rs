@@ -51,7 +51,8 @@ async fn enroll(
     device: iroh::EndpointId,
     secret: &str,
 ) -> Value {
-    kernel.handle(RequestContext {peer:device,local:hub,deadline:tokio::time::Instant::now()+Duration::from_secs(5)},json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"22".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":secret}})).await
+    kernel.handle(RequestContext {
+            invocation: std::sync::Arc::new(()),peer:device,local:hub,deadline:tokio::time::Instant::now()+Duration::from_secs(5)},json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"22".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":secret}})).await
 }
 #[tokio::test]
 async fn operator_invite_hash_only_restart_and_window_retry_stay_closed() {
@@ -349,6 +350,7 @@ async fn operator_health_provision_advances_index_without_other_invite_corruptio
     let response = kernel
         .handle(
             RequestContext {
+                invocation: std::sync::Arc::new(()),
                 peer: device,
                 local: hub,
                 deadline: tokio::time::Instant::now() + Duration::from_secs(5),
@@ -466,7 +468,8 @@ async fn operator_service_socket_grant_configuration_and_lost_reply_retry() {
         .await
         .unwrap();
     let authority = coglet_proto::authority::Authority::open(dir.path().join("kernel.db")).unwrap();
-    let enrolled=kernel.handle(RequestContext {peer:device,local:hub,deadline:tokio::time::Instant::now()+Duration::from_secs(5)},json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":secret}})).await;
+    let enrolled=kernel.handle(RequestContext {
+            invocation: std::sync::Arc::new(()),peer:device,local:hub,deadline:tokio::time::Instant::now()+Duration::from_secs(5)},json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":secret}})).await;
     assert_eq!(enrolled["type"], "reply", "{enrolled}");
     let service = Arc::new(Service::new(kernel.clone(), uid, provisioning(uid, device)).unwrap());
     let socket = OperatorSocket::bind_locked(&lock).await.unwrap();

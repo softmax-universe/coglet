@@ -14,7 +14,7 @@ pub struct ManageLimits {
 }
 
 impl ManageLimits {
-    fn permits(&self, method: &str, request: &Value) -> bool {
+    pub(super) fn permits(&self, method: &str, request: &Value) -> bool {
         let entries = match method {
             "manage.read" => &self.read_paths,
             "manage.write" => &self.write_paths,
@@ -402,17 +402,26 @@ impl DeviceHandler {
                         result = locked.receiver_admit(&request)?;
                     }
                     gate()?;
-                    // Recheck before returning the sampled value. This is NOT
-                    // a transport publication fence: Session writes later, after
-                    // this lock/fence is dropped. Feature remains default-off
-                    // until that per-poll/reset boundary is implemented/proven.
+                    // Recheck before returning the sampled value. Session writes
+                    // later, so the captured binding is rechecked per write poll
+                    // by the transport publication hook (private_publication.rs).
                     #[cfg(feature = "private-ownership-foundation")]
                     if method == "manage.read" {
-                        locked.private_read_gate(
+                        let stamps = locked.private_read_gate(
                             &scope.actor,
                             request["params"]["path"]
                                 .as_str()
                                 .ok_or("invalid_argument")?,
+                        )?;
+                        // Capture the exact binding for the transport's per-poll
+                        // fence. Taken by `OperationHandler::publication`.
+                        handler.capture_private_read(
+                            &context,
+                            &request,
+                            &scope.actor,
+                            scope.ticket.as_deref(),
+                            &result,
+                            stamps,
                         )?;
                     }
                     if method == "manage.step" && result["state"] != "queued" {

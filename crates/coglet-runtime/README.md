@@ -128,10 +128,23 @@ correlation negatives, WAL reopen and an actual prepared-owner read refusal.
 later non-speech snapshot dependencies, legacy history, stale epochs and tampered
 heard bytes. The binary heard archive itself is still not a UTF-8 read positive.
 
-This is receiver admission proof, NOT final transport publication proof. The
-handler's final check/fence ends before `Session::respond` writes its returned
-value. A blocked write, queued response, or revoke/rebind between those phases is
-NOT fenced by this slice. Do not use the returned value as an export lease.
+A successful unary `manage.read` reply now goes through the transport's
+handler-owned `ReplyPublication` hook (default `None` = unchanged ordinary write).
+Before EVERY write poll, a blocking worker re-runs fresh Authority, path limits
+and the WAL owner/epoch/revision stamps captured for that exact local invocation;
+it holds the Authority writer transaction, WAL state lock and short per-target
+fence through the actual synchronous poll, releasing all on Pending. Prepare and
+actor unbind cancel registered streams (reset, code 1) and wait for them before
+acknowledging; even a cancelled blocking worker retains stream/registration custody
+until reset. Concurrent identical requests cannot exchange revision captures.
+`private_publication_tests` cover real iroh owner reads, held replies, revoke+rebind,
+reset-before-ack, and actual flow-control Pending with pre-connection 1024-byte
+windows plus code-1 reset while the peer is not reading. Separate callback tests
+check the cross-connection Authority writer fence and invocation isolation.
+Remaining gaps: streaming/tail/status/receipt/error surfaces are not on this path;
+grant/delegation expiry/revocation while queued bytes await acknowledgment still
+needs cancellation qualification, as do reconnect/restart transport races. H-private
+is NOT qualified. Do not enable it in a product.
 Status/step-result/receipt/error publication, general log positives, action/provider
 paths and archive/sealing consumers still need the full private-observation
 provenance/export review. No test above qualifies those missing paths or the seven

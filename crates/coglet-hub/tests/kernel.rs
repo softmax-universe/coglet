@@ -37,6 +37,7 @@ async fn registered_binding_exact_source_policy_and_revocation_fence_events() {
         .await
         .unwrap();
     let ctx = || RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer: device,
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),

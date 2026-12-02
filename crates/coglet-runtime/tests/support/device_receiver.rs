@@ -140,6 +140,7 @@ async fn idle_durable_admission_outlives_rpc_timeout_without_terminal_failure() 
             }),
         ));
         let context = RequestContext {
+            invocation: std::sync::Arc::new(()),
             peer: env.hub.id(),
             local: env.endpoint.id(),
             deadline: tokio::time::Instant::now() + Duration::from_millis(150),

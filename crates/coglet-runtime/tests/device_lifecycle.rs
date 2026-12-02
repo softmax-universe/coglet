@@ -1021,6 +1021,7 @@ async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations()
             let reply = coglet_proto::transport::OperationHandler::handle(
                 env.handler.as_ref().unwrap(),
                 coglet_proto::transport::RequestContext {
+                    invocation: std::sync::Arc::new(()),
                     peer: env.hub.id(),
                     local: env.endpoint.id(),
                     deadline: tokio::time::Instant::now() + Duration::from_secs(5),
@@ -1051,6 +1052,7 @@ async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations()
         let rejected = coglet_proto::transport::OperationHandler::handle(
             env.handler.as_ref().unwrap(),
             coglet_proto::transport::RequestContext {
+                invocation: std::sync::Arc::new(()),
                 peer: env.hub.id(),
                 local: env.endpoint.id(),
                 deadline: tokio::time::Instant::now() + Duration::from_secs(5),
