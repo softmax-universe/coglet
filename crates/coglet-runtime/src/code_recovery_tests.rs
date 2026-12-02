@@ -44,19 +44,18 @@ fn validator_path() -> PathBuf {
     static VALIDATOR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     VALIDATOR
         .get_or_init(|| {
+            let mut args = vec!["build", "--offline", "--locked", "-p", "coglet-runtime"];
+            if cfg!(feature = "native-engine") {
+                args.extend(["--features", "native-engine"]);
+            }
+            args.extend([
+                "--bin",
+                "coglet-runtime-git-validator",
+                "--message-format=json",
+            ]);
             let output = Command::new(env!("CARGO"))
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .args([
-                    "build",
-                    "--offline",
-                    "--locked",
-                    "-j2",
-                    "-p",
-                    "coglet-runtime",
-                    "--bin",
-                    "coglet-runtime-git-validator",
-                    "--message-format=json",
-                ])
+                .args(args)
                 .output()
                 .expect("build real isolated validator");
             assert!(

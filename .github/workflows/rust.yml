@@ -41,6 +41,7 @@ jobs:
       - name: Parallel qualification and path classifier regression
         run: |
           python3 scripts/ci/test_rust_parallel.py -v
+          python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_paths.py -v
       - name: Select and report immutable qualification source
         id: select
@@ -300,13 +301,10 @@ jobs:
         run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
         env:
-          RUST_TEST_THREADS: "1"
+          COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
       - name: AOT feature fails closed under ABI v0
         run: scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot
-      - run: cargo build -p coglet-guest-rust --target wasm32-wasip1 --locked
-      - name: Build reference guest modules
-        run: bash sdk/guest-rust/build-guests.sh
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: ${{ inputs.bundle-mode != 'proof' }}
@@ -317,6 +315,41 @@ jobs:
           extra=()
           if [ -n "$args" ]; then mapfile -t extra <<< "$args"; fi
           cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored "${extra[@]}"
+      - name: Complete standalone Factory Cargo closure for both runners
+        if: inputs.bundle-mode == 'prepare'
+        run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml
+      - uses: ./.github/actions/dependency-capture
+        if: inputs.bundle-mode == 'prepare'
+        with:
+          job: rust
+
+  rust-e2e:
+    needs: [source]
+    if: needs.source.outputs.run-rust == 'true'
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: ./.github/actions/dependency-restore
+        with:
+          job: rust
+          mode: ${{ inputs.bundle-mode || 'normal' }}
+          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+      - name: Install pinned toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        with:
+          key: rust-e2e
+      - run: cargo build -p coglet-guest-rust --target wasm32-wasip1 --locked
+      - name: Build reference guest modules
+        run: bash sdk/guest-rust/build-guests.sh
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: ${{ inputs.bundle-mode != 'proof' }}
       - name: Execute compiled guest ABI tests
         run: uv run --with-requirements sdk/guest-rust/tests/requirements.txt python3 sdk/guest-rust/tests/test_wasm.py -v
       - name: Execute reference ABI cases on mock and WAMR
@@ -373,16 +406,10 @@ jobs:
           if-no-files-found: error
       - name: Check daemon version
         run: test "$(cargo run --quiet -p coglet-runtime --bin cogletd)" = 'cogletd 0.1.0'
-      - name: Complete standalone Factory Cargo closure for both runners
-        if: inputs.bundle-mode == 'prepare'
-        run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml
-      - uses: ./.github/actions/dependency-capture
-        if: inputs.bundle-mode == 'prepare'
-        with:
-          job: rust
+
   rust:
     # Preserve the required context; fail closed on any unexpected skip/cancel/failure.
-    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, factory]
+    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-e2e, factory]
     if: always()
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
@@ -397,6 +424,7 @@ jobs:
               test '${{ needs.transform-runtime-arm.result }}' = 'success'
               test '${{ needs.r3-aggregate.result }}' = 'success'
               test '${{ needs.rust-core.result }}' = 'success'
+              test '${{ needs.rust-e2e.result }}' = 'success'
               test '${{ needs.factory.result }}' = 'success'
               ;;
             false)
@@ -405,6 +433,7 @@ jobs:
               test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
               test '${{ needs.r3-aggregate.result }}' = 'skipped'
               test '${{ needs.rust-core.result }}' = 'skipped'
+              test '${{ needs.rust-e2e.result }}' = 'skipped'
               test '${{ needs.factory.result }}' = 'skipped'
               ;;
             *)

@@ -314,6 +314,7 @@ class WorkflowBinding(unittest.TestCase):
             "transform-runtime-arm": "source, transform-publication",
             "r3-aggregate": "source, transform-native, transform-publication, transform-runtime-arm",
             "rust-core": "source",
+            "rust-e2e": "source",
             "factory": "source",
         }
         for name, dependencies in needs.items():
@@ -329,6 +330,7 @@ class WorkflowBinding(unittest.TestCase):
         aggregate = jobs["r3-aggregate"]
         self.assertIn("    if: always() && needs.source.outputs.run-rust == 'true'", aggregate)
         self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", jobs["rust-core"])
+        self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", jobs["rust-e2e"])
         self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", jobs["factory"])
         self.assertIn("test '${{ needs.source.result }}' = 'success'", aggregate)
         self.assertIn("test '${{ needs.transform-native.result }}' = 'success'", aggregate)
@@ -411,14 +413,14 @@ class WorkflowBinding(unittest.TestCase):
             self.assertNotIn("if:", first)
             self.assertEqual(len([s for s in steps(name) if s.startswith("uses: actions/checkout@v4")]), 1)
         # Native pair, profile, publication/ARM jobs and strict success checks are not R3-gated.
-        for job_name in ("r3-aggregate", "rust-core"):
+        for job_name in ("r3-aggregate", "rust-core", "rust-e2e"):
             for step in steps(job_name):
                 if "transform-native" in step or "profile-required" in step or "needs.source.result" in step:
                     self.assertNotIn("r3-required", step)
         self.assertNotIn("r3-required", jobs["rust"])
-        for name in ("transform-native", "rust-core", "factory"):
+        for name in ("transform-native", "rust-core", "rust-e2e", "factory"):
             self.assertNotIn("r3-required", jobs[name])
-        for name in ("source", "transform-native", "transform-publication", "transform-runtime-arm", "r3-aggregate", "rust-core", "factory"):
+        for name in ("source", "transform-native", "transform-publication", "transform-runtime-arm", "r3-aggregate", "rust-core", "rust-e2e", "factory"):
             self.assertIn(f"test '${{{{ needs.{name}.result }}}}' = 'success'", jobs["rust"])
 
 
