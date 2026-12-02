@@ -620,7 +620,7 @@ async fn realtime_token_is_rejected_unless_router_2_2_was_negotiated() {
         p.close().await;
 
         // Unserved versions never select, and never fall back to 2.0.
-        for offer in [json!(["0.1"]), json!(["2.1"]), json!(["3.0"])] {
+        for offer in [json!(["0.1"]), json!(["1.0"]), json!(["3.0"])] {
             let p = pair().await;
             let reply = p.raw(&p.enroll(offer.clone(), 1)).await;
             assert_eq!(
@@ -685,7 +685,7 @@ async fn kernel_enrollment_selects_greatest_served_offer_and_rejects_unserved() 
     assert_eq!(reply["result"]["selection"]["version"], "2.2", "{reply}");
     let reply = f.handle(probe(json!(["2.0"]), 2)).await;
     assert_eq!(reply["result"]["selection"]["version"], "2.0", "{reply}");
-    for bad in [json!(["0.1"]), json!(["2.1"]), json!([])] {
+    for bad in [json!(["0.1"]), json!(["1.0"]), json!([])] {
         let reply = f.handle(probe(bad.clone(), 3)).await;
         assert_eq!(reply["type"], "error", "{bad} {reply}");
     }

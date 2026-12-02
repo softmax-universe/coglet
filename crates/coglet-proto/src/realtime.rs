@@ -14,12 +14,11 @@ pub const VERSION: &str = "2.2";
 pub const LEGACY_VERSION: &str = "2.0";
 
 /// Greatest supported version among the enrollment `offer.versions`, or `None`
-/// (fail closed: unsupported/malformed offers select nothing). Only the base
-/// router 2.0 selection and Router 2.2 are served; 0.1/2.1 are not selectable here
-/// because retired 0.1 and presence 2.1 are not served by this implementation.
+/// (fail closed: unsupported/malformed offers select nothing). Serves Router 2.2,
+/// presence 2.1, and base 2.0 (`2.2 > 2.1 > 2.0`).
 pub fn select(offers: &Value) -> Option<&'static str> {
     let offers = offers.as_array()?;
-    [VERSION, LEGACY_VERSION]
+    [VERSION, "2.1", LEGACY_VERSION]
         .into_iter()
         .find(|v| offers.iter().any(|o| o == v))
 }
@@ -114,13 +113,14 @@ mod tests {
     #[test]
     fn selection_is_greatest_supported_and_fails_closed() {
         assert_eq!(select(&json!(["2.0"])), Some("2.0"));
+        assert_eq!(select(&json!(["2.1", "2.0"])), Some("2.1"));
         assert_eq!(select(&json!(["2.2"])), Some("2.2"));
-        assert_eq!(select(&json!(["2.0", "2.2", "2.2"])), Some("2.2"));
+        assert_eq!(select(&json!(["2.0", "2.1", "2.2", "2.2"])), Some("2.2"));
         assert_eq!(select(&json!(["2.2", "2.0"])), Some("2.2"));
         // Unserved versions and non-lists select nothing; no fallback to 2.0.
         for offer in [
             json!(["0.1"]),
-            json!(["2.1", "3.0"]),
+            json!(["1.0", "3.0"]),
             json!([]),
             json!("2.2"),
             json!(null),

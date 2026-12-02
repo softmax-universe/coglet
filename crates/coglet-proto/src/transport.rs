@@ -50,7 +50,7 @@ fn version_permits(version: u8, request: &Value) -> bool {
                     .iter()
                     .any(|m| m.as_str().is_some_and(|m| m.starts_with("presence.")))
             });
-    !presence || version == 21
+    !presence || matches!(version, 21 | 22)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
