@@ -4,7 +4,29 @@ name: swift
 on:
   push:
     branches: [main]
-    paths: &swift_paths ['sdk/surface-swift/**', 'surfaces/face-mac/**', 'coglets/face/**', 'crates/coglet-runtime/tests/face_mac_adapter.rs', 'crates/coglet-runtime/tests/support/face_persisted.rs', 'codegen/**', 'spec/**', 'conformance/**', 'crates/coglet-engine-wamr/**', 'scripts/build-ios-runtime-xcframework.sh', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/swift.yml']
+    paths: &swift_paths
+      - 'sdk/surface-swift/**'
+      - 'surfaces/face-mac/**'
+      - 'coglets/face/**'
+      - 'crates/coglet-runtime/tests/face_mac_adapter.rs'
+      - 'crates/coglet-runtime/tests/support/face_persisted.rs'
+      - 'codegen/**'
+      - 'spec/*.cddl'
+      - 'spec/messages/**'
+      - 'spec/fixtures/**'
+      - 'conformance/run'
+      - 'conformance/harness.py'
+      - 'conformance/wire.py'
+      - 'conformance/loopback.py'
+      - 'conformance/impls-surface02-swift.toml'
+      - 'conformance/surface/**'
+      - 'conformance/surface02/**'
+      - 'conformance/surface02-fixtures/**'
+      - 'conformance/tests/test_contract_profile.py'
+      - 'sim/tests/test_face_mac_executable.py'
+      - 'crates/coglet-engine-wamr/**'
+      - '.github/workflows/swift.yml'
+      - '!**/*.md'
   pull_request:
     paths: *swift_paths
 permissions:
@@ -12,7 +34,7 @@ permissions:
 concurrency:
   # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
   # head on a PR cancels that PR's older run; pushes and dispatches never cancel.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: swift-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   swift:

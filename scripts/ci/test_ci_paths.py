@@ -120,6 +120,29 @@ class PathClassificationTests(unittest.TestCase):
                 name,
             )
 
+    def test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main(self):
+        for prefix, name in (
+            ("wamr-platforms", "wamr-platforms.yml"),
+            ("swift", "swift.yml"),
+            ("surface-readiness", "surface-readiness.yml"),
+        ):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn(
+                f"group: {prefix}-${{{{ github.workflow }}}}-${{{{ github.event.pull_request.number || github.sha }}}}",
+                text,
+                name,
+            )
+            self.assertIn(
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                text,
+                name,
+            )
+            self.assertIn("'!**/*.md'", text, name)
+        for name in ("swift.yml", "surface-readiness.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertNotIn("'conformance/**'", text, name)
+            self.assertNotIn("'spec/**'", text, name)
+
 
 if __name__ == "__main__":
     unittest.main()

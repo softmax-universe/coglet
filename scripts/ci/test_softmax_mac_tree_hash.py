@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Comprehensive unit tests for Softmax Mac deterministic tree-hash & merge_group reuse."""
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import softmax_mac_paths  # noqa: E402
+import softmax_mac_tree_hash as th  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _make_attestation_zip(payload: dict) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(th.ATTESTATION_FILENAME, json.dumps(payload))
+    return buf.getvalue()
+
+
+def _macos_steps(*, attestation: bool = True, xcframework: bool = False) -> list[dict]:
+    steps = [{"name": name, "conclusion": "success"} for name in th.REQUIRED_MACOS_STEPS]
+    steps.append({
+        "name": th.XCFRAMEWORK_STEP_NAME,
+        "conclusion": "success" if xcframework else "skipped",
+    })
+    if attestation:
+        steps.append({"name": th.ATTESTATION_STEP_NAME, "conclusion": "success"})
+    return steps
+
+
+class _MockGitHubServer:
+    """Two local HTTP servers simulating api.github.com and cross-origin blob storage."""
+
+    def __init__(self):
+        self.routes: dict[str, tuple[int, dict | bytes, dict[str, str]]] = {}
+        self.blob_requests: list[dict[str, str]] = []
+        self.api_requests: list[dict[str, str]] = []
+        parent = self
+
+        class ApiHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                parent.api_requests.append(
+                    {"path": self.path, "auth": self.headers.get("Authorization", "")}
+                )
+                entry = parent.routes.get(self.path)
+                if entry is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    self.wfile.write(b'{"message":"not found"}')
+                    return
+                status, body, extra_headers = entry
+                self.send_response(status)
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+                if isinstance(body, dict):
+                    raw = json.dumps(body).encode("utf-8")
+                    self.send_header("Content-Type", "application/json")
+                else:
+                    raw = body
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, fmt, *args):
+                return
+
+        class BlobHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                auth = self.headers.get("Authorization", "")
+                parent.blob_requests.append({"path": self.path, "auth": auth})
+                # Simulate Azure Blob Storage rejecting leaked GitHub Bearer tokens!
+                if auth:
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b"AuthenticationFailed: Authorization header not allowed")
+                    return
+                entry = parent.routes.get(f"blob:{self.path}")
+                if entry is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                status, body, extra_headers = entry
+                self.send_response(status)
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
+
+            def log_message(self, fmt, *args):
+                return
+
+        self.api_httpd = HTTPServer(("127.0.0.1", 0), ApiHandler)
+        self.blob_httpd = HTTPServer(("127.0.0.1", 0), BlobHandler)
+        self.api_base = f"http://127.0.0.1:{self.api_httpd.server_port}"
+        self.blob_base = f"http://127.0.0.1:{self.blob_httpd.server_port}"
+        self._t1 = threading.Thread(target=self.api_httpd.serve_forever, daemon=True)
+        self._t2 = threading.Thread(target=self.blob_httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self._t1.start()
+        self._t2.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.api_httpd.shutdown()
+        self.blob_httpd.shutdown()
+        self.api_httpd.server_close()
+        self.blob_httpd.server_close()
+
+
+class TreeHashDeterminismTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        self.git("init", "-b", "main")
+        self.git("config", "user.email", "ci@example.invalid")
+        self.git("config", "user.name", "CI Fixture")
+        self._write("apps/softmax-mac/Sources/App.swift", "struct App {}\n")
+        self._write("Cargo.lock", "# lock v1\n")
+        self._write(".github/workflows/softmax-mac.yml", "name: Softmax Mac\n")
+        self._write("docs/plan.md", "# plan v1\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "initial")
+        self.base_sha = self.git("rev-parse", "HEAD")
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(self.repo), *args], text=True
+        ).strip()
+
+    def _write(self, rel: str, content: str, executable: bool = False) -> Path:
+        p = self.repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        if executable:
+            p.chmod(0o755)
+        return p
+
+    def test_every_softmax_mac_path_is_a_tree_input(self):
+        for f in softmax_mac_paths.FILES:
+            self.assertTrue(th.is_tree_input(f), f)
+        for prefix in softmax_mac_paths.PREFIXES:
+            self.assertTrue(th.is_tree_input(prefix + "example.txt"), prefix)
+        self.assertTrue(th.is_tree_input("apps/softmax-mac/Package.resolved"))
+        self.assertTrue(th.is_tree_input("Package.resolved"))
+        self.assertTrue(th.is_tree_input("spec/tests/Gemfile.lock"))
+        self.assertTrue(th.is_tree_input("codegen/swift.py"))
+        self.assertFalse(th.is_tree_input("docs/adr/0031.md"))
+        self.assertFalse(th.is_tree_input("crates/coglet-hub/src/lib.rs"))
+        self.assertFalse(th.is_tree_input(".github/workflows/wamr-platforms.yml"))
+
+    def test_unrelated_commits_preserve_hash_while_mac_edits_and_modes_change_it(self):
+        h0 = th.compute_tree_hash(self.repo, "HEAD")
+        self.assertRegex(h0, r"^[0-9a-f]{64}$")
+
+        # Unrelated docs, hub, and other workflow commits must NOT alter the hash.
+        self._write("docs/plan.md", "# plan v2\n")
+        self._write("crates/coglet-hub/src/lib.rs", "pub fn hub() {}\n")
+        self._write(".github/workflows/swift.yml", "name: swift\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "unrelated")
+        h_unrelated = th.compute_tree_hash(self.repo, "HEAD")
+        self.assertEqual(h0, h_unrelated)
+
+        # Changing file content in apps/softmax-mac MUST alter the hash.
+        self._write("apps/softmax-mac/Sources/App.swift", "struct App { let x = 1 }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "mac edit")
+        h_edited = th.compute_tree_hash(self.repo, "HEAD")
+        self.assertNotEqual(h0, h_edited)
+
+        # Changing executable mode bit (100644 -> 100755) without changing blob content MUST alter hash.
+        script = self._write("apps/softmax-mac/scripts/run.sh", "#!/bin/sh\necho hi\n", executable=False)
+        self.git("add", ".")
+        self.git("commit", "-m", "add script non-exec")
+        h_non_exec = th.compute_tree_hash(self.repo, "HEAD")
+        script.chmod(0o755)
+        self.git("add", ".")
+        self.git("commit", "-m", "chmod +x")
+        h_exec = th.compute_tree_hash(self.repo, "HEAD")
+        self.assertNotEqual(h_non_exec, h_exec)
+
+        # Unusual filenames (spaces & newlines) are hashed losslessly.
+        self._write("apps/softmax-mac/Sources/with space\nand newline.swift", "let y = 2\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "unusual filename")
+        h_unusual = th.compute_tree_hash(self.repo, "HEAD")
+        self.assertNotEqual(h_exec, h_unusual)
+
+    def test_real_checkout_computes_nonempty_hash(self):
+        real_hash = th.compute_tree_hash(ROOT, "HEAD")
+        self.assertRegex(real_hash, r"^[0-9a-f]{64}$")
+
+    def test_empty_mac_tree_fails_closed(self):
+        with tempfile.TemporaryDirectory() as empty_tmp:
+            repo = Path(empty_tmp)
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "a@b.c"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "A"], check=True)
+            (repo / "README.md").write_text("docs only\n")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "docs"], check=True)
+            with self.assertRaises(ValueError):
+                th.compute_tree_hash(repo, "HEAD")
+
+
+class ReuseVerificationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        subprocess.run(["git", "-C", str(self.repo), "init", "-qb", "main"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.email", "ci@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.name", "CI"], check=True)
+        (self.repo / "apps/softmax-mac").mkdir(parents=True)
+        (self.repo / "apps/softmax-mac/App.swift").write_text("struct App {}\n")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "c1"], check=True)
+        self.c1 = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
+        self.tree_hash = th.compute_tree_hash(self.repo, self.c1)
+        self.repo_slug = "softmax-universe/coglet"
+
+    def _register_valid_artifact_run(
+        self,
+        srv: _MockGitHubServer,
+        *,
+        run_id: int = 1001,
+        repo_id: int = 42,
+        head_repo_id: int = 42,
+        head_repo_full_name: str = "softmax-universe/coglet",
+        run_conclusion: str = "success",
+        macos_conclusion: str = "success",
+        workflow_path: str = th.WORKFLOW_PATH,
+        xcframework: bool = False,
+        attestation_tree_hash: str | None = None,
+        attestation_run_id: int | None = None,
+    ):
+        art_name = th.artifact_name_for_hash(self.tree_hash)
+        srv.routes[f"/repos/{self.repo_slug}/actions/artifacts?name={art_name}&per_page=20"] = (
+            200,
+            {
+                "total_count": 1,
+                "artifacts": [
+                    {
+                        "id": 9001,
+                        "name": art_name,
+                        "size_in_bytes": 256,
+                        "expired": False,
+                        "archive_download_url": f"{srv.api_base}/repos/{self.repo_slug}/actions/artifacts/9001/zip",
+                        "workflow_run": {
+                            "id": run_id,
+                            "repository_id": repo_id,
+                            "head_repository_id": head_repo_id,
+                            "head_sha": self.c1,
+                        },
+                    }
+                ],
+            },
+            {},
+        )
+        # Redirect from API host to separate blob host (verifies Authorization stripping!).
+        srv.routes[f"/repos/{self.repo_slug}/actions/artifacts/9001/zip"] = (
+            302,
+            b"",
+            {"Location": f"{srv.blob_base}/sas/artifact-9001.zip"},
+        )
+        zip_bytes = _make_attestation_zip(
+            {
+                "schema": 1,
+                "tree_hash": attestation_tree_hash or self.tree_hash,
+                "checked_out_sha": self.c1,
+                "event_name": "pull_request",
+                "xcframework": xcframework,
+                "universal": False,
+                "run_id": str(attestation_run_id if attestation_run_id is not None else run_id),
+                "run_attempt": "1",
+            }
+        )
+        srv.routes["blob:/sas/artifact-9001.zip"] = (200, zip_bytes, {})
+        srv.routes[f"/repos/{self.repo_slug}/actions/runs/{run_id}"] = (
+            200,
+            {
+                "id": run_id,
+                "status": "completed",
+                "conclusion": run_conclusion,
+                "path": workflow_path,
+                "event": "pull_request",
+                "repository": {"full_name": self.repo_slug},
+                "head_repository": {"full_name": head_repo_full_name},
+            },
+            {},
+        )
+        srv.routes[f"/repos/{self.repo_slug}/actions/runs/{run_id}/jobs?per_page=100"] = (
+            200,
+            {
+                "jobs": [
+                    {
+                        "name": "macos",
+                        "status": "completed",
+                        "conclusion": macos_conclusion,
+                        "steps": _macos_steps(attestation=True, xcframework=xcframework),
+                    }
+                ]
+            },
+            {},
+        )
+        srv.routes[f"/repos/{self.repo_slug}/actions/workflows/softmax-mac.yml/runs?status=success&per_page=20"] = (
+            200,
+            {"workflow_runs": []},
+            {},
+        )
+
+    def test_valid_pr_attestation_reuses_and_strips_auth_on_blob_redirect(self):
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, xcframework=False)
+            ok, msg = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret_token",
+                repo_dir=self.repo,
+                current_run_id="2002",
+                require_xcframework=False,
+                api_base=srv.api_base,
+            )
+            self.assertTrue(ok, msg)
+            self.assertEqual(len(srv.blob_requests), 1)
+            self.assertEqual(srv.blob_requests[0]["auth"], "")
+            self.assertTrue(all(r["auth"] == "Bearer ghs_secret_token" for r in srv.api_requests))
+
+    def test_rejects_fork_pr_skipped_macos_cancelled_run_and_forged_payload(self):
+        cases = [
+            {"name": "fork_repo_id", "head_repo_id": 999},
+            {"name": "fork_repo_name", "head_repo_full_name": "attacker/coglet"},
+            {"name": "cancelled_run", "run_conclusion": "cancelled"},
+            {"name": "skipped_macos_job", "macos_conclusion": "skipped"},
+            {"name": "wrong_workflow", "workflow_path": ".github/workflows/other.yml"},
+            {"name": "mismatched_payload_hash", "attestation_tree_hash": "0" * 64},
+            {"name": "mismatched_payload_run_id", "attestation_run_id": 7777},
+        ]
+        for kwargs in cases:
+            label = kwargs.pop("name")
+            with self.subTest(case=label), _MockGitHubServer() as srv:
+                self._register_valid_artifact_run(srv, **kwargs)
+                ok, _ = th.check_reuse(
+                    repo_slug=self.repo_slug,
+                    tree_hash=self.tree_hash,
+                    token="ghs_secret",
+                    repo_dir=self.repo,
+                    current_run_id="2002",
+                    api_base=srv.api_base,
+                )
+                self.assertFalse(ok, label)
+
+    def test_xcframework_requirement_enforced(self):
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, xcframework=False)
+            ok, _ = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                require_xcframework=True,
+                api_base=srv.api_base,
+            )
+            self.assertFalse(ok)
+
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, xcframework=True)
+            ok, msg = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                require_xcframework=True,
+                api_base=srv.api_base,
+            )
+            self.assertTrue(ok, msg)
+
+    def test_commit_fallback_accepts_push_but_never_pull_request_head_sha(self):
+        art_name = th.artifact_name_for_hash(self.tree_hash)
+        for event, expected in [("pull_request", False), ("push", True)]:
+            with self.subTest(event=event), _MockGitHubServer() as srv:
+                srv.routes[f"/repos/{self.repo_slug}/actions/artifacts?name={art_name}&per_page=20"] = (
+                    200,
+                    {"total_count": 0, "artifacts": []},
+                    {},
+                )
+                srv.routes[f"/repos/{self.repo_slug}/actions/workflows/softmax-mac.yml/runs?status=success&per_page=20"] = (
+                    200,
+                    {
+                        "workflow_runs": [
+                            {
+                                "id": 3003,
+                                "event": event,
+                                "conclusion": "success",
+                                "head_sha": self.c1,
+                                "head_repository": {"full_name": self.repo_slug},
+                            }
+                        ]
+                    },
+                    {},
+                )
+                srv.routes[f"/repos/{self.repo_slug}/actions/runs/3003"] = (
+                    200,
+                    {
+                        "id": 3003,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "path": th.WORKFLOW_PATH,
+                        "event": event,
+                        "repository": {"full_name": self.repo_slug},
+                        "head_repository": {"full_name": self.repo_slug},
+                    },
+                    {},
+                )
+                srv.routes[f"/repos/{self.repo_slug}/actions/runs/3003/jobs?per_page=100"] = (
+                    200,
+                    {
+                        "jobs": [
+                            {
+                                "name": "macos",
+                                "status": "completed",
+                                "conclusion": "success",
+                                "steps": _macos_steps(attestation=False, xcframework=False),
+                            }
+                        ]
+                    },
+                    {},
+                )
+                ok, _ = th.check_reuse(
+                    repo_slug=self.repo_slug,
+                    tree_hash=self.tree_hash,
+                    token="ghs_secret",
+                    repo_dir=self.repo,
+                    api_base=srv.api_base,
+                )
+                self.assertEqual(ok, expected)
+
+    def test_missing_token_or_network_failure_fails_closed_via_cli(self):
+        env = dict(os.environ)
+        env.pop("GITHUB_TOKEN", None)
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/ci/softmax_mac_tree_hash.py"),
+                "check-reuse",
+                "--repo",
+                self.repo_slug,
+                "--tree-hash",
+                self.tree_hash,
+                "--repo-dir",
+                str(self.repo),
+                "--api-base",
+                "http://127.0.0.1:1",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(res.stdout.strip(), "false")
+
+
+if __name__ == "__main__":
+    unittest.main()

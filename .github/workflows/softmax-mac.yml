@@ -7,9 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: softmax-mac-${{ github.ref }}
-  cancel-in-progress: true
+  group: softmax-mac-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -17,23 +18,30 @@ jobs:
       macos: ${{ steps.paths.outputs.macos }}
       universal: ${{ steps.paths.outputs.universal }}
       xcframework: ${{ steps.paths.outputs.xcframework }}
+      tree_hash: ${{ steps.paths.outputs.tree_hash }}
+      reuse_verified: ${{ steps.paths.outputs.reuse_verified }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Test Mac path selection
-        run: python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac_paths.py' -v
+      - name: Test Mac path selection and tree-hash reuse
+        run: python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
       - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)
         id: paths
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
           set -euo pipefail
           build=true
           universal=true
           xcframework=true
+          reuse_verified=false
+          tree_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
           if [[ ("$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group) && -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
             build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
             # PRs and merge groups execute on Apple Silicon (arm64); keep universal arm64+x86_64
@@ -41,12 +49,23 @@ jobs:
             # on PRs/merge_groups only when FFI/xcframework inputs change.
             universal=false
             xcframework=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --xcframework)
+            if [[ "$EVENT_NAME" == merge_group && "$build" == true ]]; then
+              reuse_args=(check-reuse --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID")
+              if [[ "$xcframework" == true ]]; then
+                reuse_args+=(--require-xcframework)
+              fi
+              reuse_verified="$(python3 scripts/ci/softmax_mac_tree_hash.py "${reuse_args[@]}")"
+            fi
           fi
-          echo "macos=$build" >> "$GITHUB_OUTPUT"
-          echo "universal=$universal" >> "$GITHUB_OUTPUT"
-          echo "xcframework=$xcframework" >> "$GITHUB_OUTPUT"
-  # Stable required status: a legitimate Rust-only skip succeeds, but a failed
-  # classifier or native build must never look like a successful skip.
+          {
+            echo "macos=$build"
+            echo "universal=$universal"
+            echo "xcframework=$xcframework"
+            echo "tree_hash=$tree_hash"
+            echo "reuse_verified=$reuse_verified"
+          } >> "$GITHUB_OUTPUT"
+  # Stable required status: a legitimate Rust-only skip or verified merge_group
+  # tree-hash reuse succeeds, while classifier or native build failures fail closed.
   softmax-mac-gate:
     if: always()
     needs: [changes, macos]
@@ -54,22 +73,29 @@ jobs:
     steps:
       - name: Require path selection and selected native build
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PATHS_RESULT: ${{ needs.changes.result }}
           BUILD_SELECTED: ${{ needs.changes.outputs.macos }}
+          REUSE_VERIFIED: ${{ needs.changes.outputs.reuse_verified }}
           BUILD_RESULT: ${{ needs.macos.result }}
         run: |
           test "$PATHS_RESULT" = success
-          if [[ "$BUILD_SELECTED" == true ]]; then
+          reuse="${REUSE_VERIFIED:-false}"
+          if [[ "$BUILD_SELECTED" == true && "$reuse" == false ]]; then
             test "$BUILD_RESULT" = success
+          elif [[ "$BUILD_SELECTED" == true && "$reuse" == true ]]; then
+            test "$EVENT_NAME" = merge_group
+            test "$BUILD_RESULT" = skipped
           else
             test "$BUILD_SELECTED" = false
+            test "$reuse" = false
             test "$BUILD_RESULT" = skipped
           fi
   macos:
     needs: changes
     # A skipped job reports success without reserving a macOS runner. Classifier
     # failures fail the workflow; non-PR events always build the merged tree.
-    if: needs.changes.outputs.macos == 'true'
+    if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true'
     # Keep on GitHub-hosted macos-latest: self-hosted coglet-mac runners are
     # currently saturated by swift.yml/wamr-platforms.yml and lack macOS 26 GUI
     # snapshot parity.
@@ -407,3 +433,29 @@ jobs:
           name: Softmax-test-results
           path: apps/softmax-mac/TestResults.xcresult
           if-no-files-found: ignore
+      - name: Record verified Softmax Mac input tree
+        if: success()
+        env:
+          EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree_hash }}
+          BUILT_XCFRAMEWORK: ${{ needs.changes.outputs.xcframework }}
+          BUILT_UNIVERSAL: ${{ needs.changes.outputs.universal }}
+        run: |
+          set -euo pipefail
+          actual_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
+          test "$actual_hash" = "$EXPECTED_TREE_HASH"
+          python3 scripts/ci/softmax_mac_tree_hash.py write-attestation \
+            --output "$RUNNER_TEMP/softmax-mac-verified/attestation.json" \
+            --tree-hash "$actual_hash" \
+            --sha "$(git rev-parse HEAD)" \
+            --event "$GITHUB_EVENT_NAME" \
+            --xcframework "$BUILT_XCFRAMEWORK" \
+            --universal "$BUILT_UNIVERSAL" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Softmax-mac-verified-${{ needs.changes.outputs.tree_hash }}
+          path: ${{ runner.temp }}/softmax-mac-verified/attestation.json
+          if-no-files-found: error
+          retention-days: 14

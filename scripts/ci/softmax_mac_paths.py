@@ -25,6 +25,8 @@ FILES = {
     "scripts/build-runtime-xcframework.sh",
     "scripts/ci/softmax_mac_paths.py",
     "scripts/ci/test_softmax_mac_paths.py",
+    "scripts/ci/softmax_mac_tree_hash.py",
+    "scripts/ci/test_softmax_mac_tree_hash.py",
     ".github/workflows/softmax-mac.yml",
     "Cargo.toml",
     "Cargo.lock",
@@ -45,15 +47,22 @@ XCFRAMEWORK_FILES = {
 }
 
 
+def is_mac_path(path):
+    return bool(path) and (path in FILES or path.startswith(PREFIXES))
+
+
+def is_xcframework_path(path):
+    return bool(path) and (
+        path in XCFRAMEWORK_FILES or path.startswith(XCFRAMEWORK_PREFIXES)
+    )
+
+
 def needs_mac(paths):
-    return any(path in FILES or path.startswith(PREFIXES) for path in paths)
+    return any(is_mac_path(path) for path in paths)
 
 
 def needs_xcframework(paths):
-    return any(
-        path in XCFRAMEWORK_FILES or path.startswith(XCFRAMEWORK_PREFIXES)
-        for path in paths
-    )
+    return any(is_xcframework_path(path) for path in paths)
 
 
 if __name__ == "__main__":

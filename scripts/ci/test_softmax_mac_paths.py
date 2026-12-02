@@ -71,18 +71,35 @@ class MacPathsTests(unittest.TestCase):
         gate = workflow.split('  softmax-mac-gate:', 1)[1].split('  macos:', 1)[0]
         script = gate.split('        run: |\n', 1)[1]
         script = '\n'.join(line[10:] for line in script.splitlines())
-        for paths, selected, build, expected in [
-            ('success', 'true', 'success', True),
-            ('success', 'false', 'skipped', True),
-            ('failure', '', 'skipped', False),
-            ('cancelled', 'false', 'skipped', False),
-            ('success', 'true', 'failure', False),
-            ('success', 'true', 'skipped', False),
-            ('success', '', 'skipped', False),
-            ('success', 'false', 'success', False),
+        for paths, selected, reuse, event, build, expected in [
+            ('success', 'true', 'false', 'pull_request', 'success', True),
+            ('success', 'false', 'false', 'pull_request', 'skipped', True),
+            ('success', 'true', 'true', 'merge_group', 'skipped', True),
+            # Reuse skip is strictly forbidden outside merge_group or if macos ran/failed.
+            ('success', 'true', 'true', 'pull_request', 'skipped', False),
+            ('success', 'true', 'true', 'push', 'skipped', False),
+            ('success', 'true', 'true', 'workflow_dispatch', 'skipped', False),
+            ('success', 'true', 'true', 'merge_group', 'failure', False),
+            ('success', 'true', 'true', 'merge_group', 'success', False),
+            ('success', 'false', 'true', 'merge_group', 'skipped', False),
+            # Classic fail-closed cases.
+            ('failure', '', 'false', 'pull_request', 'skipped', False),
+            ('cancelled', 'false', 'false', 'pull_request', 'skipped', False),
+            ('success', 'true', 'false', 'pull_request', 'failure', False),
+            ('success', 'true', 'false', 'merge_group', 'skipped', False),
+            ('success', '', 'false', 'pull_request', 'skipped', False),
+            ('success', 'false', 'false', 'pull_request', 'success', False),
+            ('success', 'true', 'bogus', 'merge_group', 'skipped', False),
         ]:
-            with self.subTest(paths=paths, selected=selected, build=build):
-                env = dict(os.environ, PATHS_RESULT=paths, BUILD_SELECTED=selected, BUILD_RESULT=build)
+            with self.subTest(paths=paths, selected=selected, reuse=reuse, event=event, build=build):
+                env = dict(
+                    os.environ,
+                    EVENT_NAME=event,
+                    PATHS_RESULT=paths,
+                    BUILD_SELECTED=selected,
+                    REUSE_VERIFIED=reuse,
+                    BUILD_RESULT=build,
+                )
                 result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
                 self.assertEqual(result.returncode == 0, expected)
 
@@ -92,13 +109,18 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('  merge_group:', triggers)
         self.assertIn('branches: [main,', triggers)
         self.assertNotIn('paths:', triggers)
+        self.assertIn('actions: read', workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
         self.assertIn('build=true', workflow)
         self.assertIn('"$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group', workflow)
         self.assertIn('github.event.merge_group.base_sha', workflow)
         self.assertIn('github.event.merge_group.head_sha', workflow)
         self.assertIn('-n "$BASE_SHA" && -n "$HEAD_SHA"', workflow)
         self.assertIn('needs: changes', workflow)
-        self.assertIn("if: needs.changes.outputs.macos == 'true'", workflow)
+        self.assertIn(
+            "if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true'",
+            workflow,
+        )
         self.assertIn('set -euo pipefail', workflow)
 
     def test_xcframework_selector_matches_only_ffi_boundary_inputs(self):
