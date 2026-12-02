@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class ManageVocabulary(unittest.TestCase):
@@ -17,6 +17,15 @@ class ManageVocabulary(unittest.TestCase):
         for path in cases:
             case = json.loads(path.read_text())
             self.assertEqual(case['name'], path.stem)
+            def check_events(value):
+                if isinstance(value, dict):
+                    self.assertNotEqual(value.get('kind'), 'runtime.debug_step', path)
+                    for child in value.values():
+                        check_events(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        check_events(child)
+            check_events(case)
             for step in case['steps']:
                 frame = step.get('send', {})
                 method = frame.get('method', '')
