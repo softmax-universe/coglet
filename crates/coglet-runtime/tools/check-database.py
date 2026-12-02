@@ -5,6 +5,7 @@ No expected response is passed to the adapter. Fresh JUnit inventory must match
 ALL cases, including any added case; missing/skipped cases never count as green.
 """
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,8 +15,8 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def run(*args):
-    subprocess.run(args, cwd=ROOT, check=True)
+def run(*args, env=None):
+    subprocess.run(args, cwd=ROOT, env=env, check=True)
 
 
 def registry_text(engine):
@@ -53,7 +54,15 @@ def check_watchdog():
 def main():
     run("rustup", "target", "add", "wasm32-unknown-unknown")
     run("cargo", "test", "--locked", "-p", "coglet-db")
-    run("cargo", "test", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--", "--test-threads=1")
+    run("cargo", "build", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--bin", "coglet-runtime-git-validator")
+    # Pre-build the stripped Factory guest once before sharded factory_database processes run.
+    factory_env = {
+        **os.environ,
+        "CARGO_TARGET_DIR": str(ROOT / "target/factory-unknown"),
+        "RUSTFLAGS": "-C link-arg=--max-memory=16777216 -C strip=symbols",
+    }
+    run("cargo", "build", "--locked", "--release", "--target", "wasm32-wasip1", "--manifest-path", "coglets/factory/Cargo.toml", env=factory_env)
+    run(sys.executable, "scripts/ci/cargo_test_parallel.py", "--", "--locked", "-p", "coglet-runtime", "--features", "native-engine")
     run("cargo", "clippy", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--all-targets", "--", "-D", "warnings")
     run("cargo", "build", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "database_adapter")
     check_watchdog()

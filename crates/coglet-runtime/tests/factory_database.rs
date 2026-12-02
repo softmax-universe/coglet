@@ -54,7 +54,6 @@ fn factory_wasm() -> &'static (Vec<u8>, u32, u32) {
             .args([
                 "build",
                 "--locked",
-                "-j2",
                 "--release",
                 "--target",
                 "wasm32-wasip1",

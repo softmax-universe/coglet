@@ -34,11 +34,20 @@ class HubFixtures(unittest.TestCase):
         cls.cddl = (SPEC / 'messages/hub.cddl').read_text() + (SPEC / 'messages/common.cddl').read_text()
         cls.cases = json.loads((SPEC / 'fixtures/hub/cases.json').read_text())
         cls.patch = json.loads((SPEC / 'fixtures/hub/patch.json').read_text())
+        cls._js_validators = {}
+        cls._cddl_validators = {}
 
     def validate(self, rule, value, valid=True):
-        root = dict(self.root, **{'$ref': f'#/$defs/{rule}'})
-        self.assertEqual(Draft202012Validator(root, registry=self.registry).is_valid(value), valid)
-        validator = Schema(f'fixture = {rule}\n' + self.cddl)
+        js_validator = self._js_validators.get(rule)
+        if js_validator is None:
+            root = dict(self.root, **{'$ref': f'#/$defs/{rule}'})
+            js_validator = Draft202012Validator(root, registry=self.registry)
+            self._js_validators[rule] = js_validator
+        self.assertEqual(js_validator.is_valid(value), valid)
+        validator = self._cddl_validators.get(rule)
+        if validator is None:
+            validator = Schema(f'fixture = {rule}\n' + self.cddl)
+            self._cddl_validators[rule] = validator
         if valid:
             validator.validate_cbor(encode(value))
         else:
@@ -49,7 +58,7 @@ class HubFixtures(unittest.TestCase):
         Draft202012Validator.check_schema(self.root)
         self.assertEqual(len(self.cases), len({c['name'] for c in self.cases}))
         covered = set()
-        for case in self.cases:
+        for case in sorted(self.cases, key=lambda c: c['type']):
             with self.subTest(case=case['name']):
                 self.validate(case['type'], case['value'], case['valid'])
                 if case['valid']:

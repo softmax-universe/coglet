@@ -31,7 +31,7 @@ STDIN.each_line do |line|
     parser = parsers.delete(source) || ReferenceParser.new(source)
     parser.rules # schema/tool errors must never become instance rejections
     parsers[source] = parser
-    parsers.shift if parsers.size > 32
+    parsers.shift if parsers.size > 256
     if request.fetch('op') == 'compile'
       response = {'ok' => true}
     elsif request['op'] == 'validate'
