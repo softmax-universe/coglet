@@ -1,0 +1,74 @@
+{
+  "name": "tail-scoped-allowed",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.tail-scoped-allowed"
+  ],
+  "description": "Original coglet actor+ticket scope reads the exact JSONL; the same ticket is not a bearer token for another actor.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "method": "manage.tail_log",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "from_offset": 0
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "66666666666666666666666666666666"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "send": {
+        "type": "credit",
+        "correlation_id": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "bytes": 65536
+      }
+    },
+    {
+      "match": {
+        "type": "log",
+        "correlation_id": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "offset": 0,
+        "hex": "7b2266696c655f6f6666736574223a302c22686578223a22366637353734222c2270617468223a222f6c6f67732f7374646f7574227d0a7b2266696c655f6f6666736574223a302c22686578223a22363537323732222c2270617468223a222f6c6f67732f737464657272227d0a7b2266696c655f6f6666736574223a302c22686578223a22363863336139366336633666222c2270617468223a222f6c6f67732fe697a5e69cac20e8aa9e2fc3a920c3a02e6c6f67227d0a7b2266696c655f6f6666736574223a332c22686578223a223332222c2270617468223a222f6c6f67732f7374646f7574227d0a"
+      },
+      "within_ms": 8000
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "result": {
+          "next_offset": 236
+        }
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b",
+        "method": "manage.tail_log",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "from_offset": 0
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "66666666666666666666666666666666"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "error.code": "permission_denied",
+        "correlation_id": "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b"
+      },
+      "within_ms": 8000
+    }
+  ]
+}

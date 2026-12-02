@@ -12,6 +12,10 @@ HUB = '8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394'
 TARGET = 'coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1'
 FOREIGN = 'hub:353c8a7feeca38b2c4536e0bd2586fdb18d070e50e059f1d43f8bfefb97a7ce1'
 ACTOR = 'hub:' + HUB
+# Original scope/ticket authorities, provisioned only for manage.tail_log by the peer:
+#   T66: scoped coglet actor + ticket (allowed); T77: ticket granted to the *hub* actor
+#   (cannot be borrowed by the coglet actor); T88: granted then ended in the authority.
+T66, T77, T88 = '66' * 16, '77' * 16, '88' * 16
 
 
 def dumps(path, value):
@@ -36,13 +40,13 @@ def cid(n):
     return f'{n:02x}' * 16
 
 
-def request(op, offset, actor=ACTOR, timeout_ms=2000):
+def request(op, offset, actor=ACTOR, timeout_ms=2000, ticket=None):
     return dict(
         correlation_id=cid(op),
         method='manage.tail_log',
         target=TARGET,
         params=dict(from_offset=offset),
-        context=dict(actor=actor),
+        context=dict(actor=actor, **({'ticket': ticket} if ticket else {})),
         timeout_ms=timeout_ms,
     )
 
@@ -55,9 +59,9 @@ def match(value, within_ms=8000):
     return dict(match=value, within_ms=within_ms)
 
 
-def success_steps(op, offset, expected, credits=None):
+def success_steps(op, offset, expected, credits=None, actor=ACTOR, ticket=None):
     data = expected[offset:offset + 65536]
-    steps = [dict(send=request(op, offset)), dict(send=credit(op, (credits or [65536])[0]))]
+    steps = [dict(send=request(op, offset, actor=actor, ticket=ticket)), dict(send=credit(op, (credits or [65536])[0]))]
     sent = 0
     remaining = list((credits or [65536])[1:])
     credit_now = (credits or [65536])[0]
@@ -116,7 +120,12 @@ def generate():
         actor=ACTOR,
         foreign_actor=FOREIGN,
         target=TARGET,
+        tickets=dict(allowed=T66, other_actor=T77, ended=T88),
     ))
+    denied = lambda op, **kw: [
+        dict(send=request(op, 0, **kw)),
+        match({'error.code': 'permission_denied', 'correlation_id': cid(op)}),
+    ]
     files = {
         'tail-identical-jsonl': case(
             'tail-identical-jsonl',
@@ -158,6 +167,22 @@ def generate():
             'tail-wal-reopen',
             success_steps(24, 3, expected) + success_steps(25, 0, expected),
             'Original cursor/bytes survive handler/SQL/WAL reopen on the same encrypted link.',
+        ),
+        'tail-scoped-allowed': case(
+            'tail-scoped-allowed',
+            success_steps(26, 0, expected, actor=TARGET, ticket=T66)
+            + denied(27, actor=ACTOR, ticket=T66),
+            'Original coglet actor+ticket scope reads the exact JSONL; the same ticket is not a bearer token for another actor.',
+        ),
+        'tail-ended-ticket': case(
+            'tail-ended-ticket',
+            denied(28, actor=TARGET, ticket=T88) + success_steps(29, 0, expected),
+            'A ticket really granted then ended is permission_denied with no log frame; unticketed hub authority still reads all bytes.',
+        ),
+        'tail-missing-ticket': case(
+            'tail-missing-ticket',
+            denied(30, actor=TARGET) + success_steps(31, 0, expected),
+            'Omitting the ticket selects only absent-ticket authority (none for the coglet actor); positive control still reads all bytes.',
         ),
     }
     for name, body in files.items():

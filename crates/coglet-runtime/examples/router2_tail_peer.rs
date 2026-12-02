@@ -31,6 +31,16 @@ const CASES: &[&str] = &[
     "tail-foreign-actor",
     "tail-cumulative-credit",
     "tail-wal-reopen",
+    "tail-scoped-allowed",
+    "tail-ended-ticket",
+    "tail-missing-ticket",
+];
+/// Cases that must leave the original WAL bytes untouched: reads only, no append and
+/// no production reopen (which may repair or extend the log).
+const READ_ONLY_CASES: &[&str] = &[
+    "tail-scoped-allowed",
+    "tail-ended-ticket",
+    "tail-missing-ticket",
 ];
 const WASM: &str = r#"(module (memory (export "memory") 1 2)
     (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
@@ -81,6 +91,18 @@ async fn main() -> Result<(), Error> {
     let key = SecretKey::from_bytes(&[3; 32]);
     let target = format!("coglet:{}", key.public());
     let actor = format!("hub:{hub}");
+    let tickets = &expected["tickets"];
+    let ticket_of = |name: &str| -> Result<String, Error> {
+        Ok(tickets[name]
+            .as_str()
+            .ok_or("Python-generated ticket missing")?
+            .to_owned())
+    };
+    let (ticket_allowed, ticket_other, ticket_ended) = (
+        ticket_of("allowed")?,
+        ticket_of("other_actor")?,
+        ticket_of("ended")?,
+    );
     let methods = [
         "manage.patch",
         "manage.tail_log",
@@ -134,6 +156,64 @@ async fn main() -> Result<(), Error> {
             },
             grant,
         )?;
+    }
+    // Original scope/ticket authorities, all for manage.tail_log only. The coglet
+    // actor deliberately has NO ticketless scope.
+    let tail_grant = grants
+        .iter()
+        .find(|g| g.method == "manage.tail_log")
+        .ok_or("tail grant")?
+        .clone();
+    let scope = |actor: &str, ticket: Option<&str>| Scope {
+        actor: actor.into(),
+        ticket: ticket.map(str::to_owned),
+    };
+    let probe = |scope: &Scope| authority.authorize_scope(hub, scope, &tail_grant, Some(NOW));
+    authority.provision_scope(hub, &scope(&target, Some(&ticket_allowed)), &tail_grant)?;
+    authority.provision_scope(hub, &scope(&actor, Some(&ticket_other)), &tail_grant)?;
+    authority.provision_scope(hub, &scope(&target, Some(&ticket_ended)), &tail_grant)?;
+    // Independent setup controls before any wire request: every scope that the
+    // cases rely on is positively granted, and each denial has a distinct cause.
+    if probe(&scope(&target, Some(&ticket_ended))).is_err() {
+        return Err("ended-ticket control: ticket was never granted".into());
+    }
+    authority.end_ticket(&scope(&target, Some(&ticket_ended)))?;
+    for (label, want_ok, wanted) in [
+        ("hub actor, no ticket", true, scope(&actor, None)),
+        (
+            "coglet actor + allowed ticket",
+            true,
+            scope(&target, Some(&ticket_allowed)),
+        ),
+        (
+            "hub actor + its own ticket",
+            true,
+            scope(&actor, Some(&ticket_other)),
+        ),
+        (
+            "coglet actor borrowing hub ticket",
+            false,
+            scope(&target, Some(&ticket_other)),
+        ),
+        (
+            "hub actor borrowing coglet ticket",
+            false,
+            scope(&actor, Some(&ticket_allowed)),
+        ),
+        ("ended ticket", false, scope(&target, Some(&ticket_ended))),
+        ("coglet actor, missing ticket", false, scope(&target, None)),
+        (
+            "foreign actor",
+            false,
+            scope(
+                &format!("hub:{}", SecretKey::from_bytes(&[4; 32]).public()),
+                None,
+            ),
+        ),
+    ] {
+        if probe(&wanted).is_ok() != want_ok {
+            return Err(format!("authority control failed for {label}").into());
+        }
     }
     authority.accept_delegation(hub, device, &target, &delegation, || Some(NOW))?;
     let config = DeviceConfig {
@@ -207,6 +287,13 @@ async fn main() -> Result<(), Error> {
         .managed_setup()
         .clone();
     append(&handler, &target, &setup, initial_ops())?;
+    let wal = root
+        .path()
+        .join("wal")
+        .join(digest(target.as_bytes()))
+        .join("state.wal");
+    // Original bytes before any fixture request; observation only, no reopen.
+    let wal_before = std::fs::read(&wal)?;
     eprintln!("COGLET_ROUTER_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
@@ -228,6 +315,15 @@ async fn main() -> Result<(), Error> {
             let (_, recv) = active.as_mut().ok_or("read without request")?;
             let reply =
                 tokio::time::timeout(Duration::from_secs(8), wire::read_frame(recv)).await??;
+            let expects_denial = step["match"].get("error.code").is_some();
+            if expects_denial && reply["type"] != "error" {
+                return Err(
+                    format!("denied operation disclosed a non-error frame: {reply}").into(),
+                );
+            }
+            if reply["type"] == "error" {
+                oracle::check_error_frame(&reply)?;
+            }
             if matches!(reply["type"].as_str(), Some("reply" | "error")) {
                 let eof =
                     tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0])).await??;
@@ -274,11 +370,15 @@ async fn main() -> Result<(), Error> {
     } else {
         initial
     };
-    let wal = root
-        .path()
-        .join("wal")
-        .join(digest(target.as_bytes()))
-        .join("state.wal");
+    // Strict read-only inspection of the ORIGINAL bytes first, then the existing
+    // production-reopen observation (which is not read-only).
+    let raw = oracle::verify_raw(&wal, &want)?;
+    if READ_ONLY_CASES.contains(&case.as_str()) && std::fs::read(&wal)? != wal_before {
+        return Err("read-only tail case changed the original WAL bytes".into());
+    }
+    if raw.frames == 0 {
+        return Err("raw WAL had no frames".into());
+    }
     tokio::task::spawn_blocking(move || oracle::verify(&wal, &setup, &want)).await??;
     endpoint.close().await;
     router.close().await?;
