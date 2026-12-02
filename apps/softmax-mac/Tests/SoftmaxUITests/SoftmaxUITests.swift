@@ -1,7 +1,12 @@
 import AppKit
+import CryptoKit
 import XCTest
 
 final class SoftmaxUITests: XCTestCase {
+    private func browserOriginRemovalID(_ origin: String) -> String {
+        "settings.connectedapps.origin.remove." + SHA256.hash(data: Data(origin.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
     // Local debug-test evidence, NOT a product wire model or an observation grant.
     private struct CatalogProbe: Decodable {
         struct Registration: Decodable {
@@ -182,7 +187,7 @@ final class SoftmaxUITests: XCTestCase {
         origin.click(); origin.typeText("https://example.com")
         settings.buttons["settings.connectedapps.origin.add"].click()
         XCTAssertTrue(settings.staticTexts["https://example.com"].waitForExistence(timeout: 3))
-        settings.buttons["settings.connectedapps.origin.remove.0"].click()
+        settings.buttons[browserOriginRemovalID("https://example.com")].click()
         XCTAssertFalse(settings.staticTexts["https://example.com"].exists)
         // A fresh app instance gets a fresh policy fixture, not the person's defaults.
         origin.click(); origin.typeText("https://example.org")
@@ -311,7 +316,7 @@ final class SoftmaxUITests: XCTestCase {
             "settings.general", "settings.hotkey", "settings.audio", "settings.hub", "settings.coglets",
             "settings.updates", "settings.privacy", "settings.connectedapps"], "all eleven route captures must execute")
         // Exercise actual SwiftUI row identity / registry remounts, not just a
-        // single-row fixture: the second Remove id changes after removing first.
+        // single-row fixture: removing first must preserve the second control id.
         let origin = settings.textFields["settings.connectedapps.origin"]
         func addOrigin(_ value: String) {
             origin.click(); origin.typeText(value)
@@ -320,13 +325,13 @@ final class SoftmaxUITests: XCTestCase {
         addOrigin("https://first.example")
         addOrigin("https://second.example")
         try capture(window: settings, owner: "settings", route: "connectedapps",
-            sentinel: settings.buttons["settings.connectedapps.origin.remove.1"])
-        settings.buttons["settings.connectedapps.origin.remove.0"].click()
+            sentinel: settings.buttons[browserOriginRemovalID("https://second.example")])
+        settings.buttons[browserOriginRemovalID("https://first.example")].click()
         try capture(window: settings, owner: "settings", route: "connectedapps",
-            sentinel: settings.buttons["settings.connectedapps.origin.remove.0"])
+            sentinel: settings.buttons[browserOriginRemovalID("https://second.example")])
         addOrigin("https://third.example")
         try capture(window: settings, owner: "settings", route: "connectedapps",
-            sentinel: settings.buttons["settings.connectedapps.origin.remove.1"])
+            sentinel: settings.buttons[browserOriginRemovalID("https://third.example")])
     }
 
     @MainActor

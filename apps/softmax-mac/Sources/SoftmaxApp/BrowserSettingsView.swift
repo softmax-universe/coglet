@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import SoftmaxAppSurface
 #if canImport(SoftmaxBrowserKit)
 import SoftmaxBrowserKit
@@ -7,7 +8,7 @@ import SoftmaxBrowserKit
 // Observe these native controls in the app catalog, but never turn app grants
 // into permission to modify the browser's trust/origin policy. Even a sensitive
 // app invocation is unsupported; only a direct native person gesture can act.
-private extension View {
+@MainActor private extension View {
     func nativeBrowserSetting(id: String, registry: ControlRegistry, role: String, label: String,
                               verbs: Set<String>, failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
         coglet(id: id, registry: registry, window: "settings", route: "connectedapps", role: role,
@@ -15,6 +16,13 @@ private extension View {
             value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
             invoke: { _ in throw ControlRegistryFailure.unsupported })
     }
+}
+
+// Full digest keeps the control id bounded and stable as earlier rows disappear,
+// without exposing the raw origin in an identifier. Never use array positions.
+private func browserOriginRemovalID(_ origin: String) -> String {
+    "settings.connectedapps.origin.remove." + SHA256.hash(data: Data(origin.utf8))
+        .map { String(format: "%02x", $0) }.joined()
 }
 
 /// Settings > Connected Apps tab. Opt-in per browser; honest when a browser cannot be enabled yet.
@@ -45,15 +53,12 @@ struct BrowserSettingsView: View {
                 }
             }
             Text("Allowed sites (default: none)").fontWeight(.semibold)
-            ForEach(Array(allowed.enumerated()), id: \.element) { index, item in
+            ForEach(allowed, id: \.self) { item in
                 HStack {
                     Text(item)
                     Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
-                        .nativeBrowserSetting(id: "settings.connectedapps.origin.remove.\(index)", registry: registry,
+                        .nativeBrowserSetting(id: browserOriginRemovalID(item), registry: registry,
                             role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
-                        // Position-derived control id must remount after removing
-                        // an earlier row, even when the origin identity survives.
-                        .id(index)
                 }
             }
             HStack {
