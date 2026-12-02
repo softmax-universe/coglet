@@ -15,7 +15,7 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
   const server=createServer((req,res)=>{
     if(req.method==='POST')posts++;
     res.setHeader('content-type','text/html');
-    res.end(req.url==='/password' ? '<input type="password" value="NEVER_WIRE_PASSWORD"><p>Public</p>' : `<!doctype html><title>Fixture</title>
+    res.end(req.url==='/shadow' ? '<div id="host"></div><script>document.querySelector("#host").attachShadow({mode:"closed"}).innerHTML=\'<input autocomplete="one-time-code" value="123456">\';</script>' : req.url==='/password' ? '<input type="password" value="NEVER_WIRE_PASSWORD"><p>Public</p>' : `<!doctype html><title>Fixture</title>
       <p>Public fixture text</p><input aria-label="Draft" value="draft"><button type="button" onclick="savedFetch('/effect',{method:'POST'}).catch(()=>{})">Continue</button>
       <script>window.savedFetch=window.fetch;</script>`);
   });
@@ -68,6 +68,15 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       await worker.evaluate(id=>chrome.tabs.update(id,{active:true}),r.result.tab_id);
       assert.equal((await dispatch('browser.screenshot',{tab_id:r.result.tab_id,save_artifact:false})).error,'permission_denied');
       await dispatch('browser.close',{tab_id:r.result.tab_id});
+    });
+    await t.test('real closed shadow OTP on a native div is refused by the screenshot fence',async()=>{
+      const safe=await worker.evaluate(id=>fixture.dom(id,{op:'screenshot_check'}),opened.tab_id);
+      assert.equal(typeof safe.token,'string');
+      const r=await dispatch('browser.open',{url:origin+'/shadow'});assert.ok(r.result,JSON.stringify(r));
+      const result=await worker.evaluate(async id=>{
+        try{return await fixture.dom(id,{op:'screenshot_check'});}catch(e){return {error:e.code};}
+      },r.result.tab_id);
+      assert.equal(result.error,'permission_denied');await dispatch('browser.close',{tab_id:r.result.tab_id});
     });
     await t.test('storage.session recovery pauses authority but retains safe scratch cleanup',async()=>{
       await worker.evaluate(async()=>{

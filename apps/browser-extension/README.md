@@ -49,7 +49,9 @@ Release gates still outstanding:
   signed Chromium, not only jsdom.
 - drag_at / dismiss_banner / Tab-focus / dialog halt are implemented as host
   DOM heuristics. upload still fails closed (no FileList from a filesystem
-  path). Native OS key synthesis is not claimed.
+  path), and native accept_dialog fails unsupported rather than claiming that
+  clearing a diagnostic marker accepted a real browser dialog. Native OS key
+  synthesis is not claimed.
 - MV3 worker recovery restores bounded cleanup ownership from trusted-context
   storage.session, never consent or authority. A fresh host task.begin must
   re-authorize each task. Browser-session restarts do not restore tab ownership.

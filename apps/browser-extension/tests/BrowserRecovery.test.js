@@ -89,6 +89,7 @@ for(const race of ['tab ABA','navigation ABA','DOM ABA','Stop'])test(`BrowserBri
 const content=await readFile(new URL('../content.js',import.meta.url),'utf8');
 function documentFixture(html){
   const d=new JSDOM(html,{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  d.window.chrome={dom:{openOrClosedShadowRoot:el=>el.shadowRoot}};
   d.window.TextEncoder=TextEncoder;d.window.TextDecoder=TextDecoder;d.window.eval(content);
   return {d,run:m=>d.window.SoftmaxDOM(m)};
 }
@@ -139,4 +140,43 @@ test('BrowserBridgeProtocolTests: a stale executor without screenshot fence toke
   f.bridge.dom=async()=>({});f.api.tabs.captureVisibleTab=async()=>{captured=true;return 'PRIVATE';};
   await assert.rejects(f.bridge.dispatch('browser.screenshot',{tab_id:t.tab_id},context,0),{code:'unavailable'});
   assert.equal(captured,false);
+});
+
+for(const cancellation of ['Stop','task.end'])test(`BrowserBridgeProtocolTests: ${cancellation} while querying cannot join a user tab`,async()=>{
+  const f=fake();let release;
+  f.api.tabs.query=async()=>new Promise(r=>{release=()=>r([{...f.tabs.get(1)}]);});
+  const joining=f.bridge.dispatch('task.join_active',{},context,0);
+  if(cancellation==='Stop')await f.bridge.stop();else await f.bridge.dispatch('task.end',{},context,0);
+  release();await assert.rejects(joining,{code:'cancelled'});
+  assert.equal(f.bridge.tabs.size,0);assert.equal(f.tabs.get(1).groupId,-1);assert.deepEqual(f.removed,[]);
+});
+test('BrowserBridgeProtocolTests: task.end waits for in-flight user grouping before restoring original group',async()=>{
+  const f=fake();f.tabs.get(1).groupId=22;let release,entered;const original=f.api.tabs.group;
+  const started=new Promise(r=>{entered=r;});
+  f.api.tabs.group=async a=>{
+    if(a.groupId===22)return original(a);
+    entered();await new Promise(r=>{release=r;});return original(a);
+  };
+  const joining=f.bridge.dispatch('task.join_active',{},context,0);await started;
+  const ending=f.bridge.dispatch('task.end',{},context,0);release();
+  await assert.rejects(joining,{code:'cancelled'});await ending;
+  assert.equal(f.tabs.get(1).groupId,22);assert.equal(f.value().tabs.length,0);assert.equal(f.value().tasks.length,0);
+});
+test('BrowserBridgeProtocolTests: task.end before create dispatch removes its cancelled intent',async()=>{
+  const f=fake(),save=f.store.save;let release,entered;const started=new Promise(r=>{entered=r;});
+  let first=true;
+  f.store.save=async v=>{if(first){first=false;entered();await new Promise(r=>{release=r;});}await save(v);};
+  const opening=open(f);await started;const ending=f.bridge.dispatch('task.end',{},context,0);release();
+  await assert.rejects(opening,{code:'cancelled'});await ending;
+  assert.equal(f.value().intents.length,0);assert.equal(f.value().tasks.length,0);assert.equal(f.tabs.size,1);
+  await f.bridge.dispatch('task.begin',{},context,0);assert.ok((await open(f)).tab_id);
+});
+test('BrowserBridgeProtocolTests: screenshot fails closed without closed-shadow inspection API',async()=>{
+  const f=documentFixture('<p>public</p>');delete f.d.window.chrome;
+  assert.equal((await f.run({op:'screenshot_check'})).error.code,'permission_denied');f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: network barrier failure never navigates a scratch tab to a signed-in origin',async()=>{
+  const f=fake();f.api.declarativeNetRequest.updateSessionRules=async()=>{throw new Error('denied');};
+  await assert.rejects(open(f),{code:'permission_denied'});
+  assert.ok([...f.tabs.values()].filter(t=>t.id!==1).every(t=>t.url.startsWith('chrome-extension://softmax/scratch.html#')));
 });

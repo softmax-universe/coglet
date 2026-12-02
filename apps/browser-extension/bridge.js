@@ -31,6 +31,7 @@ export class BrowserBridge {
     this.epoch = 0; this.stopped = false; this.pending = new Set();
     this.store = store; this.writes = Promise.resolve(); this.storageFailed = false;
     this.viewEpoch = 0;
+    this.joins = new Map();
   }
   // session storage survives worker suspension, not a browser-session restart.
   // Tab IDs are unique within that session; never infer ownership from a URL,
@@ -42,6 +43,7 @@ export class BrowserBridge {
       tabs: [...this.tabs].map(([id, s]) => ({id, task: s.task, owned: s.owned,
         nav: s.nav, keep: s.keep || false, window: s.window, group: s.group,
         ...(s.scratch ? {scratch: s.scratch} : {}),
+        ...(s.joining ? {joining: true} : {}),
         previousGroup: s.previousGroup ?? -1}))};
     this.writes = this.writes.then(() => this.store.save(value)).catch(() => {
       this.storageFailed = true; this.stopped = true; this.epoch++; this.nonces.clear();
@@ -72,8 +74,9 @@ export class BrowserBridge {
       try { tab = await this.api.tabs.get(s.id); } catch { await this.fenceMutating(s.id, true); continue; }
       const unfinished = s.owned && s.group === -1 && typeof s.scratch === 'string' &&
         tab.url === this.api.runtime.getURL('scratch.html') + '#' + s.scratch;
+      const unfinishedJoin = !s.owned && s.joining === true;
       // A user moving a tab out of our group relinquishes it, not reclaims it.
-      if (tab.windowId !== s.window || !unfinished && (tab.groupId !== s.group || s.group < 0 && !s.owned)) {
+      if (tab.windowId !== s.window || !unfinished && !unfinishedJoin && (tab.groupId !== s.group || s.group < 0 && !s.owned)) {
         await this.fenceMutating(s.id, true); continue;
       }
       this.tabs.set(s.id, {...s, group: tab.groupId, nav: s.nav + 1, suspended: true, policy: {}});
@@ -193,6 +196,9 @@ export class BrowserBridge {
   }
   async finish(task) {
     task.ended = true;
+    // Once grouping starts, wait for its browser callback before restoring the
+    // original user group. It must never complete after restoration/retirement.
+    await Promise.allSettled([...(this.joins.get(task) || [])]);
     let failed = false;
     for (const [id, s] of this.tabs) {
       if (s.task !== task.id) continue;
@@ -256,12 +262,15 @@ export class BrowserBridge {
         assert(this.tabs.size < 128, 'unavailable');
         const [active] = await this.api.tabs.query({active: true, lastFocusedWindow: true});
         assert(active, 'unavailable', 'no active browser window'); this.liveTask(task, epoch);
-        this.liveTask(task, epoch);
         const token = crypto.randomUUID();
-        this.intents.set(token, {task: task.id, window: active.windowId}); await this.persist();
-        this.liveTask(task, epoch);
-        tab = await this.api.tabs.create({url: this.api.runtime.getURL('scratch.html') + '#' + token,
-          active: false, windowId: active.windowId, index: active.index + 1});
+        this.intents.set(token, {task: task.id, window: active.windowId});
+        try {
+          await this.persist(); this.liveTask(task, epoch);
+          tab = await this.api.tabs.create({url: this.api.runtime.getURL('scratch.html') + '#' + token,
+            active: false, windowId: active.windowId, index: active.index + 1});
+        } catch (e) {
+          this.intents.delete(token); this.pruneTask(task); await this.persist(); throw e;
+        }
         try { this.liveTask(task, epoch); }
         catch (e) {
           await this.api.tabs.remove(tab.id); this.intents.delete(token); this.pruneTask(task);
@@ -292,15 +301,28 @@ export class BrowserBridge {
     // Joining a user tab is HOST ONLY, never accepted as a browser.open shortcut.
     if (op === 'task.join_active') {
       const [tab] = await this.api.tabs.query({active: true, lastFocusedWindow: true});
+      this.liveTask(task, epoch);
       assert(tab && !this.tabs.has(tab.id), 'permission_denied'); allowedURL(tab.url, ctx);
       assert(this.tabs.size < 128, 'unavailable');
-      this.tabs.set(tab.id, {task: task.id, owned: false, nav: 0, previousGroup: tab.groupId, policy: ctx,
-        window: tab.windowId, group: -1});
-      await this.persist();
-      await this.fenceMutating(tab.id, false);
-      task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
-      this.tabs.get(tab.id).group = task.group; await this.persist();
-      await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue'}); return {};
+      const state = {task: task.id, owned: false, nav: 0, previousGroup: tab.groupId, policy: ctx,
+        window: tab.windowId, group: tab.groupId, joining: true};
+      this.tabs.set(tab.id, state);
+      let complete;
+      const joining = new Promise(r => { complete = r; });
+      if (!this.joins.has(task)) this.joins.set(task, new Set());
+      this.joins.get(task).add(joining);
+      try {
+        await this.persist(); this.liveTask(task, epoch);
+        await this.fenceMutating(tab.id, false); this.liveTask(task, epoch);
+        task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
+        state.group = task.group; state.joining = false; await this.persist(); this.liveTask(task, epoch);
+        await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue'}); this.liveTask(task, epoch);
+        return {};
+      } finally {
+        this.joins.get(task)?.delete(joining);
+        if (this.joins.get(task)?.size === 0) this.joins.delete(task);
+        complete();
+      }
     }
     const tab = await this.tab(a.tab_id, task, ctx); this.liveTask(task, epoch);
     const state = this.tabs.get(tab.id);

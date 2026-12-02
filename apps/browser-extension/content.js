@@ -107,10 +107,12 @@
     }
     if (m.op === 'screenshot_check') {
       // Fail closed rather than ever returning credential or cross-frame pixels.
+      if (typeof globalThis.chrome?.dom?.openOrClosedShadowRoot !== 'function') fail();
       // Hidden credential fields can become visible through CSS without a DOM
-      // mutation. Closed shadow trees and custom elements cannot be inspected.
+      // mutation. Refuse shadow trees (including closed ones) and custom elements.
       if ([...document.querySelectorAll('*')].some(e => secure(e) ||
-        ['iframe','object','embed'].includes(e.localName) || e.localName.includes('-') || e.shadowRoot)) fail();
+        ['iframe','object','embed'].includes(e.localName) || e.localName.includes('-') ||
+        chrome.dom.openOrClosedShadowRoot(e))) fail();
       if (visualObserver.takeRecords().length) visualRevision++;
       const token = `${documentToken}:${visualRevision}:${innerWidth}:${innerHeight}:${scrollX}:${scrollY}`;
       if (m.token !== undefined && m.token !== token) fail('conflict');
@@ -120,6 +122,9 @@
     const step = m.step;
     if (!step || typeof step.kind !== 'string') fail('invalid_argument');
     const commit = m.op === 'commit' || m.op === 'prepare';
+    // Chromium does not expose a native-dialog accept API to this extension.
+    // Never turn clearing our diagnostic marker into a fabricated acceptance.
+    if (step.kind === 'accept_dialog') fail(commit ? 'unsupported' : 'dialog');
     let el;
     if (step.ref) el = resolve(step.ref);
     if (step.kind === 'press_key') el = document.activeElement;
@@ -137,7 +142,7 @@
       if (step.kind === 'drag_at') barrier(end.el, m.sensitive_origin, commit);
       pointer = {start, end};
     }
-    if (step.kind === 'accept_dialog' && !commit) fail('dialog');
+
     if (step.kind === 'upload' && !commit) fail();
     if (el) barrier(el, m.sensitive_origin, commit);
     if (step.kind === 'press_key' && /^(Enter|Return| |Space)$/i.test(step.key) &&
@@ -161,6 +166,8 @@
     if (!commit) {
       document.documentElement.setAttribute('data-softmax-batch', '1');
       document.addEventListener('submit', guard, true);
+    } else {
+      document.documentElement.removeAttribute('data-softmax-batch');
     }
     try {
       switch (step.kind) {
@@ -204,7 +211,8 @@
         }
         case 'submit':
           if (!commit) fail();
-          (el.localName === 'form' ? el : el.closest('form'))?.requestSubmit(); break;
+          if (!form) fail('invalid_argument');
+          form.requestSubmit(); break;
         case 'drag_at':
           if (!pointer) fail('invalid_argument');
           pointer.start.el.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, clientX: pointer.start.x, clientY: pointer.start.y}));
@@ -219,10 +227,6 @@
           candidate.click();
           break;
         }
-        case 'accept_dialog':
-          if (!commit) fail('dialog');
-          document.documentElement.removeAttribute('data-softmax-dialog');
-          break;
         case 'upload':
           fail('unsupported');
         default: fail('invalid_argument');
@@ -232,7 +236,10 @@
       if (submitted) fail();
       if (document.documentElement.getAttribute('data-softmax-dialog')) fail('dialog');
       return {};
-    } finally { if (!commit) document.removeEventListener('submit', guard, true); }
+    } finally {
+      if (!commit) document.removeEventListener('submit', guard, true);
+      else document.documentElement.setAttribute('data-softmax-batch', '1');
+    }
   }
   globalThis.SoftmaxDOM = async m => {
     try { return {result: await execute(m)}; }
