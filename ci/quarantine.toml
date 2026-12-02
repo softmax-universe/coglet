@@ -18,9 +18,3 @@
 # card = "t_0123456789abcdef"
 # since = 2026-11-24
 # reason = "ComputeExhausted instead of DeadlineExceeded on a loaded runner (run 45320071426)"
-
-[[rust]]
-id = "policy_producers::failed_revoke_wal_write_leaves_original_stop_unresolved_until_reconciled"
-card = "t_2b79c549af2248a9"
-since = 2026-12-02
-reason = "Required rust-core run 46944022265 job 143686963447 returned retryable unavailable at applied() (correlation 5); the same exact compiled e41732a9 selector passed locally. Historical cause unresolved; original log retained on integration card."
