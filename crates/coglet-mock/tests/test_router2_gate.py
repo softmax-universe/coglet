@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 18)
-        self.assertEqual(len(pending), 49)
+        self.assertEqual(len(active), 25)
+        self.assertEqual(len(pending), 44)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -63,9 +63,54 @@ class Router2GateTests(unittest.TestCase):
             with self.subTest(mutant=mutant), patch.object(gate.json, "loads", return_value=mutant), self.assertRaises(ValueError):
                 gate.inventory()
 
+    def test_replacement_and_supplemental_identities_cannot_hide_acceptance(self):
+        from unittest.mock import patch
+        original = json.loads((HERE / "router2-coverage.json").read_text())
+        mutants = []
+        for field, value in (("supplemental_cases", ["patch-staging-retry", "patch-staging-retry"]),
+                             ("supplemental_cases", ["patch-hash-mismatch"]),
+                             ("supplemental_cases", "not-a-list"),
+                             ("supplemental_cases", [None])):
+            mutant = copy.deepcopy(original)
+            mutant[field] = value
+            mutants.append(mutant)
+        mutant = copy.deepcopy(original)
+        mutant["legacy_cases"]["git-bundle-hash-mismatch"]["replacement"] = "patch-invalid-signature"
+        mutants.append(mutant)
+        for mutant in mutants:
+            with self.subTest(mutant=mutant), patch.object(gate.json, "loads", return_value=mutant), self.assertRaises(ValueError):
+                gate.inventory()
+
+    def test_patch_inputs_are_reproducible_independent_signed_wire_inputs(self):
+        import importlib.util
+        from unittest.mock import patch
+        path = ROOT / "crates/coglet-runtime/tools/generate_router2_patch_cases.py"
+        spec = importlib.util.spec_from_file_location("router2_patch_inputs", path)
+        assert spec is not None and spec.loader is not None
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        with tempfile.TemporaryDirectory(prefix="router2-reproduce-") as directory:
+            destination = Path(directory)
+            with patch.object(generator, "ROOT", destination):
+                generator.generate()
+            for generated in destination.rglob("*.json"):
+                relative = generated.relative_to(destination)
+                self.assertEqual(generated.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
+        data = json.loads((ROOT / "conformance/hub2/patch-staging-retry.json").read_text())
+        sends = [step["send"] for step in data["steps"] if "send" in step]
+        requests = [s for s in sends if "method" in s]
+        self.assertEqual(requests[0], requests[1])
+        self.assertGreater(requests[0]["params"]["size"], 65536)
+        self.assertTrue(all(s["method"] == "manage.patch" for s in requests))
+        for name in ("patch-hash-mismatch", "patch-offset-gap"):
+            data = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            self.assertEqual(data["steps"][-1], {"expect_close": True, "within_ms": 2000})
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
+            if name.startswith(("patch-", "receipt-")):
+                continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             def migrate(value: Any) -> Any:

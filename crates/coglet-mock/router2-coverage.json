@@ -7,9 +7,10 @@
       "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
     },
     "cross-owner-receipt": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "receipt-cross-actor",
+      "method": "hub.receipt",
+      "requirement": "router2.0 not_found nondisclosure under full receipt and original-method actor grants; actual retained manage.patch receipt with independent reopened original SQL scope oracle"
     },
     "debug-inbox-protected": {
       "status": "pending",
@@ -162,19 +163,22 @@
       "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
     },
     "git-bundle-hash-mismatch": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "patch-hash-mismatch",
       "method": "manage.patch",
-      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+      "requirement": "actual raw encrypted transfer into DeviceHandler through both router listeners; exact reopened original receipt, staging bytes, watermark, audit and cleanup oracle"
     },
     "git-invalid-signature": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "patch-invalid-signature",
       "method": "manage.patch",
-      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+      "requirement": "actual raw encrypted transfer into DeviceHandler through both router listeners; exact reopened original receipt, staging bytes, watermark, audit and cleanup oracle"
     },
     "git-offset-gap": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "patch-offset-gap",
       "method": "manage.patch",
-      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+      "requirement": "actual raw encrypted transfer into DeviceHandler through both router listeners; exact reopened original receipt, staging bytes, watermark, audit and cleanup oracle"
     },
     "git-push-activate": {
       "status": "pending",
@@ -292,9 +296,10 @@
       "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
     },
     "unknown-receipt": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "receipt-unknown",
+      "method": "hub.receipt",
+      "requirement": "router2.0 not_found nondisclosure under full receipt and original-method actor grants; actual retained manage.patch receipt with independent reopened original SQL scope oracle"
     },
     "write-stale-snapshot": {
       "status": "pending",
@@ -310,5 +315,9 @@
     "tail-credit-and-restart",
     "signed-patch-build-provenance-replay",
     "removed-method-and-version-refusal"
+  ],
+  "supplemental_cases": [
+    "patch-staging-retry",
+    "receipt-original-scope"
   ]
 }

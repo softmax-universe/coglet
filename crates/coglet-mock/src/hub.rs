@@ -128,6 +128,16 @@ impl MockHub {
             .get(&device)
             .map(|(_, s, _)| s.clone())
     }
+    /// Raw accepted connection for malformed-wire qualification. Never exposed
+    /// through a protocol method; caller owns sender-side policy qualification.
+    #[cfg(feature = "test-controls")]
+    pub async fn test_connection(&self, device: EndpointId) -> Option<iroh::endpoint::Connection> {
+        self.sessions
+            .lock()
+            .await
+            .get(&device)
+            .map(|(_, _, c)| c.clone())
+    }
     /// Trusted local fault injection: close the HUB side, preserving enrollment.
     pub async fn disconnect_device(&self, device: EndpointId) -> bool {
         if let Some((_, _, connection)) = self.sessions.lock().await.get(&device) {

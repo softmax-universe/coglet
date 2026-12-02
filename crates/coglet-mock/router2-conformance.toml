@@ -3,7 +3,7 @@ name = "router2-reference"
 suites = ["hub2"]
 peer_roles = ["device", "hub"]
 transport = "stdio"
-command = ["target/debug/examples/router2_conformance_peer"]
+command = ["python3", "crates/coglet-mock/router2_peer.py"]
 ready_line = "COGLET_ROUTER_READY"
 finish_on_eof = true
 
@@ -59,6 +59,27 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [implementations.fixtures."hub2.event-source-repeat".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.patch-staging-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.patch-hash-mismatch".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.patch-invalid-signature".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.patch-offset-gap".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.receipt-original-scope".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.receipt-unknown".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.receipt-cross-actor".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [[implementations]]
@@ -66,7 +87,7 @@ name = "router2-mock"
 suites = ["hub2"]
 peer_roles = ["device", "hub"]
 transport = "stdio"
-command = ["target/debug/examples/router2_conformance_peer"]
+command = ["python3", "crates/coglet-mock/router2_peer.py"]
 ready_line = "COGLET_ROUTER_READY"
 finish_on_eof = true
 
@@ -122,4 +143,24 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.event-source-repeat".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.patch-staging-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.patch-hash-mismatch".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.patch-invalid-signature".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.patch-offset-gap".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+[implementations.fixtures."hub2.receipt-original-scope".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.receipt-unknown".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.receipt-cross-actor".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

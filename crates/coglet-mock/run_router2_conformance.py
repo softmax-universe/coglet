@@ -35,13 +35,20 @@ def inventory():
     for name, row in entries.items():
         if row.get("status") not in ("implemented", "pending"):
             raise ValueError(f"invalid acceptance status for {name}")
-        if row["status"] == "implemented" and row.get("replacement") != name:
-            raise ValueError(f"implemented replacement identity mismatch for {name}")
+        if row["status"] == "implemented" and (not isinstance(row.get("replacement"), str) or not row["replacement"]):
+            raise ValueError(f"invalid implemented replacement for {name}")
     additional = data["additional_pending"]
     if (not isinstance(additional, list) or any(not isinstance(n, str) or not n for n in additional)
             or len(additional) != len(set(additional)) or set(additional) & set(entries)):
         raise ValueError("additional acceptance groups must have unique distinct identities")
-    active = {name for name, row in entries.items() if row["status"] == "implemented"}
+    replacements = [row["replacement"] for row in entries.values() if row["status"] == "implemented"]
+    supplemental = data.get("supplemental_cases", [])
+    if not isinstance(supplemental, list) or any(not isinstance(n, str) or not n for n in supplemental):
+        raise ValueError("invalid supplemental acceptance identities")
+    all_active = replacements + supplemental
+    if len(set(all_active)) != len(all_active) or set(all_active) & set(additional):
+        raise ValueError("duplicate/overlapping acceptance replacement identities")
+    active = set(all_active)
     actual = {p.stem for p in (ROOT / "conformance/hub2").glob("*.json")}
     if active != actual:
         raise ValueError("implemented case inventory does not match the actual hub2 suite")
@@ -58,7 +65,7 @@ def main():
     expected, pending = inventory()
     env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
     if not args.no_build:
-        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "--features", "test-controls", "--example", "router2_conformance_peer"], cwd=ROOT, env=env, check=True)
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "-p", "coglet-runtime", "--features", "coglet-mock/test-controls", "--example", "router2_conformance_peer", "--example", "router2_patch_peer"], cwd=ROOT, env=env, check=True)
     subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
     count = verify_report(args.junit, expected)
     print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)

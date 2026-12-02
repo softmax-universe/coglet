@@ -1,145 +1,23 @@
 //! Shared isolated fixtures for plain Kernel and coglet-mock::hub. No fixture
 //! method is installed on the ALPN; every request traverses encrypted Session.
-use coglet_hub::{EventGrant, Kernel, Registration};
-use coglet_mock::hub::{MockHub, Result};
+use coglet_hub::{EventGrant, Registration};
+use coglet_mock::hub::Result;
 use coglet_proto::{
     authority::Grant,
     transport::{ALPN, OperationHandler, RequestContext, Role, Session},
     wire,
 };
-use iroh::{Endpoint, EndpointId, SecretKey, endpoint::presets};
+use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
-use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, time::Duration};
-use tokio::{io::AsyncWriteExt, sync::Mutex, task::JoinSet};
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use tokio::io::AsyncWriteExt;
 
 #[path = "support/router2_oracle.rs"]
 mod oracle;
 
-type Sessions = Arc<Mutex<HashMap<EndpointId, (u64, Session)>>>;
-
-/// Reference adapter only supplies transport around the production Kernel. The
-/// alternate backend exercises MockHub's independently owned listener/session
-/// lifecycle. Both retain the same production policy and fixture provisioning.
-struct Reference {
-    endpoint: Endpoint,
-    kernel: Kernel,
-    sessions: Sessions,
-    task: tokio::task::JoinHandle<()>,
-    state: tempfile::TempDir,
-}
-impl Reference {
-    async fn start() -> Result<Self> {
-        let state = tempfile::tempdir()?;
-        let endpoint = Endpoint::builder(presets::Minimal)
-            .secret_key(SecretKey::from_bytes(&[2; 32]))
-            .alpns(vec![ALPN.to_vec()])
-            .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
-            .bind()
-            .await?;
-        let root = state.path().to_owned();
-        let id = endpoint.id();
-        let kernel = tokio::task::spawn_blocking(move || {
-            Kernel::open(root, id, Arc::new(|| Some(1_800_000_000)))
-        })
-        .await??;
-        let sessions = Sessions::default();
-        let active = sessions.clone();
-        let server = endpoint.clone();
-        let handler = kernel.clone();
-        let task = tokio::spawn(async move {
-            let mut tasks = JoinSet::new();
-            loop {
-                tokio::select! {
-                    Some(result) = tasks.join_next(), if !tasks.is_empty() => {
-                        // Session shutdown is normal; a task panic is not.
-                        if let Err(error) = result { panic!("reference connection task: {error}"); }
-                    }
-                    incoming = server.accept() => {
-                        let Some(incoming) = incoming else { break };
-                        if tasks.len() >= 16 { drop(incoming); continue; }
-                        let kernel = handler.clone();
-                        let sessions = active.clone();
-                        let local = server.id();
-                        tasks.spawn(async move {
-                            let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(5), incoming).await else { return };
-                            let Ok(session) = Session::new(connection, local, Role::Hub) else { return };
-                            let peer = session.peer();
-                            let Ok(token) = kernel.transport_connected(peer).await else { return };
-                            sessions.lock().await.insert(peer, (token, session.clone()));
-                            let _ = session.serve(Arc::new(kernel.clone())).await;
-                            let mut active = sessions.lock().await;
-                            if active.get(&peer).is_some_and(|(current, _)| *current == token) { active.remove(&peer); }
-                            drop(active);
-                            let _ = kernel.transport_disconnected(peer, token).await;
-                        });
-                    }
-                }
-            }
-            tasks.abort_all();
-            while tasks.join_next().await.is_some() {}
-        });
-        Ok(Self {
-            endpoint,
-            kernel,
-            sessions,
-            task,
-            state,
-        })
-    }
-}
-impl Drop for Reference {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-enum Backend {
-    Reference(Reference),
-    Mock(MockHub),
-}
-impl Backend {
-    async fn start() -> Result<Self> {
-        match std::env::var("COGLET_FIXTURE_IMPLEMENTATION")?.as_str() {
-            "reference" => Ok(Self::Reference(Reference::start().await?)),
-            "mock" => Ok(Self::Mock(MockHub::start().await?)),
-            _ => Err("unknown router implementation".into()),
-        }
-    }
-    fn kernel(&self) -> &Kernel {
-        match self {
-            Self::Reference(r) => &r.kernel,
-            Self::Mock(m) => m.kernel(),
-        }
-    }
-    fn addr(&self) -> iroh::EndpointAddr {
-        match self {
-            Self::Reference(r) => r.endpoint.addr(),
-            Self::Mock(m) => m.addr(),
-        }
-    }
-    fn state_path(&self) -> &std::path::Path {
-        match self {
-            Self::Reference(r) => r.state.path(),
-            Self::Mock(m) => m.state_path(),
-        }
-    }
-    async fn session(&self, device: EndpointId) -> Option<Session> {
-        match self {
-            Self::Reference(r) => r.sessions.lock().await.get(&device).map(|(_, s)| s.clone()),
-            Self::Mock(m) => m.session(device).await,
-        }
-    }
-    async fn close(self) -> Result<()> {
-        match self {
-            Self::Reference(mut r) => {
-                r.endpoint.close().await;
-                tokio::time::timeout(Duration::from_secs(5), &mut r.task).await??;
-            }
-            Self::Mock(m) => m.shutdown_checked().await?,
-        }
-        Ok(())
-    }
-}
+#[path = "support/router2_backend.rs"]
+pub mod backend;
+use backend::Backend;
 
 struct UnselectedDevice;
 impl OperationHandler for UnselectedDevice {

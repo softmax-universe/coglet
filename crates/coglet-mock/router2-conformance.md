@@ -57,3 +57,58 @@ Local observer/gate controls:
 
 No full acceptance, final exact-head approval, CI qualification or merge is
 implied by this staged implementation.
+
+## Raw patch transfer tranche
+
+`router2_patch_peer` places the actual runtime `DeviceHandler` on the device side
+of either router's accepted, negotiated 2.0 encrypted connection. The harness
+sends the actual request, chunk/end frames and malformed vectors. A trusted-local
+raw-connection seam preserves malformed input without Session client validation.
+It supplies no protocol replies and does not qualify Kernel sender policy:
+operator authorization and the all-method relay matrix remain additional gates.
+
+`generate_router2_patch_cases.py` generates reproducible input bytes with neutral
+CBOR, Python SHA-256 Git-tree hashing and OpenSSL Ed25519 signing. These test keys
+and synthetic valid ABI/provenance bytes are not a qualified builder/transform,
+native guest execution or publication replay. The initial patch crosses the
+65536-byte credit window; an exact retry preserves one original operation.
+
+Hash mismatch and offset gap require the actual QUIC application reset **1** with
+no trailing bytes. Clean FIN, other codes, timeout, generic bridge failure or
+extra data do not qualify. This exercises the malformed-transfer reset rule in
+`spec/hub-protocol.md`, not a synthetic typed refusal. A forged signature instead
+requires the actual receiver's `unauthenticated` reply. Each negative case first
+stages a valid original patch, then proves its state did not change.
+
+Before the final reply or clean bridge exit, an independently reopened read-only
+SQLite transaction checks exact original request/intent digest/signed bytes,
+peer/device/authority pins, immutable receipt, actor/ticket audit and verified
+staging files/revision/generation/original ID. The separate installed watermark
+table stays empty: the preinstall generation is retained in staging, not a live
+installation. No live service/WAL or temporary upload may remain. Independent
+committed SQL corruptions and partial-upload controls test observer sensitivity.
+
+Only the three equivalent historical transfer-rejection identities migrate to
+new `patch-*` names. `patch-staging-retry` is supplemental. In particular,
+`git-push-activate` stays **pending**: verified staging is not activation. Installed
+CAS, tail cursor/restart, native receiver, original actor/ticket receipts,
+saturation/crash, qualified build/replay, CI, exact-head review and merge remain.
+
+Additional narrow checks:
+
+    cargo test --locked -p coglet-runtime --example router2_patch_peer
+    cargo clippy --locked -p coglet-runtime --example router2_patch_peer -- -D warnings
+    cargo clippy --locked -p coglet-mock --all-targets --features test-controls -- -D warnings
+
+
+## Original receipt scope
+
+The same actual runtime peer also checks the applied original patch receipt,
+an unknown ID and a known original ID requested by another actor. The foreign
+actor is provisioned with both `hub.receipt` and `manage.patch` authority; the
+read-only SQL observer checks these scopes exactly. `not_found` follows current
+2.0's nondisclosure semantics, not the obsolete legacy `permission_denied`
+expectation. All reads preserve the exact original staging/receipt/audit rows.
+These two negative identities migrate; `receipt-original-scope` is supplemental.
+This is not ticket-end/revocation/restart or all-method receipt qualification;
+`original-actor-ticket-receipt-reopen` remains an unfinished additional group.
