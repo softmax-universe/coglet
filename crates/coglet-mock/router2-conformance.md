@@ -221,3 +221,50 @@ are not native guest, sender-policy or daemon-crash qualification.
 
     cargo test --locked -j2 -p coglet-runtime --example router2_manage_peer
     cargo clippy --locked -j2 -p coglet-runtime --example router2_manage_peer -- -D warnings
+
+
+## Installed signed-patch CAS and retained custody
+
+`router2_installed_peer` replaces the four historical `fetch-published-*`
+identities with actual installed-state `manage.patch` cases. Each versioned
+neutral case runs unchanged through both reference Kernel and MockHub listeners
+into DeviceHandler: original-receipt retry; a generation jump followed by a
+true delete/add delta; equal-generation conflict; older-generation and stale-base
+conflicts followed by a working successor. The actual root patch and install
+are sent over the wire with Python/OpenSSL signatures, not installed by a fake
+success handler. A handler/Authority/WAL reopen on the same encrypted link checks
+persistent custody, not process death or crash atomicity.
+
+The fixture uses synthetic valid ABI/provenance bytes. It is installed CAS proof,
+not qualified building, native guest execution, daemon restart or Kernel sender
+policy. Those acceptance groups, including `git-push-activate`, stay pending.
+
+The neutral Python generator independently computes signed root and delta bytes,
+Git SHA-256 code trees, SQL patch intent and distinct peer/target-bound install
+intent. All installed terminal operations have precomputed state checkpoints.
+The peer checks original strict WAL bytes and read-only SQL immediately after
+every terminal (including each refusal before any healing status, reopen or
+successor), and on both sides of reopen. Exact SQL request/signed bytes/pins,
+full receipt/audit contents, original staging file map and installed watermark
+must match. WAL checks include immutable root identity/install scope/receipt,
+full managed operation intent/scope/receipt custody, exact successful code cuts,
+revision setup/patch/trace linkage, live tree/generation/files, and empty receiver
+and dispatch side ledgers. Failed operations and retries cannot add a code cut.
+
+Receipt replies compare complete closed objects, not subset error codes or
+lossy normalized messages. The fixed implementation refusal wording is an
+implementation-specific fixture expectation, not a new normative error wording.
+Original source WAL bytes are never recovered/truncated by the observer.
+Committed corruption controls modify only disposable SQLite snapshots (removing
+immutability triggers there to model storage damage), plus in-memory projections
+of actual original WAL. Each observer must reject altered files, watermarks,
+original IDs/intents/scopes/receipts/audit/staging bytes, missing/duplicate code
+cuts, wrong generations/setup/traces and corrupt/partial/reordered WAL. The source
+SQL is opened read-only and original WAL is checked unchanged after controls.
+
+    python3 crates/coglet-runtime/tools/generate_router2_installed_cases.py
+    cargo test --locked -p coglet-runtime --example router2_installed_peer
+    cargo clippy --locked -p coglet-runtime --example router2_installed_peer -- -D warnings
+
+This remains a partial integration gate (exit 2 while any manifest entry is
+pending), not the full both-backend zero-skipped acceptance or final ship review.

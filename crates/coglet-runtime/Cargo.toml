@@ -72,6 +72,10 @@ name = "generate_archive_companions"
 required-features = ["native-engine"]
 
 [[example]]
+name = "router2_installed_peer"
+required-features = ["device"]
+
+[[example]]
 name = "router2_patch_peer"
 required-features = ["device"]
 

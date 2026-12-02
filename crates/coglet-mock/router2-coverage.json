@@ -147,24 +147,24 @@
       "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
     },
     "fetch-published-catch-up": {
-      "status": "pending",
-      "method": "manage.patch",
-      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+      "status": "implemented",
+      "replacement": "installed-successor-catch-up",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
     },
     "fetch-published-equal-conflict": {
-      "status": "pending",
-      "method": "manage.patch",
-      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+      "status": "implemented",
+      "replacement": "installed-equal-generation-conflict",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
     },
     "fetch-published-identical": {
-      "status": "pending",
-      "method": "manage.patch",
-      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+      "status": "implemented",
+      "replacement": "installed-identical-retry",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
     },
     "fetch-published-older": {
-      "status": "pending",
-      "method": "manage.patch",
-      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+      "status": "implemented",
+      "replacement": "installed-older-generation-conflict",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
     },
     "fetch-scoped-allowed": {
       "status": "implemented",

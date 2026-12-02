@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 62)
-        self.assertEqual(len(pending), 21)
+        self.assertEqual(len(active), 66)
+        self.assertEqual(len(pending), 17)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -227,10 +227,56 @@ class Router2GateTests(unittest.TestCase):
             else:
                 self.assertTrue(all(s["method"] in ("hub.enroll", "hub.health") for s in sends))
 
+    def test_installed_signed_cases_reproduce_and_observe_each_refusal_before_recovery(self):
+        import importlib.util
+        path = ROOT / "crates/coglet-runtime/tools/generate_router2_installed_cases.py"
+        spec = importlib.util.spec_from_file_location("router2_installed_inputs", path)
+        assert spec is not None and spec.loader is not None
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        with tempfile.TemporaryDirectory(prefix="router2-installed-reproduce-") as directory:
+            destination = Path(directory)
+            fixtures = destination / "hub2"
+            fixtures.mkdir()
+            output = destination / "expected.json"
+            generator.generate(fixtures, output)
+            self.assertEqual(output.read_bytes(), (ROOT / "crates/coglet-runtime/examples/support/router2-installed-expected.json").read_bytes())
+            self.assertEqual(len(list(fixtures.glob("*.json"))), 4)
+            for generated in fixtures.glob("*.json"):
+                self.assertEqual(generated.read_bytes(), (ROOT / "conformance/hub2" / generated.name).read_bytes())
+        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-installed-expected.json").read_text())
+        active, pending = gate.inventory()
+        for name, state in expected["cases"].items():
+            self.assertIn(name, active)
+            for count in state["reopen_after"]:
+                self.assertIn(str(count), state["checkpoints"])
+            body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            terminals = [s["match"] for s in body["steps"] if "match" in s and s["match"]["type"] == "reply"]
+            # All terminal operations after installation, not only a final state,
+            # have an independent expected SQL and ORIGINAL-WAL observation.
+            self.assertEqual(set(state["checkpoints"]), {str(n) for n in range(2, len(terminals)+1)})
+            previous_ids = set()
+            for n in range(2, len(terminals)+1):
+                checkpoint = state["checkpoints"][str(n)]
+                ids = {o["operation_id"] for o in checkpoint["operations"]}
+                self.assertLessEqual(previous_ids, ids)
+                previous_ids = ids
+                failed = [o for o in checkpoint["operations"] if o["receipt"]["state"] == "failed"]
+                for op in failed:
+                    self.assertEqual(op["receipt"]["step"], None)
+                    self.assertEqual(op["receipt"]["error"], {"code":"conflict","message":"Router code application refused","retryable":False})
+                    self.assertNotIn(op["operation_id"], {r["operation_id"] for r in checkpoint["revisions"]})
+            self.assertEqual(len(state["staging"]), 1)
+            self.assertEqual(state["staging"][0]["files"], state["root_files"])
+        for legacy in ("fetch-published-identical", "fetch-published-older", "fetch-published-equal-conflict", "fetch-published-catch-up"):
+            self.assertNotIn(legacy, pending)
+        for name in ("git-push-activate", "signed-patch-build-provenance-replay", "queued-revocation-and-crash-atomicity"):
+            self.assertIn(name, pending)
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-")):
+            if name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
