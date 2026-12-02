@@ -173,9 +173,9 @@ struct OverlayFigureModel: Equatable, Sendable {
                 throw OverlayError.invalidArgument("move needs \"dx\", \"dy\", and/or \"dz\"")
             }
             try mutate(target: edit.targetPart) {
-                $0.dx = clamp($0.dx + (dx ?? 0))
-                $0.dy = clamp($0.dy + (dy ?? 0))
-                $0.dz = clamp($0.dz + (dz ?? 0))
+                $0.dx = Self.clamp($0.dx + (dx ?? 0))
+                $0.dy = Self.clamp($0.dy + (dy ?? 0))
+                $0.dz = Self.clamp($0.dz + (dz ?? 0))
             }
         case .scale:
             let params = try Params(edit.params, allowed: ["factor_milli"])
@@ -289,7 +289,7 @@ struct OverlayFigureModel: Equatable, Sendable {
         }
     }
 
-    private func clamp(_ value: Int) -> Int { min(10_000, max(-10_000, value)) }
+    private static func clamp(_ value: Int) -> Int { min(10_000, max(-10_000, value)) }
 
     private func result(beforeParts: [String]) -> OverlaySketchEditResult {
         let after = partIDs
