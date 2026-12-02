@@ -55,7 +55,7 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
     }
 
     public func build(_ kind: Build, input: String) async throws -> Data {
-        guard input.utf8.count <= (kind == .sketch ? 32_768 : OverlayWorkerProtocol.maxRequest - 1024),
+        guard input.utf8.count <= (kind == .sketch ? 32_768 : OverlayWorkerProtocol.maxInput),
               !input.isEmpty else { throw OverlayWorkerFailure.invalidArgument }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async {
@@ -89,11 +89,12 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
         let directory = root.appendingPathComponent("ov-" + String(UUID().uuidString.prefix(12)))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("worker.sock").path
         let server = socket(AF_UNIX, SOCK_STREAM, 0)
         guard server >= 0 else { throw OverlayWorkerFailure.unavailable }
         OverlayWorkerProtocol.configure(server)
-        defer { close(server); try? FileManager.default.removeItem(at: directory) }
+        defer { close(server) }
         guard try OverlayWorkerProtocol.withAddress(path, { Darwin.bind(server, $0, $1) }) == 0,
               chmod(path, 0o600) == 0, listen(server, 1) == 0 else { throw OverlayWorkerFailure.unavailable }
         _ = fcntl(server, F_SETFL, O_NONBLOCK)
@@ -160,16 +161,36 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
         do {
             try OverlayWorkerProtocol.authenticate(fd, expectedPID: process.processIdentifier, requirement: helperRequirement)
             let ready = try OverlayWorkerProtocol.receive(fd, cap: 32)
-            guard ready == Data(token) else { throw OverlayWorkerFailure.permissionDenied }
+            try OverlayWorkerProtocol.authenticateToken(ready, expected: Data(token))
+            // Monitoring must be available, and the entire isolated process (including
+            // baseline JSC/framework allocations) must fit its build ceiling.
+            var usage = rusage_info_v4()
+            let usageStatus = withUnsafeMutablePointer(to: &usage) {
+                overlayProcUsage(process.processIdentifier, Int32(RUSAGE_INFO_V4), UnsafeMutableRawPointer($0))
+            }
+            guard usageStatus == 0 else { throw OverlayWorkerFailure.unavailable }
+            let footprintLimit: UInt64 = kind == .sketch ? 64 * 1024 * 1024 : 256 * 1024 * 1024
+            guard usage.ri_phys_footprint <= footprintLimit else { throw OverlayWorkerFailure.resourceExhausted }
             let request = try JSONSerialization.data(withJSONObject: ["kind": kind.rawValue, "input": input])
             guardState.lock.lock()
+            if let failure = guardState.failure {
+                guardState.lock.unlock()
+                throw failure
+            }
             guardState.start = DispatchTime.now().uptimeNanoseconds
             guardState.budget = kind == .sketch ? 50_000_000 : 500_000_000
-            guardState.limit = kind == .sketch ? 64 * 1024 * 1024 : 256 * 1024 * 1024
+            guardState.limit = footprintLimit
             guardState.lock.unlock()
             try OverlayWorkerProtocol.send(fd, data: request, cap: OverlayWorkerProtocol.maxRequest)
             let response = try OverlayWorkerProtocol.receive(fd, cap: kind == .sketch ? 1_048_576 : OverlayWorkerProtocol.maxResponse)
-            guardState.lock.lock(); let failure = guardState.failure; guardState.finished = true; guardState.lock.unlock()
+            guardState.lock.lock()
+            // Delayed timer delivery cannot make a late response admissible.
+            if guardState.failure == nil && DispatchTime.now().uptimeNanoseconds - guardState.start >= guardState.budget {
+                guardState.failure = .deadlineExceeded
+            }
+            let failure = guardState.failure
+            guardState.finished = true
+            guardState.lock.unlock()
             if let failure { throw failure }
             return response
         } catch {

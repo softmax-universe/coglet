@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import XCTest
+import Darwin
 @testable import SoftmaxOverlay
 import OverlayWorkerSupport
 
@@ -43,7 +44,7 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(try adapter.state().items.isEmpty)
     }
 
-    private func supervisor() throws -> OverlayWorkerSupervisor {
+    private func workerLocations() throws -> (helper: URL, resources: URL) {
         var location = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
         var executable: URL?
         for _ in 0..<7 {
@@ -53,8 +54,119 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
         }
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        return OverlayWorkerSupervisor(unsignedTestHelper: try XCTUnwrap(executable, "SwiftPM must build the real helper"),
-                                       resources: root.appendingPathComponent("Resources/Overlay"))
+        return (try XCTUnwrap(executable, "SwiftPM must build the real helper"), root.appendingPathComponent("Resources/Overlay"))
+    }
+
+    private func supervisor() throws -> OverlayWorkerSupervisor {
+        let locations = try workerLocations()
+        return OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: locations.resources)
+    }
+
+    // Trusted native-test resource injection, not a production guest operation. The real
+    // helper, sandbox, authenticated socket and parent watchdog are unchanged.
+    private func figureFaultResources(_ body: String) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("overlay-fault-" + UUID().uuidString)
+        try FileManager.default.copyItem(at: workerLocations().resources, to: root)
+        try ("var OverlayThree = { build: function() { " + body + " } };")
+            .write(to: root.appendingPathComponent("three-parts.js"), atomically: true, encoding: .utf8)
+        return root
+    }
+
+    func testRealOSFileNetworkAndSpawnDenialsBeforeReadiness() async throws {
+        // main.swift issues real open(O_RDONLY/O_WRONLY), loopback connect and
+        // posix_spawn calls after sandbox entry. Only EPERM/EACCES permits readiness.
+        let data = try await supervisor().build(.sketch, input: "d.line(0,0,100,100);")
+        XCTAssertEqual(try OverlaySketchDocument.decodeScriptOutput(data).partIDs, ["p1"])
+    }
+
+    func testUTF8ByteLimitAndEscapedTransportAt32768Bytes() async throws {
+        let worker = try supervisor()
+        let boundary = "//" + String(repeating: "é", count: 16_383)
+        XCTAssertEqual(boundary.utf8.count, 32_768)
+        let accepted = try await worker.build(.sketch, input: boundary)
+        XCTAssertTrue(try OverlaySketchDocument.decodeScriptOutput(accepted).partIDs.isEmpty)
+        for input in [boundary + "a", String(repeating: "é", count: 16_385), ""] {
+            do { _ = try await worker.build(.sketch, input: input); XCTFail("invalid byte length admitted") }
+            catch { XCTAssertEqual(error as? OverlayWorkerFailure, .invalidArgument) }
+        }
+        let escaped = "//" + String(repeating: "\u{1}", count: 32_766)
+        let response = try await worker.build(.sketch, input: escaped)
+        XCTAssertTrue(try OverlaySketchDocument.decodeScriptOutput(response).partIDs.isEmpty)
+    }
+
+    func test500msFigureWatchdogAndNextBuildRecovery() async throws {
+        let resources = try figureFaultResources("while (true) {}")
+        defer { try? FileManager.default.removeItem(at: resources) }
+        let locations = try workerLocations()
+        let worker = OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: resources)
+        do { _ = try await worker.build(.figure, input: "[]"); XCTFail("infinite figure build survived") }
+        catch { XCTAssertEqual(error as? OverlayWorkerFailure, .deadlineExceeded) }
+        let recovered = try await worker.build(.sketch, input: "d.line(0,0,100,100);")
+        XCTAssertEqual(try OverlaySketchDocument.decodeScriptOutput(recovered).partIDs, ["p1"])
+    }
+
+    func test256MBFigurePhysicalFootprintAndNextBuildRecovery() async throws {
+        let resources = try figureFaultResources("globalThis.hold = new Uint8Array(320*1024*1024); hold.fill(7); while (true) {}")
+        defer { try? FileManager.default.removeItem(at: resources) }
+        let locations = try workerLocations()
+        let worker = OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: resources)
+        do { _ = try await worker.build(.figure, input: "[]"); XCTFail("figure footprint breach survived") }
+        catch { XCTAssertEqual(error as? OverlayWorkerFailure, .resourceExhausted) }
+        let recovered = try await worker.build(.sketch, input: "d.line(0,0,100,100);")
+        XCTAssertEqual(try OverlaySketchDocument.decodeScriptOutput(recovered).partIDs, ["p1"])
+    }
+
+    func testTransportRejectsBadPathsAndOversizedFramesWithoutAllocation() throws {
+        for path in ["", "a\0b", String(repeating: "é", count: 104)] {
+            XCTAssertThrowsError(try OverlayWorkerProtocol.address(path))
+        }
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw OverlayWorkerFailure.unavailable }
+        defer { close(pair[0]); close(pair[1]) }
+        for fd in pair { OverlayWorkerProtocol.configure(fd) }
+        try OverlayWorkerProtocol.writeAll(pair[0], Data([0xff, 0xff, 0xff, 0xff]))
+        XCTAssertThrowsError(try OverlayWorkerProtocol.receive(pair[1], cap: 32)) {
+            XCTAssertEqual($0 as? OverlayWorkerFailure, .resourceExhausted)
+        }
+        XCTAssertThrowsError(try OverlayWorkerProtocol.send(pair[0], data: Data(), cap: 32))
+        XCTAssertThrowsError(try OverlayWorkerProtocol.readExactly(pair[0], count: -1))
+    }
+
+    func testPeerAuthenticationRejectsWrongPIDAndSigningRequirement() throws {
+        // socketpair may not provide LOCAL_PEERPID on every Darwin release. A real
+        // connected AF_UNIX socket exercises the exact transport used in production.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oa-" + String(UUID().uuidString.prefix(8)))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("s").path
+        let server = socket(AF_UNIX, SOCK_STREAM, 0)
+        let client = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(server); close(client) }
+        guard server >= 0, client >= 0,
+              try OverlayWorkerProtocol.withAddress(path, { Darwin.bind(server, $0, $1) }) == 0,
+              listen(server, 1) == 0,
+              try OverlayWorkerProtocol.withAddress(path, { Darwin.connect(client, $0, $1) }) == 0 else {
+            throw OverlayWorkerFailure.unavailable
+        }
+        let peer = accept(server, nil, nil)
+        guard peer >= 0 else { throw OverlayWorkerFailure.unavailable }
+        defer { close(peer) }
+        XCTAssertNoThrow(try OverlayWorkerProtocol.authenticate(peer, expectedPID: getpid(), requirement: nil))
+        for (pid, requirement) in [(getpid() + 1, Optional<String>.none), (getpid(), Optional("identifier \"invalid.overlay.test\""))] {
+            XCTAssertThrowsError(try OverlayWorkerProtocol.authenticate(peer, expectedPID: pid, requirement: requirement)) {
+                XCTAssertEqual($0 as? OverlayWorkerFailure, .permissionDenied)
+            }
+        }
+    }
+
+    func testBearerTokenRejectsWrongAndTruncatedSessions() throws {
+        let token = Data(repeating: 0xa5, count: 32)
+        XCTAssertNoThrow(try OverlayWorkerProtocol.authenticateToken(token, expected: token))
+        for invalid in [Data(), Data(token.dropLast()), Data(repeating: 0, count: 32), token + Data([0])] {
+            XCTAssertThrowsError(try OverlayWorkerProtocol.authenticateToken(invalid, expected: token)) {
+                XCTAssertEqual($0 as? OverlayWorkerFailure, .permissionDenied)
+            }
+        }
     }
 
     func testJSCNoNetworkFilesystemProcessSurface() async throws {

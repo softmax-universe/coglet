@@ -5,6 +5,7 @@ import OverlayWorkerSupport
 import Darwin
 import JavaScriptCore
 import CoreText
+import Security
 
 @_silgen_name("sandbox_init")
 private func overlaySandboxInit(_ profile: UnsafePointer<CChar>, _ flags: UInt64,
@@ -60,19 +61,23 @@ func runWorker() throws {
     // environment switch in the production app. The supervisor's initializer is internal.
     let requirement: String?
     if args[4] == "unsigned-native-test" {
-        var own: SecCode?
-        var info: CFDictionary?
-        guard SecCodeCopySelf([], &own) == errSecSuccess, let own,
-              SecCodeCopySigningInformation(own, [], &info) == errSecSuccess,
-              let info, (info as NSDictionary)[kSecCodeInfoTeamIdentifier] == nil else {
-            throw OverlayWorkerFailure.permissionDenied
-        }
+        // authenticate(nil) checks both signing identities, including truly unsigned
+        // Intel test executables and ad-hoc-signed Apple Silicon executables.
         requirement = nil
     } else { requirement = args[4] }
     try OverlayWorkerProtocol.authenticate(fd, expectedPID: parentPID, requirement: requirement)
-    // Close inherited stdin/stdout/stderr and all ambient descriptors. Only authenticated IPC
-    // remains. Read commands only AFTER the sandbox is successfully installed (fail closed).
-    for descriptor in 0..<getdtablesize() where descriptor != fd { _ = close(descriptor) }
+    // Do not close JavaScriptCore/libdispatch's internal kqueues or synchronization pipes.
+    // Foundation's Process launch closes unrelated parent descriptors. Drop inherited stdio
+    // and remaining filesystem handles before admitting guest code.
+    for descriptor in 0..<getdtablesize() where descriptor != fd {
+        var metadata = stat()
+        let hasMetadata = fstat(descriptor, &metadata) == 0
+        let kind = UInt32(metadata.st_mode) & UInt32(S_IFMT)
+        let filesystemKinds = [UInt32(S_IFREG), UInt32(S_IFDIR), UInt32(S_IFCHR), UInt32(S_IFBLK)]
+        if descriptor <= STDERR_FILENO || (hasMetadata && filesystemKinds.contains(kind)) {
+            _ = close(descriptor)
+        }
+    }
     let profile = """
     (version 1)
     (allow default)
@@ -85,10 +90,13 @@ func runWorker() throws {
     let status = profile.withCString { overlaySandboxInit($0, 0, &message) }
     if let message { overlaySandboxFreeError(message) }
     guard status == 0 else { throw OverlayWorkerFailure.permissionDenied }
+    // Readiness proves actual OS denials, not just a successful sandbox_init call.
+    try verifySandboxDenials()
     try OverlayWorkerProtocol.send(fd, data: token, cap: 32)
     let data = try OverlayWorkerProtocol.receive(fd, cap: OverlayWorkerProtocol.maxRequest)
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: String],
-          Set(object.keys) == ["kind", "input"], let input = object["input"] else {
+          Set(object.keys) == ["kind", "input"], let input = object["input"],
+          !input.isEmpty, input.utf8.count <= OverlayWorkerProtocol.maxInput else {
         throw OverlayWorkerFailure.invalidArgument
     }
     var output: String?
@@ -116,9 +124,49 @@ func runWorker() throws {
     try OverlayWorkerProtocol.send(fd, data: bytes, cap: object["kind"] == "sketch" ? 1_048_576 : OverlayWorkerProtocol.maxResponse)
 }
 
-import Security
-let queue = DispatchQueue(label: "com.softmax.overlay.jsc", qos: .userInitiated)
-let exitStatus: Int32 = queue.sync {
-    do { try runWorker(); return 0 } catch { return 1 }
+private func verifySandboxDenials() throws {
+    func denied(_ result: Int32, _ savedErrno: Int32) throws {
+        guard result == -1, savedErrno == EPERM || savedErrno == EACCES else {
+            throw OverlayWorkerFailure.permissionDenied
+        }
+    }
+    for flags in [O_RDONLY, O_WRONLY] {
+        let opened = open("/dev/null", flags)
+        let saved = errno
+        if opened >= 0 { close(opened) }
+        try denied(opened, saved)
+    }
+    let network = socket(AF_INET, SOCK_STREAM, 0)
+    if network < 0 {
+        try denied(network, errno)
+    } else {
+        defer { close(network) }
+        var target = sockaddr_in()
+        target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        target.sin_family = sa_family_t(AF_INET)
+        target.sin_port = UInt16(9).bigEndian
+        target.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let result = withUnsafePointer(to: &target) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(network, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        try denied(result, errno)
+    }
+    // No unsafe fork of a multithreaded JSC VM. If the policy is broken this can
+    // only launch /usr/bin/true, which is reaped, and the helper fails closed.
+    var child: pid_t = 0
+    let executable = strdup("/usr/bin/true")!
+    defer { free(executable) }
+    var arguments: [UnsafeMutablePointer<CChar>?] = [executable, nil]
+    var environment: [UnsafeMutablePointer<CChar>?] = [nil]
+    let result = arguments.withUnsafeMutableBufferPointer { argv in
+        environment.withUnsafeMutableBufferPointer { env in
+            posix_spawn(&child, executable, nil, nil, argv.baseAddress!, env.baseAddress!)
+        }
+    }
+    if result == 0 { var status: Int32 = 0; while waitpid(child, &status, 0) < 0 && errno == EINTR {} }
+    guard result == EPERM || result == EACCES else { throw OverlayWorkerFailure.permissionDenied }
 }
-exit(exitStatus)
+
+do { try runWorker(); exit(0) } catch { exit(1) }

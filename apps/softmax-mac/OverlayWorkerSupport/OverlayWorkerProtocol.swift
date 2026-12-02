@@ -12,14 +12,18 @@ public enum OverlayWorkerFailure: String, Error, Sendable {
 
 /// Private helper transport, not the Coglet wire. No guest-supplied paths or executable names.
 public enum OverlayWorkerProtocol {
-    public static let maxRequest = 65_536
+    public static let maxInput = 65_536
+    // JSON can escape each source byte as six ASCII bytes (e.g. U+0001).
+    // Decoded source and transport caps must be separate.
+    public static let maxRequest = maxInput * 6 + 1024
     public static let maxResponse = 64 * 1024 * 1024
 
     public static func address(_ path: String) throws -> sockaddr_un {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8) + [0]
-        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+        guard !path.isEmpty, !path.utf8.contains(0),
+              bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
             throw OverlayWorkerFailure.invalidArgument
         }
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
@@ -45,6 +49,7 @@ public enum OverlayWorkerProtocol {
     }
 
     public static func readExactly(_ fd: Int32, count: Int) throws -> Data {
+        guard count >= 0 else { throw OverlayWorkerFailure.invalidArgument }
         var data = Data(count: count)
         try data.withUnsafeMutableBytes { raw in
             var offset = 0
@@ -71,7 +76,9 @@ public enum OverlayWorkerProtocol {
     }
 
     public static func send(_ fd: Int32, data: Data, cap: Int) throws {
-        guard data.count <= cap else { throw OverlayWorkerFailure.resourceExhausted }
+        guard !data.isEmpty, data.count <= cap, data.count <= Int(UInt32.max) else {
+            throw OverlayWorkerFailure.resourceExhausted
+        }
         var header = UInt32(data.count).bigEndian
         try withUnsafeBytes(of: &header) { try writeAll(fd, Data($0)) }
         try writeAll(fd, data)
@@ -80,8 +87,16 @@ public enum OverlayWorkerProtocol {
     public static func receive(_ fd: Int32, cap: Int) throws -> Data {
         let header = try readExactly(fd, count: 4)
         let count = header.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        guard count > 0, count <= cap else { throw OverlayWorkerFailure.resourceExhausted }
+        guard count > 0, cap >= 0, UInt64(count) <= UInt64(cap) else {
+            throw OverlayWorkerFailure.resourceExhausted
+        }
         return try readExactly(fd, count: Int(count))
+    }
+
+    public static func authenticateToken(_ received: Data, expected: Data) throws {
+        guard received.count == 32, expected.count == 32 else { throw OverlayWorkerFailure.permissionDenied }
+        let difference = zip(received, expected).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) }
+        guard difference == 0 else { throw OverlayWorkerFailure.permissionDenied }
     }
 
     /// Check UID, exact process identity and signing requirement. Production cannot opt out.
@@ -94,7 +109,9 @@ public enum OverlayWorkerProtocol {
         }
         var pid: pid_t = 0
         var size = socklen_t(MemoryLayout<pid_t>.size)
-        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid == expectedPID else {
+        guard expectedPID > 0,
+              getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
+              size == MemoryLayout<pid_t>.size, pid == expectedPID else {
             throw OverlayWorkerFailure.permissionDenied
         }
         if let requirement {
@@ -106,6 +123,24 @@ public enum OverlayWorkerProtocol {
                   let code, let req,
                   SecCodeCheckValidity(code, [], req) == errSecSuccess else {
                 throw OverlayWorkerFailure.permissionDenied
+            }
+        } else {
+            // Nil is not an authentication bypass: both processes must be unsigned/ad-hoc
+            // native test binaries, never a Team-ID-signed shipping executable.
+            var own: SecCode?
+            var peer: SecCode?
+            let attrs = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
+            guard SecCodeCopySelf([], &own) == errSecSuccess,
+                  SecCodeCopyGuestWithAttributes(nil, attrs, [], &peer) == errSecSuccess,
+                  let own, let peer else { throw OverlayWorkerFailure.permissionDenied }
+            for code in [own, peer] {
+                var info: CFDictionary?
+                let status = SecCodeCopySigningInformation(code, [], &info)
+                if status == errSecCSUnsigned { continue }
+                guard status == errSecSuccess,
+                      let info, (info as NSDictionary)[kSecCodeInfoTeamIdentifier] == nil else {
+                    throw OverlayWorkerFailure.permissionDenied
+                }
             }
         }
     }
