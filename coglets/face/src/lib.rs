@@ -30,20 +30,18 @@ struct State {
     /// before router speech existed.
     #[serde(default, skip_serializing_if = "is_zero")]
     inbox_cursor: u64,
-    /// Provider calls routed as `intent.request`, keyed by call ID. Bounded by
-    /// [`tools::MAX_PENDING`]; absent in states written before S1.
+    /// Legacy S1 publication mappings, accepted only for migration and cleared
+    /// on the next wake. New guests never retain or dispatch application work.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pending: BTreeMap<String, Pending>,
 }
-/// Where a routed call's `intent.report` goes.
+/// Legacy state shape only; it confers no report or execution authority.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum Pending {
-    /// `speech.tool_call`: already answered `started` (one result per call),
-    /// so the report only frees the slot.
+    /// Historical `speech.tool_call` mapping, no longer actionable.
     Session { session: String },
-    /// `speech.work_intent` (ADR-0010): the report becomes the one
-    /// `speech.work_result` for this exact `(turn, call, epoch)` tuple.
+    /// Historical `speech.work_intent` mapping, no longer actionable.
     Work {
         turn: String,
         epoch: u64,
@@ -265,24 +263,19 @@ fn epoch(payload: &BTreeMap<String, Value>) -> Result<u64, HostError> {
         .ok_or(HostError::InvalidArgument)
 }
 
-/// Provider tool routing (ADR-0049 §1 S1, spec/capabilities/speech.md):
-/// - `speech.tool_call` -> one `intent.request` + an instant `started`
-///   `speech.tool_result` (the provider gets exactly one result per call, so a
-///   later report only frees the slot).
-/// - `speech.work_intent` (bounded speech-to-agent work, ADR-0010) -> one
-///   `intent.request`; the matching `intent.report` becomes the single
-///   `speech.work_result`, which the adapter injects into the live provider
-///   session (it may say "working" meanwhile, never an outcome).
-/// - `speech.work_done` (fenced cancellation on barge-in/close) frees the slot.
-///
-/// Malformed/unknown calls get a typed failure and are never routed. Reports
-/// for unknown calls are dropped (no invented work).
+/// Fail closed until a reviewed application contract and authorized consumer
+/// are installed (ADR-0051, PR #292). Speech staging is not work admission.
+/// Each supported call gets only a terminal unavailable error, never `started`,
+/// an unbound intent action, or a second completion from an unverified report.
 fn route_tools<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     state: &mut State,
     events: &[Event],
 ) -> Result<(), HostError> {
+    // Older S1 guests retained unbound requests. Drop their publication mappings
+    // without claiming to cancel effects: no authorized cancellation path exists.
+    state.pending.clear();
     for event in events {
         match event.kind.as_str() {
             "speech.tool_call" => {
@@ -295,36 +288,15 @@ fn route_tools<H: Host>(
                 if !hex_id(session, 32) || !hex_id(call, 32) {
                     return Err(HostError::InvalidArgument);
                 }
-                if state.pending.contains_key(call) {
-                    continue; // Duplicate delivery: never execute twice.
-                }
-                let result = |ok: bool, value: Value| {
-                    BTreeMap::from([
-                        ("session".to_owned(), Value::Text(session.into())),
-                        ("call".to_owned(), Value::Text(call.into())),
-                        ("ok".to_owned(), Value::Bool(ok)),
-                        ("value".to_owned(), value),
-                    ])
-                };
-                let args = match admit(state, name, event.payload.get("arguments")) {
-                    Ok(tool) => {
-                        state.pending.insert(
-                            call.into(),
-                            Pending::Session {
-                                session: session.into(),
-                            },
-                        );
-                        emit_action(
-                            ctx,
-                            own,
-                            "intent.request",
-                            tool.intent_args(call),
-                            &event.correlation_id,
-                        )?;
-                        result(true, tools::started_value(&tool))
-                    }
-                    Err(code) => result(false, tools::error_value(code)),
-                };
+                let args = BTreeMap::from([
+                    ("session".to_owned(), Value::Text(session.into())),
+                    ("call".to_owned(), Value::Text(call.into())),
+                    ("ok".to_owned(), Value::Bool(false)),
+                    (
+                        "value".to_owned(),
+                        tools::error_value(tool_error(name, event.payload.get("arguments"))),
+                    ),
+                ]);
                 emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
             }
             "speech.work_intent" => {
@@ -338,114 +310,25 @@ fn route_tools<H: Host>(
                 if !hex_id(turn, 32) || !hex_id(call, 32) {
                     return Err(HostError::InvalidArgument);
                 }
-                if state.pending.contains_key(call) {
-                    continue; // Identical repeat: no second dispatch/result.
-                }
-                match admit(state, name, event.payload.get("arguments")) {
-                    Ok(tool) => {
-                        state.pending.insert(
-                            call.into(),
-                            Pending::Work {
-                                turn: turn.into(),
-                                epoch,
-                                source: event.source.clone(),
-                            },
-                        );
-                        emit_action(
-                            ctx,
-                            own,
-                            "intent.request",
-                            tool.intent_args(call),
-                            &event.correlation_id,
-                        )?;
-                    }
-                    Err(code) => {
-                        let value = tools::error_value(code);
-                        let args = work_result(turn, call, epoch, "failed", value);
-                        emit_action(ctx, own, "speech.work_result", args, &event.correlation_id)?;
-                    }
-                }
-            }
-            "speech.work_done" => {
-                // Adapter-fenced cancellation (barge-in, close, revoke) or the
-                // terminal echo of our own result: the call is finished.
-                if let Some(call) = event.payload.get("call").and_then(Value::as_text) {
-                    if let Some(Pending::Work {
-                        turn,
-                        epoch: pending_epoch,
-                        source,
-                    }) = state.pending.get(call)
-                    {
-                        if source == &event.source
-                            && event.payload.get("turn").and_then(Value::as_text)
-                                == Some(turn.as_str())
-                            && epoch(&event.payload)? == *pending_epoch
-                        {
-                            state.pending.remove(call);
-                        }
-                    }
-                }
-            }
-            "intent.report" => {
-                if !event
-                    .source
-                    .strip_prefix("hub:")
-                    .is_some_and(|id| hex_id(id, 64))
-                {
-                    continue;
-                }
-                let (Some(call), Some(status)) = (
-                    event.payload.get("call").and_then(Value::as_text),
-                    event
-                        .payload
-                        .get("status")
-                        .and_then(Value::as_text)
-                        .and_then(tools::report_status),
-                ) else {
-                    continue;
-                };
-                let Some(pending) = state.pending.remove(call) else {
-                    continue;
-                };
-                let Pending::Work { turn, epoch, .. } = pending else {
-                    continue; // tool_call path already got its one result.
-                };
-                // Only the report's own summary is carried, bounded; never a
-                // predicted effect.
-                let summary =
-                    event
-                        .payload
-                        .get("summary")
-                        .and_then(Value::as_text)
-                        .map(|summary| {
-                            let mut end = summary.len().min(MAX_TEXT_BYTES);
-                            while !summary.is_char_boundary(end) {
-                                end -= 1;
-                            }
-                            &summary[..end]
-                        });
-                let (status, value) = tools::report_value(status, summary);
-                let args = work_result(&turn, call, epoch, status, value);
+                let value = tools::error_value(tool_error(name, event.payload.get("arguments")));
+                let args = work_result(turn, call, epoch, "failed", value);
                 emit_action(ctx, own, "speech.work_result", args, &event.correlation_id)?;
             }
+            // No application report is authoritative without a reviewed binding
+            // and retained admission/provenance. In particular, hub-shaped source
+            // strings and call IDs are not proof of an executor's result.
+            "intent.report" | "speech.work_done" => {}
             _ => {}
         }
     }
     Ok(())
 }
 
-fn admit(
-    state: &State,
-    name: &str,
-    arguments: Option<&Value>,
-) -> Result<tools::FaceTool, &'static str> {
-    let tool = arguments
-        .and_then(|args| tools::normalize(name, args))
-        .ok_or("invalid_argument")?;
-    if state.pending.len() >= tools::MAX_PENDING {
-        return Err("resource_exhausted");
+fn tool_error(name: &str, arguments: Option<&Value>) -> &'static str {
+    match arguments.and_then(|args| tools::normalize(name, args)) {
+        Some(_) => "unavailable",
+        None => "invalid_argument",
     }
-    Ok(tool)
 }
 
 fn work_result(

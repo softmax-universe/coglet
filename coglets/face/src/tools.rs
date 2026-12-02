@@ -1,19 +1,12 @@
-//! Provider speech-session tool routing (ADR-0049 §1, slice S1).
+//! Provider speech-session tool validation (ADR-0049 §1, slice S1).
 //!
-//! A provider (OpenAI Realtime / Gemini Live) proposes `do`, `ask` or
-//! `remember`. The adapter normalizes it into `speech.tool_call`; neither the
-//! name nor the arguments confer authority. The Face only turns an allowlisted,
-//! well-formed call into ONE ordinary `intent.request` action (router policy
-//! decides). On the plain `speech.tool_call` path it answers the provider at
-//! once with `{status: "started"}` so the voice never blocks on slow work; on
-//! the `speech.work` path (ADR-0010) the matching `intent.report` becomes the
-//! single `speech.work_result`, which the adapter injects into the live
-//! session. It never claims an outcome that a report did not contain.
+//! Parsing `do`, `ask` or `remember` confers no execution authority. Until the
+//! application binding and installed authorized consumer proposed in ADR-0051
+//! exist, Face returns terminal `unavailable` for every well-formed call. It
+//! neither emits unbound intent actions nor trusts application reports.
 use ciborium::Value;
-use std::collections::BTreeMap;
 
 pub const MAX_ARG_BYTES: usize = 4096;
-pub const MAX_PENDING: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FaceTool {
@@ -23,33 +16,6 @@ pub enum FaceTool {
     Ask { question: String },
     /// Store a user note: `remember(note)`.
     Remember { note: String },
-}
-
-impl FaceTool {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Do { .. } => "do",
-            Self::Ask { .. } => "ask",
-            Self::Remember { .. } => "remember",
-        }
-    }
-    /// Arguments of the routed `intent.request` action.
-    pub fn intent_args(&self, call: &str) -> BTreeMap<String, Value> {
-        let mut args = BTreeMap::from([
-            ("kind".to_owned(), Value::Text(self.name().into())),
-            ("call".to_owned(), Value::Text(call.into())),
-        ]);
-        let text = match self {
-            Self::Do { app, request } => {
-                args.insert("app".into(), Value::Text(app.clone()));
-                request
-            }
-            Self::Ask { question } => question,
-            Self::Remember { note } => note,
-        };
-        args.insert("text".into(), Value::Text(text.clone()));
-        args
-    }
 }
 
 fn field(args: &[(Value, Value)], key: &str) -> Option<String> {
@@ -122,16 +88,6 @@ fn map(entries: &[(&str, Value)]) -> Value {
     )
 }
 
-/// Profile-map result for an instant acknowledgement. `started` is not an
-/// outcome claim; the provider is told to wait for the report.
-pub fn started_value(tool: &FaceTool) -> Value {
-    // Keys in core-deterministic (length-first, then bytewise) order.
-    map(&[
-        ("tool", Value::Text(tool.name().into())),
-        ("status", Value::Text("started".into())),
-    ])
-}
-
 /// Common `error` (spec common.cddl): `{code, message, retryable}`.
 pub fn error_value(code: &str) -> Value {
     let (message, retryable) = match code {
@@ -141,7 +97,7 @@ pub fn error_value(code: &str) -> Value {
         ),
         "resource_exhausted" => ("too much work already in flight", true),
         "cancelled" => ("work was cancelled", false),
-        "unavailable" => ("work needs the user", true),
+        "unavailable" => ("no authorized work consumer is installed", false),
         _ => ("work failed", false),
     };
     map(&[
@@ -149,43 +105,4 @@ pub fn error_value(code: &str) -> Value {
         ("message", Value::Text(message.into())),
         ("retryable", Value::Bool(retryable)),
     ])
-}
-
-/// Map an `intent.report` to a `speech.work_result` `(status, value)`. Only a
-/// `succeeded` report yields a success value; anything else is a failure whose
-/// error message is the report's own summary (never narrated as success).
-pub fn report_value(status: &str, summary: Option<&str>) -> (&'static str, Value) {
-    let summary = summary.map(str::trim).filter(|s| !s.is_empty());
-    if status == "succeeded" {
-        let mut entries = vec![("status", Value::Text("succeeded".into()))];
-        if let Some(summary) = summary {
-            entries.push(("summary", Value::Text(summary.into())));
-        }
-        return ("succeeded", map(&entries));
-    }
-    let code = match status {
-        "cancelled" => "cancelled",
-        "needs_help" => "unavailable",
-        _ => "internal",
-    };
-    let mut error = error_value(code);
-    if let (Some(summary), Value::Map(entries)) = (summary, &mut error) {
-        for (k, v) in entries.iter_mut() {
-            if k.as_text() == Some("message") {
-                *v = Value::Text(summary.into());
-            }
-        }
-    }
-    ("failed", error)
-}
-
-/// Report statuses an `intent.report` may carry; anything else is dropped.
-pub fn report_status(status: &str) -> Option<&'static str> {
-    Some(match status {
-        "succeeded" => "succeeded",
-        "failed" => "failed",
-        "cancelled" => "cancelled",
-        "needs_help" => "needs_help",
-        _ => return None,
-    })
 }
