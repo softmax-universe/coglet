@@ -84,7 +84,7 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         let (mailbox, _, log) = try make()
         try enqueue(mailbox, "a"); try enqueue(mailbox, "b")
         let running = try XCTUnwrap(mailbox.nextRunnable()).command
-        let task = Task { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+        let task = Task { _ = try? await Task.sleep(nanoseconds: 5_000_000_000) }
         mailbox.attach(task: task, to: running)
         XCTAssertTrue(running.isCurrent)
         mailbox.stop(); mailbox.stop()

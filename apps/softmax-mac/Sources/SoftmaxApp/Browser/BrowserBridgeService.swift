@@ -214,7 +214,7 @@ public final class BrowserBridgeService: ObservableObject {
     }
 }
 
-/// Settings > Privacy section. Opt-in per browser; honest when a browser cannot be enabled yet.
+/// Settings > Privacy → Connected apps. Opt-in per browser; honest when a browser cannot be enabled yet.
 struct BrowserSettingsView: View {
     @ObservedObject var service: BrowserBridgeService
     @State private var origin = ""
@@ -222,8 +222,8 @@ struct BrowserSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Browser control").fontWeight(.semibold)
-            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Nothing is installed until you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
+            Text("Connected apps").fontWeight(.semibold)
+            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
             ForEach(BrowserKind.allCases, id: \.self) { kind in
                 let entry = service.trust.entry(for: kind)
                 let reason = service.unavailableReason(kind)

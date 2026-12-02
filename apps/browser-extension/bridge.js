@@ -59,6 +59,29 @@ export class BrowserBridge {
     } finally { this.pending.delete(rejectStop); }
   }
   live(epoch) { assert(epoch === this.epoch && !this.stopped, 'cancelled'); }
+  async settle(id, epoch, timeoutMs = 15000) {
+    const deadline = Date.now() + timeoutMs;
+    let tab = await this.api.tabs.get(id);
+    while (tab.status && tab.status !== 'complete' && Date.now() < deadline) {
+      this.live(epoch);
+      await new Promise(r => setTimeout(r, 50));
+      tab = await this.api.tabs.get(id);
+    }
+    this.live(epoch);
+    return tab;
+  }
+  async fenceMutating(tabId, allow) {
+    const dnr = this.api.declarativeNetRequest;
+    if (!dnr?.updateSessionRules) return;
+    const ruleId = 10_000 + (tabId % 1_000_000);
+    const removeRuleIds = [ruleId];
+    const addRules = allow ? [] : [{
+      id: ruleId, priority: 1, action: {type: 'block'},
+      condition: {tabIds: [tabId], requestMethods: ['post', 'put', 'delete', 'patch'],
+        resourceTypes: ['main_frame', 'sub_frame', 'xmlhttprequest', 'other']}
+    }];
+    try { await dnr.updateSessionRules({removeRuleIds, addRules}); } catch { /* host permission may be missing */ }
+  }
   task(ctx) {
     assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
     let t = this.tasks.get(ctx.task_id);
@@ -96,6 +119,7 @@ export class BrowserBridge {
       else if (!s.owned) {
         actions.push(s.previousGroup >= 0 ? this.api.tabs.group({tabIds: [id], groupId: s.previousGroup}) : this.api.tabs.ungroup([id]));
       }
+      actions.push(this.fenceMutating(id, true));
     }
     this.tasks.delete(task.id); this.nonces.clear();
     await Promise.allSettled(actions); return {};
@@ -137,6 +161,7 @@ export class BrowserBridge {
         tab = await this.api.tabs.create({url: a.url, active: false, windowId: active.windowId, index: active.index + 1});
         // Record ownership immediately, even if group creation or Stop races.
         this.tabs.set(tab.id, {task: task.id, owned: true, nav: 0, keep: false, policy: ctx});
+        await this.fenceMutating(tab.id, false);
         try {
           this.live(epoch);
           task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
@@ -144,6 +169,7 @@ export class BrowserBridge {
           this.live(epoch);
         } catch (e) { await this.api.tabs.remove(tab.id); this.tabs.delete(tab.id); throw e; }
       }
+      await this.settle(tab.id, epoch);
       return this.snapshot(tab.id, ctx, {max_nodes: 128});
     }
     // Joining a user tab is HOST ONLY, never accepted as a browser.open shortcut.
@@ -151,6 +177,7 @@ export class BrowserBridge {
       const [tab] = await this.api.tabs.query({active: true, lastFocusedWindow: true});
       assert(tab && !this.tabs.has(tab.id), 'permission_denied'); allowedURL(tab.url, ctx);
       this.tabs.set(tab.id, {task: task.id, owned: false, nav: 0, previousGroup: tab.groupId, policy: ctx});
+      await this.fenceMutating(tab.id, false);
       task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
       await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue'}); return {};
     }
@@ -187,13 +214,12 @@ export class BrowserBridge {
           this.live(epoch); completed++;
         } catch (e) {
           if (e.code === 'cancelled') throw e;
-          // Keep partial progress private on the error object, not a success-looking outcome.
-          const snapshot = await this.snapshot(tab.id, ctx, {max_nodes: 128});
-          const error = new BridgeError(e.code || 'permission_denied', 'batch step refused');
-          error.partial = {completed, stop: 'error', snapshot}; throw error;
+          stop = e.code === 'dialog' ? 'dialog' : (e.code === 'conflict' ? 'navigated' : 'error');
+          break;
         }
       }
-      return {tab_id: tab.id, nav_seq: state.nav, completed, stop, snapshot: await this.snapshot(tab.id, ctx, {max_nodes: 128})};
+      const snapshot = await this.snapshot(tab.id, ctx, {max_nodes: 128});
+      return {tab_id: tab.id, nav_seq: state.nav, completed, stop, snapshot};
     }
     if (op === 'browser.prepare_commit') {
       assert(a.nav_seq === state.nav, 'conflict');
@@ -207,7 +233,12 @@ export class BrowserBridge {
       const n = this.nonces.get(a.authorization_nonce); this.nonces.delete(a.authorization_nonce);
       assert(n && n.task === task.id && n.tab === tab.id && n.nav === state.nav && n.nav === a.nav_seq &&
         n.epoch === epoch && n.expires > Date.now() && n.step === JSON.stringify(a.step), 'permission_denied', 'native consent required');
-      await this.dom(tab.id, {op: 'commit', step: a.step, nav_seq: state.nav, resolved: n.resolved});
+      await this.fenceMutating(tab.id, true);
+      try {
+        await this.dom(tab.id, {op: 'commit', step: a.step, nav_seq: state.nav, resolved: n.resolved});
+      } finally {
+        await this.fenceMutating(tab.id, false);
+      }
       this.live(epoch);
       const current = await this.api.tabs.get(tab.id); allowedURL(current.url, ctx);
       return {tab_id: tab.id, nav_seq: state.nav, url: cleanURL(current.url)};

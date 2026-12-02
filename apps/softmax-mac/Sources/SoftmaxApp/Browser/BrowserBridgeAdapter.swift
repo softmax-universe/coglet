@@ -169,16 +169,18 @@ public actor BrowserBridgeAdapter {
 
     // MARK: CBOR control-wire dispatch
 
-    public func handle(_ operation: String, args: CBORValue, cogletID: String, taskLabel: String? = nil) async throws -> CBORValue {
+    public func handle(_ operation: String, args: CBORValue, cogletID: String, taskLabel: String? = nil,
+                       authorized: @escaping @Sendable () -> Bool = { true }) async throws -> CBORValue {
         guard let json = Self.json(from: args) else { throw BrowserBridgeError.invalidArgument("args") }
-        let result = try await perform(operation, args: json, cogletID: cogletID, taskLabel: taskLabel)
+        let result = try await perform(operation, args: json, cogletID: cogletID, taskLabel: taskLabel, authorized: authorized)
         guard let out = Self.cbor(from: result) else { throw BrowserBridgeError.internalError("result") }
         return out
     }
 
     // MARK: Operations
 
-    public func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String? = nil) async throws -> BrowserJSON {
+    public func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String? = nil,
+                        authorized: @escaping @Sendable () -> Bool = { true }) async throws -> BrowserJSON {
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
         let validated = try BrowserOperationPolicy.validateGuest(operation: operation, args: args)
         let snapshot = policy()
@@ -188,7 +190,8 @@ public actor BrowserBridgeAdapter {
         }
         switch operation {
         case "browser.commit":
-            return try await commit(validated, cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot, context: context)
+            return try await commit(validated, cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot, context: context,
+                                    authorized: authorized)
         case "browser.screenshot":
             return try await screenshot(validated, cogletID: cogletID, context: context)
         default:
@@ -198,7 +201,7 @@ public actor BrowserBridgeAdapter {
     }
 
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
-                        context: BrowserTaskContext) async throws -> BrowserJSON {
+                        context: BrowserTaskContext, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard !commitInFlight else { throw BrowserBridgeError.resourceExhausted("another confirmation is pending") }
         commitInFlight = true
         defer { commitInFlight = false }
@@ -231,6 +234,8 @@ public actor BrowserBridgeAdapter {
             taskLabel: taskLabel, cogletID: cogletID))
         guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this action") }
+        // Kill / grant replacement / Stop during the card must win: never send the nonce.
+        guard authorized() else { throw BrowserBridgeError.cancelled }
 
         // Phase 3: execute with the host-only authorization nonce.
         let result = try await request("browser.commit", args: .object([

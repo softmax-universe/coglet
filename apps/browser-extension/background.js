@@ -8,6 +8,7 @@ const send = message => {
   } else port.postMessage(message);
 };
 const dom = async (tabId, message) => {
+  await chrome.scripting.executeScript({target: {tabId}, world: 'MAIN', files: ['intercept.js']});
   await chrome.scripting.executeScript({target: {tabId}, world: 'ISOLATED', files: ['content.js']});
   const [response] = await chrome.scripting.executeScript({target: {tabId}, world: 'ISOLATED',
     func: async m => globalThis.SoftmaxDOM(m), args: [message]});

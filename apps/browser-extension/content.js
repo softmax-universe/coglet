@@ -43,7 +43,7 @@
   }
   function resolve(r) { const el = refs.get(r); if (!el?.isConnected) fail('conflict'); return el; }
   function reset(n) {
-    if (seq !== n) { seq = n; refs = new Map(); reverse = new WeakMap(); count = 0; }
+    if (seq !== n) { seq = n; refs = new Map(); reverse = new WeakMap(); count = 0; document.documentElement.removeAttribute('data-softmax-dialog'); }
   }
   function bounded(text, bytes) {
     const enc = new TextEncoder(), buffer = enc.encode(text);
@@ -60,7 +60,7 @@
     return clone;
   }
   async function execute(m) {
-    if (m.op === 'stop') { stopped = true; generation++; refs.clear(); prepared.clear(); return {}; }
+    if (m.op === 'stop') { stopped = true; generation++; refs.clear(); prepared.clear(); document.documentElement.removeAttribute('data-softmax-batch'); return {}; }
     if (m.op === 'resume') { stopped = false; return {}; }
     if (stopped) fail('cancelled');
     const admittedGeneration = generation;
@@ -109,6 +109,7 @@
     let el;
     if (step.ref) el = resolve(step.ref);
     if (step.kind === 'press_key') el = document.activeElement;
+    let pointer = null;
     if (['click_at','drag_at'].includes(step.kind)) {
       const point = (x,y) => {
         if (![x,y].every(n => Number.isInteger(n) && n >= 0 && n <= 10000)) fail('invalid_argument');
@@ -118,9 +119,12 @@
         return {el: hits[0], x:px, y:py};
       };
       const start = point(step.x_milli, step.y_milli); el = start.el;
-      if (step.kind === 'drag_at') barrier(point(step.to_x_milli,step.to_y_milli).el, m.sensitive_origin, commit);
+      const end = step.kind === 'drag_at' ? point(step.to_x_milli, step.to_y_milli) : start;
+      if (step.kind === 'drag_at') barrier(end.el, m.sensitive_origin, commit);
+      pointer = {start, end};
     }
-    if (['dismiss_banner', 'accept_dialog', 'upload'].includes(step.kind)) fail('unsupported');
+    if (step.kind === 'accept_dialog' && !commit) fail('dialog');
+    if (step.kind === 'upload' && !commit) fail();
     if (el) barrier(el, m.sensitive_origin, commit);
     if (step.kind === 'press_key' && /^(Enter|Return| |Space)$/i.test(step.key) &&
       (el?.closest('form') || interactive(el))) { if (!commit) fail(); }
@@ -137,10 +141,13 @@
       const p = prepared.get(m.resolved?.token); prepared.delete(m.resolved?.token);
       if (!p || p.el !== el || p.state !== effectState(el) || p.generation !== generation || p.step !== JSON.stringify(step)) fail('conflict');
     }
-    // Submit interception is active for the entire non-sensitive dispatch, including microtasks.
+    // Page-world delayed submit/fetch/XHR see this flag via intercept.js until stop or navigation.
     let submitted = false;
     const guard = e => { submitted = true; e.preventDefault(); e.stopImmediatePropagation(); };
-    if (!commit) document.addEventListener('submit', guard, true);
+    if (!commit) {
+      document.documentElement.setAttribute('data-softmax-batch', '1');
+      document.addEventListener('submit', guard, true);
+    }
     try {
       switch (step.kind) {
         case 'click': case 'click_at': el.click(); break;
@@ -156,10 +163,21 @@
         case 'scroll':
           if (!Number.isInteger(step.dy_px) || Math.abs(step.dy_px)>100000) fail('invalid_argument');
           (el || window).scrollBy(0, step.dy_px); break;
-        case 'press_key':
+        case 'press_key': {
           if (!['Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Return','Space',' '].includes(step.key)) fail('invalid_argument');
-          el.dispatchEvent(new KeyboardEvent('keydown', {key:step.key, bubbles:true}));
-          el.dispatchEvent(new KeyboardEvent('keyup', {key:step.key, bubbles:true})); break;
+          if (step.key === 'Tab') {
+            const list = [...document.querySelectorAll('a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+              .filter(e => !e.disabled && e.getClientRects().length);
+            const i = Math.max(0, list.indexOf(el));
+            (list[i + 1] || list[0])?.focus();
+          } else if (commit && /^(Enter|Return)$/i.test(step.key) && form) {
+            form.requestSubmit();
+          } else {
+            el.dispatchEvent(new KeyboardEvent('keydown', {key:step.key, bubbles:true}));
+            el.dispatchEvent(new KeyboardEvent('keyup', {key:step.key, bubbles:true}));
+          }
+          break;
+        }
         case 'wait_for': {
           if (!Number.isInteger(step.timeout_ms) || step.timeout_ms<0 || step.timeout_ms>10000) fail('invalid_argument');
           const deadline = Date.now() + step.timeout_ms;
@@ -173,11 +191,32 @@
         case 'submit':
           if (!commit) fail();
           (el.localName === 'form' ? el : el.closest('form'))?.requestSubmit(); break;
-        case 'drag_at': fail('unsupported'); // Do not pretend synthetic drag reliably controls canvas apps.
+        case 'drag_at':
+          if (!pointer) fail('invalid_argument');
+          pointer.start.el.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, clientX: pointer.start.x, clientY: pointer.start.y}));
+          pointer.end.el.dispatchEvent(new MouseEvent('mousemove', {bubbles:true, clientX: pointer.end.x, clientY: pointer.end.y}));
+          pointer.end.el.dispatchEvent(new MouseEvent('mouseup', {bubbles:true, clientX: pointer.end.x, clientY: pointer.end.y}));
+          break;
+        case 'dismiss_banner': {
+          const match = /^(close|dismiss|reject(?: all)?|no thanks|not now|got it|accept cookies)$/i;
+          const candidate = [...document.querySelectorAll('button,a,[role="button"]')].find(b =>
+            match.test(name(b).trim()) && !protectedTarget(b) && !sensitiveWords.test(name(b)) && !b.closest('form'));
+          if (!candidate?.isConnected) fail('not_found');
+          candidate.click();
+          break;
+        }
+        case 'accept_dialog':
+          if (!commit) fail('dialog');
+          document.documentElement.removeAttribute('data-softmax-dialog');
+          break;
+        case 'upload':
+          fail('unsupported');
         default: fail('invalid_argument');
       }
       await new Promise(r => setTimeout(r, 0));
-      if (stopped || admittedGeneration !== generation) fail('cancelled'); if (submitted) fail();
+      if (stopped || admittedGeneration !== generation) fail('cancelled');
+      if (submitted) fail();
+      if (document.documentElement.getAttribute('data-softmax-dialog')) fail('dialog');
       return {};
     } finally { if (!commit) document.removeEventListener('submit', guard, true); }
   }

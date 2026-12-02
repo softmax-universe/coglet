@@ -531,6 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var orbSubscription: AnyCancellable?
     private let commands = CommandPaletteController()
     private var commandMonitor: Any?
+    private let browserSurfaceOwner = BrowserSurfaceOwner()
     #if DEBUG
     private var catalogProbeTask: Task<Void, Never>?
     private var catalogSignOutFixture: CatalogSignOutFixture?
@@ -539,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installAppSurface()
+        installBrowserSurface()
         model.startBrowserBridgeIfEnabled()
         #if DEBUG
         startCatalogProbe()
@@ -650,6 +652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         model.runtime.beginTermination()
+        browserSurfaceOwner.detach()
         model.runtime.finishTermination()
         #if DEBUG
         wireProof?.stop()
@@ -880,6 +883,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }, events: { [weak self] handler in
                 self?.model.appControls.onChange = handler
             })
+        }
+    }
+
+    /// S4a: hand each boot a fresh mailbox before the runtime starts. The owner
+    /// drains `nextRunnable` into the adapter and honours stop/end-task fences.
+    /// Skipped for the isolated SDK wire-proof process, which must not own this runtime.
+    private func installBrowserSurface() {
+        #if DEBUG
+        if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") { return }
+        #endif
+        model.runtime.installBrowserSurface { [weak self] mailbox in
+            guard let self else { return }
+            self.browserSurfaceOwner.attach(mailbox: mailbox, adapter: self.model.browserService.adapter)
         }
     }
 

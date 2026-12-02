@@ -44,6 +44,7 @@ test('BrowserBridgeProtocolTests: 20 step cap and stale nav_seq conflict', async
   await assert.rejects(f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:Array(21).fill(step)},context,0),{code:'invalid_argument'});
   const r=await f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:Array(20).fill(step)},context,0);
   assert.equal(r.completed,20);
+  assert.equal(r.stop,'done');
   await f.bridge.navigated(t.tab_id,'https://example.com/new');
   await assert.rejects(f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:[step]},context,0),{code:'conflict'});
 });
@@ -122,4 +123,48 @@ test('BrowserBridgeProtocolTests: stopped executor resumes only new work and can
   assert.equal((await old).error.code,'cancelled');
   const fresh=await f.run({op:'snapshot',nav_seq:1,max_nodes:32});
   assert.ok(fresh.result.nodes.length>0); f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: batch refusal returns partial progress on the wire', async () => {
+  const f=fake(), t=await open(f); let n=0;
+  f.bridge.dom=async (_id,m) => {
+    if (m.op==='snapshot') return {nodes:[],truncated:false};
+    n++; if (n>1) { const e=new Error('permission_denied'); e.code='permission_denied'; throw e; }
+    return {};
+  };
+  const r=await f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:[{kind:'scroll',dy_px:1},{kind:'scroll',dy_px:1},{kind:'scroll',dy_px:1}]},context,0);
+  assert.equal(r.completed,1); assert.equal(r.stop,'error'); assert.equal(r.snapshot.tab_id, t.tab_id);
+});
+test('BrowserBridgeProtocolTests: batch dialog stop is a closed result not a thrown error', async () => {
+  const f=fake(), t=await open(f);
+  f.bridge.dom=async (_id,m) => {
+    if (m.op==='snapshot') return {nodes:[],truncated:false};
+    const e=new Error('dialog'); e.code='dialog'; throw e;
+  };
+  const r=await f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:[{kind:'click',ref:'e1'}]},context,0);
+  assert.equal(r.stop,'dialog'); assert.equal(r.completed,0);
+});
+const interceptSrc=await readFile(new URL('../intercept.js',import.meta.url),'utf8');
+async function documentFixtureWithIntercept(html) {
+  const d=new JSDOM(html,{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  d.window.TextEncoder=TextEncoder; d.window.TextDecoder=TextDecoder;
+  d.window.eval(interceptSrc); d.window.eval(content);
+  const run=m=>d.window.SoftmaxDOM(m);
+  const snap=(await run({op:'snapshot',nav_seq:0,max_nodes:128})).result;
+  return {d,run,snap};
+}
+test('BrowserBridgeProtocolTests: page-world form.submit is fenced during batch', async () => {
+  const f=await documentFixtureWithIntercept('<form action="/send" method="post"><input name="x" value="1"><button>Ok</button></form>');
+  const form=f.d.window.document.querySelector('form');
+  let fired=false; form.addEventListener('submit', () => { fired=true; });
+  await f.run({op:'step',nav_seq:0,step:{kind:'scroll',dy_px:1}});
+  form.submit();
+  assert.equal(fired, false);
+  assert.equal(f.d.window.document.documentElement.getAttribute('data-softmax-batch'), '1');
+  f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: dismiss_banner clicks a named close control', async () => {
+  const f=await documentFixture('<div><button aria-label="Got it">x</button></div>');
+  const r=await f.run({op:'step',nav_seq:0,step:{kind:'dismiss_banner'}});
+  assert.ok(r.result, JSON.stringify(r));
+  f.d.window.close();
 });
