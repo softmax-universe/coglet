@@ -85,19 +85,27 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
 
     private func drain() async {
         let (mailbox, adapter) = lock.withLock { (self.mailbox, self.adapter) }
-        guard let mailbox, let adapter, let next = mailbox.nextRunnable() else { return }
+        guard let mailbox, let adapter else { return }
+        guard let next = mailbox.nextRunnable() else {
+            if let refresh = mailbox.nextTabsRefresh() {
+                lane.submit {
+                    guard refresh.isCurrent else { mailbox.finishTabsRefresh(refresh, bytes: nil); return }
+                    var bytes: [UInt8]?
+                    do {
+                        let tabs = try await adapter.handle("browser.tabs", args: .map([]), cogletID: refresh.owner,
+                                                            authorized: { refresh.isCurrent })
+                        bytes = try CogletTypes.CBORCodec.encodeProfile(tabs)
+                    } catch { /* A fixed-read failure does not Kill physical control. */ }
+                    mailbox.finishTabsRefresh(refresh, bytes: bytes)
+                }
+            }
+            return
+        }
         let command = next.command
         let startsTask = next.startsTask
-        let turn = mailbox.turnGeneration
         let task = lane.submit {
             let result = await Self.execute(command, startsTask: startsTask, adapter: adapter, mailbox: mailbox)
-            let publish = command.isCurrent && !Task.isCancelled
-            // Report the operation before an optional cache refresh. The lane
-            // still orders that refresh before later cleanup/begin work.
             mailbox.finish(command, result)
-            if publish {
-                await Self.publishTabs(adapter: adapter, mailbox: mailbox, owner: command.owner, turn: turn)
-            }
         }
         mailbox.attach(task: task, to: command)
     }
@@ -130,12 +138,4 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         }
     }
 
-    private static func publishTabs(adapter: BrowserBridgeAdapter, mailbox: BrowserSurfaceMailbox, owner: String, turn: UInt64) async {
-        do {
-            let tabs = try await adapter.handle("browser.tabs", args: .map([]), cogletID: owner)
-            _ = mailbox.publishTabs(try CogletTypes.CBORCodec.encodeProfile(tabs), expectedTurn: turn)
-        } catch {
-            // A disconnected extension leaves the cache untouched so a still-fresh copy can be read.
-        }
-    }
 }

@@ -21,6 +21,30 @@ function fake() {
   return {bridge:new BrowserBridge(api,m=>sent.push(m),dom),tabs,removed,groups,sent};
 }
 async function open(f) { if(!f.bridge.tasks.has(context.task_id))await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},context,f.bridge.epoch); }
+test('BrowserBridgeProtocolTests: initial tabs read never creates or resumes control', async () => {
+  const f=fake();
+  const r=await f.bridge.dispatch('browser.tabs',{},context,0);
+  assert.deepEqual(r.tabs,[]); assert.equal(r.connected,true);
+  assert.equal(f.bridge.tasks.size,0); assert.equal(f.bridge.tabs.size,0);
+  assert.equal(f.groups.length,0); assert.equal(f.tabs.size,1);
+});
+test('BrowserBridgeProtocolTests: tabs read cannot resume Stop or disclose another task', async () => {
+  const f=fake(), t=await open(f);
+  const before=await f.bridge.dispatch('browser.tabs',{},context,0);
+  assert.deepEqual(before.tabs.map(t=>t.tab_id),[t.tab_id]);
+  const other={...context,task_id:'other'};
+  assert.deepEqual((await f.bridge.dispatch('browser.tabs',{},other,0)).tabs,[]);
+  assert.equal(f.bridge.tasks.has('other'),false);
+  await f.bridge.stop();
+  await assert.rejects(f.bridge.dispatch('browser.tabs',{},context,f.bridge.epoch),{code:'cancelled'});
+  assert.equal(f.bridge.stopped,true);
+});
+test('BrowserBridgeProtocolTests: tabs read of ended task does not recreate task', async () => {
+  const f=fake();await open(f);
+  await f.bridge.dispatch('task.end',{},context,0);
+  assert.deepEqual((await f.bridge.dispatch('browser.tabs',{},context,0)).tabs,[]);
+  assert.equal(f.bridge.tasks.size,0);
+});
 test('BrowserBridgeProtocolTests: task group beside user tab; scratch cleanup never closes user', async () => {
   const f=fake(); const t=await open(f);
   assert.equal(f.tabs.get(t.tab_id).index,1); assert.equal(f.groups.length,1);

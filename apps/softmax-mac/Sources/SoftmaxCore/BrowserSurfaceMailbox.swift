@@ -99,6 +99,18 @@ public final class BrowserSurfaceCommand: @unchecked Sendable {
     public var isCurrent: Bool { mailbox?.isCurrent(self) ?? false }
 }
 
+/// Opaque fixed-read reservation. This never begins or resumes browser control.
+public final class BrowserTabsRefresh: @unchecked Sendable {
+    public let owner: String
+    fileprivate let identity = UUID()
+    fileprivate let turn: UInt64
+    fileprivate weak var mailbox: BrowserSurfaceMailbox?
+    fileprivate init(owner: String, turn: UInt64, mailbox: BrowserSurfaceMailbox) {
+        self.owner = owner; self.turn = turn; self.mailbox = mailbox
+    }
+    public var isCurrent: Bool { mailbox?.refreshIsCurrent(self) ?? false }
+}
+
 /// Thread-safe native entry fence and bounded mailbox. One incarnation per
 /// instance; stop is terminal after activation (a successor gets a NEW mailbox,
 /// so a stale callback can never touch it). Producer methods are called by the
@@ -155,6 +167,10 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var controlClosed = false
     private var events: [BrowserSurfaceEvent] = []
     private var tabs: (bytes: [UInt8], at: UInt64)?
+    private var refresh: BrowserTabsRefresh?
+    private var refreshRequested = false
+    private var lastRefreshAttempt: UInt64?
+    public static let tabsRefreshRetryMicros: UInt64 = 1_000_000
     private var emission: UUID?
     private var stopNotified = false
     private var handlers: Handlers?
@@ -214,6 +230,10 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard var row = rows[command.identity] else { return }
         row.task = nil; row.stage = .done
+        if row.turn == turn {
+            tabs = nil
+            refreshRequested = grant?.operations.contains("browser.tabs") ?? false
+        }
         if row.result == nil {
             if case .failed(let code) = result { row.result = .failed(code: BrowserSurfaceFailureCode.normalized(code)) }
             else { row.result = result }
@@ -266,6 +286,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         guard !everActive, !retired, let now = sampleLocked(), grant.expires > now else { throw BrowserSurfaceMailboxError.unavailable }
         self.incarnation = incarnation; self.epoch = epoch; self.grant = grant
         everActive = true; active = true
+        refreshRequested = grant.operations.contains("browser.tabs")
     }
 
     /// Side-effect-free admission precheck (SDK preflight). No reservation.
@@ -324,6 +345,57 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         return tabs.bytes
     }
 
+    /// Runtime read admission. A miss queues one bounded asynchronous fixed read;
+    /// the SDK control owner never waits for the extension. Unauthorized callers
+    /// cannot read the cache or cause a refresh. Initial activation also primes it.
+    public func readTabs(owner: String) throws -> [UInt8]? {
+        lock.lock()
+        guard let now = sampleLocked(), tabsAuthorityLocked(owner: owner, now: now) else {
+            lock.unlock(); throw BrowserSurfaceMailboxError.permissionDenied
+        }
+        if let tabs, now >= tabs.at, now - tabs.at <= Self.tabsMaxAgeMicros {
+            lock.unlock(); return tabs.bytes
+        }
+        refreshRequested = true
+        let wake = handlers?.wake
+        lock.unlock(); wake?()
+        return nil
+    }
+
+    public func nextTabsRefresh() -> BrowserTabsRefresh? {
+        lock.lock(); defer { lock.unlock() }
+        guard refreshRequested, refresh == nil, let now = sampleLocked(), let grant,
+              tabsAuthorityLocked(owner: grant.owner, now: now), endingOwners.isEmpty,
+              lastRefreshAttempt == nil || now - lastRefreshAttempt! >= Self.tabsRefreshRetryMicros else { return nil }
+        let token = BrowserTabsRefresh(owner: grant.owner, turn: turn, mailbox: self)
+        refresh = token; refreshRequested = false; lastRefreshAttempt = now
+        return token
+    }
+
+    /// Completion and publication share one lock, including owner/grant/turn and
+    /// Stop checks. A late callback cannot revive ended or successor state.
+    public func finishTabsRefresh(_ token: BrowserTabsRefresh, bytes: [UInt8]?) {
+        lock.lock(); defer { lock.unlock() }
+        guard refresh === token else { return }
+        defer { refresh = nil }
+        guard let now = sampleLocked(), token.turn == turn,
+              tabsAuthorityLocked(owner: token.owner, now: now),
+              let bytes, bytes.count <= Self.maxTabsBytes else { return }
+        tabs = (bytes, now)
+        refreshRequested = false
+    }
+
+    fileprivate func refreshIsCurrent(_ token: BrowserTabsRefresh) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard refresh === token, token.turn == turn, let now = sampleLocked() else { return false }
+        return tabsAuthorityLocked(owner: token.owner, now: now)
+    }
+
+    private func tabsAuthorityLocked(owner: String, now: UInt64) -> Bool {
+        active && !controlClosed && grant?.owner == owner &&
+        (grant?.operations.contains("browser.tabs") ?? false) && (grant?.expires ?? 0) > now
+    }
+
     /// Host-only. Called when a NEW user turn is delivered; reopens browser
     /// control after a Stop. A coglet cannot reach this.
     public func openTurn() {
@@ -360,6 +432,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         turn &+= 1
         let tasks = cancelAllLocked()
         tabs = nil
+        refreshRequested = grant?.operations.contains("browser.tabs") ?? false
         taskOwners = []
         endingOwners.formUnion(owners)
         let handlers = self.handlers

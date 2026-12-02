@@ -51,7 +51,9 @@ final class BrowserSurfaceBackend: SurfaceNativeBackend {
     /// copy the native owner published (bounded age) or fails `unavailable`.
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue {
         guard operation == "browser.tabs" else { throw NativeSurfaceError("unavailable") }
-        guard let bytes = mailbox.tabsSnapshot() else { throw NativeSurfaceError("unavailable") }
+        let cached: [UInt8]?
+        do { cached = try mailbox.readTabs(owner: owner) } catch { throw Self.failure(error) }
+        guard let bytes = cached else { throw NativeSurfaceError("unavailable") }
         do { return try CogletTypes.CBORCodec.decodeProfile(bytes) } catch { throw NativeSurfaceError("unavailable") }
     }
     func stop(owner: String?) {

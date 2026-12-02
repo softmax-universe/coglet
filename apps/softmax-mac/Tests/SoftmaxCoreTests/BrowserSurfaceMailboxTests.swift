@@ -186,6 +186,67 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertFalse(mailbox.publishTabs([5], expectedTurn: turn), "late refresh from the ended turn cannot repopulate cache")
     }
 
+    func testInitialTabsReadPrimesWithoutActionAndCoalescesMisses() throws {
+        let (mailbox, _, _) = try make(operations: ["browser.tabs"])
+        XCTAssertNil(try mailbox.readTabs(owner: owner))
+        let token = try XCTUnwrap(mailbox.nextTabsRefresh())
+        XCTAssertEqual(token.owner, owner)
+        XCTAssertTrue(token.isCurrent)
+        for _ in 0..<100 { XCTAssertNil(try mailbox.readTabs(owner: owner)) }
+        XCTAssertNil(mailbox.nextTabsRefresh(), "at most one refresh in flight")
+        XCTAssertNil(mailbox.nextRunnable(), "a read never reserves action/task control")
+        mailbox.finishTabsRefresh(token, bytes: [0xa0])
+        XCTAssertEqual(try mailbox.readTabs(owner: owner), [0xa0])
+        XCTAssertFalse(token.isCurrent)
+    }
+
+    func testTabsReadRequiresExactOwnerAndReadGrantEvenWithCachedBytes() throws {
+        let (mailbox, _, _) = try make()
+        XCTAssertTrue(mailbox.publishTabs([0xa0]))
+        XCTAssertThrowsError(try mailbox.readTabs(owner: owner))
+        XCTAssertNil(mailbox.nextTabsRefresh())
+        let (granted, _, _) = try make(operations: ["browser.tabs"])
+        XCTAssertThrowsError(try granted.readTabs(owner: "other"))
+        let token = try XCTUnwrap(granted.nextTabsRefresh())
+        granted.finishTabsRefresh(token, bytes: [0xa0])
+        XCTAssertThrowsError(try granted.readTabs(owner: "other"))
+    }
+
+    func testTabsRefreshFailureRetriesOnlyOnDemandAndIsRateBounded() throws {
+        let (mailbox, clock, _) = try make(operations: ["browser.tabs"], expires: UInt64.max)
+        let token = try XCTUnwrap(mailbox.nextTabsRefresh())
+        mailbox.finishTabsRefresh(token, bytes: nil)
+        clock.advance(BrowserSurfaceMailbox.tabsRefreshRetryMicros)
+        XCTAssertNil(mailbox.nextTabsRefresh(), "failure does not create an idle polling loop")
+        XCTAssertNil(try mailbox.readTabs(owner: owner))
+        let retry = try XCTUnwrap(mailbox.nextTabsRefresh())
+        mailbox.finishTabsRefresh(retry, bytes: nil)
+        for _ in 0..<100 { XCTAssertNil(try mailbox.readTabs(owner: owner)) }
+        XCTAssertNil(mailbox.nextTabsRefresh(), "read spam cannot amplify native requests")
+        clock.advance(BrowserSurfaceMailbox.tabsRefreshRetryMicros)
+        let success = try XCTUnwrap(mailbox.nextTabsRefresh())
+        mailbox.finishTabsRefresh(success, bytes: [1])
+        clock.advance(BrowserSurfaceMailbox.tabsMaxAgeMicros + 1)
+        XCTAssertNil(try mailbox.readTabs(owner: owner))
+        XCTAssertNotNil(mailbox.nextTabsRefresh(), "stale cache schedules a fresh fixed read")
+    }
+
+    func testTabsRefreshCannotPublishAcrossEndStopExpiryOrRetirement() throws {
+        for fence in ["end", "stop", "expiry", "retire"] {
+            let (mailbox, clock, _) = try make(operations: ["browser.tabs"], expires: 2_000_000)
+            let token = try XCTUnwrap(mailbox.nextTabsRefresh())
+            switch fence {
+            case "end": mailbox.endTasks()
+            case "stop": mailbox.observe(operation: "browser.stopped", payload: [0xa0])
+            case "expiry": clock.set(2_000_001)
+            default: mailbox.retire()
+            }
+            XCTAssertFalse(token.isCurrent, fence)
+            mailbox.finishTabsRefresh(token, bytes: [1])
+            XCTAssertNil(mailbox.tabsSnapshot(), fence)
+        }
+    }
+
     func testOwnerLocalCancelDoesNotRetireIncarnation() throws {
         let (mailbox, _, log) = try make()
         try enqueue(mailbox, "a"); try enqueue(mailbox, "b")

@@ -80,10 +80,18 @@ final class RuntimeBrowserSurfaceUnitTests: XCTestCase {
         let backend = BrowserSurfaceBackend(mailbox: mailbox)
         XCTAssertThrowsError(try backend.read(operation: "browser.tabs", args: .map([]), owner: "o", now: 1_000)) { XCTAssertEqual(($0 as? NativeSurfaceError)?.code, "unavailable") }
         let tabs: CBORValue = .map([.init("connected", .boolean(true)), .init("browser", .text("Chrome")), .init("tabs", .array([]))])
-        XCTAssertTrue(mailbox.publishTabs(try CBORCodec.encodeProfile(tabs)))
+        let refresh = try XCTUnwrap(mailbox.nextTabsRefresh(), "miss reserves an asynchronous native read")
+        mailbox.finishTabsRefresh(refresh, bytes: try CBORCodec.encodeProfile(tabs))
         let cached = try backend.read(operation: "browser.tabs", args: .map([]), owner: "o", now: 1_000)
         // CBOR maps are unordered; decoding yields canonical wire-key order.
         XCTAssertEqual(try CBORCodec.encodeProfile(cached), try CBORCodec.encodeProfile(tabs))
+        XCTAssertThrowsError(try backend.read(operation: "browser.tabs", args: .map([]), owner: "foreign", now: 1_000)) {
+            XCTAssertEqual(($0 as? NativeSurfaceError)?.code, "permission_denied")
+        }
+        mailbox.observe(operation: "browser.stopped", payload: [0xa0])
+        XCTAssertThrowsError(try backend.read(operation: "browser.tabs", args: .map([]), owner: "o", now: 1_000)) {
+            XCTAssertEqual(($0 as? NativeSurfaceError)?.code, "permission_denied")
+        }
         XCTAssertThrowsError(try backend.read(operation: "browser.snapshot", args: .map([]), owner: "o", now: 1_000))
     }
 

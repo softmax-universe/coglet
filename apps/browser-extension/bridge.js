@@ -262,6 +262,27 @@ export class BrowserBridge {
     assert(!failed, 'unavailable', 'task cleanup incomplete'); return {};
   }
   async dispatch(op, a, ctx, epoch) {
+    // A fixed read must not create/resume a task or undo toolbar Stop. An
+    // initial read has no task tabs, and ended tasks have no control custody.
+    if (op === 'browser.tabs') {
+      this.live(epoch);
+      assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
+      const task = this.tasks.get(ctx.task_id);
+      const result = [];
+      if (task && !task.ended && !task.suspended) {
+        for (const [id, s] of this.tabs) {
+          if (s.task !== task.id) continue;
+          try {
+            const t = await this.tab(id, task, ctx);
+            this.liveTask(task, epoch);
+            result.push({tab_id: id, url: cleanURL(t.url), title: (t.title || '').slice(0, 256), active: !!t.active,
+              ...(t.groupId >= 0 ? {group_id: t.groupId} : {}), owned: s.owned});
+          } catch { /* background or denied tabs are not disclosed */ }
+        }
+      }
+      this.live(epoch);
+      return {connected: true, browser: 'Chromium', tabs: result.slice(0, 128)};
+    }
     const task = this.task(ctx);
     if (op === 'task.end') return this.finish(task);
     if (op === 'task.begin') {
@@ -288,18 +309,6 @@ export class BrowserBridge {
       }
     }
     this.liveTask(task, epoch);
-    if (op === 'browser.tabs') {
-      const result = [];
-      for (const [id, s] of this.tabs) {
-        if (s.task !== task.id) continue;
-        try {
-          const t = await this.tab(id, task, ctx);
-          result.push({tab_id: id, url: cleanURL(t.url), title: (t.title || '').slice(0, 256), active: !!t.active,
-            ...(t.groupId >= 0 ? {group_id: t.groupId} : {}), owned: s.owned});
-        } catch { /* background or denied tabs are not disclosed */ }
-      }
-      return {connected: true, browser: 'Chromium', tabs: result.slice(0, 128)};
-    }
     if (op === 'browser.open') {
       allowedURL(a.url, ctx);
       let tab;

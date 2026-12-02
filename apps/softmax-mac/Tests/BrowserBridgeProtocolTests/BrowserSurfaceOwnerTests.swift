@@ -79,10 +79,10 @@ private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
 
 @MainActor
 final class BrowserSurfaceOwnerTests: XCTestCase {
-    private func mailbox() throws -> BrowserSurfaceMailbox {
+    private func mailbox(readTabs: Bool = false) throws -> BrowserSurfaceMailbox {
         let box = BrowserSurfaceMailbox()
         try box.activate(incarnation: 1, epoch: 7,
-            grant: .init(owner: "owner", operations: ["browser.snapshot"], expires: UInt64.max))
+            grant: .init(owner: "owner", operations: readTabs ? ["browser.snapshot", "browser.tabs"] : ["browser.snapshot"], expires: UInt64.max))
         return box
     }
     private func enqueue(_ box: BrowserSurfaceMailbox, _ id: String) throws {
@@ -244,18 +244,46 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         XCTAssertTrue(successor.drainEvents().isEmpty, "internal cleanup timeout is not a person/connection Stop")
     }
 
+    func testInitialTabsCachePrimesWithoutBeginOrPhysicalControl() async throws {
+        let (adapter, transport) = await fixture()
+        let native = BrowserSurfaceOwner(), box = try mailbox(readTabs: true)
+        native.attach(mailbox: box, adapter: adapter)
+        defer { native.detach() }
+        await eventually("initial fixed read reaches extension") { transport.operations.contains("browser.tabs") }
+        await eventually("read cache becomes available") { (try? box.readTabs(owner: "owner")) != nil }
+        XCTAssertEqual(transport.operations, ["browser.tabs"], "no task.begin, tabs creation or control resume")
+        XCTAssertNil(box.nextRunnable())
+    }
+
+    func testMissingReadGrantNeverSendsUnsolicitedTabsRequest() async throws {
+        let (adapter, transport) = await fixture()
+        transport.allowInitialBegin()
+        let native = BrowserSurfaceOwner(), box = try mailbox()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { transport.releaseEnd(); native.detach() }
+        try enqueue(box, "effect")
+        await eventually("action completes") { transport.operations.contains("browser.snapshot") }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(transport.operations.contains("browser.tabs"))
+        XCTAssertThrowsError(try box.readTabs(owner: "owner"))
+    }
+
     func testActionReceiptDoesNotWaitForOptionalTabsRefreshOrStopOnItsTimeout() async throws {
         let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent(), requestTimeoutNs: 100_000_000)
         let transport = LaneTransport()
         transport.allowInitialBegin(); transport.delayTabs()
         let generation = await adapter.attach(transport)
         transport.connect { data in Task { await adapter.receive(data, generation: generation) } }
-        let native = BrowserSurfaceOwner(), box = try mailbox()
+        let native = BrowserSurfaceOwner(), box = try mailbox(readTabs: true)
         native.attach(mailbox: box, adapter: adapter)
         defer { transport.releaseEnd(); native.detach() }
         try enqueue(box, "effect")
         await eventually("optional refresh dispatched") { transport.operations.contains("browser.tabs") }
-        XCTAssertEqual(box.drainReceipts().map(\.id), ["effect"], "receipt precedes optional read response/timeout")
+        var receipts: [String] = []
+        await eventually("action completes independently of failed read") {
+            receipts += box.drainReceipts().map(\.id)
+            return receipts == ["effect"]
+        }
         try? await Task.sleep(for: .milliseconds(150))
         XCTAssertFalse(box.isControlClosed)
         XCTAssertTrue(box.drainEvents().isEmpty)

@@ -364,7 +364,9 @@ public actor BrowserBridgeAdapter {
         guard let transport else { throw BrowserBridgeError.unavailable("browser extension is not connected") }
         let id = try BrowserRandom.hex(bytes: 16)
         let data = try BrowserEnvelope.encodeRequest(id: id, operation: operation, args: args, context: context)
-        let timeout = requestTimeoutNs
+        // Fixed-read refreshes share the native execution lane with effects.
+        // Never hold physical control behind a 30-second cache request.
+        let timeout = operation == "browser.tabs" ? min(requestTimeoutNs, 500_000_000) : requestTimeoutNs
         let result: BrowserJSON = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BrowserJSON, Swift.Error>) in
                 pending[id] = continuation
