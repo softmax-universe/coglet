@@ -47,6 +47,22 @@ class Router2GateTests(unittest.TestCase):
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
 
+    def test_inventory_rejects_status_replacement_and_group_identity_drift(self):
+        from unittest.mock import patch
+        original = json.loads((HERE / "router2-coverage.json").read_text())
+        mutants = []
+        for field, value in (("status", "skip"), ("replacement", "other")):
+            mutant = copy.deepcopy(original)
+            mutant["legacy_cases"]["enroll-reconnect"][field] = value
+            mutants.append(mutant)
+        for value in (["duplicate", "duplicate"], ["enroll-reconnect"], [None], "not-an-array"):
+            mutant = copy.deepcopy(original)
+            mutant["additional_pending"] = value
+            mutants.append(mutant)
+        for mutant in mutants:
+            with self.subTest(mutant=mutant), patch.object(gate.json, "loads", return_value=mutant), self.assertRaises(ValueError):
+                gate.inventory()
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:

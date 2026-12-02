@@ -182,6 +182,29 @@ mod lifecycle_tests {
     use super::*;
 
     #[tokio::test]
+    async fn checked_shutdown_reports_actual_listener_task_failure() {
+        MockHub::start()
+            .await
+            .unwrap()
+            .shutdown_checked()
+            .await
+            .unwrap();
+        let cancelled = MockHub::start().await.unwrap();
+        cancelled.serving.abort();
+        assert!(cancelled.shutdown_checked().await.is_err());
+        let mut panicked = MockHub::start().await.unwrap();
+        panicked.serving.abort();
+        let old = std::mem::replace(
+            &mut panicked.serving,
+            tokio::spawn(async {
+                panic!("actual listener handle negative control");
+            }),
+        );
+        let _ = old.await;
+        assert!(panicked.shutdown_checked().await.is_err());
+    }
+
+    #[tokio::test]
     async fn checked_join_rejects_panicked_cancelled_and_stalled_listener() {
         let mut clean = tokio::spawn(async {});
         join_serving(&mut clean, Duration::from_secs(1))

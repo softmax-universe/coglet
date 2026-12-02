@@ -32,6 +32,15 @@ def inventory():
         raise ValueError("legacy acceptance inventory drift")
     if data["protocol"] != "2.0":
         raise ValueError("router2 gate requires protocol 2.0")
+    for name, row in entries.items():
+        if row.get("status") not in ("implemented", "pending"):
+            raise ValueError(f"invalid acceptance status for {name}")
+        if row["status"] == "implemented" and row.get("replacement") != name:
+            raise ValueError(f"implemented replacement identity mismatch for {name}")
+    additional = data["additional_pending"]
+    if (not isinstance(additional, list) or any(not isinstance(n, str) or not n for n in additional)
+            or len(additional) != len(set(additional)) or set(additional) & set(entries)):
+        raise ValueError("additional acceptance groups must have unique distinct identities")
     active = {name for name, row in entries.items() if row["status"] == "implemented"}
     actual = {p.stem for p in (ROOT / "conformance/hub2").glob("*.json")}
     if active != actual:
