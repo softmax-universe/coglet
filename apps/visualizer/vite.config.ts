@@ -16,7 +16,7 @@ const ALLOWED_FIXTURES: Record<string, { file: string; label: string; descriptio
   'native-cli-wamr': {
     file: 'native-cli-wamr-trace.json',
     label: 'CLI Sandbox WAMR Run (2 steps)',
-    description: 'Real child-cogletd WAMR sandbox run from coglet CLI with runtime.debug_step events',
+    description: 'Real child-cogletd WAMR sandbox run from coglet CLI with runtime.manage_step events',
   },
 };
 

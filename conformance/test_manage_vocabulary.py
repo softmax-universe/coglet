@@ -1,0 +1,50 @@
+"""ADR-0031: current cases use manage; retired transfers stay out of discovery.
+
+Historical signed bytes and alias acceptance tests are intentionally not rewritten.
+"""
+import json
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ManageVocabulary(unittest.TestCase):
+    def test_current_hub_cases_emit_canonical_management_methods(self):
+        cases = list((ROOT / 'conformance/hub').glob('*.json'))
+        self.assertTrue(cases)
+        seen = set()
+        for path in cases:
+            case = json.loads(path.read_text())
+            self.assertEqual(case['name'], path.stem)
+            for step in case['steps']:
+                frame = step.get('send', {})
+                method = frame.get('method', '')
+                self.assertFalse(method.startswith('debug.'), (path, method))
+                self.assertFalse(method.startswith('hub.git.'), (path, method))
+                seen.add(method)
+                for event in frame.get('events', []):
+                    self.assertNotEqual(event.get('kind'), 'runtime.debug_step', path)
+        self.assertTrue({'manage.read', 'manage.write', 'manage.pause', 'manage.step'} <= seen)
+
+    def test_retired_transfers_are_preserved_outside_current_suite(self):
+        archive = ROOT / 'archive/hub0/conformance'
+        paths = sorted(archive.glob('*.json'))
+        self.assertEqual(len(paths), 16)
+        for path in paths:
+            self.assertFalse((ROOT / 'conformance/hub' / path.name).exists())
+            case = json.loads(path.read_text())
+            methods = {s.get(action, {}).get('method') for s in case['steps']
+                       for action in ('send', 'match')}
+            self.assertTrue(methods & {'hub.git.fetch', 'hub.git.push'}, path)
+
+    def test_current_display_traces_use_manage_wakes(self):
+        path = ROOT / 'tools/visualizer/tests/fixtures/native-cli-wamr-trace.json'
+        records = json.loads(path.read_text())['records']
+        kinds = [e['kind'] for r in records for e in r['events']]
+        self.assertIn('runtime.manage_step', kinds)
+        self.assertNotIn('runtime.debug_step', kinds)
+
+
+if __name__ == '__main__':
+    unittest.main()

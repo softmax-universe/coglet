@@ -158,7 +158,7 @@ def validate(d):
                     and requested not in s["receiver"]["cancellations"], "unknown ID unexpectedly exists")
         return
 
-    if case in {"debug-inbox-protected", "debug-traversal", "read-grant-is-not-write", "write-stale-snapshot",
+    if case in {"manage-inbox-protected", "manage-traversal", "read-grant-is-not-write", "write-stale-snapshot",
                 "single-step-requires-pause"}:
         no_effect(d)
         for request, reply in obs:

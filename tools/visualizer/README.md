@@ -188,7 +188,7 @@ world inputs are labeled reference scenarios written by the scripted engine;
 `--trace` export from an actual child-cogletd WAMR sandbox run (`coglet run`
 from PR https://github.com/softmax-universe/coglet/pull/82 at
 `866ede9b1ee7a1c20cc6e4afed723bfcb093ee4d`). It asserts two committed steps,
-`runtime.debug_step` events, distinct state hashes, history selection, and that
+`runtime.manage_step` events, distinct state hashes, history selection, and that
 `/code` is not shown. Provenance pins the producer SHA and omits
 `initial_files`/blobs. Its projected `/data/inbox.jsonl` is empty, so it is not
 the state-rendering proof. This is **not** live hub debug and not independent
