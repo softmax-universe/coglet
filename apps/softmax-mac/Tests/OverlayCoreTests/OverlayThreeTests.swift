@@ -278,10 +278,57 @@ final class OverlayThreeTests: XCTestCase {
     func testSynchronousReplacementInvalidatesPendingBuildEvenWithoutLiveItem() throws {
         let adapter = OverlayAdapter()
         defer { adapter.shutdown() }
-        _ = adapter.beginBuild(id: "same", kind: .figure)
-        XCTAssertNotNil(adapter.buildTickets["same"])
-        adapter.cleanupPreviousKindIfChanged(id: "same", newKind: .point)
-        XCTAssertNil(adapter.buildTickets["same"])
+        for id in ["same", "other"] {
+            let ticket = adapter.beginBuild(id: id, kind: .figure)
+            XCTAssertNotNil(adapter.buildTickets[id])
+            adapter.cleanupPreviousKindIfChanged(id: id, newKind: .point)
+            XCTAssertNil(adapter.buildTickets[id])
+            XCTAssertNil(adapter.buildKinds[id], "replacing a build must release its stage reservation")
+            // The suspended old build finishes after replacement, with a stale ticket.
+            adapter.endBuild(id: id, ticket: ticket)
+        }
+        XCTAssertTrue(adapter.buildKinds.isEmpty)
+        XCTAssertNoThrow(try adapter.ensureStageCapacity(id: "next"))
+        let newTicket = adapter.beginBuild(id: "same", kind: .figure)
+        adapter.endBuild(id: "same", ticket: UUID())
+        XCTAssertEqual(adapter.buildTickets["same"], newTicket, "a stale completion cannot drain a newer build")
+        XCTAssertEqual(adapter.buildKinds["same"], .figure)
+    }
+
+    @MainActor
+    func testFloatingCardTitleDragFollowsPointerInFlippedCanvas() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let canvas = OverlayCanvasView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let window = NSWindow(contentRect: canvas.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = canvas
+        defer { window.close() }
+        let stage = try OverlayMetalStageView(frame: CGRect(x: 0, y: 0, width: 200, height: 160),
+                                             scene: OverlayThreeScene(parts: [triangle()]))
+        defer { stage.clear() }
+        let card = OverlayFigureCardView(frame: CGRect(x: 100, y: 150, width: 200, height: 160),
+                                         stage: stage, title: "Drag")
+        canvas.addSubview(card)
+        var moved: CGRect?
+        card.onMove = { moved = $0 }
+        let start = card.convert(CGPoint(x: 50, y: 150), to: nil)
+        func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil,
+                                             eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        card.mouseDown(with: try event(.leftMouseDown, start))
+        // Up in unflipped window coordinates means decreasing canvas Y.
+        card.mouseDragged(with: try event(.leftMouseDragged, CGPoint(x: start.x + 20, y: start.y + 40)))
+        XCTAssertEqual(card.frame.origin.x, 120, accuracy: 0.01)
+        XCTAssertEqual(card.frame.origin.y, 110, accuracy: 0.01)
+        XCTAssertEqual(moved, card.frame)
+        card.mouseDragged(with: try event(.leftMouseDragged, CGPoint(x: start.x - 10, y: start.y - 30)))
+        XCTAssertEqual(card.frame.origin.x, 90, accuracy: 0.01)
+        XCTAssertEqual(card.frame.origin.y, 180, accuracy: 0.01)
+        card.mouseUp(with: try event(.leftMouseUp, start))
+        card.mouseDragged(with: try event(.leftMouseDragged, start))
+        XCTAssertEqual(card.frame.origin.y, 180, accuracy: 0.01, "released drag must not move the card")
     }
 
     /// Also runnable on Linux by extracting this raw JS literal and invoking node.

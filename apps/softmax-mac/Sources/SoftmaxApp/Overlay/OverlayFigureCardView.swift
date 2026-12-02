@@ -47,13 +47,16 @@ public final class OverlayFigureCardView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard point.y >= bounds.height - titleHeight else { return }
-        dragOrigin = event.locationInWindow
+        guard point.y >= bounds.height - titleHeight, let canvas = superview else { return }
+        // Frame origins live in the parent canvas, which is flipped. Window-space
+        // deltas have the opposite vertical direction and cannot be added to them.
+        dragOrigin = canvas.convert(event.locationInWindow, from: nil)
         initialOrigin = frame.origin
     }
     public override func mouseDragged(with event: NSEvent) {
         guard let start = dragOrigin, let canvas = superview else { return }
-        let delta = CGPoint(x: event.locationInWindow.x - start.x, y: event.locationInWindow.y - start.y)
+        let point = canvas.convert(event.locationInWindow, from: nil)
+        let delta = CGPoint(x: point.x - start.x, y: point.y - start.y)
         frame.origin = CGPoint(x: min(max(0, initialOrigin.x + delta.x), max(0, canvas.bounds.width - frame.width)),
                                y: min(max(0, initialOrigin.y + delta.y), max(0, canvas.bounds.height - frame.height)))
         onMove?(frame)
