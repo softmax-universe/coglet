@@ -111,7 +111,7 @@ With `spec/tests/requirements.txt` installed:
     python3 spec/messages/hub/generate.py
     python3 spec/messages/hub/vectors.py
     python3 -m unittest discover -s spec/tests -v
-    python3 -m unittest discover -s conformance -v
+    python3 -m unittest discover -s conformance/tests -v
 
 Generators are deterministic. No historical signed Git archive, source-pin
 baseline, or captured trace should be edited merely to make a vocabulary scan
