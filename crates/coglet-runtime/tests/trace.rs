@@ -174,7 +174,7 @@ fn durable_segment_transfer_retains_history_router_and_trace_local_chain() {
         )
         .unwrap();
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":send["manifest"]["id"],"audit_id":"d".repeat(32),
-        "ticket":null,"method":"debug.write","path":"/data/count","before":"30","after":"31"});
+        "ticket":null,"method":"manage.write","path":"/data/count","before":"30","after":"31"});
     service
         .seal_boundary(
             &send["inputs"]["trace_id"],
@@ -374,7 +374,7 @@ fn independent_program_replay_and_segment_transfer_preserve_lifetime_state() {
         .unwrap();
     assert_eq!(hashes, vec![result["state_hash"].as_str().unwrap()]);
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":send["manifest"]["id"],"audit_id":"d".repeat(32),
-        "ticket":null,"method":"debug.write","path":"/data/count","before":"30","after":"31"});
+        "ticket":null,"method":"manage.write","path":"/data/count","before":"30","after":"31"});
     runtime
         .seal_boundary(
             &send["inputs"]["trace_id"],

@@ -1,7 +1,7 @@
 //! ABI 0.2 archive export/import of exact lossless DB records, and the daemon
 //! admission boundary. Offline archive validation is not guest replay.
 use coglet_runtime::{MockEngine, Runtime, admit_manifest, cbor, digest};
-use coglet_types_current as coglet_types;
+
 use serde_json::{Value, json};
 
 const CATALOG: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -193,7 +193,7 @@ fn database_boundary_seal_and_empty_successor_keep_observed_revision_across_wal_
     let mut service = coglet_runtime::RuntimeService::open(&path, &setup, 64).unwrap();
     let id = &setup["inputs"]["trace_id"];
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":setup["manifest"]["id"],
-        "audit_id":"d".repeat(32),"ticket":null,"method":"debug.write","path":"/data/count","before":"30","after":"31"});
+        "audit_id":"d".repeat(32),"ticket":null,"method":"manage.write","path":"/data/count","before":"30","after":"31"});
     let record = service.seal_boundary(id, 20, &[change]).unwrap();
     assert_eq!(record["version"], "1.1");
     drop(service);

@@ -107,7 +107,9 @@ impl Host for TransactionHost<'_> {
             return Ok(result as u32);
         }
         if module == "wasi_snapshot_preview1" {
-            return self.wasi.call(name, args, memory, budget);
+            let result = self.wasi.call(name, args, memory, budget);
+            self.host.log_stream.extend(self.wasi.take_appends());
+            return result;
         }
         Err(coglet_engine::Error::UnqualifiedModule)
     }

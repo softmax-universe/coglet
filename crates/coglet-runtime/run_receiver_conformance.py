@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the unchanged frozen hub receiver subset against the real DeviceHandler peer."""
+"""Current receiver alias subset over real DeviceHandler; archived Git export cases excluded."""
 from pathlib import Path
 import argparse
 import os
@@ -10,6 +10,14 @@ from receiver_peer_driver import stop_owned
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+ARCHIVED_GIT_CASES = (
+    "fetch-actor-isolation",
+    "fetch-ended-ticket",
+    "fetch-missing-ticket",
+    "fetch-scoped-allowed",
+)
+# These frozen inputs remain in the repository; removed Git export has no
+# current wire alias. Replacement tail authority is a separate qualification gap.
 CASES = (
     "action-expired",
     "cross-owner-receipt",
@@ -28,10 +36,6 @@ CASES = (
     "status-ended-ticket",
     "status-missing-ticket",
     "status-scoped-allowed",
-    "fetch-actor-isolation",
-    "fetch-ended-ticket",
-    "fetch-missing-ticket",
-    "fetch-scoped-allowed",
     "inbox-boundary-queued",
     "inbox-conflicting-id",
     "inbox-durable-dedup",
@@ -71,8 +75,6 @@ if __name__ == "__main__":
             "runtime_receiver_peer",
             "--example",
             "qualify_apple_guest",
-            "--bin",
-            "coglet-runtime-git-validator",
         ]
     )
     guests = ROOT / "target/guests"

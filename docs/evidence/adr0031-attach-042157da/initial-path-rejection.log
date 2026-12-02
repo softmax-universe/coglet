@@ -1,0 +1,26 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+   Compiling coglet-transform v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-transform)
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+   Compiling coglet-cli v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-cli)
+    Finished `test` profile [unoptimized] target(s) in 13.83s
+     Running tests/operator.rs (target/debug/build/coglet-cli/03e735ff786ea1dd/out/operator-03e735ff786ea1dd)
+
+running 1 test
+test cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step ... FAILED
+
+failures:
+
+---- cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step stdout ----
+
+thread 'cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step' (1939229) panicked at crates/coglet-cli/tests/operator.rs:294:14:
+called `Result::unwrap()` on an `Err` value: Invalid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.52s
+
+error: test failed, to rerun pass `-p coglet-cli --test operator`

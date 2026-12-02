@@ -13,6 +13,7 @@ fn operator_startup_socket_uses_explicit_service_actor() {
     let uid = std::fs::metadata(dir.path()).unwrap().uid();
     let cfg = dir.path().join("config.json");
     std::fs::write(&cfg,serde_json::to_vec(&json!({"operator":{"uid":uid,"actor":format!("coglet:{}","11".repeat(32)),"operations":["enrollment.window"],"max_window_ms":1000,"grants":[]}})).unwrap()).unwrap();
+    std::fs::set_permissions(&cfg, std::fs::Permissions::from_mode(0o600)).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_coglet-hub"))
         .args(["serve", dir.path().to_str().unwrap(), cfg.to_str().unwrap()])
         .stdout(Stdio::piped())

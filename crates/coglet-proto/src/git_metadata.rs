@@ -56,7 +56,7 @@ impl VerifiedRef {
     ) -> Result<Self, MetadataError> {
         let profile = crate::wire::profile(&Value::String(coglet.into()))
             .map_err(|_| MetadataError::Invalid)?;
-        coglet_types::validate("coglet-id", &profile).map_err(|_| MetadataError::Invalid)?;
+        coglet_router_types::validate("coglet-id", &profile).map_err(|_| MetadataError::Invalid)?;
         let signer = match kind {
             RefKind::Hub => hub,
             RefKind::Published | RefKind::Logs => &coglet[7..],

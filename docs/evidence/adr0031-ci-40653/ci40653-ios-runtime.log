@@ -1,0 +1,459 @@
+﻿2026-11-29T06:15:23.5871680Z Current runner version: '2.338.2'
+2026-11-29T06:15:23.5875390Z Runner name: 'coglet-mini0-a'
+2026-11-29T06:15:23.5875820Z Runner group name: 'Default'
+2026-11-29T06:15:23.5876420Z Machine name: 'daveey-mini-0'
+2026-11-29T06:15:23.5878200Z ##[group]GITHUB_TOKEN Permissions
+2026-11-29T06:15:23.5879410Z Contents: read
+2026-11-29T06:15:23.5879730Z Metadata: read
+2026-11-29T06:15:23.5880050Z ##[endgroup]
+2026-11-29T06:15:23.5881210Z Secret source: Actions
+2026-11-29T06:15:23.5881720Z Cache mode: write
+2026-11-29T06:15:23.5882130Z Prepare workflow directory
+2026-11-29T06:15:23.6445720Z Prepare all required actions
+2026-11-29T06:15:23.6478620Z Getting action download info
+2026-11-29T06:15:24.1271540Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-11-29T06:15:24.6238080Z Download action repository 'dtolnay/rust-toolchain@stable' (SHA:39008827e6b4319a349e9a42dfc90579dd25f1ca)
+2026-11-29T06:15:24.9078150Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-11-29T06:15:25.5662860Z Complete job name: ios-runtime
+2026-11-29T06:15:25.5994860Z A job started hook has been configured by the self-hosted runner administrator
+2026-11-29T06:15:25.6115280Z ##[group]Run '/Users/daveey/actions-runner-coglet-a/job-started.sh'
+2026-11-29T06:15:25.6152190Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:25.6152960Z ##[endgroup]
+2026-11-29T06:15:25.6633530Z ##[group]Run actions/checkout@v4
+2026-11-29T06:15:25.6634160Z with:
+2026-11-29T06:15:25.6634700Z   repository: softmax-universe/coglet
+2026-11-29T06:15:25.6637170Z   token: ***
+2026-11-29T06:15:25.6637700Z   ssh-strict: true
+2026-11-29T06:15:25.6638220Z   ssh-user: git
+2026-11-29T06:15:25.6638770Z   persist-credentials: true
+2026-11-29T06:15:25.6639320Z   clean: true
+2026-11-29T06:15:25.6639870Z   sparse-checkout-cone-mode: true
+2026-11-29T06:15:25.6640480Z   fetch-depth: 1
+2026-11-29T06:15:25.6641020Z   fetch-tags: false
+2026-11-29T06:15:25.6641550Z   show-progress: true
+2026-11-29T06:15:25.6642100Z   lfs: false
+2026-11-29T06:15:25.6642610Z   submodules: false
+2026-11-29T06:15:25.6643150Z   set-safe-directory: true
+2026-11-29T06:15:25.6643730Z   allow-unsafe-pr-checkout: false
+2026-11-29T06:15:25.6644310Z ##[endgroup]
+2026-11-29T06:15:25.7470600Z Syncing repository: softmax-universe/coglet
+2026-11-29T06:15:25.7472210Z ##[group]Getting Git version info
+2026-11-29T06:15:25.7473050Z Working directory is '/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet'
+2026-11-29T06:15:25.7474240Z [command]/opt/homebrew/bin/git version
+2026-11-29T06:15:25.7526920Z git version 2.40.0
+2026-11-29T06:15:25.7537920Z ##[endgroup]
+2026-11-29T06:15:25.7543100Z Copying '/Users/daveey/.gitconfig' to '/Users/daveey/actions-runner-coglet-a/_work/_temp/8df7c64d-31ab-45bb-98d4-30d8311a28c7/.gitconfig'
+2026-11-29T06:15:25.7549110Z Temporarily overriding HOME='/Users/daveey/actions-runner-coglet-a/_work/_temp/8df7c64d-31ab-45bb-98d4-30d8311a28c7' before making global git config changes
+2026-11-29T06:15:25.7550430Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-29T06:15:25.7551570Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet
+2026-11-29T06:15:25.7653450Z Deleting the contents of '/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet'
+2026-11-29T06:15:25.7655760Z ##[group]Initializing the repository
+2026-11-29T06:15:25.7658010Z [command]/opt/homebrew/bin/git init /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet
+2026-11-29T06:15:25.7797870Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-11-29T06:15:25.7798810Z hint: is subject to change. To configure the initial branch name to use in all
+2026-11-29T06:15:25.7799700Z hint: of your new repositories, which will suppress this warning, call:
+2026-11-29T06:15:25.7800400Z hint: 
+2026-11-29T06:15:25.7801050Z hint: 	git config --global init.defaultBranch <name>
+2026-11-29T06:15:25.7802410Z hint: 
+2026-11-29T06:15:25.7803040Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-11-29T06:15:25.7803880Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-11-29T06:15:25.7804600Z hint: 
+2026-11-29T06:15:25.7805150Z hint: 	git branch -m <name>
+2026-11-29T06:15:25.7812730Z Initialized empty Git repository in /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/.git/
+2026-11-29T06:15:25.7822240Z [command]/opt/homebrew/bin/git remote add origin https://github.com/softmax-universe/coglet
+2026-11-29T06:15:25.7923750Z ##[endgroup]
+2026-11-29T06:15:25.7924730Z ##[group]Disabling automatic garbage collection
+2026-11-29T06:15:25.7925530Z [command]/opt/homebrew/bin/git config --local gc.auto 0
+2026-11-29T06:15:25.8021030Z ##[endgroup]
+2026-11-29T06:15:25.8021980Z ##[group]Setting up auth
+2026-11-29T06:15:25.8023730Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-29T06:15:25.8117020Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-29T06:15:25.9141500Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-29T06:15:25.9259580Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-29T06:15:26.0280810Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-29T06:15:26.0373980Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-29T06:15:26.1371520Z [command]/opt/homebrew/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-11-29T06:15:26.1471700Z ##[endgroup]
+2026-11-29T06:15:26.1472660Z ##[group]Fetching the repository
+2026-11-29T06:15:26.1476470Z [command]/opt/homebrew/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +e4bfb27150502d9cf9233bdf97b3c2e1817c0ec0:refs/remotes/pull/235/merge
+2026-11-29T06:15:28.5979950Z From https://github.com/softmax-universe/coglet
+2026-11-29T06:15:28.5980440Z  * [new ref]         e4bfb27150502d9cf9233bdf97b3c2e1817c0ec0 -> pull/235/merge
+2026-11-29T06:15:28.6082200Z ##[endgroup]
+2026-11-29T06:15:28.6082560Z ##[group]Determining the checkout info
+2026-11-29T06:15:28.6082940Z ##[endgroup]
+2026-11-29T06:15:28.6085280Z [command]/opt/homebrew/bin/git sparse-checkout disable
+2026-11-29T06:15:28.6186110Z [command]/opt/homebrew/bin/git config --local --unset-all extensions.worktreeConfig
+2026-11-29T06:15:28.6281150Z ##[group]Checking out the ref
+2026-11-29T06:15:28.6282950Z [command]/opt/homebrew/bin/git checkout --progress --force refs/remotes/pull/235/merge
+2026-11-29T06:15:29.0172040Z Note: switching to 'refs/remotes/pull/235/merge'.
+2026-11-29T06:15:29.0172300Z 
+2026-11-29T06:15:29.0172490Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-11-29T06:15:29.0172910Z changes and commit them, and you can discard any commits you make in this
+2026-11-29T06:15:29.0173330Z state without impacting any branches by switching back to a branch.
+2026-11-29T06:15:29.0173630Z 
+2026-11-29T06:15:29.0173810Z If you want to create a new branch to retain commits you create, you may
+2026-11-29T06:15:29.0174200Z do so (now or later) by using -c with the switch command. Example:
+2026-11-29T06:15:29.0174430Z 
+2026-11-29T06:15:29.0174530Z   git switch -c <new-branch-name>
+2026-11-29T06:15:29.0174670Z 
+2026-11-29T06:15:29.0174770Z Or undo this operation with:
+2026-11-29T06:15:29.0174910Z 
+2026-11-29T06:15:29.0174990Z   git switch -
+2026-11-29T06:15:29.0175090Z 
+2026-11-29T06:15:29.0175300Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-11-29T06:15:29.0176090Z 
+2026-11-29T06:15:29.0176380Z HEAD is now at e4bfb27 Merge 40653b2f7efa4c2ba5b15351a5a2e1f84f12a30e into 64804bba2e2222955fdab085213419876902fc32
+2026-11-29T06:15:29.0185020Z ##[endgroup]
+2026-11-29T06:15:29.0300350Z [command]/opt/homebrew/bin/git log -1 --format=%H
+2026-11-29T06:15:29.0396620Z e4bfb27150502d9cf9233bdf97b3c2e1817c0ec0
+2026-11-29T06:15:29.0592430Z ##[group]Run dtolnay/rust-toolchain@stable
+2026-11-29T06:15:29.0592650Z with:
+2026-11-29T06:15:29.0592770Z   toolchain: stable
+2026-11-29T06:15:29.0592910Z ##[endgroup]
+2026-11-29T06:15:29.0645950Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-11-29T06:15:29.0683660Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-11-29T06:15:29.0683910Z [36;1mif [[ -z $toolchain ]]; then[0m
+2026-11-29T06:15:29.0684290Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2026-11-29T06:15:29.0684700Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2026-11-29T06:15:29.0684910Z [36;1m  exit 1[0m
+2026-11-29T06:15:29.0685160Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2026-11-29T06:15:29.0685460Z [36;1m  if [[ macOS == macOS ]]; then[0m
+2026-11-29T06:15:29.0685860Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-11-29T06:15:29.0686230Z [36;1m  else[0m
+2026-11-29T06:15:29.0686520Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-11-29T06:15:29.0686850Z [36;1m  fi[0m
+2026-11-29T06:15:29.0687060Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2026-11-29T06:15:29.0687450Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2026-11-29T06:15:29.0687800Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2026-11-29T06:15:29.0688200Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2026-11-29T06:15:29.0688560Z [36;1melse[0m
+2026-11-29T06:15:29.0688700Z [36;1m  delimiter=EOF[0m
+2026-11-29T06:15:29.0688920Z [36;1m  while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done[0m
+2026-11-29T06:15:29.0689290Z [36;1m  printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT[0m
+2026-11-29T06:15:29.0689600Z [36;1mfi[0m
+2026-11-29T06:15:29.0730490Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.0730720Z env:
+2026-11-29T06:15:29.0730840Z   toolchain: stable
+2026-11-29T06:15:29.0730980Z ##[endgroup]
+2026-11-29T06:15:29.0917440Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=27]
+2026-11-29T06:15:29.0919420Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-11-29T06:15:29.0978930Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-11-29T06:15:29.0979330Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV[0m
+2026-11-29T06:15:29.1019650Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.1019930Z ##[endgroup]
+2026-11-29T06:15:29.1190510Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=27]
+2026-11-29T06:15:29.1202240Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-11-29T06:15:29.1227820Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-11-29T06:15:29.1228080Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2026-11-29T06:15:29.1228640Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y[0m
+2026-11-29T06:15:29.1229170Z [36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH[0m
+2026-11-29T06:15:29.1229380Z [36;1mfi[0m
+2026-11-29T06:15:29.1269600Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.1269820Z env:
+2026-11-29T06:15:29.1270000Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.1270220Z ##[endgroup]
+2026-11-29T06:15:29.1438740Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=23]
+2026-11-29T06:15:29.1440820Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-11-29T06:15:29.1446300Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-11-29T06:15:29.1454340Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2026-11-29T06:15:29.1475270Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2026-11-29T06:15:29.1475830Z [36;1mset -f  # split targets and components on commas and whitespace, without glob expansion[0m
+2026-11-29T06:15:29.1476200Z [36;1mflags=()[0m
+2026-11-29T06:15:29.1476410Z [36;1mfor t in ${targets//,/ }; do flags+=(--target "$t"); done[0m
+2026-11-29T06:15:29.1476740Z [36;1mfor c in ${components//,/ }; do flags+=(--component "$c"); done[0m
+2026-11-29T06:15:29.1477140Z [36;1mif [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi[0m
+2026-11-29T06:15:29.1477460Z [36;1mlog=$(mktemp)[0m
+2026-11-29T06:15:29.1477640Z [36;1mtrap 'rm -f "$log"' EXIT[0m
+2026-11-29T06:15:29.1477840Z [36;1mfor attempt in 1 2 3 4 5; do[0m
+2026-11-29T06:15:29.1478270Z [36;1m  if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then[0m
+2026-11-29T06:15:29.1478710Z [36;1m    break[0m
+2026-11-29T06:15:29.1478860Z [36;1m  else[0m
+2026-11-29T06:15:29.1479010Z [36;1m    status=$?[0m
+2026-11-29T06:15:29.1479170Z [36;1m  fi[0m
+2026-11-29T06:15:29.1479400Z [36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \[0m
+2026-11-29T06:15:29.1479830Z [36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then[0m
+2026-11-29T06:15:29.1480200Z [36;1m    exit "$status"[0m
+2026-11-29T06:15:29.1480370Z [36;1m  fi[0m
+2026-11-29T06:15:29.1480650Z [36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2[0m
+2026-11-29T06:15:29.1480970Z [36;1m  sleep 30[0m
+2026-11-29T06:15:29.1481120Z [36;1mdone[0m
+2026-11-29T06:15:29.1521700Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.1521940Z env:
+2026-11-29T06:15:29.1522140Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.1522380Z   toolchain: stable
+2026-11-29T06:15:29.1522540Z   targets: 
+2026-11-29T06:15:29.1522690Z   components: 
+2026-11-29T06:15:29.1522830Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-11-29T06:15:29.1523010Z ##[endgroup]
+2026-11-29T06:15:29.4353380Z info: syncing channel updates for stable-aarch64-apple-darwin
+2026-11-29T06:15:29.5566740Z 
+2026-11-29T06:15:29.5829430Z   stable-aarch64-apple-darwin unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-11-29T06:15:29.5829720Z 
+2026-11-29T06:15:29.5873700Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=441]
+2026-11-29T06:15:29.5877710Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2026-11-29T06:15:29.5895090Z ##[group]Run rustup default "$toolchain" --force-non-host
+2026-11-29T06:15:29.5895380Z [36;1mrustup default "$toolchain" --force-non-host[0m
+2026-11-29T06:15:29.5936290Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.5936560Z env:
+2026-11-29T06:15:29.5950210Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.5950450Z   toolchain: stable
+2026-11-29T06:15:29.5950590Z ##[endgroup]
+2026-11-29T06:15:29.6207370Z info: using existing install for stable-aarch64-apple-darwin
+2026-11-29T06:15:29.6253610Z info: default toolchain set to stable-aarch64-apple-darwin
+2026-11-29T06:15:29.6255040Z 
+2026-11-29T06:15:29.6494600Z   stable-aarch64-apple-darwin unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-11-29T06:15:29.6494880Z 
+2026-11-29T06:15:29.6497220Z info: note that the toolchain '1.100.0-aarch64-apple-darwin' is currently in use (overridden by '/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/rust-toolchain.toml')
+2026-11-29T06:15:29.6511290Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=63]
+2026-11-29T06:15:29.6514120Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-11-29T06:15:29.6531140Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-11-29T06:15:29.6531790Z [36;1mDATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2026-11-29T06:15:29.6532320Z [36;1mHASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2026-11-29T06:15:29.6532720Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2026-11-29T06:15:29.6572510Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.6572750Z env:
+2026-11-29T06:15:29.6572950Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.6573190Z   toolchain: stable
+2026-11-29T06:15:29.6573350Z ##[endgroup]
+2026-11-29T06:15:29.7601060Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=108]
+2026-11-29T06:15:29.7603120Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-11-29T06:15:29.7619140Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-11-29T06:15:29.7619440Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2026-11-29T06:15:29.7619700Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2026-11-29T06:15:29.7619940Z [36;1mfi[0m
+2026-11-29T06:15:29.7660590Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.7660830Z env:
+2026-11-29T06:15:29.7661030Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.7661260Z ##[endgroup]
+2026-11-29T06:15:29.7840820Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=23]
+2026-11-29T06:15:29.7842810Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-11-29T06:15:29.7859420Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-11-29T06:15:29.7859700Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2026-11-29T06:15:29.7859970Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2026-11-29T06:15:29.7860190Z [36;1mfi[0m
+2026-11-29T06:15:29.7901020Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.7901250Z env:
+2026-11-29T06:15:29.7901450Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.7901720Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:29.7901890Z ##[endgroup]
+2026-11-29T06:15:29.8082640Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=23]
+2026-11-29T06:15:29.8085370Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-11-29T06:15:29.8102210Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-11-29T06:15:29.8102610Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2026-11-29T06:15:29.8103240Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/Users/daveey/actions-runner-coglet-a/_work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2026-11-29T06:15:29.8103900Z [36;1m  if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2026-11-29T06:15:29.8104420Z [36;1m    touch "/Users/daveey/actions-runner-coglet-a/_work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-11-29T06:15:29.8105230Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2026-11-29T06:15:29.8105630Z [36;1m  elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2026-11-29T06:15:29.8106390Z [36;1m    touch "/Users/daveey/actions-runner-coglet-a/_work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-11-29T06:15:29.8106900Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2026-11-29T06:15:29.8107160Z [36;1m  fi[0m
+2026-11-29T06:15:29.8107310Z [36;1mfi[0m
+2026-11-29T06:15:29.8148360Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.8148600Z env:
+2026-11-29T06:15:29.8148800Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.8149050Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:29.8149210Z   CARGO_TERM_COLOR: always
+2026-11-29T06:15:29.8149370Z   toolchain: stable
+2026-11-29T06:15:29.8149510Z ##[endgroup]
+2026-11-29T06:15:29.9019700Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=93]
+2026-11-29T06:15:29.9022460Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-11-29T06:15:29.9039320Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-11-29T06:15:29.9039930Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2026-11-29T06:15:29.9040420Z [36;1mif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2026-11-29T06:15:29.9040810Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2026-11-29T06:15:29.9041050Z [36;1mfi[0m
+2026-11-29T06:15:29.9082660Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.9082890Z env:
+2026-11-29T06:15:29.9083090Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.9083340Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:29.9083530Z   CARGO_TERM_COLOR: always
+2026-11-29T06:15:29.9083700Z   toolchain: stable
+2026-11-29T06:15:29.9083860Z ##[endgroup]
+2026-11-29T06:15:29.9606730Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=58]
+2026-11-29T06:15:29.9609860Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-11-29T06:15:29.9626190Z ##[group]Run rustc +"$toolchain" --version --verbose
+2026-11-29T06:15:29.9626470Z [36;1mrustc +"$toolchain" --version --verbose[0m
+2026-11-29T06:15:29.9666670Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:15:29.9666900Z env:
+2026-11-29T06:15:29.9667110Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:29.9667350Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:29.9667520Z   CARGO_TERM_COLOR: always
+2026-11-29T06:15:29.9667700Z   toolchain: stable
+2026-11-29T06:15:29.9667840Z ##[endgroup]
+2026-11-29T06:15:30.0157400Z rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-11-29T06:15:30.0157900Z binary: rustc
+2026-11-29T06:15:30.0158110Z commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-11-29T06:15:30.0158370Z commit-date: 2026-11-25
+2026-11-29T06:15:30.0158560Z host: aarch64-apple-darwin
+2026-11-29T06:15:30.0158740Z release: 1.100.1
+2026-11-29T06:15:30.0159980Z LLVM version: 23.1.5
+2026-11-29T06:15:30.0178010Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=56]
+2026-11-29T06:15:30.0221930Z ##[group]Run python3 scripts/tests/test_ios_runtime.py
+2026-11-29T06:15:30.0222250Z [36;1mpython3 scripts/tests/test_ios_runtime.py[0m
+2026-11-29T06:15:30.0262690Z shell: /bin/bash -e {0}
+2026-11-29T06:15:30.0262860Z env:
+2026-11-29T06:15:30.0263050Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:30.0263320Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:30.0263480Z   CARGO_TERM_COLOR: always
+2026-11-29T06:15:30.0263660Z ##[endgroup]
+2026-11-29T06:15:30.1297450Z .....
+2026-11-29T06:15:30.1297790Z ----------------------------------------------------------------------
+2026-11-29T06:15:30.1298890Z Ran 5 tests in 0.015s
+2026-11-29T06:15:30.1299000Z 
+2026-11-29T06:15:30.1299080Z OK
+2026-11-29T06:15:30.1375890Z ##[group]Run cargo install cbindgen --version 0.29.2 --locked
+2026-11-29T06:15:30.1376230Z [36;1mcargo install cbindgen --version 0.29.2 --locked[0m
+2026-11-29T06:15:30.1416530Z shell: /bin/bash -e {0}
+2026-11-29T06:15:30.1416700Z env:
+2026-11-29T06:15:30.1416900Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:30.1417140Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:30.1417310Z   CARGO_TERM_COLOR: always
+2026-11-29T06:15:30.1417480Z ##[endgroup]
+2026-11-29T06:15:30.5573260Z [1m[92m     Ignored[0m package `cbindgen v0.29.2` is already installed, use --force to override
+2026-11-29T06:15:30.5614820Z ##[group]Run bash scripts/build-ios-runtime-xcframework.sh
+2026-11-29T06:15:30.5615160Z [36;1mbash scripts/build-ios-runtime-xcframework.sh[0m
+2026-11-29T06:15:30.5654970Z shell: /bin/bash -e {0}
+2026-11-29T06:15:30.5655180Z env:
+2026-11-29T06:15:30.5655370Z   CARGO_HOME: /Users/daveey/actions-runner-coglet-a/cargo
+2026-11-29T06:15:30.5655630Z   CARGO_INCREMENTAL: 0
+2026-11-29T06:15:30.5655790Z   CARGO_TERM_COLOR: always
+2026-11-29T06:15:30.5656110Z   COGLET_IOS_XCFRAMEWORK_OUTPUT: /Users/daveey/actions-runner-coglet-a/_work/_temp/ios-runtime
+2026-11-29T06:15:30.5656460Z ##[endgroup]
+2026-11-29T06:15:31.2135730Z WARN: Skip coglet-runtime::QUEUE - (not `pub`).
+2026-11-29T06:15:31.2283580Z WARN: Skip coglet-runtime::REQUEST_RULE - (not `pub`).
+2026-11-29T06:15:31.2283910Z WARN: Skip coglet-runtime::REPLY_RULE - (not `pub`).
+2026-11-29T06:15:31.2284610Z WARN: Skip coglet-runtime::RECORD_RULE - (not `pub`).
+2026-11-29T06:15:31.2359880Z WARN: Skip coglet-runtime::OPERATION_LEDGER - (not `pub`).
+2026-11-29T06:15:31.2453200Z WARN: Skip coglet-runtime::LEDGER_LIMIT - (not `pub`).
+2026-11-29T06:15:31.2453540Z WARN: Skip coglet-runtime::PENDING_LIMIT - (not `pub`).
+2026-11-29T06:15:31.2454250Z WARN: Skip coglet-runtime::PENDING_BYTES - (not `pub`).
+2026-11-29T06:15:31.2478770Z WARN: Skip coglet-runtime::MAX_IDENTITIES - (not `pub`).
+2026-11-29T06:15:31.2521940Z WARN: Skip coglet-runtime::BINDING - (not `no_mangle`).
+2026-11-29T06:15:31.2522280Z WARN: Skip coglet-runtime::RUNTIME - (not `no_mangle`).
+2026-11-29T06:15:31.2522580Z WARN: Skip coglet-runtime::FENCED - (not `no_mangle`).
+2026-11-29T06:15:31.2522890Z WARN: Skip coglet-runtime::GENERATION - (not `no_mangle`).
+2026-11-29T06:15:31.2523230Z WARN: Skip coglet-runtime::FAILED_AT_START - (not `no_mangle`).
+2026-11-29T06:15:31.2549290Z WARN: Skip coglet-runtime::PATH - (Unsupported literal expression. Lit::Str { token: "/data/runtime/heard.cbor" })
+2026-11-29T06:15:31.2572180Z WARN: Skip coglet-runtime::MAX_TRANSACTION - (not `pub`).
+2026-11-29T06:15:31.2582380Z WARN: Skip coglet-runtime::VERSION - (not `pub`).
+2026-11-29T06:15:31.2582680Z WARN: Skip coglet-runtime::DEFAULT_CAPACITY - (not `pub`).
+2026-11-29T06:15:31.2583010Z WARN: Skip coglet-runtime::MAX_FRAME_DELTA - (not `pub`).
+2026-11-29T06:15:31.2583320Z WARN: Skip coglet-runtime::FRAME_SLACK - (not `pub`).
+2026-11-29T06:15:31.2592360Z WARN: Skip coglet-runtime::CLOSED - (not `pub`).
+2026-11-29T06:15:31.2592630Z WARN: Skip coglet-runtime::ENABLED - (not `pub`).
+2026-11-29T06:15:31.2592900Z WARN: Skip coglet-runtime::REVOKED - (not `pub`).
+2026-11-29T06:15:31.2593190Z WARN: Skip coglet-runtime::UNCERTAIN - (not `pub`).
+2026-11-29T06:15:31.2600000Z WARN: Skip coglet-runtime::CAPACITY - (not `pub`).
+2026-11-29T06:15:31.2600280Z WARN: Skip coglet-runtime::EMPTY - (not `pub`).
+2026-11-29T06:15:31.2639120Z WARN: Skip coglet-runtime::MAX_FRAME - (not `pub`).
+2026-11-29T06:15:31.2639440Z WARN: Skip coglet-runtime::MAX_PRINCIPALS - (not `pub`).
+2026-11-29T06:15:31.2639730Z WARN: Skip coglet-runtime::MAX_NAME - (not `pub`).
+2026-11-29T06:15:31.2640040Z WARN: Skip coglet-runtime::MAX_CONNECTIONS - (not `pub`).
+2026-11-29T06:15:31.2640370Z WARN: Skip coglet-runtime::MAX_EMERGENCY - (not `pub`).
+2026-11-29T06:15:31.2641390Z WARN: Skip coglet-runtime::EMERGENCY_SUFFIX - (not `pub`).
+2026-11-29T06:15:31.2641680Z WARN: Skip coglet-runtime::IDLE - (not `pub`).
+2026-11-29T06:15:31.2641940Z WARN: Skip coglet-runtime::FRAME - (not `pub`).
+2026-11-29T06:15:31.2642240Z WARN: Skip coglet-runtime::EMERGENCY_REQUEST - (not `pub`).
+2026-11-29T06:15:31.2663220Z WARN: Skip coglet-runtime::LAST - (not `pub`).
+2026-11-29T06:15:31.2663510Z WARN: Skip coglet-runtime::BELOW - (not `pub`).
+2026-11-29T06:15:31.2663780Z WARN: Skip coglet-runtime::EXACT - (not `pub`).
+2026-11-29T06:15:31.2664040Z WARN: Skip coglet-runtime::BOOT_BASE - (not `pub`).
+2026-11-29T06:15:31.2664320Z WARN: Skip coglet-runtime::WAIT - (not `pub`).
+2026-11-29T06:15:31.2664600Z WARN: Skip coglet-runtime::SURFACE - (not `pub`).
+2026-11-29T06:15:31.2721310Z WARN: Skip coglet-runtime::NOTCAPABLE - (not `pub`).
+2026-11-29T06:15:31.2721630Z WARN: Skip coglet-runtime::BADF - (not `pub`).
+2026-11-29T06:15:31.2721890Z WARN: Skip coglet-runtime::EXIST - (not `pub`).
+2026-11-29T06:15:31.2722170Z WARN: Skip coglet-runtime::INVAL - (not `pub`).
+2026-11-29T06:15:31.2722440Z WARN: Skip coglet-runtime::NOENT - (not `pub`).
+2026-11-29T06:15:31.2722700Z WARN: Skip coglet-runtime::NOSPC - (not `pub`).
+2026-11-29T06:15:31.2722970Z WARN: Skip coglet-runtime::NOTDIR - (not `pub`).
+2026-11-29T06:15:31.2723240Z WARN: Skip coglet-runtime::FD_READ - (not `pub`).
+2026-11-29T06:15:31.2723520Z WARN: Skip coglet-runtime::FD_WRITE - (not `pub`).
+2026-11-29T06:15:31.2723800Z WARN: Skip coglet-runtime::OFLAG_CREAT - (not `pub`).
+2026-11-29T06:15:31.2724100Z WARN: Skip coglet-runtime::OFLAG_DIRECTORY - (not `pub`).
+2026-11-29T06:15:31.2724390Z WARN: Skip coglet-runtime::OFLAG_EXCL - (not `pub`).
+2026-11-29T06:15:31.2724670Z WARN: Skip coglet-runtime::OFLAG_TRUNC - (not `pub`).
+2026-11-29T06:15:31.2724960Z WARN: Skip coglet-runtime::FDFLAG_APPEND - (not `pub`).
+2026-11-29T06:15:31.2783720Z WARN: Can't find CogletSurfaceLink. This usually means that this type was incompatible or not found.
+2026-11-29T06:15:31.2784350Z WARN: Can't find CogletSurfaceLink. This usually means that this type was incompatible or not found.
+2026-11-29T06:15:31.2784890Z WARN: Can't find CogletSurfaceLink. This usually means that this type was incompatible or not found.
+2026-11-29T06:15:31.2785420Z WARN: Can't find CogletSurfaceLink. This usually means that this type was incompatible or not found.
+2026-11-29T06:15:31.2785940Z WARN: Can't find CogletSurfaceLink. This usually means that this type was incompatible or not found.
+2026-11-29T06:15:31.2786440Z WARN: Can't find CogletSurfaceLink. This usually means that this type was incompatible or not found.
+2026-11-29T06:15:31.2797240Z WARN: Missing `[defines]` entry for `feature = "device"` in cbindgen config.
+2026-11-29T06:15:31.3179860Z info: component rust-std for target aarch64-apple-ios is up to date
+2026-11-29T06:15:31.3180290Z info: component rust-std for target aarch64-apple-ios-sim is up to date
+2026-11-29T06:15:31.3617300Z info: component llvm-tools is up to date
+2026-11-29T06:15:31.6061760Z [1m[92m   Compiling[0m proc-macro2 v1.0.107
+2026-11-29T06:15:31.6062100Z [1m[92m   Compiling[0m quote v1.0.47
+2026-11-29T06:15:31.6063320Z [1m[92m   Compiling[0m unicode-ident v1.0.27
+2026-11-29T06:15:31.6064500Z [1m[92m   Compiling[0m version_check v0.9.5
+2026-11-29T06:15:31.6065270Z [1m[92m   Compiling[0m serde_core v1.0.229
+2026-11-29T06:15:31.6066010Z [1m[92m   Compiling[0m libc v0.2.191
+2026-11-29T06:15:31.6066710Z [1m[92m   Compiling[0m shlex v2.0.1
+2026-11-29T06:15:31.6067390Z [1m[92m   Compiling[0m find-msvc-tools v0.1.15
+2026-11-29T06:15:31.9780190Z [1m[92m   Compiling[0m cfg-if v1.0.5
+2026-11-29T06:15:31.9857580Z [1m[92m   Compiling[0m cc v1.11.3
+2026-11-29T06:15:32.0323720Z [1m[92m   Compiling[0m serde v1.0.229
+2026-11-29T06:15:32.0502870Z [1m[92m   Compiling[0m generic-array v0.14.7
+2026-11-29T06:15:32.0970520Z [1m[92m   Compiling[0m typenum v1.20.1
+2026-11-29T06:15:32.5354740Z [1m[92m   Compiling[0m bitflags v2.13.2
+2026-11-29T06:15:32.5392470Z [1m[92m   Compiling[0m memchr v2.8.3
+2026-11-29T06:15:32.5397860Z [1m[92m   Compiling[0m zerocopy v0.8.64
+2026-11-29T06:15:33.2234970Z [1m[92m   Compiling[0m syn v3.0.10
+2026-11-29T06:15:33.2267930Z [1m[92m   Compiling[0m syn v2.0.119
+2026-11-29T06:15:33.2284680Z [1m[92m   Compiling[0m foldhash v0.2.0
+2026-11-29T06:15:33.2303390Z [1m[92m   Compiling[0m zmij v1.0.23
+2026-11-29T06:15:33.3743550Z [1m[92m   Compiling[0m serde_json v1.0.154
+2026-11-29T06:15:33.4504650Z [1m[92m   Compiling[0m aho-corasick v1.1.5
+2026-11-29T06:15:33.7259520Z [1m[92m   Compiling[0m block-buffer v0.10.4
+2026-11-29T06:15:33.8261930Z [1m[92m   Compiling[0m crypto-common v0.1.7
+2026-11-29T06:15:33.9109670Z [1m[92m   Compiling[0m ciborium-io v0.2.2
+2026-11-29T06:15:33.9515360Z [1m[92m   Compiling[0m hashbrown v0.17.2
+2026-11-29T06:15:33.9884090Z [1m[92m   Compiling[0m equivalent v1.0.3
+2026-11-29T06:15:34.0631010Z [1m[92m   Compiling[0m vcpkg v0.2.15
+2026-11-29T06:15:34.0707040Z [1m[92m   Compiling[0m pkg-config v0.3.34
+2026-11-29T06:15:34.2612730Z [1m[92m   Compiling[0m regex-syntax v0.8.12
+2026-11-29T06:15:34.4581590Z [1m[92m   Compiling[0m itoa v1.0.19
+2026-11-29T06:15:34.5678100Z [1m[92m   Compiling[0m cpufeatures v0.2.17
+2026-11-29T06:15:34.5843930Z [1m[92m   Compiling[0m libsqlite3-sys v0.36.0
+2026-11-29T06:15:34.6442360Z [1m[92m   Compiling[0m hashbrown v0.16.1
+2026-11-29T06:15:34.6500520Z [1m[92m   Compiling[0m indexmap v2.14.2
+2026-11-29T06:15:35.1104770Z [1m[92m   Compiling[0m digest v0.10.7
+2026-11-29T06:15:35.2499150Z [1m[92m   Compiling[0m getrandom v0.4.3
+2026-11-29T06:15:35.3167020Z [1m[92m   Compiling[0m semver v1.0.28
+2026-11-29T06:15:35.3350280Z [1m[92m   Compiling[0m rustix v1.1.6
+2026-11-29T06:15:35.6183160Z [1m[92m   Compiling[0m sha2 v0.10.9
+2026-11-29T06:15:35.9130240Z [1m[92m   Compiling[0m regex-automata v0.4.19
+2026-11-29T06:15:35.9576130Z [1m[92m   Compiling[0m errno v0.3.15
+2026-11-29T06:15:36.0882710Z [1m[92m   Compiling[0m zerocopy-derive v0.8.64
+2026-11-29T06:15:36.1520880Z [1m[92m   Compiling[0m serde_derive v1.0.229
+2026-11-29T06:15:36.1691480Z [1m[92m   Compiling[0m cmake v0.1.58
+2026-11-29T06:15:36.5328840Z [1m[92m   Compiling[0m coglet-engine-wamr v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-engine-wamr)
+2026-11-29T06:15:38.0898100Z [1m[92m   Compiling[0m regex v1.13.2
+2026-11-29T06:15:38.4695480Z [1m[92m   Compiling[0m hashlink v0.11.1
+2026-11-29T06:15:38.7858850Z [1m[92m   Compiling[0m fs2 v0.4.3
+2026-11-29T06:15:38.8881770Z [1m[92m   Compiling[0m fastrand v2.5.0
+2026-11-29T06:15:38.9510050Z [1m[92m   Compiling[0m smallvec v1.16.6
+2026-11-29T06:15:39.1740190Z [1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
+2026-11-29T06:15:39.1845610Z [1m[92m   Compiling[0m fallible-iterator v0.3.0
+2026-11-29T06:15:39.2196630Z [1m[92m   Compiling[0m wasmparser v0.245.1
+2026-11-29T06:15:39.2961020Z [1m[92m   Compiling[0m once_cell v1.21.4
+2026-11-29T06:15:39.5017090Z [1m[92m   Compiling[0m tempfile v3.27.0
+2026-11-29T06:15:39.5099890Z [1m[92m   Compiling[0m tokio-macros v2.7.2
+2026-11-29T06:15:39.9982930Z [1m[92m   Compiling[0m hex v0.4.3
+2026-11-29T06:15:40.1924550Z [1m[92m   Compiling[0m pin-project-lite v0.2.18
+2026-11-29T06:15:40.2190350Z [1m[92m   Compiling[0m bytes v1.12.2
+2026-11-29T06:15:40.2399420Z [1m[92m   Compiling[0m coglet-fs v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-fs)
+2026-11-29T06:15:40.6501360Z [1m[91merror[0m[1m: failed to write /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/target/aarch64-apple-ios/release/build/coglet-fs/8f01419261b26ab6/out/libcoglet_fs-8f01419261b26ab6.rmeta: No space left on device (os error 28)[0m
+2026-11-29T06:15:40.6502750Z 
+2026-11-29T06:15:40.6669890Z [1m[91merror[0m: could not compile `coglet-fs` (lib) due to 1 previous error
+2026-11-29T06:15:40.6670790Z [1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+2026-11-29T06:15:40.7180380Z [1m[91merror[0m[1m: failed to write to `/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/target/aarch64-apple-ios/release/build/bytes/ad0d55fdc539dc4f/out/rmetat6T2Il/full.rmeta`: No space left on device (os error 28)[0m
+2026-11-29T06:15:40.7315560Z 
+2026-11-29T06:15:40.7317700Z [1m[91merror[0m[1m: could not write output to /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/target/aarch64-apple-ios/release/build/regex-syntax/59c94cef2551f96b/out/regex_syntax-59c94cef2551f96b.regex_syntax.6d0cb21f181944fe-cgu.03.rcgu.o: No space left on device[0m
+2026-11-29T06:15:40.7318970Z 
+2026-11-29T06:15:40.7319370Z [1m[91merror[0m: could not compile `bytes` (lib) due to 1 previous error
+2026-11-29T06:15:40.8102590Z ##[error]No space left on device : '/Users/daveey/actions-runner-coglet-a/_diag/blocks/1f287348-900f-814b-b07e-0a3a7cf69e68_960de17d-48a6-4268-b60b-d731a3de1970.1'
+2026-11-29T06:15:40.8564760Z ##[error]No space left on device : '/Users/daveey/actions-runner-coglet-a/_diag/pages/1f287348-900f-814b-b07e-0a3a7cf69e68_3f61f5f0-6091-496b-b4b0-9f9586bcd65a_1.log'

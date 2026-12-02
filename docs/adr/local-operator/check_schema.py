@@ -30,7 +30,7 @@ NODE = "b" * 64
 TARGET = "coglet:" + "c" * 64
 error = {"code": "conflict", "message": "changed intent", "retryable": False, "details": {}}
 grant = {"peer": NODE, "method": "hub.start", "target": TARGET, "generation": 1, "expires_unix_s": 1900000000}
-build = {"device": NODE, "target": TARGET, "source_commit": "d" * 40, "build_profile": "locked", "delegation_id": "initial"}
+build = {"device": NODE, "target": TARGET, "source_tree": "d" * 64, "build_profile": "locked", "delegation_id": "initial"}
 lifecycle = {"device": NODE, "target": TARGET}
 memory_source = {"source": "synthetic", "target": TARGET, "owner": "owner", "scope": "scope", "generation": 18446744073709551615}
 memory_grant = {"source": memory_source, "actor": TARGET, "purpose": {"kind": "query"}, "generation": 18446744073709551615, "expires_unix_s": 18446744073709551615}
@@ -66,7 +66,7 @@ for op, value in params.items():
         result = None
         if state == "applied":
             if op == "status":
-                result = {"state": "stopped", "live_commit": None, "step": 0, "pending": 0, "error": None}
+                result = {"state": "stopped", "live_tree": None, "generation": 0, "step": 0, "pending": 0, "error": None}
             elif op in ["enrollment.window", "enrollment.invite"]:
                 result = ID
         response = {"version": "local-1", "operation_id": ID, "op": op, "receipt": receipt, "result": result, "error": None}
@@ -78,5 +78,65 @@ for op, value in params.items():
         bad["receipt"]["step"] = -1
         check(bad, False)
     check({"version": "local-1", "operation_id": ID, "op": op, "receipt": None, "result": None, "error": error}, True)
-scope = "ADR-0048 memory-only schema" if "--memory-only" in sys.argv else "ADR-0018 schema"
+if "--memory-only" not in sys.argv:
+    for op in ["deploy", "push"]:
+        request = {"version": "local-1", "operation_id": ID, "op": op, "timeout_ms": 1000, "params": copy.deepcopy(build)}
+        for digest in ["d" * 40, "D" * 64, "d" * 64 + "\n", "d" * 63]:
+            bad = copy.deepcopy(request)
+            bad["params"]["source_tree"] = digest
+            check(bad, False)
+        bad = copy.deepcopy(request)
+        bad["params"]["source_commit"] = bad["params"].pop("source_tree")
+        check(bad, False)
+
+    status = {"version": "local-1", "operation_id": ID, "op": "status", "receipt": {"operation_id": ID, "state": "applied", "step": 1, "error": None}, "result": {"state": "running", "live_tree": "f" * 64, "generation": 1, "step": 0, "pending": 0, "error": None}, "error": None}
+    check(status, True)
+    for field, replacement in [("live_tree", "f" * 40), ("live_tree", "f" * 64 + "\n"), ("generation", -1)]:
+        bad = copy.deepcopy(status)
+        bad["result"][field] = replacement
+        check(bad, False)
+    for field in ["live_tree", "generation"]:
+        bad = copy.deepcopy(status)
+        bad["result"].pop(field)
+        check(bad, False)
+    bad = copy.deepcopy(status)
+    bad["result"]["live_commit"] = bad["result"].pop("live_tree")
+    check(bad, False)
+    for op, key, val in [("manage.read", "read", {"path": "/logs/out.jsonl", "offset": 0, "limit": 16}), ("manage.tail_log", "tail", {"from_offset": 7})]:
+        request = {"version": "local-2", "operation_id": ID, "op": op, "timeout_ms": 1000, "params": {"device": NODE, "target": TARGET, key: val}}
+        check(request, True)
+        for field, replacement in [("actor", TARGET), ("op", "manage.patch"), ("version", "local-1"), ("timeout_ms", 0)]:
+            bad = copy.deepcopy(request)
+            bad[field] = replacement
+            check(bad, False)
+        for extra in ["actor", "ticket", "delegation_id"]:
+            bad = copy.deepcopy(request)
+            bad["params"][extra] = "x"
+            check(bad, False)
+        bad = copy.deepcopy(request)
+        bad["params"][key]["unknown"] = 1
+        check(bad, False)
+        swapped = copy.deepcopy(request)
+        swapped["params"] = {"device": NODE, "target": TARGET, ("tail" if key == "read" else "read"): val}
+        check(swapped, False)
+    read_result = {"step": 1, "snapshot_hash": "f" * 64, "text": "hi", "next_offset": 2, "eof": True}
+    tail_result = {"hex": "6869", "next_offset": 9}
+    applied = {"operation_id": ID, "state": "applied", "step": 1, "error": None}
+    for op, good, wrong in [("manage.read", read_result, tail_result), ("manage.tail_log", tail_result, read_result)]:
+        response = {"version": "local-2", "operation_id": ID, "op": op, "receipt": applied, "result": good, "error": None}
+        check(response, True)
+        for bad_result in [wrong, None, {**good, "extra": 1}]:
+            bad = copy.deepcopy(response)
+            bad["result"] = bad_result
+            check(bad, False)
+        queued = copy.deepcopy(response)
+        queued["receipt"] = {"operation_id": ID, "state": "queued", "step": None, "error": None}
+        queued["result"] = None
+        check(queued, True)
+        queued["result"] = good
+        check(queued, False)
+        check({"version": "local-2", "operation_id": ID, "op": op, "receipt": None, "result": None, "error": error}, True)
+    for bad_hex in ["6869".upper() + "AB", "686", "6869\n"]:
+        check({"version": "local-2", "operation_id": ID, "op": "manage.tail_log", "receipt": applied, "result": {"hex": bad_hex, "next_offset": 9}, "error": None}, False)
+scope = "ADR-0048 memory-only schema" if "--memory-only" in sys.argv else "ADR-0018 schema (ADR-0031/0035 identities)"
 print(f"{scope}: {count['valid']} valid and {count['invalid']} invalid controls passed")

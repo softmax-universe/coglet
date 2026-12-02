@@ -187,29 +187,28 @@ async fn failed_revoke_wal_write_leaves_original_stop_unresolved_until_reconcile
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn queued_code_change_cannot_advance_attestation_before_cut() {
-    let mut d = Daemon::with(
-        0x9b,
-        Opts {
-            barrier: true,
-            ..Opts::default()
-        },
-    )
-    .await;
+    let mut d = Daemon::new(0x9b).await;
     let a = d.install(WASM_WAT).await;
     let link = d.execute(&a).await;
     let before = d.local("attest_applied", d.pins(&a)).await;
     assert_eq!(before["ok"], true, "{before}");
-    let barrier = d.barrier.clone().unwrap();
-    std::fs::write(&barrier.arm, b"armed").unwrap();
+    // A real pre-effect SQL read failure, not a retired Git-validator wrapper.
+    // Preserve the exact watermark rows. Completion cannot enter the WAL cut
+    // until the test restores this table; admission/receipts remain available.
+    let db = rusqlite::Connection::open(d.root.join("authority.sqlite")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE;
+        ALTER TABLE proto_patch_watermarks RENAME TO test_saved_patch_watermarks;
+        CREATE VIEW proto_patch_watermarks AS
+          SELECT hub,target,abs(-9223372036854775808) AS generation FROM test_saved_patch_watermarks
+          UNION ALL SELECT hub,target,abs(-9223372036854775808) AS generation FROM proto_patch_staging;
+        COMMIT;").unwrap();
+    let fault = db.query_row("SELECT generation FROM proto_patch_watermarks WHERE hub=?1 AND target=?2",
+        rusqlite::params![d.env.hub.id().to_string(), d.env.coglet], |r| r.get::<_, String>(0)).unwrap_err();
+    assert!(fault.to_string().contains("integer overflow"), "{fault}");
     let b = d.env.bundle(2, Some(&a.tip), &[("revision", b"B")]);
     let (push_id, pushing) = begin_push(&mut d.env, &b);
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while !barrier.entered.exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("post-admission validation barrier");
+    let reply = pushing.await.unwrap();
+    assert_eq!(error_code(&reply), "unavailable", "{reply}");
     let queued = result_of(&receipt_of(&mut d.env, &push_id).await);
     assert_eq!(queued["state"], "queued", "{queued}");
     // Durably admitted but before the cut: producers see only generation 1.
@@ -219,11 +218,21 @@ async fn queued_code_change_cannot_advance_attestation_before_cut() {
     assert_eq!(still["ok"], true, "{still}");
     assert_eq!(still["result"], before["result"]);
     assert_eq!(
-        d.env.simple("hub.status").await["result"]["live_commit"],
+        d.env.simple("hub.status").await["result"]["live_tree"],
         a.tip
     );
-    std::fs::write(&barrier.release, b"release").unwrap();
-    assert_eq!(pushing.await.unwrap()["result"]["state"], "applied");
+    assert_eq!(db.query_row("SELECT count(*) FROM proto_patch_audit WHERE operation_id=?1",
+        [&push_id], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    db.execute_batch("BEGIN IMMEDIATE; DROP VIEW proto_patch_watermarks;
+        ALTER TABLE test_saved_patch_watermarks RENAME TO proto_patch_watermarks; COMMIT;").unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let receipt = result_of(&receipt_of(&mut d.env, &push_id).await);
+            if receipt["state"] == "applied" { break; }
+            assert_eq!(receipt["state"], "queued", "{receipt}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("autonomous original-ID completion after fault release");
     let after = d.local("attest_applied", d.pins(&b)).await;
     assert_eq!(after["ok"], true, "{after}");
     assert_eq!(after["result"]["generation"], 2);

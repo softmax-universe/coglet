@@ -65,7 +65,7 @@ requests. No claim covers administrator auth, remote writes, owner transfers,
 malicious modified guests, general record visibility timing, streamed output,
 real provider/cache/manage/debug/trace adapters or error sanitization on those
 adapters. `export()` always refuses, but its tests do not qualify existing
-DeviceHandler or back-channel paths. Never mount private data into those paths.
+DeviceHandler or manage-port (ADR-0031) paths. Never mount private data into those paths.
 The local-summary regression is explicitly NOT the original malicious-guest
 candidate/summary-laundering acceptance selector.
 

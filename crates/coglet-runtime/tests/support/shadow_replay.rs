@@ -9,7 +9,7 @@ fn initial_setup(trace: &Value) -> Value {
             .unwrap(),
     )
     .unwrap();
-    let manifest: Value = coglet_types_current::decode("manifest", &manifest_bytes)
+    let manifest: Value = coglet_types::decode("manifest", &manifest_bytes)
         .unwrap()
         .deserialized()
         .unwrap();

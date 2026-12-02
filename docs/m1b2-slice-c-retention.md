@@ -24,23 +24,21 @@ before export. No AWS network call, paid provider, private data, or deployment.
 Every runtime snapshot file is decoded and scanned, including `/code`, `/data`
 and `/logs`. All retained on-disk files are recursively inventoried and scanned,
 including runtime WAL, SQLite database, live SQLite WAL and SHM, trace archives,
-and Git metadata/objects. A reader holds SQLite WAL/SHM across reopen. Trace
+A reader holds SQLite WAL/SHM across reopen. Trace
 archives are created by `RuntimeService::export_trace`, imported by
 `Runtime::import_trace`, and their reconstructed files are scanned. Raw scans
 also search the canary's hex encoding, because runtime file/blob content in
 archives and WAL is encoded as hex.
 
-ADR-0031 uses plain `/code`, not a runtime code Git repository. The nearest
-production Git component is composed explicitly: `coglet_fs::GitStore` publishes
-the actual runtime logs snapshot. `git cat-file --batch-all-objects --batch`
-scans decompressed blob/tree/commit content before and after `git repack -ad`;
-a pack file is required, and object count must be unchanged. The recursive raw
-inventory alone is not treated as sufficient coverage of compressed objects.
+ADR-0031 uses plain `/code` and deletes Git sync. The slice as first landed also
+composed the `coglet_fs::GitStore` logs projection and scanned all Git objects;
+the ADR-0031 core integration (PR #235) removed `GitStore` and every runtime Git
+artifact, so that leg no longer exists and there are no Git objects to retain.
 
 Every scanned byte stream has a same-shaped positive raw/hex detection probe
 through the identical detector, on an in-memory copy (never corrupting SQLite
 SHM). Natural public content controls must also be found in `/data`, `/logs`,
-SQLite WAL, trace JSON and decompressed Git content. Required artifact classes
+SQLite WAL and trace JSON. Required artifact classes
 and SQLite sidecar paths are asserted present. Successful scans inventory zero
 canary occurrences and assert empty action ledger, pending actions, dispatch
 records and dispatch order; every guest-step journal also has zero actions.
@@ -80,8 +78,8 @@ private workspace:
 - Authorization/revocation is a host-policy fixture, not the authenticated device
   transport/current-grant-generation integration. Revoke coverage here is before
   admission, not a revoke racing a provider call.
-- Git coverage is the production logs projection, not a nonexistent runtime
-  `/code` Git repo or the authenticated Git quarantine/installation path.
+- Git coverage was removed with the Git logs projection (ADR-0031); the
+  validation counts above predate that integration and are not re-measured here.
 - Trace archive bytes are real runtime exports written by the test, not the
   device's native trusted-local archive publisher.
 - This test consumes terminal reply wakes before export. During implementation,

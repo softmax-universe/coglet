@@ -5,7 +5,7 @@
 //! The receipt is only a publication of an already committed debug step. A step
 //! that commits while the archive path is unusable (a regular file occupies the
 //! archive directory, which fails for any uid) leaves exactly the durable state a
-//! crash between commit and publication leaves: applied `debug.step` operation,
+//! crash between commit and publication leaves: applied `manage.step` operation,
 //! committed record, no archive. Recovery must publish the same content-addressed
 //! archive from that durable boundary, with no extra guest step or provider call.
 use super::*;
@@ -19,10 +19,10 @@ impl Shadow {
         std::fs::remove_file(&self.traces).unwrap();
     }
 
-    /// `debug.step` under a caller-chosen correlation ID, for original-ID retries.
+    /// `manage.step` under a caller-chosen correlation ID, for original-ID retries.
     async fn step_request(&mut self, id: &str) -> Value {
         let request = self.env.request_with(
-            "debug.step",
+            "manage.step",
             id.to_owned(),
             json!({}),
             &self.env.actor.clone(),
@@ -64,7 +64,7 @@ impl Shadow {
 }
 
 /// A committed step whose archive write failed is republished by the ORIGINAL
-/// `debug.step` retry: same stored receipt, same archive, no further step.
+/// `manage.step` retry: same stored receipt, same archive, no further step.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn trace_receipt_write_failure_is_repaired_by_original_step_retry() {
     tokio::time::timeout(Duration::from_secs(420), async {

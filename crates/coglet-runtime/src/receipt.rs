@@ -1,20 +1,19 @@
 //! `hub.receipt` for the lifecycle operations this device admits.
 //!
 //! A receipt is a durable record committed in the same frame/transaction as the
-//! admission it describes (managed WAL frame for install/start/stop, accepted-ref
-//! transaction for `hub.git.push`). This module only reads those records.
+//! admission it describes (managed WAL frame for lifecycle operations, patch SQL
+//! transaction for filesystem changes). Historical ledger reads remain scoped.
 //!
 //! * Lookup is bound to the original actor, ticket, target and method. Another
 //!   identity, another ticket, another target, a caller without the original
 //!   method's grant and a never-admitted ID all return the same `not_found`.
-//! * Records are returned verbatim. The device reports no applied generation
-//!   (ADR-0019). Initial pushes complete only through the separate verified
-//!   pre-install boundary driver (ADR-0026); accepted-ref presence alone is not
-//!   completion. Installed pushes complete through the serialized runtime WAL
-//!   boundary and reconcile their original SQL receipt after restart.
+//! * Records are returned verbatim. Current patches reconcile the original SQL
+//!   receipt from their serialized runtime WAL boundary after restart. Retired
+//!   unresolved mutations fence startup; no old completion driver is exposed.
 //! * Reading a receipt never executes, retries or mutates an operation.
 use super::*;
 use crate::execution::ReceiptScope;
+use crate::retired_method::RetiredMethod;
 
 /// Original scope of an admitted lifecycle request, stored with its receipt.
 pub(super) fn receipt_scope(request: &Value) -> ReceiptScope {
@@ -82,7 +81,7 @@ impl DeviceHandler {
         else {
             return Err("not_found".into());
         };
-        if method == "hub.git.push" {
+        if RetiredMethod::parse(&method) == Some(RetiredMethod::CodePush) {
             // The ref-store lookup already applied the push scope/grant under one
             // database snapshot; push is not a delegation-gated runtime method.
             return deadline_gate(context, &|| Ok(0)).map(|_| receipt);
@@ -132,10 +131,32 @@ impl DeviceHandler {
             {
                 // Git receipts need the ref-store's exact original push grant
                 // snapshot, including after its WAL completion was reconciled.
-                if found.0 != "hub.git.push" {
+                if RetiredMethod::parse(&found.0) != Some(RetiredMethod::CodePush) {
                     return Ok(Some(found));
                 }
             }
+        }
+        if let Some(receipt) = self
+            .inner
+            .patches
+            .cancellation_receipt_for_scope(self.inner.config.hub, coglet, operation_id, scope)
+            .map_err(manage_patch_receiver::store_text)?
+        {
+            return Ok(Some(("hub.cancel".into(), receipt)));
+        }
+        match self.inner.patches.receipt_for_scope(
+            self.inner.config.hub,
+            coglet,
+            operation_id,
+            scope,
+            self.clock_fn(),
+        ) {
+            Ok(Some(receipt)) => return Ok(Some(("manage.patch".into(), receipt))),
+            Ok(None)
+            | Err(coglet_proto::authority::patches::StoreError::Authority(
+                coglet_proto::authority::AuthorityError::PermissionDenied,
+            )) => {}
+            Err(error) => return Err(manage_patch_receiver::store_text(error)),
         }
         Ok(self
             .inner
@@ -149,6 +170,6 @@ impl DeviceHandler {
                 self.clock_fn(),
             )
             .map_err(store_text)?
-            .map(|receipt| ("hub.git.push".to_owned(), receipt)))
+            .map(|receipt| (RetiredMethod::CodePush.as_str().to_owned(), receipt)))
     }
 }

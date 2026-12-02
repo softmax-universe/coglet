@@ -5,13 +5,13 @@ use coglet_hub::{
     Error, Store,
     build::{Artifact, Builder, Candidate, Delegation, Profile, SignRequest, Target},
 };
-use coglet_proto::{authority::Authority, validator::Validator};
+use coglet_proto::{authority::Authority, manage_patch::Patch};
 use serde_json::json;
 use std::{fs, process::Command};
 use tempfile::TempDir;
 #[path = "build/fixture.rs"]
 pub mod build_fixture;
-use build_fixture::{Fixture, WAT, fixture_with_version, git, hash};
+use build_fixture::{Fixture, WAT, fixture_with_version, hash, source_tree};
 
 fn fixture() -> Fixture {
     fixture_with(WAT, None)
@@ -27,14 +27,13 @@ struct Signing {
     hub: iroh::SecretKey,
     provision: Delegation,
     request: SignRequest,
-    validator: Validator,
 }
 impl Signing {
     fn new() -> Self {
         let hub = iroh::SecretKey::from_bytes(&[8; 32]);
         // Coglet key exists ONLY in fixture provisioning; never passed to builder.
         let key = iroh::SecretKey::from_bytes(&[7; 32]);
-        let statement = json!({"purpose":"delegation","hub":hub.public().to_string(),"coglet":format!("coglet:{}",key.public()),"device":iroh::SecretKey::from_bytes(&[9;32]).public().to_string(),"generation":1,"expires":1000,"methods":["hub.git.push","hub.install","hub.start"]});
+        let statement = json!({"purpose":"delegation","hub":hub.public().to_string(),"coglet":format!("coglet:{}",key.public()),"device":iroh::SecretKey::from_bytes(&[9;32]).public().to_string(),"generation":1,"expires":1000,"methods":["manage.patch","hub.install","hub.start"]});
         let signature =
             key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
         let provision = Delegation {
@@ -46,7 +45,7 @@ impl Signing {
             uid: 42,
             operation_id: "ab".repeat(16),
             delegation_id: provision.id.clone(),
-            old_tip: None,
+            base: None,
             generation: 1,
         };
         let root = tempfile::tempdir().unwrap();
@@ -62,7 +61,6 @@ impl Signing {
                 || Some(100),
             )
             .unwrap();
-        let validator = Validator::new(env!("CARGO_BIN_EXE_coglet-hub-build-validator"));
         Self {
             root,
             store,
@@ -70,7 +68,6 @@ impl Signing {
             hub,
             provision,
             request,
-            validator,
         }
     }
     fn sign(
@@ -84,8 +81,6 @@ impl Signing {
             &self.provision,
             &self.hub,
             &self.authority,
-            &self.validator,
-            self.root.path(),
             clock,
         )
     }
@@ -118,10 +113,9 @@ fn real_pinned_integer_fixture_compiles_with_exact_provenance() {
     let f = fixture();
     let artifact = f.builder.compile(&f.request).unwrap();
     assert_eq!(artifact.wasm(), wat::parse_str(WAT).unwrap());
-    assert_eq!(
-        artifact.provenance()["source_commit"],
-        f.request.source_commit
-    );
+    assert_eq!(artifact.provenance()["source_tree"], f.request.source_tree);
+    assert_eq!(artifact.provenance()["version"], "2.0");
+    assert!(artifact.provenance().get("source_commit").is_none());
     assert_eq!(
         artifact.provenance()["original_sha256"],
         hash(artifact.wasm())
@@ -144,7 +138,7 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
             .build_artifact(42, &"ab".repeat(16))
             .unwrap()
             .unwrap();
-        fs::write(root.join("reopened.bundle"), &artifact.bundle).unwrap();
+        fs::write(root.join("reopened.bundle"), &artifact.patch).unwrap();
         fs::write(
             root.join("reopened.metadata"),
             serde_json::to_vec(&artifact).unwrap(),
@@ -157,9 +151,70 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
     let retained = s
         .sign(f.builder.compile(&f.request).unwrap(), || Some(100))
         .unwrap();
-    coglet_proto::signing::verify(&retained.signed, "hub-ref", &s.hub.public().to_string())
+    // The artifact is a real signed ADR-0031 Patch the receiver will accept:
+    // pinned router signer, absent base, strict generation, exact revision.
+    let patch = Patch::decode(&retained.patch).unwrap();
+    assert_eq!(patch.value(), &retained.signed);
+    let coglet = s.provision.signed["statement"]["coglet"].as_str().unwrap();
+    patch.verify(&s.hub.public().to_string(), coglet).unwrap();
+    assert!(
+        patch
+            .verify(
+                &s.hub.public().to_string(),
+                &format!("coglet:{}", "00".repeat(32))
+            )
+            .is_err()
+    );
+    assert!(retained.signed.get("base").is_none());
+    assert_eq!(retained.signed["generation"], 1);
+    let candidate = patch
+        .prepare(
+            &s.hub.public().to_string(),
+            coglet,
+            &Default::default(),
+            None,
+            0,
+            |_| Ok(()),
+        )
         .unwrap();
-    assert!(!retained.bundle.is_empty());
+    assert!(
+        patch
+            .prepare(
+                &s.hub.public().to_string(),
+                coglet,
+                &Default::default(),
+                None,
+                1,
+                |_| Ok(())
+            )
+            .is_err()
+    );
+    let tree = candidate.files();
+    for path in [
+        "bin/step.wasm",
+        "manifest.json",
+        "build/provenance.cbor",
+        "build/recipe.lock",
+        "build/policy.txt",
+        "source/guest.wat",
+        "source/manifest.json",
+    ] {
+        assert!(tree.contains_key(path), "{path}");
+    }
+    assert!(
+        tree.keys().all(|p| !p.contains("admission")),
+        "token stays outside the signed tree"
+    );
+    let record =
+        coglet_proto::wire::decode(&hex::decode(&tree["build/provenance.cbor"]).unwrap()).unwrap();
+    assert_eq!(record, retained.provenance);
+    assert_eq!(record["source_tree"], f.request.source_tree);
+    assert_eq!(
+        record["rewritten_sha256"],
+        hash(&hex::decode(&tree["bin/step.wasm"]).unwrap())
+    );
+    assert_eq!(candidate.revision(), retained.signed["revision"]);
+    assert!(!retained.patch.is_empty());
     let database = s.root.path().join("kernel.db");
     drop(s.store);
     let child = Command::new(std::env::current_exe().unwrap())
@@ -181,7 +236,7 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
         String::from_utf8_lossy(&child.stderr)
     );
     assert_eq!(
-        retained.bundle,
+        retained.patch,
         fs::read(s.root.path().join("reopened.bundle")).unwrap()
     );
     assert_eq!(
@@ -231,12 +286,38 @@ fn tampered_pinned_source_and_manifest_are_denied_before_compilation() {
         let mut bytes = fs::read(f.dir.path().join(name)).unwrap();
         bytes.push(b' ');
         fs::write(f.dir.path().join(name), bytes).unwrap();
-        git(f.dir.path(), &["add", name]);
-        git(f.dir.path(), &["commit", "-m", "tamper"]);
-        f.request.source_commit = git(f.dir.path(), &["rev-parse", "HEAD"]);
+        // Honestly re-pinned tampered tree: the exact profile pins still deny it.
+        f.request.source_tree = source_tree(f.dir.path());
         assert!(
             matches!(f.builder.compile(&f.request), Err(Error::Denied)),
             "{name}"
+        );
+    }
+}
+#[test]
+fn stale_wrong_or_non_plain_source_trees_are_denied() {
+    let mut f = fixture();
+    // Pin of a different tree (and a Git-style 40-hex oid) never selects source.
+    f.request.source_tree = "00".repeat(32);
+    assert!(matches!(f.builder.compile(&f.request), Err(Error::Denied)));
+    f.request.source_tree = "ab".repeat(20);
+    assert!(f.builder.compile(&f.request).is_err());
+    // Mutating the tree after pinning is denied; nothing mutable is trusted.
+    let f = fixture();
+    fs::write(f.dir.path().join("extra.txt"), b"x").unwrap();
+    assert!(matches!(f.builder.compile(&f.request), Err(Error::Denied)));
+    // Links, repository metadata and executables-by-name never become source.
+    for entry in [".git", "link"] {
+        let mut f = fixture();
+        if entry == ".git" {
+            fs::create_dir(f.dir.path().join(".git")).unwrap();
+        } else {
+            std::os::unix::fs::symlink("guest.wat", f.dir.path().join(entry)).unwrap();
+        }
+        f.request.source_tree = "00".repeat(32);
+        assert!(
+            matches!(f.builder.compile(&f.request), Err(Error::Denied)),
+            "{entry}"
         );
     }
 }
@@ -270,7 +351,9 @@ fn expired_unknown_and_revoked_delegations_never_retain_signed_output() {
         "revoked",
         "wrong-ref",
         "tampered-delegation",
-        "missing-helper",
+        "base-present",
+        "zero-generation",
+        "no-manage-patch",
     ] {
         let f = fixture();
         let mut s = Signing::new();
@@ -284,8 +367,31 @@ fn expired_unknown_and_revoked_delegations_never_retain_signed_output() {
                 .unwrap(),
             "wrong-ref" => s.request.delegation_id = "unknown".into(),
             "tampered-delegation" => s.provision.signed["statement"]["expires"] = json!(2000),
-            "missing-helper" => {
-                s.validator = Validator::new(s.root.path().join("missing-validator"))
+            "base-present" => s.request.base = Some("00".repeat(32)),
+            "zero-generation" => s.request.generation = 0,
+            "no-manage-patch" => {
+                // A delegation that lacks manage.patch cannot publish.
+                let hub = s.hub.public();
+                let coglet = s.provision.signed["statement"]["coglet"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                let key = iroh::SecretKey::from_bytes(&[7; 32]);
+                let mut statement = s.provision.signed["statement"].clone();
+                statement["methods"] = json!(["hub.install", "hub.start"]);
+                statement["generation"] = json!(2);
+                let signature =
+                    key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
+                s.provision.signed = json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())});
+                s.authority
+                    .replace_delegation(
+                        hub,
+                        iroh::SecretKey::from_bytes(&[9; 32]).public(),
+                        &coglet,
+                        &s.provision.signed,
+                        || Some(100),
+                    )
+                    .unwrap();
             }
             _ => {}
         }
@@ -300,6 +406,46 @@ fn expired_unknown_and_revoked_delegations_never_retain_signed_output() {
             "{variant}"
         );
         s.absent();
+    }
+}
+#[test]
+fn current_generation_delegation_requires_manage_patch_method() {
+    for authorized in [false, true] {
+        let f = fixture();
+        let mut s = Signing::new();
+        let key = iroh::SecretKey::from_bytes(&[7; 32]);
+        let mut statement = s.provision.signed["statement"].clone();
+        statement["generation"] = json!(2);
+        statement["methods"] = if authorized {
+            json!(["manage.patch", "hub.install", "hub.start"])
+        } else {
+            json!(["hub.install", "hub.start"])
+        };
+        let signature =
+            key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
+        s.provision.signed = json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())});
+        s.authority
+            .replace_delegation(
+                s.hub.public(),
+                iroh::SecretKey::from_bytes(&[9; 32]).public(),
+                s.provision.signed["statement"]["coglet"].as_str().unwrap(),
+                &s.provision.signed,
+                || Some(100),
+            )
+            .unwrap();
+        let result = s.sign(f.builder.compile(&f.request).unwrap(), || Some(100));
+        if authorized {
+            assert!(
+                result.is_ok(),
+                "otherwise identical current-generation positive control: {result:?}"
+            );
+        } else {
+            assert!(
+                matches!(result, Err(Error::Denied)),
+                "missing method, not stale delegation: {result:?}"
+            );
+            s.absent();
+        }
     }
 }
 #[test]
@@ -362,29 +508,18 @@ fn key_isolation_source_scripts_and_repository_hooks_cannot_run() {
     let script = format!("#!/bin/sh\nprintf leaked > '{}'\n", marker.display());
     // This executable is malicious fixture source, not a trusted build recipe.
     fs::write(f.dir.path().join("build.sh"), &script).unwrap();
-    fs::write(f.dir.path().join(".git/hooks/post-commit"), &script).unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(
         f.dir.path().join("build.sh"),
         fs::Permissions::from_mode(0o755),
     )
     .unwrap();
-    // Use a different hook location only after pinning the malicious source.
-    git(f.dir.path(), &["add", "build.sh"]);
-    git(f.dir.path(), &["commit", "-m", "untrusted build script"]);
-    f.request.source_commit = git(f.dir.path(), &["rev-parse", "HEAD"]);
-    fs::set_permissions(
-        f.dir.path().join(".git/hooks/post-commit"),
-        fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    // The script is pinned as inert source data only.
+    f.request.source_tree = source_tree(f.dir.path());
     let artifact = s
         .sign(f.builder.compile(&f.request).unwrap(), || Some(100))
         .unwrap();
-    assert!(
-        !marker.exists(),
-        "no source scripts or repository hooks execute"
-    );
+    assert!(!marker.exists(), "no source scripts execute");
     // Publication holds only public delegation bytes, never the coglet secret.
     assert!(artifact.reproduction["delegation"]["signed"]["signature"].is_string());
     let coglet_secret = hex::encode([7u8; 32]);
@@ -395,7 +530,7 @@ fn key_isolation_source_scripts_and_repository_hooks_cannot_run() {
     );
     assert!(
         !artifact
-            .bundle
+            .patch
             .windows(coglet_secret.len())
             .any(|w| w == coglet_secret.as_bytes())
     );
@@ -444,6 +579,32 @@ fn artifact_capacity_refuses_new_custody_without_evicting_retained_bytes() {
         first,
         s.store.build_artifact(42, &first_id).unwrap().unwrap()
     );
+}
+#[test]
+fn encoded_metadata_capacity_refuses_before_retention_and_can_retry() {
+    let mut f = fixture();
+    let mut s = Signing::new();
+    for n in 0..6 {
+        fs::write(
+            f.dir.path().join(format!("extra{n}.txt")),
+            vec![b'x'; 60_000],
+        )
+        .unwrap();
+    }
+    f.request.source_tree = source_tree(f.dir.path());
+    assert!(matches!(
+        s.sign(f.builder.compile(&f.request).unwrap(), || Some(100)),
+        Err(Error::Full)
+    ));
+    s.absent();
+    // The finite metadata envelope, not the raw-source budget, is the final
+    // publication limit. No immutable operation ID or artifact was consumed.
+    for n in 0..6 {
+        fs::remove_file(f.dir.path().join(format!("extra{n}.txt"))).unwrap();
+    }
+    f.request.source_tree = source_tree(f.dir.path());
+    s.sign(f.builder.compile(&f.request).unwrap(), || Some(100))
+        .unwrap();
 }
 #[test]
 fn artifact_and_audit_rollback_together_then_exact_retry_succeeds() {

@@ -1,0 +1,71 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `test` profile [unoptimized] target(s) in 8.62s
+     Running tests/database_archive.rs (target/debug/build/coglet-runtime/93dab99248a83c37/out/database_archive-93dab99248a83c37)
+
+running 8 tests
+test current_plain_archive_import_export_roundtrips ... ok
+test daemon_manifest_admission_stays_closed_without_database_context ... ok
+test database_archive_accepts_exact_lossless_records_and_rejects_projection_only ... ok
+test database_archive_rejects_tampered_exact_record_bytes ... ok
+test database_boundary_seal_and_empty_successor_keep_observed_revision_across_wal_reopen ... ok
+test empty_database_archive_roundtrips_without_guest_execution ... ok
+test mixed_ordinary_records_on_db_manifest_do_not_export ... ok
+test unknown_database_revision_never_exports_a_fabricated_zero ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/database_service.rs (target/debug/build/coglet-runtime/fe686b45d760f446/out/database_service-fe686b45d760f446)
+
+running 42 tests
+test committed_recovery_preserves_post_fence_host_metadata ... ok
+test deployment_pins_must_match_runtime_manifest_and_context_grants ... ok
+test local_contract_profile_database_mock_commit_recovery_and_replay ... ok
+test local_contract_profile_database_wamr_commit_recovery_and_replay ... ok
+test mock_backup_restore_replays_and_remains_isolated ... ok
+test mock_database_unavailable_holds_and_loses_nothing ... ok
+test mock_db_isolation_between_coglets ... ok
+test mock_db_property_replay_uses_recorded_results ... ok
+test mock_fk_integrity_enforced ... ok
+test mock_marker_absent_aborts_same_attempt_without_guest ... ok
+test mock_marker_present_recovers_forward_without_guest ... ok
+test mock_optimistic_version_conflict ... ok
+test mock_outbox_duplicate_idempotency_key ... ok
+test mock_query_results_bounded ... ok
+test mock_recovery_abort_for_poisoned_guest_diverges ... ok
+test mock_replay_applies_recovery_abort_only_after_clean_success ... ok
+test mock_replay_enforces_mixed_call_order_without_database ... ok
+test mock_replay_records_invalid_db_ranges_as_invalid_argument ... ok
+test mock_replay_records_invalid_ordinary_ranges_as_invalid_argument ... ok
+test mock_replay_uses_recorded_results ... ok
+test mock_rollback_on_failed_transaction ... ok
+test mock_service_commits_exact_native_record_and_reopens ... ok
+test poisoned_unit_with_zero_return_is_guest_return_conflict ... ok
+test real_wamr_backup_restore_replays_and_remains_isolated ... ok
+test real_wamr_database_unavailable_holds_and_loses_nothing ... ok
+test real_wamr_db_isolation_between_coglets ... ok
+test real_wamr_db_property_replay_uses_recorded_results ... ok
+test real_wamr_fk_integrity_enforced ... ok
+test real_wamr_marker_absent_aborts_same_attempt_without_guest ... ok
+test real_wamr_marker_present_recovers_forward_without_guest ... ok
+test real_wamr_optimistic_version_conflict ... ok
+test real_wamr_outbox_duplicate_idempotency_key ... ok
+test real_wamr_query_results_bounded ... ok
+test real_wamr_recovery_abort_for_poisoned_guest_diverges ... ok
+test real_wamr_replay_applies_recovery_abort_only_after_clean_success ... ok
+test real_wamr_replay_enforces_mixed_call_order_without_database ... ok
+test real_wamr_replay_records_invalid_db_ranges_as_invalid_argument ... ok
+test real_wamr_replay_records_invalid_ordinary_ranges_as_invalid_argument ... ok
+test real_wamr_replay_uses_recorded_results ... ok
+test real_wamr_rollback_on_failed_transaction ... ok
+test real_wamr_service_commits_exact_native_record_and_reopens ... ok
+test wal_keeps_zero_one_closed_and_database_bytes_exact ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.01s
+
+     Running tests/state_hash.rs (target/debug/build/coglet-runtime/59d5984b034edd97/out/state_hash-59d5984b034edd97)
+
+running 1 test
+test state_hash_single_implementation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

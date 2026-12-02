@@ -1,0 +1,1 @@
+{"source": "d513a724f52a39d73ab514a2c6564ffb950bc0f0", "host": "hermes-worker-a3", "name": "fmt", "command": ["cargo", "fmt", "--all", "--check"], "start": "2026-11-29T20:58:17.397268+00:00"}

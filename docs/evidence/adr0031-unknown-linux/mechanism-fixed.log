@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src/lib.rs (target/debug/build/coglet-proto/22c37d83fc69b6a2/out/coglet_proto-22c37d83fc69b6a2)
+
+running 1 test
+test transport::scheduler_fixture_tests::shared_fixture_classifications_reset_third_enrollment_but_unique_identities_do_not ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.19s
+

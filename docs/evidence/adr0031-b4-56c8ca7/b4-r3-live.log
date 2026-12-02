@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running tests/build.rs (target/debug/build/coglet-hub/cdbe09bb3b5e6501/out/build-cdbe09bb3b5e6501)
+
+running 1 test
+
+thread 'r3::live::protected_r3_configuration_publishes_from_real_ci' (488750) panicked at crates/coglet-hub/tests/build/r3_live.rs:161:40:
+live CI qualification and protected issuer: Denied
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test r3::live::protected_r3_configuration_publishes_from_real_ci ... FAILED
+
+failures:
+
+failures:
+    r3::live::protected_r3_configuration_publishes_from_real_ci
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p coglet-hub --test build`

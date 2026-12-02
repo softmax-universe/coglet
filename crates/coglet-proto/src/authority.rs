@@ -35,6 +35,9 @@ type Result<T> = std::result::Result<T, AuthorityError>;
 pub mod accepted_refs;
 mod delegation;
 mod operator;
+pub mod patches;
+#[cfg(test)]
+mod patches_tests;
 mod runtime_boundary;
 pub use operator::{LocalConfiguration, LocalInvite};
 
@@ -95,11 +98,55 @@ fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }
 fn valid(rule: &str, value: &serde_json::Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+    crate::wire::profile(value).is_ok_and(|v| coglet_router_types::validate(rule, &v).is_ok())
+}
+#[cfg(test)]
+#[test]
+fn authority_schema_never_recognizes_retired_methods() {
+    for method in ["manage.patch", "manage.tail_log", "hub.install"] {
+        assert!(valid("hub-method", &serde_json::json!(method)));
+    }
+    for method in [
+        crate::retired_method::RetiredMethod::CodePush.as_str(),
+        "debug.write",
+        "debug.read",
+    ] {
+        assert!(!valid("hub-method", &serde_json::json!(method)), "{method}");
+    }
+}
+
+/// Unsigned provisioning uses the current schema, never the historical one.
+/// Canonical names need no clock; aliases require explicit trusted time.
+fn grant_method(method: &str, trusted_unix: Option<u64>) -> Result<&str> {
+    let method = crate::manage_names::canonical_method(method, trusted_unix)
+        .map_err(|_| AuthorityError::PermissionDenied)?;
+    let value = crate::wire::profile(&serde_json::json!(method))
+        .map_err(|_| AuthorityError::InvalidArgument)?;
+    coglet_router_types::validate("hub-method", &value)
+        .map_err(|_| AuthorityError::InvalidArgument)?;
+    Ok(method)
+}
+
+fn canonical_grants(mut grants: Vec<Grant>, trusted_unix: Option<u64>) -> Result<Vec<Grant>> {
+    for g in &mut grants {
+        g.method = grant_method(&g.method, trusted_unix)?.to_owned();
+        if !valid("hub-target", &serde_json::json!(g.target)) {
+            return Err(AuthorityError::InvalidArgument);
+        }
+    }
+    for (i, g) in grants.iter().enumerate() {
+        if grants[..i]
+            .iter()
+            .any(|old| old.method == g.method && old.target == g.target)
+        {
+            return Err(AuthorityError::InvalidArgument);
+        }
+    }
+    Ok(grants)
 }
 impl Authority {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS proto_peers(peer TEXT PRIMARY KEY);
@@ -109,6 +156,7 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_scopes(peer TEXT NOT NULL, actor TEXT NOT NULL, ticket TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,actor,ticket,method,target));
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
+        patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
         Ok(Self(Arc::new(Mutex::new(State {
             db,
             window: None,
@@ -145,9 +193,20 @@ impl Authority {
         ttl: Duration,
         grants: Vec<Grant>,
     ) -> Result<String> {
+        self.issue_invite_at(peer, ttl, grants, None)
+    }
+    /// As issue_invite, with explicit trusted authority time for dated aliases.
+    /// Persist only canonical grants, never an extra alias capability.
+    pub fn issue_invite_at(
+        &self,
+        peer: EndpointId,
+        ttl: Duration,
+        grants: Vec<Grant>,
+        trusted_unix: Option<u64>,
+    ) -> Result<String> {
         // iroh's secret generator uses its cryptographic OS-seeded RNG.
         let secret = hex::encode(SecretKey::generate().to_bytes());
-        self.store_invite(peer, &secret, ttl, grants)?;
+        self.store_invite(peer, &secret, ttl, grants, trusted_unix)?;
         Ok(secret)
     }
     /// Trusted LOCAL fixture provisioning, never a wire operation. The supplied
@@ -168,7 +227,7 @@ impl Authority {
         {
             return Err(AuthorityError::InvalidArgument);
         }
-        self.store_invite(peer, secret, ttl, grants)
+        self.store_invite(peer, secret, ttl, grants, None)
     }
     fn store_invite(
         &self,
@@ -176,18 +235,14 @@ impl Authority {
         secret: &str,
         ttl: Duration,
         grants: Vec<Grant>,
+        trusted_unix: Option<u64>,
     ) -> Result<()> {
         let mut state = self.0.lock().map_err(|_| AuthorityError::Storage)?;
         let now = Instant::now();
         if !state.window.is_some_and(|end| end > now) {
             return Err(AuthorityError::Unauthenticated);
         }
-        if grants.iter().any(|g| {
-            !valid("hub-method", &serde_json::json!(g.method))
-                || !valid("hub-target", &serde_json::json!(g.target))
-        }) {
-            return Err(AuthorityError::InvalidArgument);
-        }
+        let grants = canonical_grants(grants, trusted_unix)?;
         let expiry = now
             .checked_add(ttl)
             .filter(|end| *end > now)
@@ -293,9 +348,9 @@ impl Authority {
         generation: u64,
     ) -> Result<()> {
         let now = trusted_unix.ok_or(AuthorityError::PermissionDenied)?;
-        if !valid("hub-method", &serde_json::json!(method))
-            || !valid("hub-target", &serde_json::json!(target))
-        {
+        let method =
+            grant_method(method, Some(now)).map_err(|_| AuthorityError::PermissionDenied)?;
+        if !valid("hub-target", &serde_json::json!(target)) {
             return Err(AuthorityError::PermissionDenied);
         }
         let state = self.0.lock().map_err(|_| AuthorityError::Storage)?;
@@ -313,10 +368,19 @@ impl Authority {
     /// Provision exact local provenance authority. It cannot expand the peer's
     /// enrollment authority, which is independently intersected on every check.
     pub fn provision_scope(&self, peer: EndpointId, scope: &Scope, grant: &Grant) -> Result<()> {
-        if !scope.valid()
-            || !valid("hub-method", &serde_json::json!(grant.method))
-            || !valid("hub-target", &serde_json::json!(grant.target))
-        {
+        self.provision_scope_at(peer, scope, grant, None)
+    }
+    /// Local provisioning with a trusted sample for alias spelling. Peer grant,
+    /// actor/ticket scope, expiry and generation remain independent constraints.
+    pub fn provision_scope_at(
+        &self,
+        peer: EndpointId,
+        scope: &Scope,
+        grant: &Grant,
+        trusted_unix: Option<u64>,
+    ) -> Result<()> {
+        let method = grant_method(&grant.method, trusted_unix)?;
+        if !scope.valid() || !valid("hub-target", &serde_json::json!(grant.target)) {
             return Err(AuthorityError::InvalidArgument);
         }
         let mut state = self.0.lock().map_err(|_| AuthorityError::Storage)?;
@@ -333,7 +397,7 @@ impl Authority {
         }
         // Insert-only operator provisioning; replacement requires an explicit
         // revocation/reprovisioning API (not a same-generation overwrite).
-        tx.execute("INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![peer.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,grant.target.as_deref().unwrap_or_default(),grant.expires.to_string(),grant.generation.to_string()])?;
+        tx.execute("INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![peer.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),method,grant.target.as_deref().unwrap_or_default(),grant.expires.to_string(),grant.generation.to_string()])?;
         tx.commit()?;
         Ok(())
     }
@@ -347,14 +411,13 @@ impl Authority {
         trusted_unix: Option<u64>,
     ) -> Result<()> {
         let now = trusted_unix.ok_or(AuthorityError::PermissionDenied)?;
-        if !scope.valid()
-            || !valid("hub-method", &serde_json::json!(grant.method))
-            || !valid("hub-target", &serde_json::json!(grant.target))
-        {
+        let method =
+            grant_method(&grant.method, Some(now)).map_err(|_| AuthorityError::PermissionDenied)?;
+        if !scope.valid() || !valid("hub-target", &serde_json::json!(grant.target)) {
             return Err(AuthorityError::PermissionDenied);
         }
         let state = self.0.lock().map_err(|_| AuthorityError::Storage)?;
-        let row: Option<(String,String,String,String)> = state.db.query_row("SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?4 AND s.target=?5 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)", params![peer.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,grant.target.as_deref().unwrap_or_default()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+        let row: Option<(String,String,String,String)> = state.db.query_row("SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?4 AND s.target=?5 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)", params![peer.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),method,grant.target.as_deref().unwrap_or_default()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
         if row.is_some_and(|(ge, gg, se, sg)| {
             ge.parse::<u64>().is_ok_and(|e| now < e)
                 && se.parse::<u64>().is_ok_and(|e| now < e)
@@ -394,6 +457,13 @@ impl Authority {
         let tx = state
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::revoke_peer_in(&tx, peer)?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// Shared-store owners may combine private-result retirement with peer
+    /// revocation in one transaction, under configure_local's Authority guard.
+    pub fn revoke_peer_in(tx: &rusqlite::Transaction<'_>, peer: EndpointId) -> Result<()> {
         tx.execute("DELETE FROM proto_peers WHERE peer=?1", [peer.to_string()])?;
         tx.execute("DELETE FROM proto_grants WHERE peer=?1", [peer.to_string()])?;
         tx.execute("DELETE FROM proto_scopes WHERE peer=?1", [peer.to_string()])?;
@@ -406,7 +476,6 @@ impl Authority {
             "UPDATE proto_invites SET used=1 WHERE peer=?1",
             [peer.to_string()],
         )?;
-        tx.commit()?;
         Ok(())
     }
 }

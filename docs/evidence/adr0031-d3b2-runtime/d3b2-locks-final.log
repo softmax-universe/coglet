@@ -1,0 +1,13 @@
+Cargo.lock False 0 
+Cargo.lock True 0 
+apps/softmax-mac/Surface/runtime-probe/Cargo.lock False 0 
+apps/softmax-mac/Surface/runtime-probe/Cargo.lock True 0 
+sim/native/Cargo.lock False 0 
+sim/native/Cargo.lock True 0 
+tests/unforged_proof/driver/Cargo.lock False 0 
+tests/unforged_proof/driver/Cargo.lock True 0 
+tests/unforged_proof/prepare/Cargo.lock False 0 
+tests/unforged_proof/prepare/Cargo.lock True 0 
+tools/visualizer/native/Cargo.lock False 0 
+tools/visualizer/native/Cargo.lock True 0 
+PASSED 6 affected full closures; inventory 20

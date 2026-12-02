@@ -1,0 +1,24 @@
+   Compiling coglet-cli v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-cli)
+    Finished `test` profile [unoptimized] target(s) in 2.84s
+     Running tests/operator.rs (target/debug/build/coglet-cli/03e735ff786ea1dd/out/operator-03e735ff786ea1dd)
+
+running 1 test
+
+thread 'cli_attach_actual_daemon_sigkill_restart_original_results_and_cursor' (3185888) panicked at crates/coglet-cli/tests/support/attach_daemon.rs:181:9:
+assertion `left == right` failed: no restart control
+  left: String("paused")
+ right: "running"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+daemon-first.log: 
+daemon-restart.log: 
+daemon-final.log: 
+test cli_attach_actual_daemon_sigkill_restart_original_results_and_cursor ... FAILED
+
+failures:
+
+failures:
+    cli_attach_actual_daemon_sigkill_restart_original_results_and_cursor
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 9.81s
+
+error: test failed, to rerun pass `-p coglet-cli --test operator`

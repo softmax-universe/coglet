@@ -85,8 +85,11 @@ async fn scenario() {
         .await
         .unwrap();
     let (client, server, serving) = sessions(&hub, &device, &kernel).await;
-    let enrolled = client.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"1".repeat(32),"params":{"offer":{"versions":["0.1"]},"invite":invite}})).await.unwrap();
-    assert_eq!(enrolled["type"], "reply");
+    let enrolled = client.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"1".repeat(32),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await.unwrap();
+    assert_eq!(enrolled["type"], "reply", "{enrolled}");
+    assert_eq!(enrolled["result"]["selection"]["version"], "2.0");
+    assert_eq!(enrolled["result"]["device"], device.id().to_string());
+    assert_eq!(enrolled["result"]["hub"], hub.id().to_string());
     let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.id().to_string(),"device":device.id().to_string(),"generation":9,"expires":1000,"methods":["hub.events","hub.actions"]});
     let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
     kernel.register(Registration { coglet: target.clone(), device: device.id().to_string(), grant_generation: 3,
@@ -129,8 +132,11 @@ async fn scenario() {
     drop(kernel);
     let kernel = Kernel::open(dir.path(), hub.id(), Arc::new(|| Some(1))).unwrap();
     let (client, server, serving) = sessions(&hub, &device, &kernel).await;
-    let enrolled = client.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"e".repeat(32),"params":{"offer":{"versions":["0.1"]},"invite":null}})).await.unwrap();
+    let enrolled = client.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"e".repeat(32),"params":{"offer":{"versions":["2.0"]},"invite":null}})).await.unwrap();
     assert_eq!(enrolled["type"], "reply", "{enrolled}");
+    assert_eq!(enrolled["result"]["selection"]["version"], "2.0");
+    assert_eq!(enrolled["result"]["device"], device.id().to_string());
+    assert_eq!(enrolled["result"]["hub"], hub.id().to_string());
     let mut retry = first.clone();
     retry["correlation_id"] = json!("f".repeat(32));
     let recovered = client.request(retry.clone()).await.unwrap();

@@ -1,9 +1,111 @@
 # Runtime receiver qualification
 
-## Scope and current evidence
+## Current conversion boundary
+
+The production control receiver now uses `manage.read/write/pause/step`,
+`runtime.manage_step`, `ManageLimits` and `TargetPin.manage`. Reads, write CAS and
+new audit hashes use the current ABI Git-tree identity. The library test
+`production_manage_control_current_hash_scope_and_wal_reopen` exercises encrypted
+iroh through the real receiver with locally seeded installed lifecycle state;
+it is not install, patch activation, native-step or daemon-crash qualification.
+Predecessor receiver requests/intents/receipts remain byte-identical on reopen;
+previously queued old-name requests are refused without guest entry, and an
+already unknown old attempt still requires original journal reconciliation.
+The legacy qualification below describes the predecessor implementation, NOT
+current router conformance. Its wire harness still needs complete conversion.
+
+## Current wire harness subset (not full router conformance)
+
+`python3 crates/coglet-runtime/run_receiver_conformance.py` now boots the
+production receiver with a signed generation-1 `manage.patch`, exact
+`hub.install`, current 2.0 enrollment and a real native step zero. No Git
+subprocess, accepted-ref bundle, seeded installation or canned operation reply
+is used. Local executable/provenance admission is not a qualified router H build.
+
+The runner executes **21 unchanged frozen requests**, including old-name control
+requests inside the accepted alias window. Wire evidence stays exact; durable
+request/audit oracles require canonical names. Original retired WALs establish
+baseline and final state. An independent Python Git-tree implementation checks
+current snapshot/code identity and is tested against actual SHA-256 Git trees;
+it does not read specification fixtures. Native policy, nonzero measured compute,
+exact Wasm hash and `runtime.manage_step`/original ID are checked for every baseline.
+
+The current run (`receiver-final.log`, evidence directory
+`coglet-runtime-receiver-1mww06i1`) passed 21 cases with no skips and rejected
+147 deliberate in-memory evidence corruptions. Input guard3/helper6/native
+all-target strict Clippy/workspace all-target compilation also passed. Earlier
+runs twice timed out on the first `pause-single-step` request; a diagnostic run
+and later uninstrumented run passed. **Cause remains unknown**: no deadline,
+clock or production code was relaxed. This is not stability qualification and
+passing later does not erase those failures.
+
+Four frozen Git-export cases are explicitly archived in `ARCHIVED_GIT_CASES`;
+their inputs and historical snapshot self-consistency guard remain unchanged.
+The current fixture no longer contains their raw transfer dispatch, observation
+grant selector or quarantine polling, and the executable registry no longer
+advertises them. `current_receiver_subset_excludes_archived_export_execution`
+guards that structural retirement; it is not a wire or historical-replay proof.
+They are not skipped current passes or a wire alias. Replacement tail authority,
+shared patch conflict/replay/path/oversize fixtures against reference and mock,
+canonical-only/new-protocol corpus, and full router conformance remain gaps.
+The historical 25-case evidence below is not current acceptance.
+
+## Filesystem patch install increment (not full conversion)
+
+`production_patch_install_status_successor_reopen_and_start` in
+`tests/manage_install_iroh.rs` drives the actual encrypted Session -> DeviceHandler
+path: signed root patch at generation 5, no preinstall WAL/private service,
+refused unknown tree/expired install scope/patch-ID collision, exact install,
+separate original patch and install receipts, successor patch at generation 6,
+and handler retirement/recovery. No seeded install or Git validator is used.
+
+| Requirement | Named test / observation |
+| --- | --- |
+| Install consumes applied original patch custody under SQL writer, not a staging read | `authority::patches_tests::install_consumption_rederives_exact_original_patch_under_sql_writer`; actual encrypted production test above |
+| Initial status reports staged tree's generation only after install | Production test: live_tree + generation 5 after install, 6 after successor |
+| Current install authority, exact tree and cross-method IDs | Production test: expired ticket-scope install denies with no WAL; wrong tree and patch-ID collision deny; original install retry returns original receipt |
+| Signed root/successor replay without Git | Production test retires handler, recovers same original WAL, retries original install and starts with current policy |
+| Native guest after running recovery | Same test with `--features native-engine`: start, retire/recover running, pause and actual manage.step; committed journal has native engine policy, nonzero measured compute, exact executable hash and synthetic runtime.manage_step correlation; another retirement/reopen preserves that exact journal |
+
+Default build asserts start refusal, not native execution. Native evidence is an
+in-process handler/runtime/WAL restart, **not** a cogletd SIGKILL/subprocess proof,
+not changed-Wasm execution, not authenticated router-build qualification, and not
+full router conformance. The broader daemon tail/deploy/mock/CLI/Git removal and
+whole-workspace qualification remain incomplete. Historical Git install roots
+and mixed legacy-root/patch histories still need final conversion qualification.
+
+## Durable logs and bounded tail increment (not full conversion)
+
+| Requirement | Named test / observation |
+| --- | --- |
+| Canonical JSONL, full UTF-8 paths, invocation order and 32768-byte entry split | `tests/log_stream.rs`; real WAMR `native_log_stream_orders_stdio_files_and_host_output_by_invocation` interleaves stdout/stderr, a guest file and structured host output |
+| Exact append bytes and prior prefix, empty files, durable modern-marker fence | `log_stream_forgery_tests`: same-length forgery rejected live/on reopen; empty create/reopen; missing marker/delta refused after activation |
+| Capacity refusal before commit and no failed-step visibility | `capacity_refusal_is_a_recorded_abort_before_commit_and_never_drops_history`; failed-step and torn-WAL log stream tests |
+| Unknown-attempt reconciliation with original ordered append custody | `recover_attempt_with_logs` regressions; record-only recovery refuses log growth without inventing order; original detached worker publishes explicit delta |
+| Database prepared artifacts retain exact ordered delta through recovery | `crash_publish_takes_ordered_logs_from_exact_artifacts_not_ambient_staging`; forged prepared stream is refused against derived output |
+| Bounded wire stream, cumulative credit, invalid cursor, highwater wait/timeout, FIN, actor and delegation revocation, all historical paths | `production_tail_wait_credit_cursor_chunks_paths_and_revocation` over encrypted iroh; seeded install/test Engine is explicit |
+| Actual daemon root-patch install, real WASI logging, SIGKILL, stable cursor and later real Wasm without another start | Linux/native `production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm`: no seeded install; generation 5/root signed patch and original patch/install receipts; native journal has exact module hash, nonzero compute and stdout marker before and after restart |
+| Current daemon/reference-router enrollment | `enrollment_selects_current_router_and_refused_offer_keeps_original_invite`; actual daemon test negotiates 2.0 through shared reference Kernel/MockHub |
+
+The daemon test's supervisor removes **only its exact reaped child's stale adapter
+socket**. It does not prove daemon-owned socket reclamation. Native executable
+and provenance bytes pass local receiver policy, not a qualified router build/H
+saga. Legacy log prefixes retain original custody without fabricating historical
+append order; only new committed appends receive stream offsets. Modern frames
+are strictly marked and verified thereafter. The retained stream is bounded at
+256 MiB and never drops history; the WAL frame still embeds full file state and
+therefore has a smaller effective per-step capacity. Rotation must preserve the
+logical stream; no product rotation mechanism is qualified by these tests.
+
+This increment does not qualify a queued patch's original-ID daemon crash
+recovery, a changed-Wasm/tampered-artifact daemon cut, mixed legacy-install-root
+plus patch-successor start, full reference/mock conformance, deploy/promotion,
+CLI, deletion of Git control paths, or whole-workspace/CI acceptance.
+
+## Historical evidence (predecessor implementation)
 
 The runtime serves the frozen device-side `debug.read/write/pause/step`,
-`hub.inbox/cancel`, scoped `hub.status`, immutable published `hub.git.fetch`, and
+`hub.inbox/cancel`, scoped `hub.status`, archived immutable published-export inputs, and
 expired `hub.actions` admission through the production authenticated
 `DeviceHandler`. The reference peer uses a device-dialed encrypted iroh session;
 stdio only bridges bytes between the language-neutral harness and that session.
@@ -95,14 +197,14 @@ still-running fixture fails setup. No timer or production budget is relaxed.
   in-progress mutations remain durable queued work, not bridge-transformed replies.
 
 Named operational regressions (Rust suites, separate from frozen cases):
-`back_channel_real_receiver_write_read_receipt_and_restart`,
-`back_channel_real_receiver_scope_and_path_limits`,
-`back_channel_real_receiver_inbox_dedup_reopened_wal_oracle`,
-`back_channel_pause_is_durable_and_single_step_requires_pause`,
+`manage_real_receiver_write_read_receipt_and_restart`,
+`manage_real_receiver_scope_and_path_limits`,
+`manage_real_receiver_inbox_dedup_reopened_wal_oracle`,
+`manage_pause_is_durable_and_single_step_requires_pause`,
 `real_bounded_guest_allows_durable_inbox_cancel_while_running`,
 `ordinary_guest_completion_drives_deferred_inbox_without_another_request`,
 `stop_waits_for_detached_guest_safe_boundary_and_receipt`,
-`back_channel_single_step_runs_real_wasm_once_and_reuses_original_receipt`, and
+`manage_single_step_runs_real_wasm_once_and_reuses_original_receipt`, and
 `idle_durable_admission_outlives_rpc_timeout_without_terminal_failure`.
 The last is an explicit trusted-clock fault seam, not frozen-wire qualification.
 

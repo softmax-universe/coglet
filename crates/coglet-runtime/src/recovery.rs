@@ -68,28 +68,59 @@ impl RuntimeService {
     /// No missing usage is synthesized and no guest is invoked. Without such
     /// evidence the attempt remains fenced indefinitely.
     pub fn recover_attempt(&mut self, record: &Value) -> Result<()> {
+        self.recover_attempt_with_logs(record, &[])
+    }
+
+    /// `recover_attempt` plus the authenticated original worker's ordered
+    /// `/logs` appends for the step. The record alone cannot reveal append
+    /// order across files, so a recovery whose derived output grows `/logs`
+    /// REQUIRES these appends; none are ever synthesized from the output or a
+    /// directory scan. They are byte-validated against the derived output
+    /// before commit: per file, in order, each entry starts at the file's
+    /// current length and the old content plus the appended bytes must equal
+    /// the derived content exactly. With no growth `logs` must be empty and
+    /// this is the record-only recovery.
+    pub fn recover_attempt_with_logs(
+        &mut self,
+        record: &Value,
+        logs: &[crate::LogAppend],
+    ) -> Result<()> {
         let historical = legacy_version(&self.state.runtime.manifest["version"]);
-        historical_scope(historical, || self.recover_attempt_inner(record))?;
+        historical_scope(historical, || self.recover_attempt_inner(record, logs))?;
         self.upgrade_hash_if_ready()
     }
 
-    fn recover_attempt_inner(&mut self, record: &Value) -> Result<()> {
+    fn recover_attempt_inner(&mut self, record: &Value, logs: &[crate::LogAppend]) -> Result<()> {
         if !self.store.is_healthy() {
             return Err("WAL must be reopened before attempt reconciliation".into());
         }
         let next = Self::reconcile_attempt(&self.state, self.store.records(), record)?;
-        self.publish_recovered_attempt(next, record)
+        self.publish_recovered_attempt(next, record, logs)
+    }
+
+    /// Record-only detached recovery (no `/logs` growth), kept for callers
+    /// and tests that observe steps without log custody.
+    #[cfg(all(feature = "native-engine", test))]
+    pub(super) fn recover_detached_attempt(&mut self, record: &Value) -> Result<()> {
+        self.recover_detached_attempt_with_logs(record, &[])
     }
 
     /// Only the original in-process detached worker uses its validated live
     /// prefix. External recovery and database collaborators still reconstruct
     /// the full journal; no caller-supplied flag can select this route.
+    /// Detached-owned logs are the original worker's own ordered appends,
+    /// validated byte for byte against the derived output by the recovery
+    /// commit; with no `/logs` growth this is the record-only recovery.
     #[cfg(feature = "native-engine")]
-    pub(super) fn recover_detached_attempt(&mut self, record: &Value) -> Result<()> {
+    pub(super) fn recover_detached_attempt_with_logs(
+        &mut self,
+        record: &Value,
+        logs: &[crate::LogAppend],
+    ) -> Result<()> {
         if self.state.contract_profile != crate::ContractProfile::Surface01
             || legacy_version(&self.state.runtime.manifest["version"])
         {
-            return self.recover_attempt(record);
+            return self.recover_attempt_with_logs(record, logs);
         }
         if !self.store.is_healthy() {
             return Err("WAL must be reopened before attempt reconciliation".into());
@@ -98,15 +129,24 @@ impl RuntimeService {
         mark(&phase, Phase::ReconcileEnter);
         let result = Self::reconcile_attempt_inner(&self.state, self.store.records(), record, true);
         let next = crate::phase_evidence::returned(&phase, Phase::ReconcileReturn, result)?;
-        self.publish_recovered_attempt(next, record)
+        self.publish_recovered_attempt(next, record, logs)
     }
 
-    fn publish_recovered_attempt(&mut self, next: ServiceState, record: &Value) -> Result<()> {
+    fn publish_recovered_attempt(
+        &mut self,
+        mut next: ServiceState,
+        record: &Value,
+        logs: &[crate::LogAppend],
+    ) -> Result<()> {
+        // Whatever order replay derived is not authoritative: only the
+        // caller-supplied original order is, and it is validated by the commit.
+        next.runtime.step_logs.clear();
+        let delta = crate::log_stream::Delta::from_appends(logs)?;
         let phase = self.store.phase_sink();
         mark(&phase, Phase::SerdeEnter);
         let result = serde_json::to_value(&next).map_err(|e| e.to_string());
         let value = crate::phase_evidence::returned(&phase, Phase::SerdeReturn, result)?;
-        self.store.commit(&value, Some(record))?;
+        self.store.commit_with_logs(&value, Some(record), &delta)?;
         self.state = next;
         Ok(())
     }
@@ -289,9 +329,9 @@ impl RuntimeService {
             }
             match kind {
                 #[cfg(feature = "device")]
-                "runtime.debug_step" => {
-                    if !Self::receiver_valid_debug_wake(state, event) {
-                        return Err("recovered debug-step wake has no original operation".into());
+                "runtime.manage_step" | "runtime.debug_step" => {
+                    if !Self::receiver_valid_manage_wake(state, event) {
+                        return Err("recovered manage-step wake has no original operation".into());
                     }
                 }
                 "runtime.inbox" => {

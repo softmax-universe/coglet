@@ -1,0 +1,6 @@
+.................
+----------------------------------------------------------------------
+Ran 17 tests in 0.082s
+
+OK
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact

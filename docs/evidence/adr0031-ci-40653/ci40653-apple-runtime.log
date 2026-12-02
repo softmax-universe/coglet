@@ -1,0 +1,1241 @@
+﻿2026-11-29T06:13:46.6867830Z Current runner version: '2.338.2'
+2026-11-29T06:13:46.6870750Z Runner name: 'coglet-mini1-a'
+2026-11-29T06:13:46.6871060Z Runner group name: 'Default'
+2026-11-29T06:13:46.6871490Z Machine name: 'daveey-mini-1'
+2026-11-29T06:13:46.6872670Z ##[group]GITHUB_TOKEN Permissions
+2026-11-29T06:13:46.6873660Z Contents: read
+2026-11-29T06:13:46.6873920Z Metadata: read
+2026-11-29T06:13:46.6874140Z ##[endgroup]
+2026-11-29T06:13:46.6875020Z Secret source: Actions
+2026-11-29T06:13:46.6875370Z Cache mode: write
+2026-11-29T06:13:46.6875640Z Prepare workflow directory
+2026-11-29T06:13:46.7331480Z Prepare all required actions
+2026-11-29T06:13:46.7351220Z Getting action download info
+2026-11-29T06:13:47.1644590Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-11-29T06:13:47.6303550Z Complete job name: apple-runtime
+2026-11-29T06:13:47.6597240Z A job started hook has been configured by the self-hosted runner administrator
+2026-11-29T06:13:47.6697570Z ##[group]Run '/Users/daveey/actions-runner-coglet-a/job-started.sh'
+2026-11-29T06:13:47.6740790Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-29T06:13:47.6741350Z ##[endgroup]
+2026-11-29T06:13:47.7310750Z ##[group]Run actions/checkout@v4
+2026-11-29T06:13:47.7311140Z with:
+2026-11-29T06:13:47.7311470Z   repository: softmax-universe/coglet
+2026-11-29T06:13:47.7313640Z   token: ***
+2026-11-29T06:13:47.7313960Z   ssh-strict: true
+2026-11-29T06:13:47.7314260Z   ssh-user: git
+2026-11-29T06:13:47.7314550Z   persist-credentials: true
+2026-11-29T06:13:47.7314930Z   clean: true
+2026-11-29T06:13:47.7315230Z   sparse-checkout-cone-mode: true
+2026-11-29T06:13:47.7315590Z   fetch-depth: 1
+2026-11-29T06:13:47.7315890Z   fetch-tags: false
+2026-11-29T06:13:47.7316200Z   show-progress: true
+2026-11-29T06:13:47.7316490Z   lfs: false
+2026-11-29T06:13:47.7316850Z   submodules: false
+2026-11-29T06:13:47.7317160Z   set-safe-directory: true
+2026-11-29T06:13:47.7317510Z   allow-unsafe-pr-checkout: false
+2026-11-29T06:13:47.7317840Z env:
+2026-11-29T06:13:47.7318190Z   IPHONEOS_DEPLOYMENT_TARGET: 15.0
+2026-11-29T06:13:47.7318570Z   MACOSX_DEPLOYMENT_TARGET: 14.0
+2026-11-29T06:13:47.7318890Z ##[endgroup]
+2026-11-29T06:13:47.8944640Z Syncing repository: softmax-universe/coglet
+2026-11-29T06:13:47.8945860Z ##[group]Getting Git version info
+2026-11-29T06:13:47.8946390Z Working directory is '/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet'
+2026-11-29T06:13:47.8947120Z [command]/opt/homebrew/bin/git version
+2026-11-29T06:13:47.9054240Z git version 2.40.0
+2026-11-29T06:13:47.9063070Z ##[endgroup]
+2026-11-29T06:13:47.9067420Z Copying '/Users/daveey/.gitconfig' to '/Users/daveey/actions-runner-coglet-a/_work/_temp/6e7ab63b-d5eb-492a-b0f3-67328eb7c5c3/.gitconfig'
+2026-11-29T06:13:47.9070660Z Temporarily overriding HOME='/Users/daveey/actions-runner-coglet-a/_work/_temp/6e7ab63b-d5eb-492a-b0f3-67328eb7c5c3' before making global git config changes
+2026-11-29T06:13:47.9071500Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-29T06:13:47.9072360Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet
+2026-11-29T06:13:47.9182640Z [command]/opt/homebrew/bin/git config --local --get remote.origin.url
+2026-11-29T06:13:47.9259620Z https://github.com/softmax-universe/coglet
+2026-11-29T06:13:47.9269740Z ##[group]Removing previously created refs, to avoid conflicts
+2026-11-29T06:13:47.9271350Z [command]/opt/homebrew/bin/git rev-parse --symbolic-full-name --verify --quiet HEAD
+2026-11-29T06:13:47.9349320Z HEAD
+2026-11-29T06:13:47.9447880Z ##[endgroup]
+2026-11-29T06:13:47.9448320Z [command]/opt/homebrew/bin/git submodule status
+2026-11-29T06:13:48.0491200Z ##[group]Cleaning the repository
+2026-11-29T06:13:48.0492380Z [command]/opt/homebrew/bin/git clean -ffdx
+2026-11-29T06:13:48.2469230Z Removing conformance/__pycache__/
+2026-11-29T06:13:48.2469690Z Removing conformance/tests/__pycache__/
+2026-11-29T06:13:48.2470070Z Removing sdk/surface-swift/.build/
+2026-11-29T06:13:48.2470910Z Removing target/
+2026-11-29T06:13:48.2476660Z [command]/opt/homebrew/bin/git reset --hard HEAD
+2026-11-29T06:13:48.3158120Z HEAD is now at 391dae2 Merge 3c76bb063f1436bc4f54ea086a77ecab071ea7cd into 64804bba2e2222955fdab085213419876902fc32
+2026-11-29T06:13:48.3162410Z ##[endgroup]
+2026-11-29T06:13:48.3163490Z ##[group]Disabling automatic garbage collection
+2026-11-29T06:13:48.3165910Z [command]/opt/homebrew/bin/git config --local gc.auto 0
+2026-11-29T06:13:48.3249710Z ##[endgroup]
+2026-11-29T06:13:48.3250220Z ##[group]Setting up auth
+2026-11-29T06:13:48.3251570Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-29T06:13:48.3332410Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-29T06:13:48.4296590Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-29T06:13:48.4330300Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-29T06:13:48.5206370Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-29T06:13:48.5275040Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-29T06:13:48.6232120Z [command]/opt/homebrew/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-11-29T06:13:48.6318350Z ##[endgroup]
+2026-11-29T06:13:48.6318850Z ##[group]Fetching the repository
+2026-11-29T06:13:48.6324920Z [command]/opt/homebrew/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +e4bfb27150502d9cf9233bdf97b3c2e1817c0ec0:refs/remotes/pull/235/merge
+2026-11-29T06:13:49.2173160Z From https://github.com/softmax-universe/coglet
+2026-11-29T06:13:49.2174220Z  + 391dae2...e4bfb27 e4bfb27150502d9cf9233bdf97b3c2e1817c0ec0 -> pull/235/merge  (forced update)
+2026-11-29T06:13:49.2249180Z ##[endgroup]
+2026-11-29T06:13:49.2249800Z ##[group]Determining the checkout info
+2026-11-29T06:13:49.2250450Z ##[endgroup]
+2026-11-29T06:13:49.2250870Z [command]/opt/homebrew/bin/git sparse-checkout disable
+2026-11-29T06:13:49.2336720Z [command]/opt/homebrew/bin/git config --local --unset-all extensions.worktreeConfig
+2026-11-29T06:13:49.2403030Z ##[group]Checking out the ref
+2026-11-29T06:13:49.2404070Z [command]/opt/homebrew/bin/git checkout --progress --force refs/remotes/pull/235/merge
+2026-11-29T06:13:49.2560310Z Warning: you are leaving 1 commit behind, not connected to
+2026-11-29T06:13:49.2561180Z any of your branches:
+2026-11-29T06:13:49.2561430Z 
+2026-11-29T06:13:49.2561980Z   391dae2 Merge 3c76bb063f1436bc4f54ea086a77ecab071ea7cd into 64804bba2e2222955fdab085213419876902fc32
+2026-11-29T06:13:49.2562910Z 
+2026-11-29T06:13:49.2563350Z If you want to keep it by creating a new branch, this may be a good time
+2026-11-29T06:13:49.2564000Z to do so with:
+2026-11-29T06:13:49.2564340Z 
+2026-11-29T06:13:49.2564580Z  git branch <new-branch-name> 391dae2
+2026-11-29T06:13:49.2564880Z 
+2026-11-29T06:13:49.2565890Z HEAD is now at e4bfb27 Merge 40653b2f7efa4c2ba5b15351a5a2e1f84f12a30e into 64804bba2e2222955fdab085213419876902fc32
+2026-11-29T06:13:49.2572350Z ##[endgroup]
+2026-11-29T06:13:49.2650940Z [command]/opt/homebrew/bin/git log -1 --format=%H
+2026-11-29T06:13:49.2719290Z e4bfb27150502d9cf9233bdf97b3c2e1817c0ec0
+2026-11-29T06:13:49.2824790Z ##[group]Run test "$(uname -m)" = arm64
+2026-11-29T06:13:49.2825390Z [36;1mtest "$(uname -m)" = arm64[0m
+2026-11-29T06:13:49.2825930Z [36;1mrustup show active-toolchain[0m
+2026-11-29T06:13:49.2827030Z [36;1mrustup target add aarch64-apple-ios x86_64-apple-darwin wasm32-wasip1 wasm32-unknown-unknown[0m
+2026-11-29T06:13:49.2868140Z shell: /bin/bash -e {0}
+2026-11-29T06:13:49.2868880Z env:
+2026-11-29T06:13:49.2869330Z   IPHONEOS_DEPLOYMENT_TARGET: 15.0
+2026-11-29T06:13:49.2869900Z   MACOSX_DEPLOYMENT_TARGET: 14.0
+2026-11-29T06:13:49.2870430Z ##[endgroup]
+2026-11-29T06:13:49.3399370Z 1.100.0-aarch64-apple-darwin (overridden by '/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/rust-toolchain.toml')
+2026-11-29T06:13:49.3681890Z info: component rust-std for target aarch64-apple-ios is up to date
+2026-11-29T06:13:49.3683020Z info: component rust-std for target x86_64-apple-darwin is up to date
+2026-11-29T06:13:49.3684200Z info: component rust-std for target wasm32-wasip1 is up to date
+2026-11-29T06:13:49.3685240Z info: component rust-std for target wasm32-unknown-unknown is up to date
+2026-11-29T06:13:49.3755900Z ##[group]Run cargo check --locked -p coglet-proto --target aarch64-apple-darwin
+2026-11-29T06:13:49.3757180Z [36;1mcargo check --locked -p coglet-proto --target aarch64-apple-darwin[0m
+2026-11-29T06:13:49.3758630Z [36;1mcargo test --locked -p coglet-proto --test bundle_envelope unsupported_platform_refuses_validator_execution -- --exact[0m
+2026-11-29T06:13:49.3800940Z shell: /bin/bash -e {0}
+2026-11-29T06:13:49.3801400Z env:
+2026-11-29T06:13:49.3801820Z   IPHONEOS_DEPLOYMENT_TARGET: 15.0
+2026-11-29T06:13:49.3802370Z   MACOSX_DEPLOYMENT_TARGET: 14.0
+2026-11-29T06:13:49.3802860Z ##[endgroup]
+2026-11-29T06:13:50.1267520Z    Compiling proc-macro2 v1.0.107
+2026-11-29T06:13:50.1267930Z    Compiling unicode-ident v1.0.27
+2026-11-29T06:13:50.1284690Z    Compiling quote v1.0.47
+2026-11-29T06:13:50.1285010Z    Compiling libc v0.2.191
+2026-11-29T06:13:50.1285300Z     Checking cfg-if v1.0.5
+2026-11-29T06:13:50.1285430Z    Compiling serde_core v1.0.229
+2026-11-29T06:13:50.1285650Z     Checking typenum v1.20.1
+2026-11-29T06:13:50.1285770Z     Checking pin-project-lite v0.2.18
+2026-11-29T06:13:50.1285920Z    Compiling version_check v0.9.5
+2026-11-29T06:13:50.1286050Z    Compiling cfg_aliases v0.2.2
+2026-11-29T06:13:50.1286160Z    Compiling shlex v2.0.1
+2026-11-29T06:13:50.1286360Z    Compiling find-msvc-tools v0.1.15
+2026-11-29T06:13:50.2604630Z    Compiling serde v1.0.229
+2026-11-29T06:13:50.3001890Z     Checking bytes v1.12.2
+2026-11-29T06:13:50.3029100Z     Checking futures-core v0.3.34
+2026-11-29T06:13:50.3808910Z    Compiling cc v1.11.3
+2026-11-29T06:13:50.3866660Z     Checking bitflags v2.13.2
+2026-11-29T06:13:50.3970290Z     Checking once_cell v1.21.4
+2026-11-29T06:13:50.4211870Z     Checking subtle v2.6.1
+2026-11-29T06:13:50.4385320Z    Compiling generic-array v0.14.7
+2026-11-29T06:13:50.5000870Z     Checking rand_core v0.10.1
+2026-11-29T06:13:50.5132090Z     Checking stable_deref_trait v1.2.1
+2026-11-29T06:13:50.5148390Z     Checking itoa v1.0.19
+2026-11-29T06:13:50.5517960Z     Checking slab v0.4.12
+2026-11-29T06:13:50.5830970Z     Checking log v0.4.35
+2026-11-29T06:13:50.5950800Z     Checking futures-sink v0.3.34
+2026-11-29T06:13:50.6577830Z     Checking futures-task v0.3.34
+2026-11-29T06:13:50.7117400Z     Checking foldhash v0.2.0
+2026-11-29T06:13:50.7176890Z     Checking smallvec v1.16.6
+2026-11-29T06:13:50.7177520Z     Checking tracing-core v0.1.36
+2026-11-29T06:13:50.8084530Z     Checking untrusted v0.9.0
+2026-11-29T06:13:50.8579810Z     Checking writeable v0.6.4
+2026-11-29T06:13:50.8910400Z     Checking utf_types v1.0.0
+2026-11-29T06:13:50.8996100Z     Checking litemap v0.8.3
+2026-11-29T06:13:50.9669720Z    Compiling unicode-segmentation v1.13.3
+2026-11-29T06:13:50.9845860Z    Compiling getrandom v0.4.3
+2026-11-29T06:13:51.0020850Z    Compiling rustls v0.23.46
+2026-11-29T06:13:51.0021500Z    Compiling icu_normalizer_data v2.4.0
+2026-11-29T06:13:51.0200880Z     Checking utf8_iter v1.1.0
+2026-11-29T06:13:51.0470350Z    Compiling semver v1.0.28
+2026-11-29T06:13:51.1168820Z    Compiling icu_properties_data v2.4.0
+2026-11-29T06:13:51.1293870Z     Checking http v1.5.0
+2026-11-29T06:13:51.1850150Z     Checking memchr v2.8.3
+2026-11-29T06:13:51.2765540Z    Compiling convert_case v0.10.0
+2026-11-29T06:13:51.2951330Z    Compiling rustc_version v0.4.1
+2026-11-29T06:13:51.3020510Z    Compiling unicode-xid v0.2.6
+2026-11-29T06:13:51.3579780Z     Checking hashbrown v0.17.2
+2026-11-29T06:13:51.3710740Z    Compiling httparse v1.10.1
+2026-11-29T06:13:51.3900280Z     Checking crypto-common v0.1.7
+2026-11-29T06:13:51.4200680Z     Checking fastrand v2.5.0
+2026-11-29T06:13:51.4438220Z     Checking percent-encoding v2.3.2
+2026-11-29T06:13:51.4659350Z     Checking core-foundation-sys v0.8.7
+2026-11-29T06:13:51.4722800Z     Checking http-body v1.1.0
+2026-11-29T06:13:51.4794110Z     Checking hybrid-array v0.4.15
+2026-11-29T06:13:51.5077200Z     Checking base64 v0.23.1
+2026-11-29T06:13:51.5358500Z     Checking base64ct v1.8.3
+2026-11-29T06:13:51.5406670Z    Compiling objc2 v0.6.5
+2026-11-29T06:13:51.5682700Z     Checking chacha20 v0.10.2
+2026-11-29T06:13:51.6398930Z    Compiling syn v3.0.10
+2026-11-29T06:13:51.6411120Z    Compiling syn v2.0.119
+2026-11-29T06:13:51.6544060Z    Compiling ring v0.17.14
+2026-11-29T06:13:51.6752890Z     Checking objc2-encode v4.1.0
+2026-11-29T06:13:51.6765620Z     Checking tower-service v0.3.3
+2026-11-29T06:13:51.6933670Z     Checking pem-rfc7468 v1.0.0
+2026-11-29T06:13:51.7055220Z     Checking try-lock v0.2.5
+2026-11-29T06:13:51.7170490Z     Checking socket2 v0.6.5
+2026-11-29T06:13:51.7314610Z     Checking mio v1.2.5
+2026-11-29T06:13:51.7426160Z     Checking getrandom v0.2.17
+2026-11-29T06:13:51.7743300Z     Checking cpufeatures v0.2.17
+2026-11-29T06:13:51.8314730Z     Checking atomic-waker v1.1.2
+2026-11-29T06:13:51.8415790Z     Checking ipnet v2.12.2
+2026-11-29T06:13:51.8416190Z     Checking const-oid v0.10.3
+2026-11-29T06:13:51.8517110Z     Checking rand v0.10.4
+2026-11-29T06:13:51.8787960Z     Checking block-buffer v0.12.1
+2026-11-29T06:13:51.8889080Z     Checking crypto-common v0.2.2
+2026-11-29T06:13:51.9086650Z     Checking want v0.3.2
+2026-11-29T06:13:51.9465090Z     Checking core-foundation v0.10.1
+2026-11-29T06:13:51.9634000Z     Checking form_urlencoded v1.2.3
+2026-11-29T06:13:51.9735070Z     Checking inout v0.1.4
+2026-11-29T06:13:51.9735420Z    Compiling n0-future v0.3.2
+2026-11-29T06:13:52.0016880Z     Checking cordyceps v0.3.5
+2026-11-29T06:13:52.0236220Z    Compiling thiserror v2.0.21
+2026-11-29T06:13:52.0466530Z     Checking spin v0.10.1
+2026-11-29T06:13:52.1050890Z     Checking parking v2.2.1
+2026-11-29T06:13:52.1415910Z     Checking fixedbitset v0.5.9
+2026-11-29T06:13:52.1536100Z     Checking httpdate v1.0.3
+2026-11-29T06:13:52.1663360Z     Checking futures-io v0.3.34
+2026-11-29T06:13:52.1864630Z     Checking diatomic-waker v0.2.3
+2026-11-29T06:13:52.2142050Z     Checking cipher v0.4.4
+2026-11-29T06:13:52.2319940Z     Checking security-framework-sys v2.17.0
+2026-11-29T06:13:52.2579750Z     Checking futures-lite v2.6.1
+2026-11-29T06:13:52.2623250Z    Compiling curve25519-dalek v5.0.0
+2026-11-29T06:13:52.2789750Z     Checking futures-buffered v0.2.14
+2026-11-29T06:13:52.2917230Z     Checking digest v0.11.3
+2026-11-29T06:13:52.3311630Z     Checking universal-hash v0.5.1
+2026-11-29T06:13:52.3345530Z     Checking sync_wrapper v1.0.2
+2026-11-29T06:13:52.3863580Z     Checking futures-channel v0.3.34
+2026-11-29T06:13:52.3976430Z     Checking tower-layer v0.3.3
+2026-11-29T06:13:52.4422220Z    Compiling zerocopy v0.8.64
+2026-11-29T06:13:52.4603760Z     Checking equivalent v1.0.3
+2026-11-29T06:13:52.4696840Z    Compiling heck v0.5.0
+2026-11-29T06:13:52.4926280Z    Compiling winnow v1.0.5
+2026-11-29T06:13:52.5011130Z     Checking base16ct v1.0.0
+2026-11-29T06:13:52.5211590Z    Compiling system-configuration-sys v0.6.0
+2026-11-29T06:13:52.5590140Z    Compiling rustversion v1.0.23
+2026-11-29T06:13:52.5725740Z     Checking opaque-debug v0.3.1
+2026-11-29T06:13:52.5726310Z     Checking dispatch2 v0.3.1
+2026-11-29T06:13:52.5832530Z     Checking block2 v0.6.2
+2026-11-29T06:13:52.6296410Z     Checking polyval v0.6.2
+2026-11-29T06:13:52.7011580Z     Checking security-framework v3.7.0
+2026-11-29T06:13:52.7295060Z     Checking cpufeatures v0.3.1
+2026-11-29T06:13:52.7616540Z     Checking block-buffer v0.10.4
+2026-11-29T06:13:52.7803360Z    Compiling indexmap v2.14.2
+2026-11-29T06:13:52.8056000Z     Checking signature v3.0.0
+2026-11-29T06:13:52.8202250Z    Compiling noq-udp v1.5.0
+2026-11-29T06:13:52.8351750Z    Compiling portable-atomic v1.15.0
+2026-11-29T06:13:52.8420150Z     Checking rustc-hash v2.1.3
+2026-11-29T06:13:52.8518360Z    Compiling zmij v1.0.23
+2026-11-29T06:13:52.8932140Z    Compiling toml_datetime v1.1.3+spec-1.1.0
+2026-11-29T06:13:52.9033960Z    Compiling data-encoding v2.11.1
+2026-11-29T06:13:53.1662980Z     Checking digest v0.10.7
+2026-11-29T06:13:53.2955950Z     Checking sha2 v0.11.1
+2026-11-29T06:13:53.3069620Z     Checking objc2-core-foundation v0.3.2
+2026-11-29T06:13:53.3094580Z     Checking ghash v0.5.1
+2026-11-29T06:13:53.3673480Z     Checking ctr v0.9.2
+2026-11-29T06:13:53.3893410Z     Checking aes v0.8.4
+2026-11-29T06:13:53.4572620Z    Compiling toml_parser v1.1.6+spec-1.1.0
+2026-11-29T06:13:53.4665140Z     Checking http-body-util v0.1.5
+2026-11-29T06:13:53.4718970Z     Checking aead v0.5.2
+2026-11-29T06:13:53.4953960Z    Compiling slotmap v1.1.1
+2026-11-29T06:13:53.5022110Z     Checking num-conv v0.2.2
+2026-11-29T06:13:53.5700260Z     Checking deranged v0.5.9
+2026-11-29T06:13:53.6009510Z    Compiling n0-dns-resolver v0.1.1
+2026-11-29T06:13:53.6764160Z    Compiling serde_json v1.0.154
+2026-11-29T06:13:53.6856270Z     Checking time-core v0.1.9
+2026-11-29T06:13:53.7651590Z     Checking powerfmt v0.2.1
+2026-11-29T06:13:53.8467690Z    Compiling toml_edit v0.25.20+spec-1.1.0
+2026-11-29T06:13:53.8590970Z     Checking aes-gcm v0.10.3
+2026-11-29T06:13:53.8894470Z     Checking system-configuration v0.8.0
+2026-11-29T06:13:53.9406450Z     Checking lru v0.18.5
+2026-11-29T06:13:53.9413680Z    Compiling blake3 v1.8.7
+2026-11-29T06:13:53.9758210Z     Checking aho-corasick v1.1.5
+2026-11-29T06:13:54.0328320Z    Compiling synstructure v0.14.0
+2026-11-29T06:13:54.0527520Z     Checking quick-xml v0.42.0
+2026-11-29T06:13:54.0597340Z     Checking rand_pcg v0.10.3
+2026-11-29T06:13:54.0849890Z     Checking simple-dns v0.13.1
+2026-11-29T06:13:54.1228410Z    Compiling noq v1.5.0
+2026-11-29T06:13:54.2112430Z    Compiling iroh-dns v1.5.0
+2026-11-29T06:13:54.3225460Z    Compiling proc-macro-crate v3.5.0
+2026-11-29T06:13:54.3398010Z     Checking time v0.3.55
+2026-11-29T06:13:54.4242520Z     Checking regex-syntax v0.8.12
+2026-11-29T06:13:54.4313240Z    Compiling vcpkg v0.2.15
+2026-11-29T06:13:54.5097410Z     Checking lru-slab v0.1.3
+2026-11-29T06:13:54.5795470Z     Checking tinyvec v1.13.3
+2026-11-29T06:13:54.5935850Z    Compiling netdev v0.47.0
+2026-11-29T06:13:54.6143150Z    Compiling pkg-config v0.3.34
+2026-11-29T06:13:54.6700530Z     Checking identity-hash v0.1.0
+2026-11-29T06:13:54.6901730Z     Checking sorted-index-buffer v0.2.1
+2026-11-29T06:13:54.7239780Z    Compiling rustix v1.1.6
+2026-11-29T06:13:54.7758580Z     Checking objc2-security v0.3.2
+2026-11-29T06:13:54.7893640Z     Checking ciborium-io v0.2.2
+2026-11-29T06:13:54.8737900Z     Checking objc2-system-configuration v0.3.2
+2026-11-29T06:13:54.9589770Z     Checking arc-swap v1.9.5
+2026-11-29T06:13:55.0182660Z    Compiling zeroize_derive v1.5.0
+2026-11-29T06:13:55.0336540Z    Compiling tracing-attributes v0.1.31
+2026-11-29T06:13:55.0920710Z    Compiling serde_derive v1.0.229
+2026-11-29T06:13:55.1490030Z    Compiling zerofrom-derive v0.1.8
+2026-11-29T06:13:55.1929370Z    Compiling yoke-derive v0.8.4
+2026-11-29T06:13:55.2164520Z    Compiling tokio-macros v2.7.2
+2026-11-29T06:13:55.2209980Z    Compiling zerovec-derive v0.11.7
+2026-11-29T06:13:55.3754650Z    Compiling displaydoc v0.2.7
+2026-11-29T06:13:55.4499760Z     Checking zeroize v1.9.2
+2026-11-29T06:13:55.4687470Z    Compiling futures-macro v0.3.34
+2026-11-29T06:13:55.5280100Z    Compiling derive_more-impl v2.1.1
+2026-11-29T06:13:55.6681910Z     Checking rustls-pki-types v1.16.0
+2026-11-29T06:13:55.6745920Z    Compiling spez v0.1.2
+2026-11-29T06:13:55.8381960Z     Checking tokio v1.54.1
+2026-11-29T06:13:55.8714070Z     Checking rustls-webpki v0.103.17
+2026-11-29T06:13:55.9038010Z    Compiling n0-error-macros v1.0.3
+2026-11-29T06:13:55.9435180Z     Checking der v0.8.3
+2026-11-29T06:13:55.9797390Z     Checking futures-util v0.3.34
+2026-11-29T06:13:55.9859660Z    Compiling pin-project-internal v1.2.0
+2026-11-29T06:13:56.0479410Z    Compiling thiserror-impl v2.0.21
+2026-11-29T06:13:56.0525560Z    Compiling zerocopy-derive v0.8.64
+2026-11-29T06:13:56.0632580Z     Checking tracing v0.1.44
+2026-11-29T06:13:56.1153240Z     Checking zerofrom v0.1.8
+2026-11-29T06:13:56.3491410Z    Compiling data-encoding-macro-internal v0.1.19
+2026-11-29T06:13:56.3537750Z     Checking yoke v0.8.4
+2026-11-29T06:13:56.6011190Z     Checking spki v0.8.1
+2026-11-29T06:13:56.6927640Z     Checking data-encoding-macro v0.1.21
+2026-11-29T06:13:56.7177700Z     Checking pkcs8 v0.11.0
+2026-11-29T06:13:56.7738390Z     Checking zerovec v0.11.9
+2026-11-29T06:13:56.7808740Z     Checking zerotrie v0.2.5
+2026-11-29T06:13:56.8028940Z     Checking pin-project v1.2.0
+2026-11-29T06:13:56.8667120Z     Checking n0-error v1.0.3
+2026-11-29T06:13:57.0172190Z     Checking webpki-roots v1.0.12
+2026-11-29T06:13:57.0283800Z    Compiling enum-assoc v1.4.2
+2026-11-29T06:13:57.1069710Z    Compiling strum_macros v0.28.0
+2026-11-29T06:13:57.1467380Z     Checking regex-automata v0.4.19
+2026-11-29T06:13:57.2771500Z    Compiling libsqlite3-sys v0.36.0
+2026-11-29T06:13:57.3158430Z     Checking cobs v0.3.0
+2026-11-29T06:13:57.4182660Z    Compiling iroh-metrics-derive v1.0.1
+2026-11-29T06:13:57.5683090Z    Compiling num_enum_derive v0.7.6
+2026-11-29T06:13:57.6174750Z     Checking tinystr v0.8.5
+2026-11-29T06:13:57.7927090Z     Checking icu_locale_core v2.4.0
+2026-11-29T06:13:57.9536130Z     Checking potential_utf v0.1.6
+2026-11-29T06:13:57.9691410Z    Compiling postcard-derive v0.2.3
+2026-11-29T06:13:58.1036400Z     Checking icu_collections v2.4.0
+2026-11-29T06:13:58.2658770Z     Checking hashbrown v0.16.1
+2026-11-29T06:13:58.3779850Z     Checking errno v0.3.15
+2026-11-29T06:13:58.4716830Z    Compiling curve25519-dalek v4.1.3
+2026-11-29T06:13:58.4912670Z    Compiling iroh-relay v1.5.0
+2026-11-29T06:13:58.5241750Z    Compiling netwatch v0.20.2
+2026-11-29T06:13:58.6401920Z     Checking simdutf8 v0.1.5
+2026-11-29T06:13:58.6806820Z     Checking icu_provider v2.4.0
+2026-11-29T06:13:58.6831140Z     Checking constant_time_eq v0.4.2
+2026-11-29T06:13:58.7223150Z     Checking mac-addr v0.3.0
+2026-11-29T06:13:58.7324120Z     Checking sha1_smol v1.0.1
+2026-11-29T06:13:58.7504910Z     Checking derive_more v2.1.1
+2026-11-29T06:13:58.7606450Z    Compiling crc32fast v1.5.5
+2026-11-29T06:13:58.7964200Z     Checking base64 v0.22.1
+2026-11-29T06:13:58.8247690Z     Checking arrayvec v0.7.8
+2026-11-29T06:13:58.9066910Z     Checking strum v0.28.0
+2026-11-29T06:13:58.9192360Z     Checking ryu v1.0.23
+2026-11-29T06:13:58.9518800Z     Checking icu_properties v2.4.0
+2026-11-29T06:13:58.9801730Z     Checking icu_normalizer v2.4.0
+2026-11-29T06:13:59.0000510Z     Checking serdect v0.4.3
+2026-11-29T06:13:59.0513410Z     Checking ed25519 v3.0.0
+2026-11-29T06:13:59.1181330Z     Checking plist v1.10.4
+2026-11-29T06:13:59.1628710Z     Checking postcard v1.2.0
+2026-11-29T06:13:59.2238790Z     Checking regex v1.13.2
+2026-11-29T06:13:59.2940780Z     Checking num_enum v0.7.6
+2026-11-29T06:13:59.4593910Z     Checking iroh-metrics v1.0.3
+2026-11-29T06:13:59.4673210Z     Checking ed25519-dalek v3.0.0
+2026-11-29T06:13:59.4674560Z     Checking sha2 v0.10.9
+2026-11-29T06:13:59.4931260Z     Checking serde_bytes v0.11.19
+2026-11-29T06:13:59.5017840Z     Checking lru v0.19.2
+2026-11-29T06:13:59.5783240Z    Compiling nix v0.31.4
+2026-11-29T06:13:59.6292650Z    Compiling iroh v1.5.0
+2026-11-29T06:13:59.6492050Z     Checking adler2 v2.0.1
+2026-11-29T06:13:59.6642330Z     Checking rustls-platform-verifier v0.7.1
+2026-11-29T06:13:59.6906940Z     Checking noq-proto v1.5.0
+2026-11-29T06:13:59.7160030Z     Checking signature v2.2.0
+2026-11-29T06:13:59.7453650Z     Checking simd-adler32 v0.3.10
+2026-11-29T06:13:59.7845010Z     Checking cmov v0.5.4
+2026-11-29T06:13:59.8073120Z     Checking seize v0.5.1
+2026-11-29T06:13:59.8221680Z     Checking idna_adapter v1.2.2
+2026-11-29T06:13:59.8842610Z     Checking miniz_oxide v0.9.1
+2026-11-29T06:14:00.0355980Z     Checking idna v1.1.0
+2026-11-29T06:14:00.0653950Z     Checking papaya v0.2.5
+2026-11-29T06:14:00.0754500Z     Checking ctutils v0.4.8
+2026-11-29T06:14:00.1410300Z     Checking ed25519 v2.2.3
+2026-11-29T06:14:00.2492550Z     Checking hashlink v0.11.1
+2026-11-29T06:14:00.2986730Z     Checking fs2 v0.4.3
+2026-11-29T06:14:00.3239800Z     Checking url v2.5.9
+2026-11-29T06:14:00.3773450Z     Checking fallible-streaming-iterator v0.1.9
+2026-11-29T06:14:00.4255700Z     Checking fallible-iterator v0.3.0
+2026-11-29T06:14:00.5714200Z     Checking tempfile v3.27.0
+2026-11-29T06:14:00.7468850Z     Checking sha1 v0.10.7
+2026-11-29T06:14:00.7840920Z     Checking wasmparser v0.245.1
+2026-11-29T06:14:00.8098220Z     Checking coglet-fs v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-fs)
+2026-11-29T06:14:00.8168480Z     Checking tokio-util v0.7.20
+2026-11-29T06:14:00.8244330Z     Checking tokio-rustls v0.26.6
+2026-11-29T06:14:00.8870960Z     Checking hyper v1.12.0
+2026-11-29T06:14:00.9746880Z     Checking tower v0.5.3
+2026-11-29T06:14:00.9757620Z     Checking iroh-base v1.5.0
+2026-11-29T06:14:01.0674610Z     Checking backon v1.6.0
+2026-11-29T06:14:01.0776760Z     Checking ed25519-dalek v2.2.0
+2026-11-29T06:14:01.1885730Z     Checking hex v0.4.3
+2026-11-29T06:14:01.4856930Z     Checking tower-http v0.6.11
+2026-11-29T06:14:01.5160240Z     Checking flate2 v1.1.11
+2026-11-29T06:14:01.6066180Z     Checking tokio-stream v0.1.19
+2026-11-29T06:14:01.6146220Z     Checking tokio-websockets v0.13.3
+2026-11-29T06:14:01.7423970Z     Checking hyper-util v0.1.21
+2026-11-29T06:14:01.7713570Z     Checking n0-watcher v1.0.1
+2026-11-29T06:14:02.2291330Z     Checking half v2.7.1
+2026-11-29T06:14:02.4070910Z     Checking ciborium-ll v0.2.2
+2026-11-29T06:14:02.5125690Z     Checking hyper-rustls v0.27.10
+2026-11-29T06:14:02.5125990Z     Checking ciborium v0.2.2
+2026-11-29T06:14:02.5991580Z     Checking reqwest v0.13.5
+2026-11-29T06:14:02.7894080Z     Checking coglet-types v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-types)
+2026-11-29T06:14:02.7948740Z     Checking rusqlite v0.38.0
+2026-11-29T06:14:07.6566370Z     Checking coglet-types-hub0 v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-types-hub0)
+2026-11-29T06:14:10.3074290Z     Checking coglet-proto v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-proto)
+2026-11-29T06:14:10.9538300Z     Finished `dev` profile [unoptimized] target(s) in 21.51s
+2026-11-29T06:14:11.2617040Z    Compiling cfg-if v1.0.5
+2026-11-29T06:14:11.2619710Z    Compiling typenum v1.20.1
+2026-11-29T06:14:11.2620150Z    Compiling pin-project-lite v0.2.18
+2026-11-29T06:14:11.2663970Z    Compiling libc v0.2.191
+2026-11-29T06:14:11.2665490Z    Compiling serde_core v1.0.229
+2026-11-29T06:14:11.2687590Z    Compiling bytes v1.12.2
+2026-11-29T06:14:11.2699950Z    Compiling futures-core v0.3.34
+2026-11-29T06:14:11.2748010Z    Compiling serde v1.0.229
+2026-11-29T06:14:11.2749640Z    Compiling generic-array v0.14.7
+2026-11-29T06:14:11.2749800Z    Compiling bitflags v2.13.2
+2026-11-29T06:14:11.2749970Z    Compiling once_cell v1.21.4
+2026-11-29T06:14:11.2808890Z    Compiling zeroize v1.9.2
+2026-11-29T06:14:11.3025020Z    Compiling subtle v2.6.1
+2026-11-29T06:14:11.3119610Z    Compiling rand_core v0.10.1
+2026-11-29T06:14:11.3286320Z    Compiling zerofrom v0.1.8
+2026-11-29T06:14:11.3434460Z    Compiling stable_deref_trait v1.2.1
+2026-11-29T06:14:11.3481020Z    Compiling slab v0.4.12
+2026-11-29T06:14:11.3850900Z    Compiling itoa v1.0.19
+2026-11-29T06:14:11.4012040Z    Compiling yoke v0.8.4
+2026-11-29T06:14:11.4012310Z    Compiling log v0.4.35
+2026-11-29T06:14:11.4117670Z    Compiling futures-task v0.3.34
+2026-11-29T06:14:11.4118470Z    Compiling futures-sink v0.3.34
+2026-11-29T06:14:11.4317030Z    Compiling ring v0.17.14
+2026-11-29T06:14:11.4371520Z    Compiling foldhash v0.2.0
+2026-11-29T06:14:11.4966420Z    Compiling zerovec v0.11.9
+2026-11-29T06:14:11.5088520Z    Compiling futures-util v0.3.34
+2026-11-29T06:14:11.5179000Z    Compiling smallvec v1.16.6
+2026-11-29T06:14:11.5200950Z    Compiling rustls-pki-types v1.16.0
+2026-11-29T06:14:11.5265230Z    Compiling tracing-core v0.1.36
+2026-11-29T06:14:11.5568000Z    Compiling litemap v0.8.3
+2026-11-29T06:14:11.5570160Z    Compiling untrusted v0.9.0
+2026-11-29T06:14:11.7061150Z    Compiling writeable v0.6.4
+2026-11-29T06:14:11.7109510Z    Compiling utf_types v1.0.0
+2026-11-29T06:14:11.7162680Z    Compiling zerotrie v0.2.5
+2026-11-29T06:14:11.7179340Z    Compiling icu_normalizer_data v2.4.0
+2026-11-29T06:14:11.7268910Z    Compiling icu_properties_data v2.4.0
+2026-11-29T06:14:11.7371400Z    Compiling getrandom v0.4.3
+2026-11-29T06:14:11.7467070Z    Compiling http v1.5.0
+2026-11-29T06:14:11.8923730Z    Compiling utf8_iter v1.1.0
+2026-11-29T06:14:11.9071750Z    Compiling tinystr v0.8.5
+2026-11-29T06:14:11.9160720Z    Compiling tracing v0.1.44
+2026-11-29T06:14:11.9337540Z    Compiling potential_utf v0.1.6
+2026-11-29T06:14:11.9432160Z    Compiling memchr v2.8.3
+2026-11-29T06:14:11.9958600Z    Compiling icu_collections v2.4.0
+2026-11-29T06:14:12.0177710Z    Compiling socket2 v0.6.5
+2026-11-29T06:14:12.0179270Z    Compiling mio v1.2.5
+2026-11-29T06:14:12.0384090Z    Compiling getrandom v0.2.17
+2026-11-29T06:14:12.1077750Z    Compiling icu_locale_core v2.4.0
+2026-11-29T06:14:12.1194620Z    Compiling cpufeatures v0.2.17
+2026-11-29T06:14:12.2626100Z    Compiling tokio v1.54.1
+2026-11-29T06:14:12.2916860Z    Compiling hashbrown v0.17.2
+2026-11-29T06:14:12.3132550Z    Compiling core-foundation-sys v0.8.7
+2026-11-29T06:14:12.3262910Z    Compiling percent-encoding v2.3.2
+2026-11-29T06:14:12.3357440Z    Compiling crypto-common v0.1.7
+2026-11-29T06:14:12.3523440Z    Compiling fastrand v2.5.0
+2026-11-29T06:14:12.3641340Z    Compiling httparse v1.10.1
+2026-11-29T06:14:12.4086700Z    Compiling http-body v1.1.0
+2026-11-29T06:14:12.4140620Z    Compiling derive_more v2.1.1
+2026-11-29T06:14:12.4557330Z    Compiling hybrid-array v0.4.15
+2026-11-29T06:14:12.4661410Z    Compiling base64ct v1.8.3
+2026-11-29T06:14:12.4895080Z    Compiling base64 v0.23.1
+2026-11-29T06:14:12.5050700Z    Compiling objc2 v0.6.5
+2026-11-29T06:14:12.5142590Z    Compiling chacha20 v0.10.2
+2026-11-29T06:14:12.5296600Z    Compiling tower-service v0.3.3
+2026-11-29T06:14:12.6503170Z    Compiling pem-rfc7468 v1.0.0
+2026-11-29T06:14:12.6593850Z    Compiling objc2-encode v4.1.0
+2026-11-29T06:14:12.6875110Z    Compiling try-lock v0.2.5
+2026-11-29T06:14:12.6875480Z    Compiling ipnet v2.12.2
+2026-11-29T06:14:12.7421110Z    Compiling icu_provider v2.4.0
+2026-11-29T06:14:12.7779630Z    Compiling atomic-waker v1.1.2
+2026-11-29T06:14:12.7779880Z    Compiling const-oid v0.10.3
+2026-11-29T06:14:12.8440770Z    Compiling crypto-common v0.2.2
+2026-11-29T06:14:12.8504930Z    Compiling block-buffer v0.12.1
+2026-11-29T06:14:12.8825260Z    Compiling der v0.8.3
+2026-11-29T06:14:12.8927670Z    Compiling want v0.3.2
+2026-11-29T06:14:12.9338000Z    Compiling rand v0.10.4
+2026-11-29T06:14:12.9757600Z    Compiling icu_properties v2.4.0
+2026-11-29T06:14:13.0338800Z    Compiling icu_normalizer v2.4.0
+2026-11-29T06:14:13.0485620Z    Compiling n0-error v1.0.3
+2026-11-29T06:14:13.1035990Z    Compiling core-foundation v0.10.1
+2026-11-29T06:14:13.2327990Z    Compiling form_urlencoded v1.2.3
+2026-11-29T06:14:13.2849510Z    Compiling inout v0.1.4
+2026-11-29T06:14:13.3111850Z    Compiling parking v2.2.1
+2026-11-29T06:14:13.3185970Z    Compiling fixedbitset v0.5.9
+2026-11-29T06:14:13.3631580Z    Compiling futures-io v0.3.34
+2026-11-29T06:14:13.3692290Z    Compiling diatomic-waker v0.2.3
+2026-11-29T06:14:13.3879870Z    Compiling httpdate v1.0.3
+2026-11-29T06:14:13.3880530Z    Compiling cordyceps v0.3.5
+2026-11-29T06:14:13.4172800Z    Compiling spin v0.10.1
+2026-11-29T06:14:13.4983290Z    Compiling futures-lite v2.6.1
+2026-11-29T06:14:13.5017500Z    Compiling thiserror v2.0.21
+2026-11-29T06:14:13.5242790Z    Compiling cipher v0.4.4
+2026-11-29T06:14:13.5518950Z    Compiling spki v0.8.1
+2026-11-29T06:14:13.5855470Z    Compiling futures-buffered v0.2.14
+2026-11-29T06:14:13.5957620Z    Compiling digest v0.11.3
+2026-11-29T06:14:13.5980130Z    Compiling n0-future v0.3.2
+2026-11-29T06:14:13.6081280Z    Compiling pin-project v1.2.0
+2026-11-29T06:14:13.6195760Z    Compiling security-framework-sys v2.17.0
+2026-11-29T06:14:13.6735480Z    Compiling universal-hash v0.5.1
+2026-11-29T06:14:13.6921960Z    Compiling futures-channel v0.3.34
+2026-11-29T06:14:13.7077140Z    Compiling sync_wrapper v1.0.2
+2026-11-29T06:14:13.7334020Z    Compiling base16ct v1.0.0
+2026-11-29T06:14:13.7335700Z    Compiling opaque-debug v0.3.1
+2026-11-29T06:14:13.7668330Z    Compiling tower-layer v0.3.3
+2026-11-29T06:14:13.7672300Z    Compiling system-configuration-sys v0.6.0
+2026-11-29T06:14:13.7740380Z    Compiling zerocopy v0.8.64
+2026-11-29T06:14:13.7818200Z    Compiling security-framework v3.7.0
+2026-11-29T06:14:13.7928220Z    Compiling polyval v0.6.2
+2026-11-29T06:14:13.8065900Z    Compiling curve25519-dalek v5.0.0
+2026-11-29T06:14:13.8177620Z    Compiling serdect v0.4.3
+2026-11-29T06:14:13.8462530Z    Compiling pkcs8 v0.11.0
+2026-11-29T06:14:13.8485160Z    Compiling dispatch2 v0.3.1
+2026-11-29T06:14:13.8512440Z    Compiling block2 v0.6.2
+2026-11-29T06:14:13.8860340Z    Compiling block-buffer v0.10.4
+2026-11-29T06:14:13.8962040Z    Compiling cpufeatures v0.3.1
+2026-11-29T06:14:13.9091290Z    Compiling signature v3.0.0
+2026-11-29T06:14:13.9399770Z    Compiling rustls v0.23.46
+2026-11-29T06:14:13.9506980Z    Compiling rustc-hash v2.1.3
+2026-11-29T06:14:13.9601270Z    Compiling portable-atomic v1.15.0
+2026-11-29T06:14:13.9618030Z    Compiling zmij v1.0.23
+2026-11-29T06:14:13.9856350Z    Compiling idna_adapter v1.2.2
+2026-11-29T06:14:14.0073070Z    Compiling ed25519 v3.0.0
+2026-11-29T06:14:14.0112100Z    Compiling noq-udp v1.5.0
+2026-11-29T06:14:14.0181030Z    Compiling digest v0.10.7
+2026-11-29T06:14:14.0252850Z    Compiling sha2 v0.11.1
+2026-11-29T06:14:14.0381660Z    Compiling ghash v0.5.1
+2026-11-29T06:14:14.0810320Z    Compiling idna v1.1.0
+2026-11-29T06:14:14.2238960Z    Compiling objc2-core-foundation v0.3.2
+2026-11-29T06:14:14.2280100Z    Compiling ctr v0.9.2
+2026-11-29T06:14:14.2325280Z    Compiling aes v0.8.4
+2026-11-29T06:14:14.3019350Z    Compiling indexmap v2.14.2
+2026-11-29T06:14:14.5056040Z    Compiling url v2.5.9
+2026-11-29T06:14:14.5742140Z    Compiling http-body-util v0.1.5
+2026-11-29T06:14:14.5760080Z    Compiling aead v0.5.2
+2026-11-29T06:14:14.6343010Z    Compiling time-core v0.1.9
+2026-11-29T06:14:14.6502620Z    Compiling powerfmt v0.2.1
+2026-11-29T06:14:14.7609410Z    Compiling data-encoding v2.11.1
+2026-11-29T06:14:14.8274590Z    Compiling num-conv v0.2.2
+2026-11-29T06:14:14.8343550Z    Compiling serde_json v1.0.154
+2026-11-29T06:14:14.8450330Z    Compiling deranged v0.5.9
+2026-11-29T06:14:14.9180630Z    Compiling n0-dns-resolver v0.1.1
+2026-11-29T06:14:14.9240580Z    Compiling slotmap v1.1.1
+2026-11-29T06:14:14.9291600Z    Compiling aes-gcm v0.10.3
+2026-11-29T06:14:15.0716370Z    Compiling rustls-webpki v0.103.17
+2026-11-29T06:14:15.0824690Z    Compiling data-encoding-macro v0.1.21
+2026-11-29T06:14:15.0861830Z    Compiling ed25519-dalek v3.0.0
+2026-11-29T06:14:15.1214190Z    Compiling system-configuration v0.8.0
+2026-11-29T06:14:15.4080180Z    Compiling lru v0.18.5
+2026-11-29T06:14:15.4481280Z    Compiling quick-xml v0.42.0
+2026-11-29T06:14:15.4914140Z    Compiling aho-corasick v1.1.5
+2026-11-29T06:14:15.5291760Z    Compiling webpki-roots v1.0.12
+2026-11-29T06:14:15.6266580Z    Compiling time v0.3.55
+2026-11-29T06:14:15.6635290Z    Compiling rand_pcg v0.10.3
+2026-11-29T06:14:15.6791840Z    Compiling simple-dns v0.13.1
+2026-11-29T06:14:15.6946120Z    Compiling lru-slab v0.1.3
+2026-11-29T06:14:15.7465770Z    Compiling identity-hash v0.1.0
+2026-11-29T06:14:15.7578550Z    Compiling regex-syntax v0.8.12
+2026-11-29T06:14:15.7640370Z    Compiling sorted-index-buffer v0.2.1
+2026-11-29T06:14:15.7888610Z    Compiling tinyvec v1.13.3
+2026-11-29T06:14:15.7947460Z    Compiling ciborium-io v0.2.2
+2026-11-29T06:14:15.9448950Z    Compiling tokio-util v0.7.20
+2026-11-29T06:14:15.9449740Z    Compiling hyper v1.12.0
+2026-11-29T06:14:16.0608810Z    Compiling tower v0.5.3
+2026-11-29T06:14:16.2076190Z    Compiling objc2-security v0.3.2
+2026-11-29T06:14:16.5746150Z    Compiling objc2-system-configuration v0.3.2
+2026-11-29T06:14:16.6575790Z    Compiling netdev v0.47.0
+2026-11-29T06:14:16.6688560Z    Compiling rustix v1.1.6
+2026-11-29T06:14:16.9159870Z    Compiling tower-http v0.6.11
+2026-11-29T06:14:17.2192370Z    Compiling hyper-util v0.1.21
+2026-11-29T06:14:17.2415570Z    Compiling tokio-stream v0.1.19
+2026-11-29T06:14:17.2777810Z    Compiling iroh-dns v1.5.0
+2026-11-29T06:14:17.2950800Z    Compiling noq v1.5.0
+2026-11-29T06:14:17.3100920Z    Compiling blake3 v1.8.7
+2026-11-29T06:14:17.4216910Z    Compiling strum v0.28.0
+2026-11-29T06:14:17.4860610Z    Compiling iroh-base v1.5.0
+2026-11-29T06:14:17.5914870Z    Compiling arc-swap v1.9.5
+2026-11-29T06:14:17.6421460Z    Compiling cobs v0.3.0
+2026-11-29T06:14:17.7066680Z    Compiling hashbrown v0.16.1
+2026-11-29T06:14:17.7587410Z    Compiling errno v0.3.15
+2026-11-29T06:14:17.7649020Z    Compiling simdutf8 v0.1.5
+2026-11-29T06:14:17.8372380Z    Compiling regex-automata v0.4.19
+2026-11-29T06:14:17.9248790Z    Compiling half v2.7.1
+2026-11-29T06:14:17.9488130Z    Compiling plist v1.10.4
+2026-11-29T06:14:17.9919390Z    Compiling arrayvec v0.7.8
+2026-11-29T06:14:18.0161590Z    Compiling sha1_smol v1.0.1
+2026-11-29T06:14:18.1736840Z    Compiling constant_time_eq v0.4.2
+2026-11-29T06:14:18.2732100Z    Compiling ciborium-ll v0.2.2
+2026-11-29T06:14:18.2901560Z    Compiling base64 v0.22.1
+2026-11-29T06:14:18.3068450Z    Compiling mac-addr v0.3.0
+2026-11-29T06:14:18.3280380Z    Compiling ryu v1.0.23
+2026-11-29T06:14:18.3294490Z    Compiling crc32fast v1.5.5
+2026-11-29T06:14:18.3536870Z    Compiling n0-watcher v1.0.1
+2026-11-29T06:14:18.3994260Z    Compiling iroh-metrics v1.0.3
+2026-11-29T06:14:18.4028680Z    Compiling ciborium v0.2.2
+2026-11-29T06:14:18.4753150Z    Compiling netwatch v0.20.2
+2026-11-29T06:14:18.4815920Z    Compiling iroh-relay v1.5.0
+2026-11-29T06:14:18.5076780Z    Compiling postcard v1.2.0
+2026-11-29T06:14:18.5324990Z    Compiling curve25519-dalek v4.1.3
+2026-11-29T06:14:18.5325330Z    Compiling num_enum v0.7.6
+2026-11-29T06:14:18.5612640Z    Compiling libsqlite3-sys v0.36.0
+2026-11-29T06:14:18.6624870Z    Compiling sha2 v0.10.9
+2026-11-29T06:14:18.7153130Z    Compiling serde_bytes v0.11.19
+2026-11-29T06:14:18.7526870Z    Compiling lru v0.19.2
+2026-11-29T06:14:18.7564730Z    Compiling cmov v0.5.4
+2026-11-29T06:14:18.8274890Z    Compiling seize v0.5.1
+2026-11-29T06:14:18.8374940Z    Compiling simd-adler32 v0.3.10
+2026-11-29T06:14:18.8837450Z    Compiling signature v2.2.0
+2026-11-29T06:14:18.8843790Z    Compiling adler2 v2.0.1
+2026-11-29T06:14:18.9038890Z    Compiling ctutils v0.4.8
+2026-11-29T06:14:18.9506310Z    Compiling iroh v1.5.0
+2026-11-29T06:14:18.9765650Z    Compiling ed25519 v2.2.3
+2026-11-29T06:14:19.0043560Z    Compiling miniz_oxide v0.9.1
+2026-11-29T06:14:19.0070440Z    Compiling papaya v0.2.5
+2026-11-29T06:14:19.0074370Z    Compiling nix v0.31.4
+2026-11-29T06:14:19.0204700Z    Compiling hashlink v0.11.1
+2026-11-29T06:14:19.0730030Z    Compiling tokio-rustls v0.26.6
+2026-11-29T06:14:19.1088790Z    Compiling rustls-platform-verifier v0.7.1
+2026-11-29T06:14:19.2786340Z    Compiling hyper-rustls v0.27.10
+2026-11-29T06:14:19.2789620Z    Compiling noq-proto v1.5.0
+2026-11-29T06:14:19.2923850Z    Compiling tokio-websockets v0.13.3
+2026-11-29T06:14:19.3269870Z    Compiling tempfile v3.27.0
+2026-11-29T06:14:19.5017430Z    Compiling reqwest v0.13.5
+2026-11-29T06:14:19.5478820Z    Compiling backon v1.6.0
+2026-11-29T06:14:19.5779450Z    Compiling fs2 v0.4.3
+2026-11-29T06:14:19.6371740Z    Compiling fallible-iterator v0.3.0
+2026-11-29T06:14:19.6804000Z    Compiling semver v1.0.28
+2026-11-29T06:14:19.6969660Z    Compiling fallible-streaming-iterator v0.1.9
+2026-11-29T06:14:19.7221680Z    Compiling coglet-fs v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-fs)
+2026-11-29T06:14:19.7317110Z    Compiling flate2 v1.1.11
+2026-11-29T06:14:19.7372830Z    Compiling ed25519-dalek v2.2.0
+2026-11-29T06:14:19.8128960Z    Compiling regex v1.13.2
+2026-11-29T06:14:19.9438080Z    Compiling wasmparser v0.245.1
+2026-11-29T06:14:19.9769280Z    Compiling sha1 v0.10.7
+2026-11-29T06:14:19.9891770Z    Compiling hex v0.4.3
+2026-11-29T06:14:20.0868830Z    Compiling coglet-types v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-types)
+2026-11-29T06:14:21.0620970Z    Compiling rusqlite v0.38.0
+2026-11-29T06:14:28.0392400Z    Compiling coglet-types-hub0 v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-types-hub0)
+2026-11-29T06:14:33.3961800Z    Compiling coglet-proto v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-proto)
+2026-11-29T06:14:35.7588370Z     Finished `test` profile [unoptimized] target(s) in 24.75s
+2026-11-29T06:14:35.7807080Z      Running tests/bundle_envelope.rs (target/debug/build/coglet-proto/0a40bf0dd79805ba/out/bundle_envelope-0a40bf0dd79805ba)
+2026-11-29T06:14:36.1690950Z 
+2026-11-29T06:14:36.1791700Z running 1 test
+2026-11-29T06:14:36.2994110Z test unsupported_platform_refuses_validator_execution ... ok
+2026-11-29T06:14:36.3094140Z 
+2026-11-29T06:14:36.3195230Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.14s
+2026-11-29T06:14:36.3295180Z 
+2026-11-29T06:14:36.3493790Z ##[group]Run cargo build --locked -p coglet-engine-wamr -p coglet-runtime
+2026-11-29T06:14:36.3494580Z [36;1mcargo build --locked -p coglet-engine-wamr -p coglet-runtime[0m
+2026-11-29T06:14:36.3495130Z [36;1mcargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1[0m
+2026-11-29T06:14:36.3568910Z shell: /bin/bash -e {0}
+2026-11-29T06:14:36.3569260Z env:
+2026-11-29T06:14:36.3569720Z   IPHONEOS_DEPLOYMENT_TARGET: 15.0
+2026-11-29T06:14:36.3570280Z   MACOSX_DEPLOYMENT_TARGET: 14.0
+2026-11-29T06:14:36.3570590Z ##[endgroup]
+2026-11-29T06:14:36.9064270Z    Compiling serde_json v1.0.154
+2026-11-29T06:14:36.9095600Z    Compiling typenum v1.20.1
+2026-11-29T06:14:36.9262670Z    Compiling libc v0.2.191
+2026-11-29T06:14:36.9380790Z    Compiling coglet-engine v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-engine)
+2026-11-29T06:14:36.9429030Z    Compiling cmake v0.1.58
+2026-11-29T06:14:37.2689420Z    Compiling generic-array v0.14.7
+2026-11-29T06:14:37.3237870Z    Compiling coglet-types v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-types)
+2026-11-29T06:14:37.3288110Z    Compiling coglet-fs v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-fs)
+2026-11-29T06:14:37.5475060Z    Compiling block-buffer v0.10.4
+2026-11-29T06:14:37.5476120Z    Compiling crypto-common v0.1.7
+2026-11-29T06:14:37.6267970Z    Compiling digest v0.10.7
+2026-11-29T06:14:37.8015910Z    Compiling cpufeatures v0.2.17
+2026-11-29T06:14:37.8417190Z    Compiling sha2 v0.10.9
+2026-11-29T06:14:37.9512170Z    Compiling coglet-engine-wamr v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-engine-wamr)
+2026-11-29T06:14:44.0718810Z    Compiling coglet-types-hub0 v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-types-hub0)
+2026-11-29T06:14:48.2849860Z    Compiling coglet-proto v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-proto)
+2026-11-29T06:14:49.7000450Z    Compiling coglet-runtime v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-runtime)
+2026-11-29T06:14:55.9298400Z     Finished `dev` profile [unoptimized] target(s) in 19.49s
+2026-11-29T06:14:56.4484430Z    Compiling libc v0.2.191
+2026-11-29T06:14:56.4604120Z    Compiling errno v0.3.15
+2026-11-29T06:14:56.4680910Z    Compiling fs_extra v1.3.0
+2026-11-29T06:14:56.4691870Z    Compiling dunce v1.0.5
+2026-11-29T06:14:56.4806610Z    Compiling aws-lc-rs v1.19.0
+2026-11-29T06:14:56.4908120Z    Compiling futures-util v0.3.34
+2026-11-29T06:14:56.5009360Z    Compiling rustls v0.23.46
+2026-11-29T06:14:56.5019370Z    Compiling bumpalo v3.20.4
+2026-11-29T06:14:56.5115480Z    Compiling leb128fmt v0.1.0
+2026-11-29T06:14:56.5130790Z    Compiling unicode-width v0.2.3
+2026-11-29T06:14:56.5512760Z    Compiling futures-channel v0.3.34
+2026-11-29T06:14:56.5559270Z    Compiling signal-hook-registry v1.4.8
+2026-11-29T06:14:56.6448360Z    Compiling wasm-encoder v0.263.0
+2026-11-29T06:14:56.7016890Z    Compiling crc32fast v1.5.5
+2026-11-29T06:14:56.7132280Z    Compiling simd-adler32 v0.3.10
+2026-11-29T06:14:56.7357460Z    Compiling zlib-rs v0.6.8
+2026-11-29T06:14:56.7674100Z    Compiling tokio v1.54.1
+2026-11-29T06:14:56.7763630Z    Compiling rustix v1.1.6
+2026-11-29T06:14:56.8073370Z    Compiling nix v0.31.4
+2026-11-29T06:14:56.8530930Z    Compiling typed-path v0.12.4
+2026-11-29T06:14:56.8621830Z    Compiling wasm-encoder v0.245.1
+2026-11-29T06:14:56.8823940Z    Compiling anyhow v1.0.105
+2026-11-29T06:14:57.0473220Z    Compiling miniz_oxide v0.9.1
+2026-11-29T06:14:57.5848750Z    Compiling coglet-surface-rust v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/sdk/surface-rust)
+2026-11-29T06:14:57.8486720Z    Compiling wast v263.0.0
+2026-11-29T06:14:58.0052290Z    Compiling jobserver v0.1.35
+2026-11-29T06:14:58.0430990Z    Compiling tempfile v3.27.0
+2026-11-29T06:14:58.0532640Z    Compiling coglet-guest-macros v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/sdk/guest-rust/macros)
+2026-11-29T06:14:58.2213510Z    Compiling cc v1.11.3
+2026-11-29T06:14:58.3068760Z    Compiling coglet-fs v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-fs)
+2026-11-29T06:14:58.3940880Z    Compiling zopfli v0.8.4
+2026-11-29T06:14:58.4045600Z    Compiling coglet-guest-rust v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/sdk/guest-rust)
+2026-11-29T06:14:58.4926600Z    Compiling cpufeatures v0.2.17
+2026-11-29T06:14:58.5890190Z    Compiling sha2 v0.10.9
+2026-11-29T06:14:59.4742240Z    Compiling cmake v0.1.58
+2026-11-29T06:14:59.7680080Z    Compiling ring v0.17.14
+2026-11-29T06:14:59.7685840Z    Compiling libsqlite3-sys v0.36.0
+2026-11-29T06:14:59.7695740Z    Compiling blake3 v1.8.7
+2026-11-29T06:14:59.7823580Z    Compiling aws-lc-sys v0.47.0
+2026-11-29T06:14:59.7897590Z    Compiling coglet-engine-wamr v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-engine-wamr)
+2026-11-29T06:15:00.7278470Z    Compiling flate2 v1.1.11
+2026-11-29T06:15:00.9215220Z    Compiling zip v7.4.0
+2026-11-29T06:15:00.9543490Z    Compiling tokio-util v0.7.20
+2026-11-29T06:15:00.9543710Z    Compiling hyper v1.12.0
+2026-11-29T06:15:00.9834950Z    Compiling tower v0.5.3
+2026-11-29T06:15:00.9973300Z    Compiling backon v1.6.0
+2026-11-29T06:15:01.3206780Z    Compiling tower-http v0.6.11
+2026-11-29T06:15:01.5259900Z    Compiling n0-future v0.3.2
+2026-11-29T06:15:01.6422760Z    Compiling tokio-stream v0.1.19
+2026-11-29T06:15:01.6775790Z    Compiling n0-watcher v1.0.1
+2026-11-29T06:15:01.6945600Z    Compiling coglet-transform v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-transform)
+2026-11-29T06:15:01.6946450Z    Compiling hyper-util v0.1.21
+2026-11-29T06:15:01.8983750Z    Compiling netwatch v0.20.2
+2026-11-29T06:15:02.0301290Z    Compiling wat v1.263.0
+2026-11-29T06:15:02.8729740Z    Compiling rusqlite v0.38.0
+2026-11-29T06:15:03.7785630Z    Compiling coglet-db v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-db)
+2026-11-29T06:15:09.2583920Z    Compiling rustls-webpki v0.103.17
+2026-11-29T06:15:11.8065430Z    Compiling tokio-rustls v0.26.6
+2026-11-29T06:15:11.8170430Z    Compiling rustls-platform-verifier v0.7.1
+2026-11-29T06:15:11.8171710Z    Compiling noq-proto v1.5.0
+2026-11-29T06:15:12.0136410Z    Compiling hyper-rustls v0.27.10
+2026-11-29T06:15:12.0139460Z    Compiling tokio-websockets v0.13.3
+2026-11-29T06:15:12.1540120Z    Compiling reqwest v0.13.5
+2026-11-29T06:15:13.0601620Z    Compiling n0-dns-resolver v0.1.1
+2026-11-29T06:15:13.0602230Z    Compiling coglet-llm v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-llm)
+2026-11-29T06:15:13.0617090Z    Compiling coglet-factory-host v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/coglets/factory/host)
+2026-11-29T06:15:13.6625850Z    Compiling iroh-dns v1.5.0
+2026-11-29T06:15:14.3512690Z    Compiling noq v1.5.0
+2026-11-29T06:15:14.8754520Z    Compiling iroh-relay v1.5.0
+2026-11-29T06:15:15.8807430Z    Compiling iroh v1.5.0
+2026-11-29T06:15:19.9376890Z    Compiling coglet-proto v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-proto)
+2026-11-29T06:15:20.7936900Z    Compiling coglet-hub v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-hub)
+2026-11-29T06:15:20.9153410Z    Compiling coglet-runtime v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-runtime)
+2026-11-29T06:15:22.1834580Z    Compiling coglet-mock v0.1.0 (/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/crates/coglet-mock)
+2026-11-29T06:15:28.1327810Z warning: method `test_set_clock_sample` is never used
+2026-11-29T06:15:28.1328810Z    --> crates/coglet-runtime/src/execution.rs:248:19
+2026-11-29T06:15:28.1329210Z     |
+2026-11-29T06:15:28.1330060Z 246 | impl RuntimeService {
+2026-11-29T06:15:28.1341330Z     | ------------------- method in this implementation
+2026-11-29T06:15:28.1341700Z 247 |     #[cfg(test)]
+2026-11-29T06:15:28.1378720Z 248 |     pub(crate) fn test_set_clock_sample(&mut self, sample: clock::TestClockSample) {
+2026-11-29T06:15:28.1379090Z     |                   ^^^^^^^^^^^^^^^^^^^^^
+2026-11-29T06:15:28.1379260Z     |
+2026-11-29T06:15:28.1379420Z     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+2026-11-29T06:15:28.1379560Z 
+2026-11-29T06:15:28.1379670Z warning: methods `test_set_pump_hook` and `test_last_received` are never used
+2026-11-29T06:15:28.1379880Z   --> crates/coglet-runtime/src/surface.rs:93:19
+2026-11-29T06:15:28.1380020Z    |
+2026-11-29T06:15:28.1380130Z 91 | impl SurfaceSession {
+2026-11-29T06:15:28.1380260Z    | ------------------- methods in this implementation
+2026-11-29T06:15:28.1380420Z 92 |     #[cfg(test)]
+2026-11-29T06:15:28.1380930Z 93 |     pub(crate) fn test_set_pump_hook(&mut self, hook: TestPumpHook) {
+2026-11-29T06:15:28.1381130Z    |                   ^^^^^^^^^^^^^^^^^^
+2026-11-29T06:15:28.1381230Z ...
+2026-11-29T06:15:28.1381370Z 98 |     pub(crate) fn test_last_received(&self) -> u64 {
+2026-11-29T06:15:28.1381500Z    |                   ^^^^^^^^^^^^^^^^^^
+2026-11-29T06:15:28.1381580Z 
+2026-11-29T06:15:34.7461590Z warning: `coglet-runtime` (lib test) generated 2 warnings
+2026-11-29T06:15:34.7469530Z     Finished `test` profile [unoptimized] target(s) in 38.73s
+2026-11-29T06:15:34.8041390Z      Running unittests src/lib.rs (target/debug/build/coglet-engine-wamr/aa2f1126c974ffe2/out/coglet_engine_wamr-aa2f1126c974ffe2)
+2026-11-29T06:15:35.0249060Z 
+2026-11-29T06:15:35.0351760Z running 13 tests
+2026-11-29T06:15:35.0453140Z test native::owner_tests::callback_panic_caught_owner_recovers_without_poison ... ok
+2026-11-29T06:15:35.0533360Z      Running tests/admission.rs (target/debug/build/coglet-engine-wamr/9c826a600beaa8e9/out/admission-9c826a600beaa8e9)
+2026-11-29T06:15:35.0536010Z test native::owner_tests::callback_unrelated_lastdrop_cross_thread_dropjoin_nested_refusal ... ok
+2026-11-29T06:15:35.0536990Z test native::owner_tests::concurrent_callers ... ok
+2026-11-29T06:15:35.0537750Z test native::owner_tests::final_drop_around_unlock_no_idle_retention ... ok
+2026-11-29T06:15:35.0538560Z test native::owner_tests::fresh_globals_memory_tables ... ok
+2026-11-29T06:15:35.0539460Z test native::owner_tests::malformed_load_instance_env_failures_recover_runtimecapacity_buffer_boundary ... ok
+2026-11-29T06:15:35.0540380Z test native::owner_tests::nonblocking_cleanup_holder_final_drop_around_unlock ... ok
+2026-11-29T06:15:35.0541290Z test native::owner_tests::original_bytes_checked_even_for_same_lease_id ... ok
+2026-11-29T06:15:35.0542130Z test native::owner_tests::poisoned_execution_fails_closed_final_drop_still_reclaims ... ok
+2026-11-29T06:15:35.0543590Z test native::owner_tests::postunlock_contender_reclaims_final_drop ... ok
+2026-11-29T06:15:35.0544490Z test native::owner_tests::retained_owner_final_release_idle_clone_last_unexecuted_instance ... ok
+2026-11-29T06:15:35.0550800Z test native::owner_tests::runtime_page_stack_import_changes ... ok
+2026-11-29T06:15:35.0551470Z test native::owner_tests::stale_a_release_after_b_replacement_a_b_a_equal_bytes_distinct_id ... ok
+2026-11-29T06:15:35.0551940Z 
+2026-11-29T06:15:35.0552200Z test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+2026-11-29T06:15:35.0552610Z 
+2026-11-29T06:15:35.2450170Z 
+2026-11-29T06:15:35.2451120Z running 6 tests
+2026-11-29T06:15:35.2488430Z test abi02_opt_in_admits_exact_db_signature_only ... ok
+2026-11-29T06:15:35.2496960Z test both_initial_and_declared_maximum_memory_are_admitted_before_execution ... ok
+2026-11-29T06:15:35.2538010Z test ffi_budget_zero_overflow_rejected ... ok
+2026-11-29T06:15:35.2539210Z test frozen_abi_rejects_db_import ... ok
+2026-11-29T06:15:35.2540000Z test production_admission_rejects_ambient_and_wrong_signature_imports ... ok
+2026-11-29T06:15:35.2540670Z test unqualified_aot_mode_rejected_before_execution ... ok
+2026-11-29T06:15:35.2541170Z 
+2026-11-29T06:15:35.2542210Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+2026-11-29T06:15:35.2547750Z      Running tests/admission_cache.rs (target/debug/build/coglet-engine-wamr/6d0d9cc1978fa36c/out/admission_cache-6d0d9cc1978fa36c)
+2026-11-29T06:15:35.2548430Z 
+2026-11-29T06:15:35.4510370Z 
+2026-11-29T06:15:35.4611200Z running 6 tests
+2026-11-29T06:15:35.5357870Z test admitted_module_never_caches_dynamic_limit_mode_or_deadline_checks ... ok
+2026-11-29T06:15:35.5458130Z test admitted_module_rechecks_changed_memory_and_import_policy ... ok
+2026-11-29T06:15:35.6012830Z test admitted_module_rechecks_changed_runtime_byte_cap ... ok
+2026-11-29T06:15:35.6025830Z test different_code_never_inherits_another_modules_proof ... ok
+2026-11-29T06:15:35.6030750Z test same_proof_enforces_each_instances_compute_budget ... ok
+2026-11-29T06:15:35.6036570Z test same_proof_fresh_instance_resets_guest_memory_and_globals ... ok
+2026-11-29T06:15:35.6036790Z 
+2026-11-29T06:15:35.6036960Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+2026-11-29T06:15:35.6037160Z 
+2026-11-29T06:15:35.6042880Z      Running tests/aot_rejection.rs (target/debug/build/coglet-engine-wamr/66500835319b2b3e/out/aot_rejection-66500835319b2b3e)
+2026-11-29T06:15:35.7620480Z 
+2026-11-29T06:15:35.7628190Z running 1 test
+2026-11-29T06:15:35.7631140Z      Running tests/darwin_hardened.rs (target/debug/build/coglet-engine-wamr/54eb5244b9818d91/out/darwin_hardened-54eb5244b9818d91)
+2026-11-29T06:15:35.7632400Z test feature_selected_aot_is_refused_before_loading_any_guest ... ok
+2026-11-29T06:15:35.7633320Z 
+2026-11-29T06:15:35.7633780Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-29T06:15:35.7634220Z 
+2026-11-29T06:15:35.9657370Z 
+2026-11-29T06:15:35.9657890Z running 1 test
+2026-11-29T06:15:36.1986310Z test hardened_interpreter_maps_guest_data_without_jit_authority ... ok
+2026-11-29T06:15:36.2086930Z      Running tests/imports.rs (target/debug/build/coglet-engine-wamr/48fe083b6a4df08c/out/imports-48fe083b6a4df08c)
+2026-11-29T06:15:36.2087510Z 
+2026-11-29T06:15:36.2110770Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+2026-11-29T06:15:36.2111440Z 
+2026-11-29T06:15:36.3851890Z 
+2026-11-29T06:15:36.3869060Z running 9 tests
+2026-11-29T06:15:36.3898770Z test abi02_db_forwards_four_unsigned_args_and_budget ... ok
+2026-11-29T06:15:36.3905230Z test abi02_db_widened_pointer_aborts_before_host_success ... ok
+2026-11-29T06:15:36.3912500Z test aggregate_host_bytes_exhaustion_aborts ... ok
+2026-11-29T06:15:41.3919910Z test allocation_does_not_reset_wall_deadline ... ok
+2026-11-29T06:15:41.3922120Z test frozen_engine_rejects_db_import ... ok
+2026-11-29T06:15:41.3925990Z test host_cannot_mask_an_invalid_memory_buffer ... ok
+2026-11-29T06:15:41.3929510Z test production_import_wiring_calls_all_four_allowed_functions ... ok
+2026-11-29T06:15:41.3932590Z test replay_recomputes_and_divergence_is_not_masked ... ok
+2026-11-29T06:15:41.3937170Z test widened_pointer_overflow_aborts_before_copying ... ok
+2026-11-29T06:15:41.3937390Z 
+2026-11-29T06:15:41.3937790Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+2026-11-29T06:15:41.3938180Z 
+2026-11-29T06:15:41.3944400Z      Running tests/nan.rs (target/debug/build/coglet-engine-wamr/056a160b4ce71f1e/out/nan-056a160b4ce71f1e)
+2026-11-29T06:15:41.5972650Z 
+2026-11-29T06:15:41.5995600Z running 4 tests
+2026-11-29T06:15:41.6106470Z test every_r3_operator_requires_and_executes_the_exact_rewrite ... ok
+2026-11-29T06:15:41.6170040Z      Running tests/native_qualification.rs (target/debug/build/coglet-engine-wamr/dad4440736ca4e59/out/native_qualification-dad4440736ca4e59)
+2026-11-29T06:15:41.6170850Z test float_nan_cross_arch_replay ... ok
+2026-11-29T06:15:41.6212340Z test production_nan_validator_rejects_unrewritten_computation ... ok
+2026-11-29T06:15:41.6212660Z test wrong_nan_payload_is_rejected ... ok
+2026-11-29T06:15:41.6217060Z 
+2026-11-29T06:15:41.6217780Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+2026-11-29T06:15:41.6218040Z 
+2026-11-29T06:15:41.7604670Z 
+2026-11-29T06:15:41.7697930Z running 5 tests
+2026-11-29T06:15:41.7702940Z test exception_snapshot_survives_deadline_write_and_concurrent_copies ... ok
+2026-11-29T06:15:41.7705280Z test native_linear_memory_growth_limit_holds ... ok
+2026-11-29T06:15:41.7731020Z      Running tests/steps.rs (target/debug/build/coglet-engine-wamr/56368a0900fe0720/out/steps-56368a0900fe0720)
+2026-11-29T06:15:41.7732570Z test native_remaining_is_exact_across_export_calls ... ok
+2026-11-29T06:15:41.7736330Z test native_runaway_budget_is_deterministic ... ok
+2026-11-29T06:15:41.7736600Z test native_runaway_deadline_then_fresh_recovery ... ok
+2026-11-29T06:15:41.7736800Z 
+2026-11-29T06:15:41.7736980Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+2026-11-29T06:15:41.7737230Z 
+2026-11-29T06:15:41.9685310Z 
+2026-11-29T06:15:41.9686050Z running 6 tests
+2026-11-29T06:15:41.9732520Z test constructors_share_the_step_allowance ... ok
+2026-11-29T06:15:41.9748190Z test cumulative_init_alloc_handle_budget ... ok
+2026-11-29T06:15:41.9754820Z test exhausted_alloc_never_calls_handle ... ok
+2026-11-29T06:15:41.9761350Z test exhausted_init_never_calls_alloc_or_handle ... ok
+2026-11-29T06:15:42.0378030Z test host_stack_and_memory_bound ... ok
+2026-11-29T06:15:43.0445430Z test runaway_deadline_then_next_fresh_call_succeeds ... ok
+2026-11-29T06:15:43.0445710Z 
+2026-11-29T06:15:43.0445920Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.08s
+2026-11-29T06:15:43.0446160Z 
+2026-11-29T06:15:43.0452240Z      Running tests/wasi.rs (target/debug/build/coglet-engine-wamr/e763c76fdeab58b5/out/wasi-e763c76fdeab58b5)
+2026-11-29T06:15:43.2484620Z 
+2026-11-29T06:15:43.2488900Z running 3 tests
+2026-11-29T06:15:43.2699620Z test every_restricted_wasi_signature_is_wired ... ok
+2026-11-29T06:15:43.2724290Z      Running unittests src/lib.rs (target/debug/build/coglet-runtime/33158e1f08ab9a39/out/coglet_runtime-33158e1f08ab9a39)
+2026-11-29T06:15:43.2725320Z test proc_exit_zero_aborts_without_host_override ... ok
+2026-11-29T06:15:43.2727870Z test restricted_wasi_is_wired_without_ambient_libc_and_preserves_i64 ... ok
+2026-11-29T06:15:43.2729930Z 
+2026-11-29T06:15:43.2730650Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+2026-11-29T06:15:43.2742620Z 
+2026-11-29T06:15:43.7700870Z 
+2026-11-29T06:15:43.7769520Z running 155 tests
+2026-11-29T06:15:43.8145530Z test cbor_tests::borrowed_cbor_depth_boundary ... ok
+2026-11-29T06:15:43.8226550Z test cbor_tests::borrowed_cbor_generated_nested_values ... ok
+2026-11-29T06:15:44.1955670Z test cbor_tests::borrowed_cbor_integer_boundaries_and_negatives ... ok
+2026-11-29T06:15:44.1956200Z test cbor_tests::borrowed_cbor_refuses_non_profile_numbers ... ok
+2026-11-29T06:15:44.3215990Z test cbor_tests::borrowed_cbor_text_and_encoded_key_order ... ok
+2026-11-29T06:16:16.3542350Z test device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror ... FAILED
+2026-11-29T06:16:48.3943090Z test device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen ... FAILED
+2026-11-29T06:17:20.4341470Z test device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen ... FAILED
+2026-11-29T06:17:52.4800110Z test device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation ... FAILED
+2026-11-29T06:17:52.4803580Z test device::producer_ops::recorder_tests::one_pending_recorder_is_coalesced_and_its_slot_reclaimed ... ok
+2026-11-29T06:17:52.4804410Z test device::producer_ops::recorder_tests::panicking_recorder_releases_the_slot ... ok
+2026-11-29T06:17:52.4805370Z test device::producer_ops::recorder_tests::spawn_failure_marks_uncertain_and_releases_the_slot ... ok
+2026-11-29T06:17:52.4807160Z test device::tests::wire_maps_detailed_internal_errors_to_their_code ... ok
+2026-11-29T06:17:52.5282240Z test direct_profile_tests::direct_current_validation_matches_strict_wire_acceptance ... ok
+2026-11-29T06:17:52.6004320Z test direct_profile_tests::streamed_cbor_hash_matches_independent_profile_encoder ... ok
+2026-11-29T06:17:52.6131250Z test execution::boundary_stage_tests::empty_boundary_matches_full_clone_path_and_leaves_runtime_untouched ... ok
+2026-11-29T06:17:52.6157480Z test execution::boundary_stage_tests::invalid_boundary_still_fails_and_is_not_bypassed_by_fast_path ... ok
+2026-11-29T06:17:52.6203190Z test execution::boundary_stage_tests::non_empty_boundary_still_applies_and_matches_full_clone_path ... ok
+2026-11-29T06:17:52.6203600Z test execution::clock::tests::clock_accounts_for_downtime_and_refuses_reboot_rollback_overflow ... ok
+2026-11-29T06:17:52.6854110Z test execution::clock::tests::ios_anchored_wal_refuses_another_process_before_guest_admission ... ok
+2026-11-29T06:17:52.6855690Z test execution::clock::tests::ios_process_epoch_is_stable_and_entropy_failure_refuses ... ok
+2026-11-29T06:17:52.6886820Z test execution::clock::tests::native_boot_sample_is_stable_and_monotonic ... ok
+2026-11-29T06:17:52.7470170Z test execution::clock::tests::prepared_dispatch_recovery_refuses_new_boot_and_missing_anchor ... ok
+2026-11-29T06:17:52.7765040Z test execution::clock::tests::same_boot_wal_recovery_preserves_epoch_and_elapsed_time ... ok
+2026-11-29T06:17:52.8099280Z test execution::clock::tests::same_process_wal_reopen_preserves_epoch_and_elapsed_time ... ok
+2026-11-29T06:17:52.8252920Z test execution::dispatch::tests::native_provider_item_requires_unambiguous_historical_session_and_current_epoch ... ok
+2026-11-29T06:17:52.8253640Z test execution::dispatch::tests::tool_result_pending_or_terminal_dispatch_fences_new_ids_but_rejection_does_not ... ok
+2026-11-29T06:17:52.9309780Z test execution::hash_upgrade_tests::disk_store_upgrades_cbor_named_trees ... ok
+2026-11-29T06:17:52.9909200Z test execution::hash_upgrade_tests::hash_upgrade_database_keeps_exact_historical_record_bytes ... ok
+2026-11-29T06:17:53.0480190Z test execution::hash_upgrade_tests::hash_upgrade_defers_unknown_attempt_then_reconciles_without_guest_reentry ... ok
+2026-11-29T06:17:53.0837300Z test execution::hash_upgrade_tests::hash_upgrade_empty_predecessor_has_internal_cut_without_abi_boundary ... ok
+2026-11-29T06:17:53.1624900Z test execution::hash_upgrade_tests::hash_upgrade_preserves_staged_mutations_queue_and_retained_blobs ... ok
+2026-11-29T06:17:53.1643490Z test execution::hash_upgrade_tests::hash_upgrade_public_paths_reject_historical_versions ... ok
+2026-11-29T06:17:53.2308620Z test execution::hash_upgrade_tests::hash_upgrade_rejects_changed_root_and_unmappable_final_tree_without_append ... ok
+2026-11-29T06:17:53.2834730Z test execution::hash_upgrade_tests::hash_upgrade_requires_explicit_cut_discriminator_on_every_reopen ... ok
+2026-11-29T06:17:53.3124370Z test execution::hash_upgrade_tests::integration_restore_maps_legacy_root_and_restores_cow_records ... ok
+2026-11-29T06:17:53.4283880Z test execution::hash_upgrade_tests::policy_provenance_survives_hash_upgrade_with_pending_attempt_and_reopen ... ok
+2026-11-29T06:17:53.6170350Z test execution::hash_upgrade_tests::policy_provenance_survives_historical_code_revision_then_hash_upgrade_and_reopen ... ok
+2026-11-29T06:17:53.6859630Z test execution::hash_upgrade_tests::policy_provenance_survives_resolved_hash_upgrade_and_reopen ... ok
+2026-11-29T06:17:53.7387150Z test execution::hash_upgrade_tests::surface02_historical_database_record_keeps_exact_bytes ... ok
+2026-11-29T06:17:53.7854940Z test execution::hash_upgrade_tests::surface02_historical_unresolved_attempt_reconciles_through_resumed_boundary ... ok
+2026-11-29T06:17:53.8342230Z test execution::hash_upgrade_tests::surface02_historical_wal_resumes_with_exact_bytes_and_public_negatives ... ok
+2026-11-29T06:17:53.8745090Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:53.9194240Z {"event":"surface.read_expired","expiry_tick":1000131,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:53.9238720Z test execution::heard_deadline_tests::expire_reads_does_not_disconnect_before_native_completion ... ok
+2026-11-29T06:17:53.9781660Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:54.0461810Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:54.1233300Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:54.1293780Z test execution::heard_deadline_tests::expired_heard_completion_is_fenced_by_revoke_kill_and_disconnect ... ok
+2026-11-29T06:17:54.2281160Z {"event":"surface.read_expired","expiry_tick":1200130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:54.2346090Z test execution::heard_deadline_tests::expired_read_completes_negatively_to_supervisor ... ok
+2026-11-29T06:17:54.5155070Z test execution::heard_deadline_tests::negative_heard_reply_is_fail_closed_not_a_successful_empty_observation ... ok
+2026-11-29T06:17:54.5974730Z test execution::heard_deadline_tests::publication_sample_does_not_invalidate_same_entry_transport_pump ... ok
+2026-11-29T06:17:54.6943480Z test execution::heard_deadline_tests::queued_read_reply_control_without_delay ... ok
+2026-11-29T06:17:54.8135140Z {"event":"surface.read_expired","expiry_tick":1500130,"issued_deadline":1500130,"queued_inbound_frames_ahead":null,"read_id":"29784684652dfea7a48392ae68b99423"}
+2026-11-29T06:17:54.8179580Z test execution::heard_deadline_tests::queued_replies_behind_slow_store_remain_fifo_and_do_not_extend_issued_deadlines ... ok
+2026-11-29T06:17:54.8666100Z {"event":"surface.read_expired","expiry_tick":1600130,"issued_deadline":1600130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:54.9210280Z {"event":"surface.read_expired","expiry_tick":1600131,"issued_deadline":1600130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:54.9301920Z test execution::heard_deadline_tests::reply_at_or_after_published_deadline_completes_negatively_and_keeps_reasoning_fenced ... ok
+2026-11-29T06:17:54.9948300Z test execution::heard_deadline_tests::slow_durable_store_gives_heard_read_one_second_from_publication ... ok
+2026-11-29T06:17:55.1356490Z test execution::heard_deadline_tests::slow_store_does_not_renew_expired_grants_or_inactivity ... ok
+2026-11-29T06:17:55.2333590Z test execution::heard_deadline_tests::timely_event_receipt_not_previous_message_anchors_inactivity_during_commit ... ok
+2026-11-29T06:17:56.5192840Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"04b1cdb97ee42c5d7a0567bec53bd8e5"}
+2026-11-29T06:17:56.5193500Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"055fa388470e5d3c12a777e23c15f563"}
+2026-11-29T06:17:56.5193950Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"0c1d9c9af9d3424c1fc344440bd0ebb9"}
+2026-11-29T06:17:56.5194400Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"10f68efa45e875c69e22fdf69a87ed1b"}
+2026-11-29T06:17:56.5194810Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1339a710ac644a53e7be3395f88114a0"}
+2026-11-29T06:17:56.5195280Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"145499889ab50086b8d401112a18649a"}
+2026-11-29T06:17:56.5196020Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"15380e16a4e03d93ee9aa749f69438bd"}
+2026-11-29T06:17:56.5196490Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"182935efbac878a2ff287a35cfcd940f"}
+2026-11-29T06:17:56.5196930Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"18b8d8f6838d23f8a451077a55b0041f"}
+2026-11-29T06:17:56.5197380Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"19218852ff907aee4f2318d4f72ffb60"}
+2026-11-29T06:17:56.5197830Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1c179fdca4ca696380162ef8cfff29bd"}
+2026-11-29T06:17:56.5198370Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1f70e932afc85d4f03b4e49fa4d65b59"}
+2026-11-29T06:17:56.5198840Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2078161f72c5cf4b556313d428c9814d"}
+2026-11-29T06:17:56.5199270Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"227a9b40ffbf6b81ca86484b8d752df0"}
+2026-11-29T06:17:56.5199710Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"24c38d9ba14879cb7c56375ff4270aa0"}
+2026-11-29T06:17:56.5200140Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2533e5ef554eec4131f15c8d1a522b67"}
+2026-11-29T06:17:56.5200610Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"29784684652dfea7a48392ae68b99423"}
+2026-11-29T06:17:56.5201020Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2aa92c9fa9e33906b367a1302231dcf3"}
+2026-11-29T06:17:56.5201460Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2b25411f0540d36a62ea49a037b9f133"}
+2026-11-29T06:17:56.5201860Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2db8f785594106fb4fefb0edf32cda56"}
+2026-11-29T06:17:56.5202300Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2dc296cc203349cf28e13b6ddf61db2b"}
+2026-11-29T06:17:56.5202850Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"30f45e83d99cefab42c3b7ab6f5e211b"}
+2026-11-29T06:17:56.5203290Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3229f08c0ceeea31ac30597288badb03"}
+2026-11-29T06:17:56.5203710Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"324d2e00063585671aee4ccbdb30951a"}
+2026-11-29T06:17:56.5204120Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"33870a6f6c68563df93ac01df780a7e3"}
+2026-11-29T06:17:56.5204550Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"35b747ca71e190fe95f91c6d4ea568e8"}
+2026-11-29T06:17:56.5205220Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"361596ff2e2775b8ffb634db8037ecc3"}
+2026-11-29T06:17:56.5205780Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"383ce394000d63be9899b3519714e04c"}
+2026-11-29T06:17:56.5206410Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3a4e3a1896d72b7cbeb20d53df81bead"}
+2026-11-29T06:17:56.5206860Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3baa787e7e4a99a5b08d85ef3752c961"}
+2026-11-29T06:17:56.5207310Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3cf3302846ca81d8610c95b5d536502d"}
+2026-11-29T06:17:56.5207730Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3d89ddafe484d081ed6b5009f4218835"}
+2026-11-29T06:17:56.5208190Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"416ef33723b35207724fe302ce8f45c5"}
+2026-11-29T06:17:56.5208740Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4678c2dc0faab83f43299d221f60e828"}
+2026-11-29T06:17:56.5209450Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4c40f8ee84925575f54ea20752bad57a"}
+2026-11-29T06:17:56.5209900Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4c78ca21d4691de062d09491e1302a48"}
+2026-11-29T06:17:56.5210340Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"55a06967aa5b7db1c1226fbd578d5eeb"}
+2026-11-29T06:17:56.5210820Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"574a197e65c4aefe0bac1d18d60aeac2"}
+2026-11-29T06:17:56.5211240Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"5d9f1916e3235e1fb0e321441393da31"}
+2026-11-29T06:17:56.5211680Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+2026-11-29T06:17:56.5212090Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"63f95f3b4547ec670f1960c1a12d2040"}
+2026-11-29T06:17:56.5212540Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"649c6ab95f5f32657030eec9c8c9d7ca"}
+2026-11-29T06:17:56.5213070Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"655602c2005981e37327942560b6778c"}
+2026-11-29T06:17:56.5213520Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"664fc9156f3439228557140956cd4a16"}
+2026-11-29T06:17:56.5213940Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"676cffdc79e259251136f67972294a57"}
+2026-11-29T06:17:56.5214390Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"692aa4581d482be48ab60547ccb101e1"}
+2026-11-29T06:17:56.5214800Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6da313320c518b6c2d622f7face2d4b2"}
+2026-11-29T06:17:56.5215260Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6f8f019f66f90fcd3a9ad571a673859b"}
+2026-11-29T06:17:56.5215710Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"718e55bf6cf6886f30d6109524773144"}
+2026-11-29T06:17:56.5216210Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"732013d283811c76defc93732f355dad"}
+2026-11-29T06:17:56.5216650Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"75166ef00e4d4d0c6cc73d03e38092f4"}
+2026-11-29T06:17:56.5217050Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"75f1d8bcb238ba8c60d84434873cbd73"}
+2026-11-29T06:17:56.5217480Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"76f926399b29bd8a97125dfdedf1dcc1"}
+2026-11-29T06:17:56.5217880Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"78253943a6415b4104318fa06c83dfcd"}
+2026-11-29T06:17:56.5218320Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"790b894550a60e5c8851cd9f3125d213"}
+2026-11-29T06:17:56.5218740Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7c725b5b8a55f23525a715799a8a9c58"}
+2026-11-29T06:17:56.5219270Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d0e4581f8d62cd817d65529d76ed2fe"}
+2026-11-29T06:17:56.5219700Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d154107c0464dbfab7a9413c292630d"}
+2026-11-29T06:17:56.5220110Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d7691888be18a3f724e846677add601"}
+2026-11-29T06:17:56.5220730Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"83ef743c53672b7de7c0e4cd2f9db516"}
+2026-11-29T06:17:56.5221140Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"842fcbdee72b2bd8813437f2d83e59ec"}
+2026-11-29T06:17:56.5221560Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"853c6a22808405eb299cee2534480b12"}
+2026-11-29T06:17:56.5221970Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"858edb563c3ab367bdb6e0bf1062debd"}
+2026-11-29T06:17:56.5222390Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"870b6b68805780fab2d432daa1819594"}
+2026-11-29T06:17:56.5222880Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"89e8a32172d089a7fba2db477ac52c82"}
+2026-11-29T06:17:56.5223300Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"89fd717e1f51650f2fcd165fb6797eeb"}
+2026-11-29T06:17:56.5223710Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8a1d996daa5d10db449c7e32ea8a135e"}
+2026-11-29T06:17:56.5224120Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8c46403516bbdf0618d323b448b92589"}
+2026-11-29T06:17:56.5224560Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8c4d1784311dfec93f06dc7cf063b1e1"}
+2026-11-29T06:17:56.5224960Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8cff58d299fd07da03f355554e15c46e"}
+2026-11-29T06:17:56.5225460Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8d4718f8c6d381a4528ab41a73375148"}
+2026-11-29T06:17:56.5225860Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8e4268c70c897ff9445b222b98dc05d0"}
+2026-11-29T06:17:56.5226370Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8f780c03e3ff4b3ede3c91a7b68f7173"}
+2026-11-29T06:17:56.5226770Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"905642c2b182459fc1efdae8ac8e7fca"}
+2026-11-29T06:17:56.5227310Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"934c0775328ecdb38e4de10b34e27db0"}
+2026-11-29T06:17:56.5227740Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"949874291874b306b15e288d283511d8"}
+2026-11-29T06:17:56.5228150Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"958d6d213e97a641630a0b8177353caf"}
+2026-11-29T06:17:56.5228580Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"98327008916d0b8a745a71f04f208658"}
+2026-11-29T06:17:56.5228990Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"989699780f679d008ec46ac4b303148a"}
+2026-11-29T06:17:56.5229430Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"98b34510f0ca26dc352a3ae6b5577234"}
+2026-11-29T06:17:56.5229850Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9a4d6c9b7299932bc67163c69e53c6da"}
+2026-11-29T06:17:56.5230280Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9a51642edff2e4bce28e9463a5f98319"}
+2026-11-29T06:17:56.5230700Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9b73038ea279061f363a4ba33b1b920e"}
+2026-11-29T06:17:56.5231130Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"a1a2d41eb87d57508d2f5bf31766dcd1"}
+2026-11-29T06:17:56.5231560Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aa7bfaec076a06f50f11118e8f243de6"}
+2026-11-29T06:17:56.5232060Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aaaa52e6dc8fbdd495f45279847bb66c"}
+2026-11-29T06:17:56.5232500Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ad54797609ac66e6e444ec8f9cb53d76"}
+2026-11-29T06:17:56.5232920Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ad5efd4d0f2259941f25cfe9b7cd9404"}
+2026-11-29T06:17:56.5233360Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"adeb393c7b163cf3a366c4f2af2a7557"}
+2026-11-29T06:17:56.5233770Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aec1d87f6953cdb4723070fa7df339d2"}
+2026-11-29T06:17:56.5234200Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"afc919492484f6d56e03f25d68033d60"}
+2026-11-29T06:17:56.5234620Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b04d0725cc99dfa16f54c7bcf57df22e"}
+2026-11-29T06:17:56.5235110Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b07b0c613b36ce15d75f196179660faa"}
+2026-11-29T06:17:56.5235550Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b1d4857a9b1c23622125f3e79453c1da"}
+2026-11-29T06:17:56.5235950Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b2d836f0dfe5d10d5a833cac0b2fe886"}
+2026-11-29T06:17:56.5236370Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b5a0828ddcfcda69492752149668e52c"}
+2026-11-29T06:17:56.5236790Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b6b768906b94400a70a746361ab04b85"}
+2026-11-29T06:17:56.5237210Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b8b41692c1ed4cd0101b71c82777ea0b"}
+2026-11-29T06:17:56.5237640Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ba01803bffffc22ceeab032faefd2b21"}
+2026-11-29T06:17:56.5238060Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bb2cfc9c1828a7db8287183904b285a6"}
+2026-11-29T06:17:56.5238460Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bb4d69bdcf1a69c126a930cb11a4bb96"}
+2026-11-29T06:17:56.5238900Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bcc2b153a5c5d0b1bfdbfd2641da3ce2"}
+2026-11-29T06:17:56.5239310Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bfc125fddc1d4944da855eae214a7e7c"}
+2026-11-29T06:17:56.5239750Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c039f84ca49354bb94bc6d841b269dae"}
+2026-11-29T06:17:56.5240170Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c8b58058c69138f507c36f9e10e7d7ec"}
+2026-11-29T06:17:56.5240590Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c93e7b360a5790696d619d7fe2820d79"}
+2026-11-29T06:17:56.5241160Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"cdc11bed750740b0c80121569d11ee19"}
+2026-11-29T06:17:56.5241620Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ce72246f73e51eaa735c69b28b6a6b00"}
+2026-11-29T06:17:56.5242050Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d5dc47a88e49e2afaba877472b109c7e"}
+2026-11-29T06:17:56.5242460Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d6eac9d8abfff94b90880f8e1e062e29"}
+2026-11-29T06:17:56.5242890Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d80a86d41691ff635509349589a79358"}
+2026-11-29T06:17:56.5243320Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d9f9a01fec3d097bc3a8df92f6b76223"}
+2026-11-29T06:17:56.5243720Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"db831bb1495679aa8c94364aaf8a1bb2"}
+2026-11-29T06:17:56.5244240Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"dbb71ecbe43cb742d2de237688c86db8"}
+2026-11-29T06:17:56.5244660Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e2db9a1efb8b69002583bf02aa3beb40"}
+2026-11-29T06:17:56.5245090Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e5021d63e34471594224047ba80307e8"}
+2026-11-29T06:17:56.5245520Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e507b7c499b53b1a400eb36ecb3eb6f4"}
+2026-11-29T06:17:56.5245930Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e715e0ad9264727766baf48e64a35e09"}
+2026-11-29T06:17:56.5246360Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e7e048fdd5438cd7ad8ff004428451fc"}
+2026-11-29T06:17:56.5246770Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"eda07aa478523c5d90293222d1731ffd"}
+2026-11-29T06:17:56.5247180Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ef35272507f508aec48ece4111212e4f"}
+2026-11-29T06:17:56.5247620Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f1703b501dc6eaa0f28930d384f16051"}
+2026-11-29T06:17:56.5248020Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f170e835c3f211d581e25b7f0aba1c8c"}
+2026-11-29T06:17:56.5248450Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f4f9ee5a56fbec38ae16f3655dfbc0e6"}
+2026-11-29T06:17:56.5248860Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f6db72e7239187593ec204c8d1951035"}
+2026-11-29T06:17:56.5249290Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f8b5c915d03abcb67fa3832e6e57f6c3"}
+2026-11-29T06:17:56.5249740Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"fc2bede5e6edf3faa992d57c981d08af"}
+2026-11-29T06:17:56.5250140Z {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ff212eec155da072f3e54703f4ee83e0"}
+2026-11-29T06:17:56.5325600Z test execution::heard_deadline_tests::unconsumed_heard_expiries_backpressure_without_silent_drop ... ok
+2026-11-29T06:17:56.5943020Z test execution::log_stream_forgery_tests::empty_log_file_creation_commits_reopens_and_later_appends_from_zero ... ok
+2026-11-29T06:17:56.6684390Z test execution::log_stream_forgery_tests::legacy_prefix_is_lenient_only_before_activation_and_never_backfilled ... ok
+2026-11-29T06:17:56.7512460Z test execution::log_stream_forgery_tests::modern_frames_without_the_delta_or_marker_are_refused_even_with_no_entries ... ok
+2026-11-29T06:17:56.8482250Z test execution::log_stream_forgery_tests::same_length_forged_log_bytes_are_refused_live_and_on_reopen ... ok
+2026-11-29T06:17:56.9260350Z test execution::log_stream_tests::capacity_refusal_is_a_recorded_abort_before_commit_and_never_drops_history ... ok
+2026-11-29T06:17:56.9565630Z test execution::log_stream_tests::unexplained_logs_growth_is_refused_before_any_wal_write ... ok
+2026-11-29T06:17:57.0253560Z test execution::managed::code_update::tests::fence_tests::installed_code_empty_stage_preserves_source_reservations_across_reopen ... ok
+2026-11-29T06:17:57.0936490Z test execution::managed::code_update::tests::fence_tests::installed_code_pending_fences_next_step_across_reopen ... ok
+2026-11-29T06:17:58.2112780Z test execution::managed::code_update::tests::fence_tests::installed_code_receipt_pressure_is_no_effect_and_preserves_stop_slot ... ok
+2026-11-29T06:17:58.2429100Z test execution::managed::code_update::tests::installed_code_cut_refuses_private_overlay_stale_generation_and_expired_gate ... ok
+2026-11-29T06:17:58.2997120Z test execution::managed::code_update::tests::installed_code_multiple_stopped_cuts_keep_empty_segments_and_root_pin ... ok
+2026-11-29T06:17:58.3627160Z test execution::managed::code_update::tests::installed_push_preserves_private_data ... ok
+2026-11-29T06:17:58.4426960Z test execution::managed::code_update::tests::signed_patch_cas_private_data_and_wal_recovery ... ok
+2026-11-29T06:17:58.4689580Z test execution::managed::code_update::tests::signed_patch_refuses_detached_candidate_and_tampering_on_reconstruction ... ok
+2026-11-29T06:17:58.4690280Z test execution::managed::policy_state::tests::policy_admission_is_closed_and_retains_absent_ticket ... ok
+2026-11-29T06:17:58.4690730Z test execution::managed::policy_state::tests::policy_counter_exhaustion_refuses_before_entry ... ok
+2026-11-29T06:17:58.4691200Z test execution::managed::policy_state::tests::policy_counters_reserve_before_entry_and_keep_unknown_uncertain ... ok
+2026-11-29T06:17:58.5258150Z test execution::managed::policy_state::tests::policy_install_attestation_health_sequence_and_reopen_are_atomic ... ok
+2026-11-29T06:17:58.5441180Z test execution::managed::policy_state::tests::policy_missing_legacy_provenance_is_not_backfilled ... ok
+2026-11-29T06:17:58.5948900Z test execution::managed::policy_state::tests::policy_signed_patch_preserves_original_provenance_on_reopen ... ok
+2026-11-29T06:17:58.6549350Z test execution::managed::policy_state::tests::policy_wal_coordinator_keeps_unknown_and_reconciles_once ... ok
+2026-11-29T06:17:58.6678440Z test execution::managed::restart_tests::restart_code_validation_compares_recovered_bytes_to_verified_archive ... ok
+2026-11-29T06:17:58.7200490Z test execution::managed::restart_tests::restart_context_and_fault_commit_with_receipts_and_survive_reopen ... ok
+2026-11-29T06:17:58.7431710Z test execution::managed::restart_tests::restart_context_missing_or_not_bound_to_original_receipt_is_refused ... ok
+2026-11-29T06:17:58.7960690Z test execution::managed::restart_tests::restart_missing_context_faults_until_fresh_authorized_start ... ok
+2026-11-29T06:17:58.8224960Z test execution::managed::restart_tests::restart_unresolved_attempt_and_pending_stop_prevent_resume ... ok
+2026-11-29T06:17:58.9133660Z test execution::managed::tests::failed_stop_is_fenced_recorded_and_replayed_as_the_original_receipt ... ok
+2026-11-29T06:17:59.6810060Z test execution::managed::tests::last_operation_ledger_slot_is_reserved_for_a_recorded_stop ... ok
+2026-11-29T06:17:59.7095530Z test execution::managed::tests::start_is_refused_once_only_the_reserved_stop_slot_is_left ... ok
+2026-11-29T06:17:59.7096250Z test execution::playback::tests::barge_pair_matches_exact_cutoff_and_replay_never_rolls_back_progress ... ok
+2026-11-29T06:17:59.7097380Z test execution::playback::tests::duplicate_duck_stop_and_restart_fences ... ok
+2026-11-29T06:17:59.7097870Z test execution::playback::tests::read_snapshot_highwater_survives_progress_and_restart ... ok
+2026-11-29T06:17:59.7107900Z test execution::playback::tests::recovery_rejects_orphan_stream_and_malformed_barge ... ok
+2026-11-29T06:17:59.7108270Z test execution::playback::tests::stream_chunk_and_provider_bindings_cannot_be_reassigned ... ok
+2026-11-29T06:17:59.7587710Z test execution::receiver::tests::cancellation_original_request_id_is_durable_and_cannot_cancel_a_different_intent ... ok
+2026-11-29T06:17:59.7930180Z test execution::receiver::tests::debug_write_cas_is_rechecked_at_application_and_failure_is_atomic ... ok
+2026-11-29T06:17:59.8417580Z test execution::receiver::tests::debug_write_queued_then_committed_snapshot_survives_reopen ... ok
+2026-11-29T06:17:59.8827360Z test execution::receiver::tests::inbox_backpressure_commits_no_partial_append_or_wake ... ok
+2026-11-29T06:17:59.9070530Z test execution::receiver::tests::inbox_id_from_another_append_path_cannot_hide_different_content ... ok
+2026-11-29T06:17:59.9789530Z test execution::receiver::tests::inbox_queue_receipt_and_wake_commit_together_and_dedup_across_restart ... ok
+2026-11-29T06:18:00.0533540Z test execution::receiver::tests::legacy::actual_predecessor_applied_write_wal_reopens_and_commits_canonical_boundary ... ok
+2026-11-29T06:18:00.3116640Z test execution::receiver::tests::legacy::predecessor_receiver_ledgers_reopen_without_rebinding_or_guest_reentry ... ok
+2026-11-29T06:18:00.4234130Z test execution::receiver::tests::legacy::predecessor_unknown_step_retains_original_attempt_and_audit_hashes ... ok
+2026-11-29T06:18:00.4459330Z test execution::receiver::tests::manage_hash_uses_current_abi_tree_and_refuses_frozen_cbor_identity ... ok
+2026-11-29T06:18:00.4869970Z test execution::receiver::tests::receipt_ownership_cancel_and_revocation_do_not_change_files ... ok
+2026-11-29T06:18:00.5501890Z test execution::receiver::tests::receiver_append_preserves_selected_app_inbox_history ... ok
+2026-11-29T06:18:00.5904980Z test execution::receiver::tests::receiver_inbox_preserves_selected_profile_across_stage_and_reopen ... ok
+2026-11-29T06:18:00.7806710Z test execution::receiver::tests::recovery::manage_step_audit_keeps_tree_identity_on_completion_and_recovery ... ok
+2026-11-29T06:18:00.9453530Z test execution::receiver::tests::recovery::prepared_step_revocation_and_cancel_retire_source_reservations_atomically ... ok
+2026-11-29T06:18:01.0368670Z test execution::receiver::tests::recovery::unresolved_step_cannot_cancel_and_reconciliation_finishes_original_receipt ... ok
+2026-11-29T06:18:01.4526160Z test execution::recovery::live_replay_differential_tests::live_and_full_both_refuse_tampered_observations ... ok
+2026-11-29T06:18:03.4653520Z test execution::recovery::live_replay_differential_tests::live_matches_full_for_prefix_and_final_step_kinds ... ok
+2026-11-29T06:18:03.9640730Z test execution::recovery::live_replay_differential_tests::live_matches_full_with_events_queued_after_the_fence ... ok
+2026-11-29T06:18:05.0097080Z test execution::recovery::live_replay_differential_tests::live_matches_full_with_highwaters_beyond_journal_prefix ... ok
+2026-11-29T06:18:05.0097420Z test execution::speech_temporal::tests::capture_position_regression_is_not_an_end ... ok
+2026-11-29T06:18:05.0176450Z test execution::speech_temporal::tests::identity_bounds_do_not_evict_tombstones ... ok
+2026-11-29T06:18:05.0176850Z test execution::speech_temporal::tests::provider_calls_are_deduplicated_not_reexecuted_or_revised ... ok
+2026-11-29T06:18:05.0177320Z test execution::speech_temporal::tests::revisions_and_end_fence_stale_text_without_reopening ... ok
+2026-11-29T06:18:05.0177690Z test ffi::timing::tests::output_kind_matches_real_encoded_frames_without_private_payloads ... ok
+2026-11-29T06:18:05.0178130Z test ffi::timing::tests::timing_ring_is_bounded_and_retains_first_failure ... ok
+2026-11-29T06:18:05.2793380Z test filesystem::tests::chunked_hex_validation_matches_scalar_at_every_boundary_and_byte ... ok
+2026-11-29T06:18:05.2796770Z test filesystem::tests::snapshot_hash_cache_preserves_wire_equality_and_invalidates_mutations ... ok
+2026-11-29T06:18:05.2811480Z test filesystem::tests::strict_hex_matches_reference_and_rejects_every_non_lowercase_byte ... ok
+2026-11-29T06:18:05.2822670Z test heard::tests::heard_truncation_hello_world_1200_of_3000 ... ok
+2026-11-29T06:18:05.2862330Z test heard::tests::owner_reads_append_exact_prefix_and_freeze_entire_stopped_item ... ok
+2026-11-29T06:18:05.2981360Z test journal::phase_tests::phase_wal_success_and_real_write_failure_preserve_order_and_state ... ok
+2026-11-29T06:18:05.3149460Z test journal::tests::dropping_the_store_releases_the_lock_while_a_shared_descriptor_lives ... ok
+2026-11-29T06:18:05.3168200Z test log_stream::tests::canonical_sorted_unicode_split_entries_round_trip ... ok
+2026-11-29T06:18:05.3257930Z test output_lease::tests::concurrent_publishers_never_expose_after_revoke_returns ... ok
+2026-11-29T06:18:05.3258620Z test output_lease::tests::gate_boots_closed_and_refuses_publication ... ok
+2026-11-29T06:18:05.3259400Z test output_lease::tests::nonreading_peer_cannot_hold_revoke_or_expose_after_return ... ok
+2026-11-29T06:18:05.3259800Z test output_lease::tests::publication_preserves_an_already_nonblocking_stream ... ok
+2026-11-29T06:18:05.3260050Z test output_lease::tests::revoke_is_sticky_and_blocks_later_publication ... ok
+2026-11-29T06:18:05.4862320Z test output_lease::tests::revoke_waits_for_started_write_and_nothing_follows ... ok
+2026-11-29T06:18:05.4863910Z test phase_evidence::tests::phase_failure_output_is_bounded_and_preserves_original_error ... ok
+2026-11-29T06:18:05.4864880Z test phase_evidence::tests::phase_ring_retains_latest_64_in_order ... ok
+2026-11-29T06:18:05.4867720Z test phase_evidence::tests::phase_ring_services_are_isolated_and_contention_is_reported ... ok
+2026-11-29T06:18:05.5184890Z test policy_local::reply_tests::patch_reply_closed_schema_preserves_legacy_and_rejects_malformed_admissions ... ok
+2026-11-29T06:18:05.5345380Z test policy_local::reply_tests::patch_reply_semantics_check_install_and_code_custody_without_relabeling ... ok
+2026-11-29T06:18:05.5446640Z test policy_local::reply_tests::production_failure_replies_match_the_schema ... ok
+2026-11-29T06:18:05.5508590Z test policy_local::reply_tests::raw_reply_lines_follow_the_frame_rules ... ok
+2026-11-29T06:18:05.5547870Z test policy_local::reply_tests::schema_is_closed_everywhere ... ok
+2026-11-29T06:18:05.5676300Z test policy_local::reply_tests::shared_reply_vectors_hold_for_schema_and_semantics ... ok
+2026-11-29T06:18:05.5677940Z test policy_local::tests::binding_mismatch_is_refused_before_effect_or_disclosure ... ok
+2026-11-29T06:18:05.5680170Z test policy_local::tests::profile_validation_rejects_ambiguity ... ok
+2026-11-29T06:18:05.5680700Z test policy_local::tests::repeated_nonce_on_one_connection_is_rejected ... ok
+2026-11-29T06:18:05.5684210Z test policy_local::tests::shared_frame_vectors ... ok
+2026-11-29T06:18:05.5687690Z test policy_local::tests::shared_reserved_endpoint_vectors ... ok
+2026-11-29T06:18:05.5696800Z test policy_local::tests::socket::listener_pair_binds_both_or_neither ... ok
+2026-11-29T06:18:05.5716100Z test policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames ... ok
+2026-11-29T06:18:05.5719630Z test policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply ... ok
+2026-11-29T06:18:05.5725140Z test policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated ... ok
+2026-11-29T06:18:08.5777850Z test policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots ... ok
+2026-11-29T06:18:08.5803680Z test policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not ... ok
+2026-11-29T06:18:08.5825140Z test profile_codec::tests::selected_codec_preserves_integer_boundaries_and_closed_validation ... ok
+2026-11-29T06:18:08.5868980Z test profile_codec::tests::selected_family_does_not_unpin_default_or_hub_contracts ... ok
+2026-11-29T06:18:08.6210170Z test socket::phase_tests::phase_output_gate_closed_marks_refusal_and_disconnect ... ok
+2026-11-29T06:18:08.6447920Z test socket::phase_tests::phase_output_gate_open_marks_physical_write ... ok
+2026-11-29T06:18:08.6746500Z test socket::phase_tests::phase_output_gate_revoked_marks_refusal_and_disconnect ... ok
+2026-11-29T06:18:08.7108280Z test socket::phase_tests::phase_output_gate_ungated_marks_physical_write ... ok
+2026-11-29T06:18:08.7597960Z test socket::phase_tests::phase_socket_failure_retains_read_and_teardown_order_without_masking ... ok
+2026-11-29T06:18:08.7598710Z 
+2026-11-29T06:18:08.7598920Z failures:
+2026-11-29T06:18:08.7599120Z 
+2026-11-29T06:18:08.7599660Z ---- device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror stdout ----
+2026-11-29T06:18:08.7600410Z 
+2026-11-29T06:18:08.7601370Z thread 'device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror' (74319621) panicked at crates/coglet-runtime/src/manage_control_tests.rs:362:61:
+2026-11-29T06:18:08.7603100Z called `Result::unwrap()` on an `Err` value: timed out
+2026-11-29T06:18:08.7603790Z note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+2026-11-29T06:18:08.7604260Z 
+2026-11-29T06:18:08.7604860Z ---- device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen stdout ----
+2026-11-29T06:18:08.7605590Z 
+2026-11-29T06:18:08.7606510Z thread 'device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen' (74324411) panicked at crates/coglet-runtime/src/manage_control_tests.rs:84:61:
+2026-11-29T06:18:08.7607840Z called `Result::unwrap()` on an `Err` value: timed out
+2026-11-29T06:18:08.7608220Z 
+2026-11-29T06:18:08.7608710Z ---- device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen stdout ----
+2026-11-29T06:18:08.7609320Z 
+2026-11-29T06:18:08.7610200Z thread 'device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen' (74328461) panicked at crates/coglet-runtime/src/manage_control_tests.rs:84:61:
+2026-11-29T06:18:08.7611470Z called `Result::unwrap()` on an `Err` value: timed out
+2026-11-29T06:18:08.7611840Z 
+2026-11-29T06:18:08.7612280Z ---- device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation stdout ----
+2026-11-29T06:18:08.7612910Z 
+2026-11-29T06:18:08.7613750Z thread 'device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation' (74332827) panicked at crates/coglet-runtime/src/manage_tail_tests.rs:83:61:
+2026-11-29T06:18:08.7614940Z called `Result::unwrap()` on an `Err` value: timed out
+2026-11-29T06:18:08.7615300Z 
+2026-11-29T06:18:08.7615310Z 
+2026-11-29T06:18:08.7615440Z failures:
+2026-11-29T06:18:08.7616090Z     device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror
+2026-11-29T06:18:08.7617190Z     device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen
+2026-11-29T06:18:08.7618260Z     device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen
+2026-11-29T06:18:08.7619200Z     device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation
+2026-11-29T06:18:08.7619750Z 
+2026-11-29T06:18:08.7620180Z test result: FAILED. 151 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 144.99s
+2026-11-29T06:18:08.7620760Z 
+2026-11-29T06:18:08.7637890Z error: test failed, to rerun pass `-p coglet-runtime --lib`
+2026-11-29T06:18:08.7725230Z ##[error]Process completed with exit code 101.
+2026-11-29T06:18:08.7833260Z Post job cleanup.
+2026-11-29T06:18:08.9252620Z [command]/opt/homebrew/bin/git version
+2026-11-29T06:18:08.9322830Z git version 2.40.0
+2026-11-29T06:18:08.9338670Z Copying '/Users/daveey/.gitconfig' to '/Users/daveey/actions-runner-coglet-a/_work/_temp/09fee54b-c92d-42e6-b996-cae81a8daadf/.gitconfig'
+2026-11-29T06:18:08.9342370Z Temporarily overriding HOME='/Users/daveey/actions-runner-coglet-a/_work/_temp/09fee54b-c92d-42e6-b996-cae81a8daadf' before making global git config changes
+2026-11-29T06:18:08.9342850Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-29T06:18:08.9344380Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/daveey/actions-runner-coglet-a/_work/coglet/coglet
+2026-11-29T06:18:08.9427120Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-29T06:18:08.9485230Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-29T06:18:09.0323250Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-29T06:18:09.0386620Z http.https://github.com/.extraheader
+2026-11-29T06:18:09.0394740Z [command]/opt/homebrew/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-11-29T06:18:09.0481880Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-29T06:18:09.1199950Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-29T06:18:09.1254920Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-29T06:18:09.1965720Z Cleaning up orphan processes
+2026-11-29T06:18:09.3235580Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

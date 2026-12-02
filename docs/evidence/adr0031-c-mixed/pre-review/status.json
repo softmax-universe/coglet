@@ -1,0 +1,88 @@
+[
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--check"
+    ],
+    "start": "2026-11-29T11:20:06.490495+00:00",
+    "end": "2026-11-29T11:20:08.408782+00:00",
+    "exit": 0
+  },
+  {
+    "name": "default-lib",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--lib",
+      "--",
+      "--test-threads=1"
+    ],
+    "start": "2026-11-29T11:20:08.411377+00:00",
+    "end": "2026-11-29T11:20:58.396893+00:00",
+    "exit": 0
+  },
+  {
+    "name": "native-lib",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--lib",
+      "--",
+      "--test-threads=1"
+    ],
+    "start": "2026-11-29T11:20:58.397108+00:00",
+    "end": "2026-11-29T11:21:55.050830+00:00",
+    "exit": 0
+  },
+  {
+    "name": "default-clippy",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T11:21:55.051093+00:00",
+    "end": "2026-11-29T11:22:01.640532+00:00",
+    "exit": 0
+  },
+  {
+    "name": "native-clippy",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T11:22:01.650370+00:00",
+    "end": "2026-11-29T11:22:15.817913+00:00",
+    "exit": 0
+  }
+]

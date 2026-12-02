@@ -1,0 +1,147 @@
+{
+  "source": "67df2487f036f15371464ee20be69e660fca4e69",
+  "tracked_locks": [
+    "Cargo.lock",
+    "apps/softmax-mac/HubTransport/Cargo.lock",
+    "apps/softmax-mac/Surface/runtime-probe/Cargo.lock",
+    "coglets/counter/Cargo.lock",
+    "coglets/echo/Cargo.lock",
+    "coglets/face/Cargo.lock",
+    "coglets/factory/Cargo.lock",
+    "coglets/gridbot-pilot/Cargo.lock",
+    "coglets/speech-echo/Cargo.lock",
+    "conformance/iroh-driver/Cargo.lock",
+    "crates/coglet-cli/tests/guest/Cargo.lock",
+    "sim/native/Cargo.lock",
+    "spikes/cross-engine-hash/guest/Cargo.lock",
+    "spikes/cross-engine-hash/host-wasmtime/Cargo.lock",
+    "spikes/wamr-cap/Cargo.lock",
+    "spikes/wamr-platforms/Cargo.lock",
+    "tests/unforged_proof/bridge/Cargo.lock",
+    "tests/unforged_proof/driver/Cargo.lock",
+    "tests/unforged_proof/prepare/Cargo.lock",
+    "tools/visualizer/native/Cargo.lock"
+  ],
+  "closures": [
+    {
+      "lock": "Cargo.lock",
+      "command": [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1"
+      ],
+      "started_at": "2026-11-29T20:16:42.057325+00:00",
+      "ended_at": "2026-11-29T20:16:42.406909+00:00",
+      "exit": 0,
+      "packages": 501,
+      "nodes": 501,
+      "raw": "metadata-0.json.gz",
+      "raw_sha256": "ebf610444fe6403f36097dcb49352a06148b84fa048c25550884f56f26ae10af"
+    },
+    {
+      "lock": "apps/softmax-mac/Surface/runtime-probe/Cargo.lock",
+      "command": [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/apps/softmax-mac/Surface/runtime-probe/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1"
+      ],
+      "started_at": "2026-11-29T20:16:42.425962+00:00",
+      "ended_at": "2026-11-29T20:16:42.725646+00:00",
+      "exit": 0,
+      "packages": 408,
+      "nodes": 408,
+      "raw": "metadata-1.json.gz",
+      "raw_sha256": "f5b8e6a9f26ffaf7cfcab0b766451092b6e1031bfb4023c85d9b5ded6123bd4b"
+    },
+    {
+      "lock": "sim/native/Cargo.lock",
+      "command": [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/sim/native/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1"
+      ],
+      "started_at": "2026-11-29T20:16:42.755006+00:00",
+      "ended_at": "2026-11-29T20:16:43.034847+00:00",
+      "exit": 0,
+      "packages": 411,
+      "nodes": 411,
+      "raw": "metadata-2.json.gz",
+      "raw_sha256": "df5859a4b7a2e23b1a61348d5c54c217142bffcc230083e92a1f3361ab6db2f8"
+    },
+    {
+      "lock": "tests/unforged_proof/driver/Cargo.lock",
+      "command": [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tests/unforged_proof/driver/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1"
+      ],
+      "started_at": "2026-11-29T20:16:43.051731+00:00",
+      "ended_at": "2026-11-29T20:16:43.161045+00:00",
+      "exit": 0,
+      "packages": 97,
+      "nodes": 97,
+      "raw": "metadata-3.json.gz",
+      "raw_sha256": "83cc074893b59310322bb195233dfdacccb8114986190c40bab24e2e97a5ffb5"
+    },
+    {
+      "lock": "tests/unforged_proof/prepare/Cargo.lock",
+      "command": [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tests/unforged_proof/prepare/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1"
+      ],
+      "started_at": "2026-11-29T20:16:43.170244+00:00",
+      "ended_at": "2026-11-29T20:16:43.472845+00:00",
+      "exit": 0,
+      "packages": 429,
+      "nodes": 429,
+      "raw": "metadata-4.json.gz",
+      "raw_sha256": "8a4de48dd5afce72ebd1664d0524420dc4a1b163ba8cfbe995bbc3d1649b2725"
+    },
+    {
+      "lock": "tools/visualizer/native/Cargo.lock",
+      "command": [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/../repo/tools/visualizer/native/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1"
+      ],
+      "started_at": "2026-11-29T20:16:43.476049+00:00",
+      "ended_at": "2026-11-29T20:16:43.580318+00:00",
+      "exit": 0,
+      "packages": 90,
+      "nodes": 90,
+      "raw": "metadata-5.json.gz",
+      "raw_sha256": "a379d707e9b842a900c180fdf33360c83ce90b39a002664ddf96b871f2ff0a50"
+    }
+  ]
+}

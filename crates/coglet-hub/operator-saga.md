@@ -17,7 +17,7 @@ request. The configured router identity signs; no coglet key enters the builder.
 UID provisioning must separately allow the local operation and current grants
 for its exact runtime, target and methods. Missing enrollment is
 `unauthenticated`, missing method/target/expiry authority is `permission_denied`,
-and a different installed commit is `conflict`. These are existing error codes.
+and a different installed tree is `conflict`. These are existing error codes.
 
 `Service::with_executor` enables execution; production startup owns and joins its
 background runner. Socket client deadlines only stop waiting. The durable
@@ -34,13 +34,13 @@ terminal error. Disconnect removes only the matching connection generation.
 
 Admission records both the canonical timeout-independent local intent and its
 provisioned actor. A changed actor mapping cannot adopt historical work. The
-builder retains exact signed metadata and bundle before any dispatch; the saga
+builder retains exact signed patch bytes and provenance before any dispatch; the saga
 retains its complete child envelopes before I/O. Deterministic original child
 IDs are scoped by UID/local operation ID/stage. Runtime effects are not inferred
-from local queued state, accepted refs, or status.
+from local queued state, staging, or status.
 
-The stages are status preflight, streaming `hub.git.push`, `hub.install`,
-`hub.start`, and a final running/commit status observation. Only an actual applied runtime receipt permits the next mutation.
+The stages are status preflight, streaming `manage.patch`, `hub.install`,
+`hub.start`, and a final running/tree/generation status observation. Only an actual applied runtime receipt permits the next mutation.
 After an attempted mutation, recovery first reads `hub.receipt` with the
 ORIGINAL child ID, actor, target and absent-ticket omission. Fresh receipt and
 original-method authority is checked on every transport poll. Only an actual
@@ -53,7 +53,7 @@ it does not pretend to undo an effect that may already have happened.
 `status` retains its original observation on local-ID retry; it is not a runtime
 operation receipt. `stop` uses the same durable mutation/reconciliation path.
 Different intent under the same local ID conflicts. An installed different
-commit is rejected before a new deploy push rather than being replaced.
+tree is rejected before a new deploy patch rather than being replaced.
 
 ## Requirement-to-test matrix
 
@@ -65,7 +65,7 @@ cargo test --locked -p coglet-hub --test operator_saga
 
 | Requirement | Named test / assertion |
 | --- | --- |
-| Actual socket → qualified build → streaming Git → install → start → running | `operator_real_iroh_deploy_running_stop_status` asserts actual runtime status is running |
+| Actual socket → qualified build → streaming patch → install → start → running | `operator_real_iroh_deploy_running_stop_status` asserts actual runtime status is running |
 | Lost coordinator at each deploy boundary | `operator_saga_crash_each_stage`, five barriers: post-build/pre-push (`hub.status`), post-push, post-install, post-start, and final running observation |
 | Original child IDs and exact scope after recovery | crash test compares all retained envelopes, observes real receipt polling and one distinct ID per mutation |
 | Immutable local retries and conflicting ID reuse | running/stop/status test compares terminal responses and rejects changed source under the same ID |
@@ -79,7 +79,7 @@ cargo test --locked -p coglet-hub --test operator_saga
 `coglet_mock::lifecycle::LifecyclePeer` supplies actual authenticated iroh
 connections and accepts an OperationHandler; it does not generate receipt
 bodies. These tests supply the production runtime DeviceHandler with its native
-WAMR engine, actual durable storage, real Git quarantine validator and signed
+WAMR engine, actual durable storage, signed patches and current delegation
 pins. The test wrapper pauses **after** the real handler result and discards the
 coordinator before it can retain that reply. Recovery constructs a fresh
 Kernel/SQLite connection and socket service against retained disk state.

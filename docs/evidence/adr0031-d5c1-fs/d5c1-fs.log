@@ -1,0 +1,80 @@
+   Compiling coglet-fs v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-fs)
+    Finished `test` profile [unoptimized] target(s) in 0.74s
+     Running unittests src/lib.rs (target/debug/build/coglet-fs/6d1ba812463a54fc/out/coglet_fs-6d1ba812463a54fc)
+
+running 3 tests
+test unit_tests::snapshots_share_tree_and_unchanged_content_until_write ... ok
+test state_hash::tests::cached_git_tree_matches_hex_reference_for_prefix_order_and_empty_blobs ... ok
+test state_hash::tests::git_blob_id_cache_is_lazy_and_shared_across_copy_on_write ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/disk_migration.rs (target/debug/build/coglet-fs/a5f8bed93cbeb2e5/out/disk_migration-a5f8bed93cbeb2e5)
+
+running 3 tests
+test disk_migration_retries_prepublished_tree_and_serializes_recovery ... ok
+test disk_migration_refuses_corruption_without_publishing ... ok
+test disk_store_upgrades_cbor_named_trees ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/filesystem.rs (target/debug/build/coglet-fs/d7f1154bc2a604cf/out/filesystem-d7f1154bc2a604cf)
+
+running 12 tests
+test cow_commit_and_abort_isolate_all_mounts ... ok
+test code_is_read_only_existing_and_absent ... ok
+test host_appends_preserve_exact_bytes_and_debug_cannot_change_code_or_logs ... ok
+test guest_data_write_at_truncate_and_unlink ... ok
+test logs_allow_only_create_append_never_overwrite_or_move ... ok
+test no_unicode_normalization_and_directory_entries_are_utf8_sorted ... ok
+test regular_files_only_and_failed_rename_is_atomic ... ok
+test runtime_heard_boundary_is_readable_hashed_and_survives_guest_abort ... ok
+test reserved_inbox_heard_events_reject_guest_create_write_rename_unlink ... ok
+test all_c0_del_backslash_escape_roots_and_dot_components_are_denied ... ok
+frozen path-forbidden fixtures rejected: 34
+test every_frozen_path_forbidden_fixture_through_real_guest_and_boundary_apis ... ok
+ABI golden initial tree hashes: 29
+test abi_tree_hash_matches_frozen_trace_snapshot_goldens ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/persistence.rs (target/debug/build/coglet-fs/2fc87dbaf491c152/out/persistence-2fc87dbaf491c152)
+
+running 8 tests
+test crash_worker ... ignored, subprocess target; invoked by crash matrix parents
+test stable_hash_across_independent_processes_and_insertion_order ... ok
+test disk_io_failure_does_not_publish_new_tree ... ok
+test disk_conflicts_corruption_and_deduplicated_blobs ... ok
+test concurrent_disk_writers_have_exactly_one_cas_winner ... ok
+test disk_rejects_corrupt_tree_pointer_and_missing_blob ... ok
+disk initial process-crash points: 24
+test disk_first_checkpoint_crashes_recover_none_or_complete_new_tree ... ok
+disk replacement process-crash points: 21 [BlobWritten, BlobSynced, BlobPublished, BlobWritten, BlobSynced, BlobPublished, BlobWritten, BlobSynced, BlobPublished, BlobWritten, BlobSynced, BlobPublished, BlobsSynced, TreeWritten, TreeSynced, TreePublished, TreesSynced, PointerWritten, PointerSynced, PointerPublished, RootSynced]
+test disk_crash_at_every_flush_point_recovers_old_or_new_never_mixed ... ok
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.29s
+
+     Running tests/review_regressions.rs (target/debug/build/coglet-fs/f58f86742d15bf8e/out/review_regressions-f58f86742d15bf8e)
+
+running 3 tests
+test unallocatable_truncate_returns_resource_error_without_mutation ... ok
+test reserved_ancestor_and_descendant_aliases_cannot_wedge_host_boundaries ... ok
+test reserved_log_component_is_rejected_before_snapshot_or_checkpoint ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/state_hash.rs (target/debug/build/coglet-fs/b9ddc300b9448669/out/state_hash-b9ddc300b9448669)
+
+running 3 tests
+test invalid_snapshot_is_not_hashed ... ok
+test state_hash_rejects_unmappable_paths ... ok
+test state_hash_matches_git_sha256_tree ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+   Doc-tests coglet_fs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

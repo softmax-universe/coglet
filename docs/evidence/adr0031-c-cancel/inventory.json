@@ -1,0 +1,923 @@
+{
+  "observed_at": "2026-11-29T12:50:06.569172+00:00",
+  "host": "hermes-worker-a3",
+  "head": "3a5518bf9e5d65fbe9163b413c43cb368cfb90ca",
+  "production_source": "907da8256ce7a3c2926b0ec7365d3d4e9a34075c",
+  "test_only_head": "3a5518bf9e5d65fbe9163b413c43cb368cfb90ca",
+  "logs": [
+    {
+      "file": "c-cancel-clippy-native.log",
+      "sha256": "0773573c9d8a0e7219ddc6e0cb66be81b160e8e801c46392f572f222e9342639",
+      "last_write_at": "2026-11-29T12:39:31.929384+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-clippy-proto-final.log",
+      "sha256": "a9ecbda08746eb99e9b80135bb1510e6a05055ebaac1c6ced326e435bb86e9b5",
+      "last_write_at": "2026-11-29T12:44:25.967422+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-clippy.log",
+      "sha256": "3986ba783f9370984c146a818d27837c52f9801dd90cce671dfc01db80f1922d",
+      "last_write_at": "2026-11-29T12:36:45.725537+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-common-build.log",
+      "sha256": "97bdf1c8553b8326d9c18974c7e6f3c4fe59ec65746b5cdcd2c0c1da67717c77",
+      "last_write_at": "2026-11-29T12:48:14.927187+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-common.log",
+      "sha256": "05a5ddd333da4df56a8840e0c2b9583190e40420a9ce74e176675f14eb9dae4f",
+      "last_write_at": "2026-11-29T12:49:24.994500+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-full-mock.log",
+      "sha256": "c72d6376e3afe62469db6c6ef5ecac0548725de09f69d23de33b7414524d8de7",
+      "last_write_at": "2026-11-29T12:49:41.983485+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 0,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 13,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 9,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 0,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        }
+      ],
+      "totals": {
+        "pass": 48,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-full-proto-final.log",
+      "sha256": "8eeff33b1e57b573c75d6166a122d9da788fe53cd8fa42372ba44eb8accf908c",
+      "last_write_at": "2026-11-29T12:45:13.291550+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 38,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 0,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 3,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 19,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 7,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 1,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 0,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 3,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        }
+      ],
+      "totals": {
+        "pass": 147,
+        "fail": 0,
+        "ignored": 1,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-full-proto.log",
+      "sha256": "f1ffaa05ed77904bbd898a6a47ecabe1bda28f1d130036fdbb6766490c18ea73",
+      "last_write_at": "2026-11-29T12:36:08.940653+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 37,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 0,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 3,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 19,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 7,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 1,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 0,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 3,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        },
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        }
+      ],
+      "totals": {
+        "pass": 146,
+        "fail": 0,
+        "ignored": 1,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-green-initial.log",
+      "sha256": "b335420d5ccd5fbac3d8b949b3b713042762df81cc3be4644509e1f3a39e6fae",
+      "last_write_at": "2026-11-29T12:28:44.133034+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 31
+        }
+      ],
+      "totals": {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 31
+      }
+    },
+    {
+      "file": "c-cancel-red.log",
+      "sha256": "601ea80fbd45610ed12118c5a5f288371e0de87eacca51701768aed6488ac61e",
+      "last_write_at": "2026-11-29T12:26:36.183204+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-runtime-lib-native.log",
+      "sha256": "0796371d97c329c1c9528023955a6cfeeb462d6793a9dfe30de0ef5dd07306c5",
+      "last_write_at": "2026-11-29T12:41:18.181735+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 198,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        }
+      ],
+      "totals": {
+        "pass": 198,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-runtime-lib.log",
+      "sha256": "f5f1be8b3ab9a51991a89d0229bbe4d6c78d08e3043ed508d7d70a4849c9c877",
+      "last_write_at": "2026-11-29T12:40:18.821932+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 165,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        }
+      ],
+      "totals": {
+        "pass": 165,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-store-final.log",
+      "sha256": "4980b84968820413b72f3e5bc0c360503bcb661d138d3866ea5a558ddb6cb86e",
+      "last_write_at": "2026-11-29T12:44:01.985337+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 32
+        }
+      ],
+      "totals": {
+        "pass": 6,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 32
+      }
+    },
+    {
+      "file": "c-cancel-store.log",
+      "sha256": "29ba774a420fc0db1fd9272f3611b321da7a2fea9fb113d61e6a2e5704a8dd62",
+      "last_write_at": "2026-11-29T12:32:29.564845+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 5,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 32
+        }
+      ],
+      "totals": {
+        "pass": 5,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 32
+      }
+    },
+    {
+      "file": "c-cancel-wire-default.log",
+      "sha256": "c6a7117200aee7b23835d5845e72446447c4b00a1c10271a8fdb17be3f30b9de",
+      "last_write_at": "2026-11-29T12:34:21.266256+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-wire-default2.log",
+      "sha256": "403d4b40b52eb7fa57a685367766896f6030155decc2c17f1ff4eb92a3a50e5d",
+      "last_write_at": "2026-11-29T12:34:51.056365+00:00",
+      "summaries": [],
+      "totals": {
+        "pass": 0,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "file": "c-cancel-wire-default3.log",
+      "sha256": "ba84583e7600ecebfc6aec642560224e538394f0e7a580b6c3635f9237db361e",
+      "last_write_at": "2026-11-29T12:35:13.435447+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 45
+        }
+      ],
+      "totals": {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 45
+      }
+    },
+    {
+      "file": "c-cancel-wire-native.log",
+      "sha256": "3c3b3a48645553706f465ab702859bef77284e1bb77753f8378a089f6813e4c0",
+      "last_write_at": "2026-11-29T12:36:34.987745+00:00",
+      "summaries": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 76
+        }
+      ],
+      "totals": {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0,
+        "filtered": 76
+      }
+    }
+  ]
+}

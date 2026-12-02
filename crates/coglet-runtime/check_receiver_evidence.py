@@ -32,6 +32,11 @@ def check(root, selected=CASES):
             lambda x: x["state"]["dispatches"].update({"unexpected":{"state":"prepared"}}),
             lambda x: x["state"]["runtime"].update({"unresolved_attempt":{"unknown":True}}),
             lambda x: x["observations"].pop(),
+            lambda x: x["baseline"]["managed"]["identity"]["patch"].update({"generation":0}),
+            lambda x: (x["records"][0]["usage"].update({"compute":0}),
+                       x["baseline_records"][0]["usage"].update({"compute":0})),
+            lambda x: (x["records"][0]["events"][0].update({"kind":"runtime.debug_step"}),
+                       x["baseline_records"][0]["events"][0].update({"kind":"runtime.debug_step"})),
         ):
             changed = copy.deepcopy(d)
             mutation(changed)

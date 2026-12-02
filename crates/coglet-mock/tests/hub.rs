@@ -32,7 +32,7 @@ async fn connect(hub: &MockHub, device: &Endpoint) -> Result<(Connection, Sessio
     Ok((c.clone(), Session::new(c, device.id(), Role::Device)?))
 }
 fn enroll(invite: Option<&str>, id: u8) -> Value {
-    json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":format!("{id:032x}"),"params":{"offer":{"versions":["0.1"]},"invite":invite}})
+    json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":format!("{id:032x}"),"params":{"offer":{"versions":["2.0"]},"invite":invite}})
 }
 fn health(device: &Endpoint) -> Value {
     json!({"method":"hub.health","target":null,"timeout_ms":2000,"correlation_id":"aa".repeat(16),"params":{"device":device.id().to_string(),"uptime_ms":1,"queue_depth":0,"available_bytes":1048576,"coglets":[]}})
@@ -81,8 +81,15 @@ async fn enrollment_is_identity_bound_and_one_use() -> Result<()> {
         "unauthenticated"
     );
     let (_, s) = connect(&hub, &d).await?;
+    let mut unsupported = enroll(Some(&token), 5);
+    unsupported["params"]["offer"]["versions"] = json!(["0.1"]);
+    assert_eq!(
+        s.request(unsupported).await?["error"]["code"],
+        "unsupported_version"
+    );
+    // Refusing an obsolete offer must not consume the bound one-use invite.
     let result = s.request(enroll(Some(&token), 2)).await?;
-    assert_eq!(result["result"]["selection"]["version"], "0.1");
+    assert_eq!(result["result"]["selection"]["version"], "2.0");
     assert_eq!(
         s.request(enroll(Some(&token), 3)).await?["error"]["code"],
         "unauthenticated"

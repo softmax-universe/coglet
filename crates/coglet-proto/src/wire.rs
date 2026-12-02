@@ -11,7 +11,7 @@ pub struct Invalid;
 pub(crate) fn profile(value: &Value) -> Result<ciborium::Value, Invalid> {
     fn convert(value: &Value, depth: usize) -> Result<ciborium::Value, Invalid> {
         use ciborium::Value as Cbor;
-        if depth > coglet_types::MAX_DEPTH {
+        if depth > coglet_router_types::MAX_DEPTH {
             return Err(Invalid);
         }
         Ok(match value {
@@ -43,11 +43,11 @@ pub(crate) fn profile(value: &Value) -> Result<ciborium::Value, Invalid> {
 }
 
 pub fn encode(value: &Value) -> Result<Vec<u8>, Invalid> {
-    coglet_types::encode_profile(&profile(value)?).map_err(|_| Invalid)
+    coglet_router_types::encode_profile(&profile(value)?).map_err(|_| Invalid)
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Value, Invalid> {
-    coglet_types::decode_profile(bytes)
+    coglet_router_types::decode_profile(bytes)
         .map_err(|_| Invalid)?
         .deserialized()
         .map_err(|_| Invalid)

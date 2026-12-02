@@ -69,7 +69,7 @@ impl Fixture {
             source,
             now,
         };
-        let enrollment = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+        let enrollment = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
         assert_eq!(
             fixture
                 .kernel

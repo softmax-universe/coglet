@@ -1,0 +1,27 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `test` profile [unoptimized] target(s) in 2.71s
+     Running tests/manage_tail_daemon.rs (target/debug/build/coglet-runtime/2b870f1c7582a52e/out/manage_tail_daemon-2b870f1c7582a52e)
+
+running 2 tests
+test production_daemon_changed_wasm_patch_sigkill_reconstructs_replacement_engine ... FAILED
+test production_daemon_patch_install_native_tail_sigkill_resume_and_later_wasm ... ok
+
+failures:
+
+---- production_daemon_changed_wasm_patch_sigkill_reconstructs_replacement_engine stdout ----
+
+thread 'production_daemon_changed_wasm_patch_sigkill_reconstructs_replacement_engine' (3447101) panicked at crates/coglet-runtime/tests/manage_tail_daemon.rs:347:5:
+assertion `left == right` failed
+  left: Number(0)
+ right: Number(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+actual cogletd stderr: 
+actual cogletd stderr: 
+
+
+failures:
+    production_daemon_changed_wasm_patch_sigkill_reconstructs_replacement_engine
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 70.54s
+
+error: test failed, to rerun pass `-p coglet-runtime --test manage_tail_daemon`

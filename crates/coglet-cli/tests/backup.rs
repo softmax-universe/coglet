@@ -72,8 +72,8 @@ fn real_trace(dir: &Path) -> Value {
         s(&dir.join("input.wasm")),
         "--manifest",
         s(&dir.join("manifest.json")),
-        "--source-commit",
-        &"a".repeat(40),
+        "--source-tree",
+        &"a".repeat(64),
         "--recipe",
         s(&dir.join("recipe")),
         "--policy",
@@ -82,7 +82,7 @@ fn real_trace(dir: &Path) -> Value {
         s(&package),
     ]);
     let batches: Vec<_> = (0..2)
-        .map(|step| json!([{"kind":"runtime.debug_step","source":manifest()["id"],"seq":step,"logical_time":step,"correlation_id":"1".repeat(32),"payload":{}}]))
+        .map(|step| json!([{"kind":"runtime.manage_step","source":manifest()["id"],"seq":step,"logical_time":step,"correlation_id":"1".repeat(32),"payload":{}}]))
         .collect();
     let events = dir.join("events.json");
     fs::write(&events, serde_json::to_vec(&batches).unwrap()).unwrap();

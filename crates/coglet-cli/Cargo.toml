@@ -13,13 +13,10 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 coglet-runtime = { path = "../coglet-runtime", features = ["native-engine"] }
 coglet-proto = { path = "../coglet-proto" }
+coglet-types = { path = "../coglet-types" }
 coglet-trace = { path = "../coglet-trace" }
-# Current manifest codec, used only to decode archived manifests for replay.
-coglet-types-current = { package = "coglet-types", path = "../coglet-types" }
 rusqlite = { version = "0.38", features = ["bundled", "backup"] }
 sha2 = "0.10"
-# ADR-0031: existing implementation remains hub/0 until its separate migration.
-coglet-types = { package = "coglet-types-hub0", path = "../coglet-types-hub0" }
 libc = "0.2"
 hex = "0.4"
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
@@ -32,4 +29,5 @@ wasmparser = "=0.245.1"
 
 [dev-dependencies]
 coglet-hub = { path = "../coglet-hub" }
+rusqlite = { version = "0.38", features = ["bundled"] }
 wat = "1.245.1"

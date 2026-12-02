@@ -42,7 +42,7 @@ async fn synthesis_matrix(status: &str) {
         let outgoing = Session::new(device.connect(hub.addr(), ALPN).await.unwrap(), device.id(), Role::Device).unwrap();
         let incoming = accepting.await.unwrap();
         let serving = tokio::spawn({let session = incoming.clone(); let kernel = kernel.clone(); async move {let _ = session.serve(Arc::new(kernel)).await;}});
-        let enrolled = outgoing.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}})).await.unwrap();
+        let enrolled = outgoing.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await.unwrap();
         assert_eq!(enrolled["type"], "reply");
         let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.id().to_string(),"device":device.id().to_string(),"generation":9,"expires":1000,"methods":["hub.events","hub.actions"]});
         let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());

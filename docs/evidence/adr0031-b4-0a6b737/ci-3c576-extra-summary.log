@@ -1,0 +1,159 @@
+apple-runtime 141273751871 lines 1229 errors 7
+[
+  [
+    1183,
+    "2026-11-29T07:54:03.4760800Z thread 'device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror' (75279348) panicked at crates/coglet-runtime/src/manage_control_tests.rs:362:61:"
+  ],
+  [
+    1189,
+    "2026-11-29T07:54:03.4776090Z thread 'device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen' (75282120) panicked at crates/coglet-runtime/src/manage_control_tests.rs:84:61:"
+  ],
+  [
+    1194,
+    "2026-11-29T07:54:03.4783190Z thread 'device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen' (75284249) panicked at crates/coglet-runtime/src/manage_control_tests.rs:84:61:"
+  ],
+  [
+    1199,
+    "2026-11-29T07:54:03.4789000Z thread 'device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation' (75287018) panicked at crates/coglet-runtime/src/manage_tail_tests.rs:83:61:"
+  ],
+  [
+    1209,
+    "2026-11-29T07:54:03.4797420Z test result: FAILED. 151 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 145.28s"
+  ],
+  [
+    1211,
+    "2026-11-29T07:54:03.4801010Z error: test failed, to rerun pass `-p coglet-runtime --lib`"
+  ],
+  [
+    1212,
+    "2026-11-29T07:54:03.4878520Z ##[error]Process completed with exit code 101."
+  ]
+]
+macos 141272751090 lines 2569 errors 25
+[
+  [
+    2249,
+    "2026-11-29T07:56:32.1786360Z     \"dark-hud-error: missing actual\","
+  ],
+  [
+    2263,
+    "2026-11-29T07:56:32.1793270Z     \"dark-menu-error: missing actual\","
+  ],
+  [
+    2308,
+    "2026-11-29T07:56:32.1826040Z     \"dark-template-error: missing actual\","
+  ],
+  [
+    2349,
+    "2026-11-29T07:56:32.1847120Z     \"light-contrast-hud-error: missing actual\","
+  ],
+  [
+    2363,
+    "2026-11-29T07:56:32.1880930Z     \"light-contrast-menu-error: missing actual\","
+  ],
+  [
+    2408,
+    "2026-11-29T07:56:32.1913930Z     \"light-contrast-template-error: missing actual\","
+  ],
+  [
+    2429,
+    "2026-11-29T07:56:32.1933240Z     \"light-hud-error: missing actual\","
+  ],
+  [
+    2443,
+    "2026-11-29T07:56:32.1939030Z     \"light-menu-error: missing actual\","
+  ],
+  [
+    2488,
+    "2026-11-29T07:56:32.2028120Z     \"light-template-error: missing actual\","
+  ],
+  [
+    2510,
+    "2026-11-29T07:56:32.2716700Z FileNotFoundError: [Errno 2] No such file or directory: 'build/DesignSnapshots/manifest.json'"
+  ],
+  [
+    2511,
+    "2026-11-29T07:56:32.2887250Z ##[error]Process completed with exit code 1."
+  ],
+  [
+    2533,
+    "2026-11-29T07:56:32.5637910Z ##[error]No files were found with the provided path: apps/softmax-mac/build/DesignSnapshots"
+  ]
+]
+ios-runtime FETCH ERROR 1 gh: HTTP 404
+
+conformance 141272628037 lines 3826 errors 6
+[
+  [
+    3606,
+    "2026-11-29T08:04:56.3340500Z AssertionError: step 1: AssertionError: predicate valid != True: {'valid': False, 'dispatched': False, 'engine_invocations': 0}"
+  ],
+  [
+    3607,
+    "2026-11-29T08:04:56.3479949Z AssertionError: step 1: AssertionError: predicate valid != True: {'valid': False, 'dispatched': False, 'engine_invocations': 0}"
+  ],
+  [
+    3608,
+    "2026-11-29T08:04:56.3639493Z AssertionError: step 1: AssertionError: predicate valid != True: {'valid': False, 'dispatched': False, 'engine_invocations': 0}"
+  ],
+  [
+    3609,
+    "2026-11-29T08:04:56.3807887Z AssertionError: step 1: AssertionError: predicate valid != True: {'valid': False, 'dispatched': False, 'engine_invocations': 0}"
+  ],
+  [
+    3657,
+    "2026-11-29T08:04:57.0398423Z RuntimeError: ABI profile failed/incomplete/skipped: executable-archive.json"
+  ],
+  [
+    3658,
+    "2026-11-29T08:04:57.0467019Z ##[error]Process completed with exit code 1."
+  ]
+]
+softmax-mac-gate 141275274498 lines 46 errors 1
+[
+  [
+    45,
+    "2026-11-29T07:56:44.6802700Z ##[error]Process completed with exit code 1."
+  ]
+]
+factory 141272702017 lines 2120 errors 6
+[
+  [
+    2076,
+    "2026-11-29T08:13:48.3628981Z thread 'policy_producers::queued_code_change_cannot_advance_attestation_before_cut' (16673) panicked at crates/coglet-runtime/tests/support/policy_producer_cases.rs:212:6:"
+  ],
+  [
+    2081,
+    "2026-11-29T08:13:48.3630243Z thread 'restart_revalidation_refuses_tampered_artifact' (17052) panicked at crates/coglet-runtime/tests/device_lifecycle.rs:2017:13:"
+  ],
+  [
+    2091,
+    "2026-11-29T08:13:48.3633392Z test result: FAILED. 74 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1382.00s"
+  ],
+  [
+    2093,
+    "2026-11-29T08:13:48.3746527Z error: test failed, to rerun pass `-p coglet-runtime --test device_lifecycle`"
+  ],
+  [
+    2103,
+    "2026-11-29T08:13:48.4877162Z subprocess.CalledProcessError: Command '('cargo', 'test', '--locked', '-p', 'coglet-runtime', '--features', 'native-engine', '--', '--test-threads=1')' returned non-zero exit status 101."
+  ],
+  [
+    2104,
+    "2026-11-29T08:13:48.5056981Z ##[error]Process completed with exit code 1."
+  ]
+]
+apple 141276045073 lines 223 errors 1
+[
+  [
+    207,
+    "2026-11-29T08:00:28.8139915Z ##[error]Process completed with exit code 1."
+  ]
+]
+rust 141279441004 lines 42 errors 1
+[
+  [
+    41,
+    "2026-11-29T08:13:56.4351008Z ##[error]Process completed with exit code 1."
+  ]
+]

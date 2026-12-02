@@ -1,0 +1,50 @@
+[
+  {
+    "header_len": 100000,
+    "keys": 100000,
+    "danger": false,
+    "bytes": 300015,
+    "seconds": 0.004748988998471759,
+    "accepted": true
+  },
+  {
+    "header_len": 100000,
+    "keys": 100000,
+    "danger": true,
+    "bytes": 300027,
+    "seconds": 0.00462303300446365,
+    "accepted": false
+  },
+  {
+    "header_len": 200000,
+    "keys": 200000,
+    "danger": false,
+    "bytes": 600015,
+    "seconds": 0.008457340998575091,
+    "accepted": true
+  },
+  {
+    "header_len": 200000,
+    "keys": 200000,
+    "danger": true,
+    "bytes": 600027,
+    "seconds": 0.007879639000748284,
+    "accepted": false
+  },
+  {
+    "header_len": 400000,
+    "keys": 400000,
+    "danger": false,
+    "bytes": 1200015,
+    "seconds": 0.014819139003520831,
+    "accepted": true
+  },
+  {
+    "header_len": 400000,
+    "keys": 400000,
+    "danger": true,
+    "bytes": 1200027,
+    "seconds": 0.01584182599617634,
+    "accepted": false
+  }
+]

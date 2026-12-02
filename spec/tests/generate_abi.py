@@ -11,12 +11,12 @@ from test_common import encode
 from state_hash import snapshot_hash as digest
 
 ROOT = Path(os.environ.get('COGLET_ABI_GENERATOR_ROOT', Path(__file__).resolve().parents[2]))
-# The serving runtime deliberately pins the old router contract until its
-# migration lands. ABI hashes/versions still use the current contract.
+# Runtime and spec use the canonical manage names. RUNTIME_CORPUS only
+# selects output placement and still-unconverted provenance fixtures.
 RUNTIME_CORPUS = os.environ.get('COGLET_ABI_RUNTIME_CORPUS') == '1'
-WRITE_METHOD = 'debug.write' if RUNTIME_CORPUS else 'manage.write'
-STEP_NAME = 'debug-step' if RUNTIME_CORPUS else 'manage-step'
-STEP_KIND = 'runtime.debug_step' if RUNTIME_CORPUS else 'runtime.manage_step'
+WRITE_METHOD = 'manage.write'
+STEP_NAME = 'manage-step'
+STEP_KIND = 'runtime.manage_step'
 BASE = 'https://coglet.dev/spec/'
 COMMON = BASE + 'messages/common.schema.json#/$defs/'
 ABI = BASE + 'messages/abi.schema.json'

@@ -1,0 +1,13 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `test` profile [unoptimized] target(s) in 2.76s
+     Running tests/bundle_validator.rs (target/debug/build/coglet-proto/0cadf81c621684ca/out/bundle_validator-0cadf81c621684ca)
+
+running 5 tests
+test d5c2b_attribute_helper_signed_digest_history_and_no_repository ... ok
+test d5c2b_historical_name_limit_checks_ancestor_not_only_tip ... ok
+test d5c2b_metadata_fallback_disk_ledger_and_ordinary_no_repository ... ok
+test d5c2b_metadata_fallback_healthy_aliases_match_git ... ok
+test d5c2b_metadata_fallback_malicious_aliases_match_git ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 1.57s
+

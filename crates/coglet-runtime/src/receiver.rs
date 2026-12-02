@@ -1,4 +1,4 @@
-//! Durable back-channel mutation coordinator. Only the authenticated device
+//! Durable manage mutation coordinator. Only the authenticated device
 //! handler may admit/apply these requests; this is not an authorization API.
 use super::*;
 
@@ -119,19 +119,19 @@ impl ReceiverState {
             validate("hub-mutation-receipt", &saved.receipt)?;
             if let Some(trace) = &saved.completed_trace {
                 validate("correlation-id", trace)?;
-                if saved.scope.method != "debug.step" || saved.receipt["state"] != "applied" {
+                if !is_step_method(&saved.scope.method) || saved.receipt["state"] != "applied" {
                     return Err("invalid completed trace custody".into());
                 }
             }
             if let Some(response) = &saved.response {
                 validate("hub-step-result", response)?;
-                if saved.scope.method != "debug.step"
+                if !is_step_method(&saved.scope.method)
                     || response["receipt"] != saved.receipt
                     || saved.receipt["state"] == "queued"
                 {
                     return Err("invalid recovered step response".into());
                 }
-            } else if saved.scope.method == "debug.step" && saved.receipt["state"] != "queued" {
+            } else if is_step_method(&saved.scope.method) && saved.receipt["state"] != "queued" {
                 return Err("missing recovered step response".into());
             }
             if saved.request["correlation_id"] != *id
@@ -148,7 +148,7 @@ impl ReceiverState {
                 || !self
                     .operations
                     .get(id)
-                    .is_some_and(|op| op.scope.method == "debug.step"))
+                    .is_some_and(|op| is_step_method(&op.scope.method)))
         {
             return Err("invalid recovered active step".into());
         }
@@ -157,10 +157,12 @@ impl ReceiverState {
             let id = event["correlation_id"]
                 .as_str()
                 .ok_or("invalid retired wake")?;
-            if event["kind"] != "runtime.debug_step"
-                || event["payload"] != json!({})
+            if !matches!(
+                event["kind"].as_str(),
+                Some("runtime.manage_step" | "runtime.debug_step")
+            ) || event["payload"] != json!({})
                 || !self.operations.get(id).is_some_and(|op| {
-                    op.scope.method == "debug.step"
+                    step_event(&op.scope.method) == event["kind"].as_str()
                         && matches!(op.receipt["state"].as_str(), Some("failed" | "cancelled"))
                 })
             {
@@ -174,7 +176,7 @@ impl ReceiverState {
 pub(crate) fn receiver_scope(request: &Value) -> ReceiptScope {
     let context = if matches!(
         request["method"].as_str(),
-        Some("debug.write" | "hub.inbox")
+        Some("manage.write" | "debug.write" | "hub.inbox")
     ) {
         &request["params"]
     } else {
@@ -184,6 +186,20 @@ pub(crate) fn receiver_scope(request: &Value) -> ReceiptScope {
         actor: context["actor"].as_str().unwrap_or_default().into(),
         ticket: context["ticket"].as_str().map(str::to_owned),
         method: request["method"].as_str().unwrap_or_default().into(),
+    }
+}
+
+// Retired names are accepted only when validating/reading original WAL custody.
+// Admission below accepts canonical names only; old queued work never executes
+// under newly inferred authority or a changed snapshot hash algorithm.
+fn is_step_method(method: &str) -> bool {
+    step_event(method).is_some()
+}
+fn step_event(method: &str) -> Option<&'static str> {
+    match method {
+        "manage.step" => Some("runtime.manage_step"),
+        "debug.step" => Some("runtime.debug_step"),
+        _ => None,
     }
 }
 
@@ -332,7 +348,7 @@ impl RuntimeService {
             return Err("invalid_argument".into());
         }
         Ok(
-            json!({"step":Self::last_step(&self.state),"snapshot_hash":runtime.files.frozen_hub0_hash()?,
+            json!({"step":Self::last_step(&self.state),"snapshot_hash":runtime.files.tree_hash()?,
             "text":&text[start..end],"next_offset":end,"eof":end==raw.len()}),
         )
     }
@@ -344,7 +360,7 @@ impl RuntimeService {
         let method = request["method"].as_str().ok_or("invalid_argument")?;
         if !matches!(
             method,
-            "debug.write" | "hub.inbox" | "debug.pause" | "debug.step"
+            "manage.write" | "hub.inbox" | "manage.pause" | "manage.step"
         ) {
             return Err("invalid_argument".into());
         }
@@ -382,13 +398,13 @@ impl RuntimeService {
             return Err("resource_exhausted".into());
         }
         match method {
-            "debug.pause" => (),
-            "debug.step" => {
+            "manage.pause" => (),
+            "manage.step" => {
                 if !self.managed_paused() {
                     return Err("conflict".into());
                 }
             }
-            "debug.write" => {
+            "manage.write" => {
                 let path = request["params"]["path"]
                     .as_str()
                     .ok_or("invalid_argument")?;
@@ -408,7 +424,7 @@ impl RuntimeService {
                     return Err("resource_exhausted".into());
                 }
                 if request["params"]["expected_hash"]
-                    != self.receiver_snapshot().files.frozen_hub0_hash()?
+                    != self.receiver_snapshot().files.tree_hash()?
                 {
                     return Err("conflict".into());
                 }
@@ -465,7 +481,7 @@ impl RuntimeService {
         );
         next.receiver.pending.push(id.into());
         let scope = receiver_scope(request);
-        let hash = self.receiver_snapshot().files.frozen_hub0_hash()?;
+        let hash = self.receiver_snapshot().files.tree_hash()?;
         next.receiver.audit.push(json!({"operation_id":id,"actor":scope.actor,"ticket":scope.ticket,
             "method":method,"target":request["target"],"step":Self::last_step(&next),"before_hash":hash,"after_hash":hash,"outcome":"queued"}));
         self.commit_receiver(next)?;
@@ -505,10 +521,19 @@ impl RuntimeService {
             return Err("unavailable".into());
         }
         let request = self.state.receiver.operations[id].request.clone();
-        let before = self.receiver_snapshot().files.frozen_hub0_hash()?;
+        let before = self.receiver_snapshot().files.tree_hash()?;
         let mut next = self.state.clone();
         let outcome = authorized()
-            .and_then(|()| Self::receiver_stage(&mut next, &request))
+            .and_then(|()| {
+                if request["method"]
+                    .as_str()
+                    .is_some_and(|m| m.starts_with("debug."))
+                {
+                    Err("permission_denied".into())
+                } else {
+                    Self::receiver_stage(&mut next, &request)
+                }
+            })
             .and_then(|()| authorized());
         let error = outcome.as_ref().err().map(|e| match e.as_str() {
             "permission_denied" => "permission_denied",
@@ -525,7 +550,7 @@ impl RuntimeService {
             .map(|s| &s.runtime)
             .unwrap_or(&next.runtime)
             .files
-            .frozen_hub0_hash()?;
+            .tree_hash()?;
         next.receiver.pending.remove(0);
         let step = Self::last_step(&next);
         let saved = next.receiver.operations.get_mut(id).unwrap();
@@ -535,7 +560,7 @@ impl RuntimeService {
             error.is_none().then_some(step),
             error,
         );
-        if saved.scope.method == "debug.step" {
+        if is_step_method(&saved.scope.method) {
             saved.response = Some(json!({"step":step,"receipt":saved.receipt}));
         }
         next.receiver.audit.push(json!({"operation_id":id,"actor":saved.scope.actor,"ticket":saved.scope.ticket,
@@ -620,12 +645,12 @@ impl RuntimeService {
         let mut next = self.state.clone();
         let receipt = mutation_receipt(id, "cancelled", None, None);
         next.receiver.operations.get_mut(id).unwrap().receipt = receipt.clone();
-        if saved.scope.method == "debug.step" {
+        if is_step_method(&saved.scope.method) {
             next.receiver.operations.get_mut(id).unwrap().response =
                 Some(json!({"step":Self::last_step(&next),"receipt":receipt}));
         }
         next.receiver.pending.retain(|pending| pending != id);
-        let hash = self.receiver_snapshot().files.frozen_hub0_hash()?;
+        let hash = self.receiver_snapshot().files.tree_hash()?;
         next.receiver.audit.push(json!({"operation_id":id,"actor":actor,"ticket":ticket,"method":saved.scope.method,
             "target":saved.request["target"],"step":Self::last_step(&next),"before_hash":hash,"after_hash":hash,"outcome":"cancelled"}));
         Self::receiver_retire_step(&mut next, id)?;
@@ -633,11 +658,11 @@ impl RuntimeService {
     }
 
     fn receiver_stage(next: &mut ServiceState, request: &Value) -> Result<()> {
-        if request["method"] == "debug.pause" {
+        if request["method"] == "manage.pause" {
             next.managed.as_mut().ok_or("permission_denied")?.paused = true;
             return Ok(());
         }
-        if request["method"] == "debug.step" {
+        if request["method"] == "manage.step" {
             return Err("unavailable".into());
         }
         if next.runtime.sealed {
@@ -653,8 +678,8 @@ impl RuntimeService {
         let runtime = &mut staged.runtime;
         let scope = receiver_scope(request);
         let method = scope.method.as_str();
-        let (path, after, wake) = if method == "debug.write" {
-            if request["params"]["expected_hash"] != runtime.files.frozen_hub0_hash()? {
+        let (path, after, wake) = if method == "manage.write" {
+            if request["params"]["expected_hash"] != runtime.files.tree_hash()? {
                 return Err("conflict".into());
             }
             (

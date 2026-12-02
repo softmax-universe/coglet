@@ -89,7 +89,7 @@ fn binding() -> SurfaceBinding {
 }
 fn dec(raw: &[u8]) -> Value {
     // 0.2 is the superset decoder for inspection; assertions on 0.1 validity are explicit.
-    coglet_types_current::decode(ContractProfile::Surface02.rule("surface-message"), raw)
+    coglet_types::decode(ContractProfile::Surface02.rule("surface-message"), raw)
         .unwrap()
         .deserialized()
         .unwrap()
@@ -1184,7 +1184,7 @@ fn native_setup(guest: &[u8], subs: &[&str], required: &[&str], outputs: &[&str]
             .unwrap(),
     )
     .unwrap();
-    let mut prov: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut prov: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();
@@ -1311,8 +1311,7 @@ fn native_guest_selected_02_app_event_emits_action_persisted_and_replayed() {
     );
     let rec_bytes = cbor(rec).unwrap();
     assert!(
-        coglet_types_current::decode(ContractProfile::Surface02.rule("step-record"), &rec_bytes)
-            .is_ok()
+        coglet_types::decode(ContractProfile::Surface02.rule("step-record"), &rec_bytes).is_ok()
     );
     assert!(coglet_types::decode("step-record", &rec_bytes).is_err());
 }

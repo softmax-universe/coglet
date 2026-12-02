@@ -48,7 +48,7 @@ async fn operator_no_remote_listener() {
     let token = kernel.transport_connected(device.id()).await.unwrap();
     let handler = service.connection(local.clone(), token);
     let serving = tokio::spawn(local.serve(handler));
-    let enrolled=remote.request(json!({"method":"hub.enroll","target":null,"correlation_id":"11".repeat(16),"timeout_ms":5000,"params":{"invite":invite,"offer":{"versions":["0.1"]}}})).await.unwrap();
+    let enrolled=remote.request(json!({"method":"hub.enroll","target":null,"correlation_id":"11".repeat(16),"timeout_ms":5000,"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
     assert_eq!(enrolled["type"], "reply");
     let before = kernel.audit().await.unwrap();
     for method in [

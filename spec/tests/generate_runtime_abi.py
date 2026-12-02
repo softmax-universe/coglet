@@ -1,8 +1,8 @@
 """Regenerate serving-runtime ABI timelines, without changing the spec corpus.
 
-The runtime intentionally still speaks frozen hub 0.1. Its provenance and
-boundary method names therefore stay on that contract; its ABI state hashes
-and manifest/record versions are current. No recorded hashes are converted.
+Serving runtime boundaries and step events use canonical manage names and current
+ABI tree hashes. Provenance fixtures still retain their separately migrating
+builder contract; this generator does not claim deploy qualification.
 Run after generate_abi.py; executable companions require their native generator.
 """
 import json
@@ -33,7 +33,7 @@ def main():
         import build_boundary_receipts as boundary
         import build_mc_contracts as mc
         boundary.SPEC = mc.SPEC = stage / 'spec'
-        boundary.WRITE_METHOD = 'debug.write'
+        boundary.WRITE_METHOD = 'manage.write'
         _, timelines = boundary.generate()
         import build_manifest_admission as admission
         admission.ROOT = stage

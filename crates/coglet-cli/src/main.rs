@@ -27,7 +27,7 @@ enum Commands {
         #[arg(long)]
         manifest: PathBuf,
         #[arg(long)]
-        source_commit: String,
+        source_tree: String,
         #[arg(long)]
         recipe: PathBuf,
         #[arg(long)]
@@ -109,6 +109,31 @@ enum Commands {
         #[arg(long)]
         restore_root: PathBuf,
     },
+    /// Read-only manage observations through the router (ADR-0047 local-2); no write or control
+    #[command(subcommand)]
+    Attach(Attach),
+}
+
+#[derive(Subcommand)]
+enum Attach {
+    /// One bounded manage.read; a retry with the same ID returns the original observation
+    Read {
+        #[command(flatten)]
+        local: Lifecycle,
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value_t = 0)]
+        offset: u64,
+        #[arg(long, default_value_t = 65536)]
+        limit: u64,
+    },
+    /// One bounded manage.tail_log from an explicit cursor; advance only to next_offset
+    Tail {
+        #[command(flatten)]
+        local: Lifecycle,
+        #[arg(long, default_value_t = 0)]
+        from_offset: u64,
+    },
 }
 
 #[derive(clap::Args)]
@@ -131,7 +156,7 @@ struct Deployment {
     #[command(flatten)]
     local: Lifecycle,
     #[arg(long)]
-    source_commit: String,
+    source_tree: String,
     /// Trusted router-provisioned recipe reference, not a local path or command
     #[arg(long)]
     build_profile: String,
@@ -145,7 +170,7 @@ async fn operator(
 ) -> Result<Value> {
     let mut params = json!({"device":local.device,"target":local.target});
     if let Some((commit, profile, delegation)) = build {
-        params["source_commit"] = json!(commit);
+        params["source_tree"] = json!(commit);
         params["build_profile"] = json!(profile);
         params["delegation_id"] = json!(delegation);
     }
@@ -158,7 +183,7 @@ async fn execute(cli: Cli) -> Result<Value> {
         Commands::Build {
             wasm,
             manifest,
-            source_commit,
+            source_tree,
             recipe,
             policy,
             output,
@@ -168,7 +193,7 @@ async fn execute(cli: Cli) -> Result<Value> {
             // Fail before launching arbitrary trusted build scripts on a bad manifest.
             let m = read_json(&manifest)?;
             checked("manifest", &m)?;
-            checked("hub-oid", &json!(source_commit))?;
+            checked("hub-hash", &json!(source_tree))?;
             ensure!(!output.exists(), "output already exists");
             read(&recipe, 1024 * 1024)?;
             read(&policy, 1024 * 1024)?;
@@ -221,7 +246,7 @@ async fn execute(cli: Cli) -> Result<Value> {
                 }
                 ensure!(matching, "--wasm is not an artifact of this Cargo build");
             }
-            coglet_cli::build(&wasm, &manifest, &source_commit, &recipe, &policy, &output)
+            coglet_cli::build(&wasm, &manifest, &source_tree, &recipe, &policy, &output)
         }
         Commands::Run {
             package,
@@ -296,7 +321,7 @@ async fn execute(cli: Cli) -> Result<Value> {
             operator(
                 "deploy",
                 d.local,
-                Some((d.source_commit, d.build_profile, d.delegation_id)),
+                Some((d.source_tree, d.build_profile, d.delegation_id)),
             )
             .await
         }
@@ -304,12 +329,38 @@ async fn execute(cli: Cli) -> Result<Value> {
             operator(
                 "push",
                 d.local,
-                Some((d.source_commit, d.build_profile, d.delegation_id)),
+                Some((d.source_tree, d.build_profile, d.delegation_id)),
             )
             .await
         }
         Commands::Status(local) => operator("status", local, None).await,
         Commands::Stop(local) => operator("stop", local, None).await,
+        Commands::Attach(a) => {
+            let (op, local, observation) = match a {
+                Attach::Read {
+                    local,
+                    path,
+                    offset,
+                    limit,
+                } => (
+                    "manage.read",
+                    local,
+                    json!({"path":path,"offset":offset,"limit":limit}),
+                ),
+                Attach::Tail { local, from_offset } => {
+                    ("manage.tail_log", local, json!({"from_offset":from_offset}))
+                }
+            };
+            let request = coglet_cli::operator::attach_request(
+                op,
+                &local.operation_id,
+                local.timeout_ms,
+                &local.device,
+                &local.target,
+                observation,
+            )?;
+            coglet_cli::operator::call(&local.operator_socket, &request).await
+        }
         Commands::Backup {
             config,
             output,
@@ -336,7 +387,11 @@ async fn main() {
     match execute(Cli::parse()).await {
         Ok(value) => {
             println!("{}", serde_json::to_string(&value).expect("JSON value"));
-            if value["version"] == "local-1" && !coglet_cli::operator::applied(&value) {
+            if value["version"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("local-"))
+                && !coglet_cli::operator::applied(&value)
+            {
                 eprintln!(
                     "coglet: operator operation not applied; retain this receipt and retry identical intent with the SAME operation ID (fresh ID only for a new operation)"
                 );

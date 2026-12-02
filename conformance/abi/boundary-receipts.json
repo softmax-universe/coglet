@@ -43,14 +43,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
                   "after": "31"
                 }
               ],
-              "record_hash": "c7b57717a391533f670ae990d193a24122e2b9dd0b80a9dde718c5e24dd9e8b5"
+              "record_hash": "a1452991a6a8b8e5c0a098c2cd0581502fdd97a3f242dbf4d0836b3e6772048b"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -122,7 +122,7 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
@@ -132,14 +132,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "31",
                   "after": null
                 }
               ],
-              "record_hash": "881dbf0a56d20de667b48ffef6ff816bf52b07c2bc4c90765dddb415e0f92b18"
+              "record_hash": "25496ed91731ecb9551c69d455f476df94f16528cb9c5863ab060f74c69e8e8b"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -212,14 +212,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
                   "after": "31"
                 }
               ],
-              "record_hash": "89f2387a66142e18ee0777af2e93154bb894533e15f9249d8f5bd8a9c02c4713"
+              "record_hash": "d53a424ff159b841706ba99be01f540763d5b93228153d87d27e077694904e72"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -357,14 +357,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
                   "after": "31"
                 }
               ],
-              "record_hash": "f2566224e162dd50ed4ed85617a3c6c882fd55fef3e3f9e3d9ad10ba8e139cb1"
+              "record_hash": "ee2d33003592fb6cb58eb1f97899697c7c2fead4f318ca2473ab92b13867121f"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -564,14 +564,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "32",
                   "after": "31"
                 }
               ],
-              "record_hash": "612480d114a25f0bd8e05e319aae924a8173febb946310441def010032753170"
+              "record_hash": "d1b134ef0bc47c9f91e29bc8a90ec4d43ad30f1f94365268d4cbc862ad9392c3"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -637,14 +637,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/code/bin/step.wasm",
                   "before": "0061736d01000000",
                   "after": "00"
                 }
               ],
-              "record_hash": "463189d1b7f61819922cd2de537fcde14eb0f1f5a84cdd30588f0d886f5117cf"
+              "record_hash": "c0bbd978a76735df6c72e25b720ea64ba5e12495c0c0a4691b1f0707c530e1e6"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -710,14 +710,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/logs/stdout",
                   "before": null,
                   "after": null
                 }
               ],
-              "record_hash": "85a9099aa96484ca58137cb2f34c831e0cbe2ff4aea8e4624c8456670378b5b4"
+              "record_hash": "0d1feb4d05453d93484c0f950500504de4a25981430ada9e6d4ea6525700b320"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -783,14 +783,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
                   "after": "31"
                 }
               ],
-              "record_hash": "ccd28cae09eaba5553dac17397b88328f0b08747d150c0c7d680c978a05dafd9"
+              "record_hash": "35ba9e0a5ba917e989be66758fccc4a6e04c3d819c13e4196cf322252b6ae72c"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -921,14 +921,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
                   "after": "31"
                 }
               ],
-              "record_hash": "b4b1842bff9cff69c3ca13c406081a439825a4febb7c6619f395d2d6569abcde"
+              "record_hash": "11f1993dcfa2bf3cdec71331312cca1488d02c10a302d58f9be5ada207cb31bd"
             },
             "initial_timers": [],
             "initial_llm_requests": [],
@@ -1172,14 +1172,14 @@
                   "actor": "hub:3333333333333333333333333333333333333333333333333333333333333333",
                   "audit_id": "66666666666666666666666666666666",
                   "ticket": null,
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "path": "/data/count",
                   "before": "30",
                   "after": "31"
                 }
               ],
-              "record_hash": "6db23002b7a517b9700e8c1c3b055852ef77f3e0f7c82e938646d2723e409a7a"
+              "record_hash": "85be2b4433a94847cdb551f0d7795af045336b40c8c5ba50cec79b2dfd5a0318"
             },
             "initial_timers": [],
             "initial_llm_requests": [],

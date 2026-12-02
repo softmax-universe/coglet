@@ -1,0 +1,29 @@
+{
+  "source": "1e972a7c2f4071af346ba5dc45da1ec6cb7f2f01",
+  "roots": [
+    "manifest",
+    "step-record",
+    "trace",
+    "boundary-record",
+    "abi::manifest",
+    "abi::step-record",
+    "abi::trace",
+    "abi::boundary-record",
+    "database::db-manifest",
+    "database::db-step-record",
+    "database::db-trace",
+    "database::db-boundary-record",
+    "hub-build-record",
+    "hub-oid",
+    "hub-status",
+    "debug-read-request",
+    "debug-write-request",
+    "debug-pause-request",
+    "debug-step-request"
+  ],
+  "closure_count": 84,
+  "missing": [],
+  "extra": [],
+  "changed": [],
+  "sha256": "07e15e132676c92ba264998008d454a9dbed130980dab1333e683d1cfeb7df35"
+}

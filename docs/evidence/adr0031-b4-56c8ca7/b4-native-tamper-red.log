@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized] target(s) in 0.56s
+     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/54e064ccb9162e87/out/device_lifecycle-54e064ccb9162e87)
+
+running 1 test
+test restart_revalidation_refuses_tampered_artifact ... 
+thread 'restart_revalidation_refuses_tampered_artifact' (630126) panicked at crates/coglet-runtime/tests/device_lifecycle.rs:2017:13:
+assertion `left == right` failed: {"correlation_id":"0000000000000000000000000000000c","result":{"error":null,"generation":1,"live_tree":"b31dd86e553bb88613eaf54f4ca69e1bee1adf4e4e07cd70449a8e759e27ed26","pending":0,"state":"running","step":1},"type":"reply"}
+  left: String("running")
+ right: "faulted"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    restart_revalidation_refuses_tampered_artifact
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 75 filtered out; finished in 31.82s
+
+error: test failed, to rerun pass `-p coglet-runtime --test device_lifecycle`

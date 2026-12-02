@@ -1,0 +1,60 @@
+{
+  "db": {
+    "passed": 84,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "runtime-default": {
+    "passed": 167,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "runtime-native": {
+    "passed": 200,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "runtime-db": {
+    "passed": 9,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "runtime-db-native": {
+    "passed": 51,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "clippy": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "clippy-native": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "fmt": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "diff": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 0
+  },
+  "forbidden_grep": {
+    "lines": 158,
+    "files": 34
+  }
+}

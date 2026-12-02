@@ -1,0 +1,12 @@
+crates/coglet-fs/src/git.rs:30:        let mut cmd = Command::new("git");
+crates/coglet-fs/tests/persistence.rs:29:    let out = Command::new("git")
+crates/coglet-fs/tests/review_regressions.rs:69:        Command::new("git")
+crates/coglet-fs/tests/review_regressions.rs:98:        Command::new("git")
+crates/coglet-fs/tests/state_hash.rs:5:    let mut cmd = Command::new("git");
+crates/coglet-proto/src/quarantine.rs:99:            "# v2 git bundle\n{} refs/heads/logs\n\nPACK",
+crates/coglet-proto/src/quarantine.rs:375:                    "# v2 git bundle\n{} {}\n\n",
+crates/coglet-proto/src/validator.rs:532:    let header = format!("# v2 git bundle\n{} {}\n\n", job.tip, job.reference);
+crates/coglet-proto/tests/bundle_envelope.rs:28:    let output = Command::new("git")
+crates/coglet-proto/tests/bundle_envelope.rs:83:        "# v2 git bundle\n{} refs/heads/logs\n\nPACK",
+crates/coglet-proto/tests/support/validator_attacks.rs:53:            format!("# v2 git bundle\n{} refs/heads/logs\n\n", hex::encode(tip)).into_bytes();
+crates/coglet-runtime/tests/executable_archive.rs:288:        let tag = std::process::Command::new("git")

@@ -1,0 +1,10 @@
+SOURCE_SHA=c3303e44b3cbd3c4be8120614a8c1c90ff3df0dc
+TEST_BLOB=d99b78ef9842a9582325177dc720318d8bf2f5c7
+HOST=hermes-worker-a1
+START=2026-11-29T05:06:30.428071+00:00
+COMMAND=['timeout', '240s', 'cargo', 'clippy', '--locked', '-j2', '-p', 'coglet-runtime', '--all-targets', '--', '-D', 'warnings']
+    Checking coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `dev` profile [unoptimized] target(s) in 1.53s
+
+HARNESS_EXIT=0
+END=2026-11-29T05:06:32.075487+00:00

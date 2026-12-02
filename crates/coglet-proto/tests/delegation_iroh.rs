@@ -22,7 +22,7 @@ impl OperationHandler for Relay {
             tokio::task::spawn_blocking(move || {
                 let method = request["method"].as_str().unwrap();
                 let result = if method == "hub.enroll" {
-                    authority.enroll(context.peer, request["params"]["invite"].as_str()).map(|_| json!({"selection":{"version":"0.1"},"hub":context.local.to_string(),"device":context.peer.to_string()}))
+                    authority.enroll(context.peer, request["params"]["invite"].as_str()).map(|_| json!({"selection":{"version":"2.0"},"hub":context.local.to_string(),"device":context.peer.to_string()}))
                 } else {
                     let target = request["target"].as_str().unwrap();
                     authority.authorize(context.peer, method, Some(target), Some(1), 1)
@@ -60,7 +60,7 @@ async fn operator_replacement_fences_existing_real_iroh_session() {
         });
         let connection = device.connect(hub.addr(), ALPN).await.unwrap();
         let session = Session::new(connection, device.id(), Role::Device).unwrap();
-        let enroll = json!({"method":"hub.enroll","target":null,"correlation_id":"ab".repeat(16),"timeout_ms":1000,"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+        let enroll = json!({"method":"hub.enroll","target":null,"correlation_id":"ab".repeat(16),"timeout_ms":1000,"params":{"offer":{"versions":["2.0"]},"invite":invite}});
         assert_eq!(session.request(enroll).await.unwrap()["type"], "reply");
         let events = |id:&str| json!({"method":"hub.events","target":coglet,"correlation_id":id.repeat(16),"timeout_ms":1000,"params":{"offset":0,"events":[]}});
         assert_eq!(session.request(events("cd")).await.unwrap()["result"]["next_offset"], 0);

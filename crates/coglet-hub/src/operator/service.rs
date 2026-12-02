@@ -15,7 +15,10 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex},
 };
+mod observe;
+pub use observe::{ObservationMapping, ObservationPolicy};
 type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
+type ObservationObservers = BTreeMap<String, tokio::sync::watch::Sender<bool>>;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,8 +86,8 @@ impl Provisioning {
             })
             || self.grants.iter().any(|g| {
                 g.peer.parse::<iroh::EndpointId>().is_err()
-                    || !super::valid("hub-method", &json!(g.method))
-                    || !super::valid("hub-target", &json!(g.target))
+                    || !super::valid_current("hub-method", &json!(g.method))
+                    || !super::valid_current("hub-target", &json!(g.target))
             })
         {
             return Err(Error::Invalid);
@@ -171,8 +174,12 @@ pub struct Service {
     kernel: Kernel,
     provisioning: Option<Provisioning>,
     executor: Option<Executor>,
-    sessions: Mutex<BTreeMap<String, (u64, Session)>>,
-    observers: Mutex<Observers>,
+    sessions: Arc<Mutex<BTreeMap<String, (u64, Session)>>>,
+    observers: Arc<Mutex<Observers>>,
+    observation_observers: Arc<Mutex<ObservationObservers>>,
+    observation: Option<Arc<ObservationPolicy>>,
+    slots: Arc<Mutex<observe::Slots>>,
+    observation_admission: tokio::sync::Mutex<()>,
     wake: tokio::sync::Notify,
     execution: tokio::sync::Mutex<()>,
 }
@@ -183,8 +190,12 @@ impl Service {
             kernel,
             provisioning: Some(provisioning),
             executor: None,
-            sessions: Mutex::new(BTreeMap::new()),
-            observers: Mutex::new(BTreeMap::new()),
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            observers: Arc::new(Mutex::new(BTreeMap::new())),
+            observation_observers: Arc::default(),
+            observation: None,
+            slots: Arc::default(),
+            observation_admission: tokio::sync::Mutex::new(()),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
         })
@@ -195,8 +206,12 @@ impl Service {
             kernel,
             provisioning: None,
             executor: None,
-            sessions: Mutex::new(BTreeMap::new()),
-            observers: Mutex::new(BTreeMap::new()),
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            observers: Arc::new(Mutex::new(BTreeMap::new())),
+            observation_observers: Arc::default(),
+            observation: None,
+            slots: Arc::default(),
+            observation_admission: tokio::sync::Mutex::new(()),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
         }
@@ -250,6 +265,7 @@ impl Service {
     /// The caller owns this task and must abort/join it on process shutdown.
     /// Socket waiters never own or cancel admitted execution.
     pub async fn run(self: Arc<Self>) {
+        self.recover_observations().await;
         loop {
             if let (Some(p), Some(executor)) = (&self.provisioning, &self.executor)
                 && let Ok(pending) = self.kernel.saga_pending(p.uid).await
@@ -335,6 +351,9 @@ impl Handler for Service {
         request: Request,
     ) -> Pin<Box<dyn Future<Output = io::Result<Reply>> + Send + '_>> {
         Box::pin(async move {
+            if request.is_attach() {
+                return self.admit_observation(peer, request).await;
+            }
             let is_saga = matches!(
                 request.value()["op"].as_str(),
                 Some("deploy" | "push" | "stop" | "status")
@@ -378,7 +397,7 @@ impl Handler for Service {
                 .filter(|p| p.permits(peer, &request));
             let Some(provisioning) = provisioning else {
                 return Ok(Reply::Rejected(
-                    json!({"version":"local-1","operation_id":request.value()["operation_id"],"op":request.value()["op"],"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
+                    json!({"version":request.value()["version"],"operation_id":request.value()["operation_id"],"op":request.value()["op"],"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
                 ));
             };
             let id = request.value()["operation_id"].clone();

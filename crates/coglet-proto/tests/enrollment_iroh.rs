@@ -16,7 +16,7 @@ impl OperationHandler for Service {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
             let result = if request["method"] == "hub.enroll" {
-                self.0.enroll(context.peer, request["params"]["invite"].as_str()).map(|_| json!({"selection":{"version":"0.1"},"hub":context.local.to_string(),"device":context.peer.to_string()}))
+                self.0.enroll(context.peer, request["params"]["invite"].as_str()).map(|_| json!({"selection":{"version":"2.0"},"hub":context.local.to_string(),"device":context.peer.to_string()}))
             } else {
                 self.0
                     .authorize(
@@ -56,7 +56,7 @@ async fn enrollment_grants_and_live_revocation_on_real_iroh() {
         });
         let connection = device.connect(hub.addr(), ALPN).await.unwrap();
         let session = Session::new(connection, device.id(), Role::Device).unwrap();
-        let enroll = |secret:Option<&str>| json!({"method":"hub.enroll","target":null,"correlation_id":"ab".repeat(16),"timeout_ms":1000,"params":{"offer":{"versions":["0.1"]},"invite":secret}});
+        let enroll = |secret:Option<&str>| json!({"method":"hub.enroll","target":null,"correlation_id":"ab".repeat(16),"timeout_ms":1000,"params":{"offer":{"versions":["2.0"]},"invite":secret}});
         assert_eq!(session.request(enroll(None)).await.unwrap()["error"]["code"], "unauthenticated");
         assert_eq!(session.request(enroll(Some(&secret))).await.unwrap()["type"], "reply");
         let health = json!({"method":"hub.health","target":null,"correlation_id":"cd".repeat(16),"timeout_ms":1000,"params":{"device":device.id().to_string(),"uptime_ms":0,"queue_depth":0,"available_bytes":0,"coglets":[]}});

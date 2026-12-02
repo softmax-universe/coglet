@@ -1,0 +1,396 @@
+{
+  "host": "hermes-worker-a3",
+  "base": "e23d404dd8af7d9143f75b7f2b1be463527922b0",
+  "gates": [
+    {
+      "name": "proto-package",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-proto"
+      ],
+      "started_at": "2026-11-29T19:33:41.623707+00:00",
+      "ended_at": "2026-11-29T19:34:26.338125+00:00",
+      "exit": 0,
+      "sha256": "00105e0d68fdfae9b1c7f48376c551bd07523a8d9e5fa7cec3f8184bf45abe2f",
+      "log": "proto-package.log",
+      "summaries": [
+        {
+          "passed": 65,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 23,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 1,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        }
+      ]
+    },
+    {
+      "name": "runtime-lib-default",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-runtime",
+        "--lib"
+      ],
+      "started_at": "2026-11-29T19:34:26.340699+00:00",
+      "ended_at": "2026-11-29T19:35:24.555821+00:00",
+      "exit": 0,
+      "sha256": "0fc9262b2e710d58bfc7a35b50568c7f184125446012ed420e77953a9ee78d38",
+      "log": "runtime-lib-default.log",
+      "summaries": [
+        {
+          "passed": 173,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        }
+      ]
+    },
+    {
+      "name": "runtime-lib-native",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-runtime",
+        "--features",
+        "native-engine",
+        "--lib",
+        "--",
+        "--test-threads=1"
+      ],
+      "started_at": "2026-11-29T19:35:24.557129+00:00",
+      "ended_at": "2026-11-29T19:36:35.817909+00:00",
+      "exit": 0,
+      "sha256": "e3af03821cb94515e8a230fe329d47a12ee58bbe2cbe1a374a98447ff8b85cd8",
+      "log": "runtime-lib-native.log",
+      "summaries": [
+        {
+          "passed": 206,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        }
+      ]
+    },
+    {
+      "name": "native-daemon-tail",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-runtime",
+        "--features",
+        "native-engine",
+        "--test",
+        "manage_tail_daemon",
+        "--",
+        "--test-threads=1"
+      ],
+      "started_at": "2026-11-29T19:36:35.818211+00:00",
+      "ended_at": "2026-11-29T19:38:10.903519+00:00",
+      "exit": 0,
+      "sha256": "8690fe9002a34fd1784d31a28d2e654bb33373303adeec7c553460b22035f13c",
+      "log": "native-daemon-tail.log",
+      "summaries": [
+        {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0
+        }
+      ]
+    },
+    {
+      "name": "clippy-default",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-proto",
+        "-p",
+        "coglet-runtime",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "started_at": "2026-11-29T19:38:10.903815+00:00",
+      "ended_at": "2026-11-29T19:38:26.557224+00:00",
+      "exit": 0,
+      "sha256": "2f66ae47ba0ce5e5749eb87de611b01063bc71503ebfb61fd2c27e7cd3cb48ed",
+      "log": "clippy-default.log",
+      "summaries": []
+    },
+    {
+      "name": "clippy-native",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-proto",
+        "-p",
+        "coglet-runtime",
+        "--features",
+        "coglet-runtime/native-engine",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "started_at": "2026-11-29T19:38:26.558736+00:00",
+      "ended_at": "2026-11-29T19:38:38.677413+00:00",
+      "exit": 0,
+      "sha256": "836402973968e706e9f1e2163872bc673257e5306b909887e0255d179218d014",
+      "log": "clippy-native.log",
+      "summaries": []
+    },
+    {
+      "name": "fmt",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "started_at": "2026-11-29T19:38:38.677663+00:00",
+      "ended_at": "2026-11-29T19:38:40.801079+00:00",
+      "exit": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "log": "fmt.log",
+      "summaries": []
+    },
+    {
+      "name": "diff",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "started_at": "2026-11-29T19:38:40.801346+00:00",
+      "ended_at": "2026-11-29T19:38:40.811198+00:00",
+      "exit": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "log": "diff.log",
+      "summaries": []
+    }
+  ]
+}

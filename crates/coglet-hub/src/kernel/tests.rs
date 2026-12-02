@@ -1,6 +1,48 @@
 use super::*;
 
 #[tokio::test]
+async fn enrollment_selects_current_router_and_refused_offer_keeps_original_invite() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = iroh::SecretKey::generate().public();
+    let peer = iroh::SecretKey::generate().public();
+    let kernel = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+    kernel.open_window(Duration::from_secs(60)).await.unwrap();
+    let invite = kernel
+        .invite(peer, Duration::from_secs(60), vec![])
+        .await
+        .unwrap();
+    let context = || RequestContext {
+        peer,
+        local: hub,
+        deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+    };
+    let request = |versions: Value, invite: Value, id: u64| {
+        json!({
+            "method":"hub.enroll","target":null,"correlation_id":format!("{id:032x}"),
+            "timeout_ms":5000,"params":{"offer":{"versions":versions},"invite":invite}
+        })
+    };
+    let refused = kernel
+        .handle(context(), request(json!(["2.1"]), json!(invite), 1))
+        .await;
+    assert_eq!(refused["error"]["code"], "unsupported_version", "{refused}");
+    let enrolled = kernel
+        .handle(context(), request(json!(["2.1", "2.0"]), json!(invite), 2))
+        .await;
+    assert_eq!(
+        enrolled["result"]["selection"]["version"], "2.0",
+        "{enrolled}"
+    );
+    let recovered = kernel
+        .handle(context(), request(json!(["2.0"]), Value::Null, 3))
+        .await;
+    assert_eq!(
+        recovered["result"]["selection"]["version"], "2.0",
+        "{recovered}"
+    );
+}
+
+#[tokio::test]
 async fn grant_expiring_during_delegation_check_is_denied() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let dir = tempfile::tempdir().unwrap();

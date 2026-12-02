@@ -44,7 +44,7 @@ struct State {
     streams: usize,
     unclassified: usize,
     bulk: usize,
-    git: usize,
+    manage_stream: usize,
     bytes: usize,
     bulk_bytes: usize,
     health: Rate,
@@ -103,11 +103,11 @@ impl PeerScheduler {
         provisional: bool,
     ) -> Result<Permit, Exhausted> {
         let bulk = !is_control(method);
-        let git = matches!(method, "hub.git.push" | "hub.git.fetch");
+        let manage_stream = matches!(method, "manage.patch" | "manage.tail_log");
         let mut state = self.0.lock().unwrap();
         if (!provisional && state.streams >= 16)
             || (bulk && (state.bulk >= 15 || state.streams >= 15 + usize::from(provisional)))
-            || (git && state.git >= 2)
+            || (manage_stream && state.manage_stream >= 2)
             || bytes > MAX_QUEUED_BYTES - state.bytes
             || (bulk && bytes > MAX_QUEUED_BYTES - CONTROL_BYTES - state.bulk_bytes)
         {
@@ -124,13 +124,13 @@ impl PeerScheduler {
         }
         state.streams += usize::from(!provisional);
         state.bulk += usize::from(bulk);
-        state.git += usize::from(git);
+        state.manage_stream += usize::from(manage_stream);
         state.bytes += bytes;
         state.bulk_bytes += if bulk { bytes } else { 0 };
         Ok(Permit {
             scheduler: self.clone(),
             bulk,
-            git,
+            manage_stream,
             bytes,
         })
     }
@@ -169,7 +169,7 @@ impl Drop for Classification {
 pub struct Permit {
     scheduler: PeerScheduler,
     bulk: bool,
-    git: bool,
+    manage_stream: bool,
     bytes: usize,
 }
 impl Drop for Permit {
@@ -177,7 +177,7 @@ impl Drop for Permit {
         let mut state = self.scheduler.0.lock().unwrap();
         state.streams -= 1;
         state.bulk -= usize::from(self.bulk);
-        state.git -= usize::from(self.git);
+        state.manage_stream -= usize::from(self.manage_stream);
         state.bytes -= self.bytes;
         state.bulk_bytes -= if self.bulk { self.bytes } else { 0 };
     }

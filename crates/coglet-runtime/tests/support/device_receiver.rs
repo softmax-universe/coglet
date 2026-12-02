@@ -1,27 +1,27 @@
 //! Receiver tests share only the real encrypted-iroh lifecycle fixture. They
 //! invoke production DeviceHandler and independently reopen its WAL after retire.
 use super::*;
-#[path = "receiver_fetch_tests.rs"]
-mod fetch_tests;
+#[path = "receiver_action_tests.rs"]
+mod action_tests;
 
 async fn receiver_env(seed: u8) -> Env {
     receiver_env_guest(seed, WASM_WAT, 10000).await
 }
 async fn receiver_env_guest(seed: u8, wat: &str, compute: u64) -> Env {
     let mut options = Options {
-        back_channel: true,
+        manage: true,
         extra_scopes: true,
         ..Options::default()
     };
     options.delegation_methods.extend([
-        "debug.read",
-        "debug.write",
+        "manage.read",
+        "manage.write",
         "hub.inbox",
         "hub.cancel",
-        "debug.pause",
-        "debug.step",
+        "manage.pause",
+        "manage.step",
         "hub.actions",
-        "hub.git.fetch",
+        "manage.tail_log",
     ]);
     let methods = options.delegation_methods.clone();
     let mut env = Env::new(seed, options).await.unwrap();
@@ -37,7 +37,7 @@ async fn receiver_env_guest(seed: u8, wat: &str, compute: u64) -> Env {
         &methods,
     );
     assert_eq!(
-        env.install(&bundle.signed, &delegation).await["type"],
+        env.install(&bundle.initial, &delegation).await["type"],
         "reply"
     );
     env
@@ -51,8 +51,8 @@ fn initial_hash(env: &Env) -> String {
         .share_service(&env.coglet)
         .unwrap();
     let setup = service.lock().unwrap().managed_setup().clone();
-    // Frozen debug.*0.1 uses deterministic-CBOR identity, not ABI1.0 Git ID.
-    coglet_runtime::digest(&coglet_runtime::cbor(&setup["initial_files"]).unwrap())
+    coglet_fs::snapshot_tree_hash(&serde_json::from_value(setup["initial_files"].clone()).unwrap())
+        .unwrap()
 }
 
 fn intervention(env: &mut Env, method: &str, mut params: Value) -> Value {
@@ -80,25 +80,25 @@ async fn terminal(env: &mut Env, operation: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn back_channel_real_receiver_write_read_receipt_and_restart() {
+async fn manage_real_receiver_write_read_receipt_and_restart() {
     let mut env = receiver_env(200).await;
     let hash = initial_hash(&env);
     let write = intervention(
         &mut env,
-        "debug.write",
+        "manage.write",
         json!({"path":"/data/notes/a","text":"private λ","expected_hash":hash}),
     );
     let op = write["correlation_id"].as_str().unwrap().to_owned();
     assert_eq!(env.call(write.clone()).await["result"]["state"], "applied");
     assert_eq!(terminal(&mut env, &op).await["state"], "applied");
     let read = env.request(
-        "debug.read",
+        "manage.read",
         json!({"path":"/data/notes/a","offset":0,"limit":65536}),
     );
     assert_eq!(env.call(read).await["result"]["text"], "private λ");
     env.restart_handler().await;
     let read = env.request(
-        "debug.read",
+        "manage.read",
         json!({"path":"/data/notes/a","offset":0,"limit":65536}),
     );
     assert_eq!(env.call(read).await["result"]["text"], "private λ");
@@ -116,7 +116,7 @@ async fn back_channel_real_receiver_write_read_receipt_and_restart() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn idle_durable_admission_outlives_rpc_timeout_without_terminal_failure() {
     use coglet_proto::transport::{OperationHandler, RequestContext};
-    for (seed, method) in [(210, "hub.inbox"), (211, "debug.write")] {
+    for (seed, method) in [(210, "hub.inbox"), (211, "manage.write")] {
         let mut env = receiver_env(seed).await;
         let params = if method == "hub.inbox" {
             json!({"message":{"id":correlation(840),"sender":env.actor,
@@ -165,19 +165,19 @@ async fn idle_durable_admission_outlives_rpc_timeout_without_terminal_failure() 
         } else {
             "/data/notes/timeout"
         };
-        let read = env.request("debug.read", json!({"path":path,"offset":0,"limit":65536}));
+        let read = env.request("manage.read", json!({"path":path,"offset":0,"limit":65536}));
         assert_eq!(env.call(read).await["type"], "reply");
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn back_channel_real_receiver_scope_and_path_limits() {
+async fn manage_real_receiver_scope_and_path_limits() {
     let mut env = receiver_env(201).await;
     let hash = initial_hash(&env);
     for path in ["/data/inbox.jsonl", "/data/notes/../other", "/data/outside"] {
         let write = intervention(
             &mut env,
-            "debug.write",
+            "manage.write",
             json!({"path":path,"text":"bad","expected_hash":hash}),
         );
         assert_eq!(
@@ -188,7 +188,7 @@ async fn back_channel_real_receiver_scope_and_path_limits() {
     }
     let write = intervention(
         &mut env,
-        "debug.write",
+        "manage.write",
         json!({"path":"/data/notes/a","text":"bad","expected_hash":"0".repeat(64)}),
     );
     assert_eq!(env.call(write).await["error"]["code"], "conflict");
@@ -201,7 +201,7 @@ async fn back_channel_real_receiver_scope_and_path_limits() {
         ),
     ] {
         let request = env.request_with(
-            "debug.read",
+            "manage.read",
             correlation(800),
             json!({"path":"/data/notes/a","offset":0,"limit":10}),
             &actor,
@@ -220,14 +220,14 @@ async fn back_channel_real_receiver_scope_and_path_limits() {
         })
         .unwrap();
     let read = env.request(
-        "debug.read",
+        "manage.read",
         json!({"path":"/data/notes/a","offset":0,"limit":10}),
     );
     assert_eq!(env.call(read).await["error"]["code"], "permission_denied");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn back_channel_real_receiver_inbox_dedup_reopened_wal_oracle() {
+async fn manage_real_receiver_inbox_dedup_reopened_wal_oracle() {
     let mut env = receiver_env(202).await;
     let message = json!({"id":"a1".repeat(16),"sender":env.actor,"event":{"source":env.actor,"kind":"test.message","seq":1,
         "logical_time":0,"payload":{"note":"not synthesized"},"correlation_id":"b2".repeat(16)}});
@@ -241,7 +241,7 @@ async fn back_channel_real_receiver_inbox_dedup_reopened_wal_oracle() {
     assert_eq!(env.call(duplicate).await["result"]["state"], "applied");
     assert_eq!(terminal(&mut env, &op).await["state"], "applied");
     let read = env.request(
-        "debug.read",
+        "manage.read",
         json!({"path":"/data/inbox.jsonl","offset":0,"limit":65536}),
     );
     let result = env.call(read).await;
@@ -295,11 +295,11 @@ async fn back_channel_real_receiver_inbox_dedup_reopened_wal_oracle() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn back_channel_pause_is_durable_and_single_step_requires_pause() {
+async fn manage_pause_is_durable_and_single_step_requires_pause() {
     let mut env = receiver_env(203).await;
-    let step = env.simple("debug.step").await;
+    let step = env.simple("manage.step").await;
     assert_eq!(step["error"]["code"], "conflict");
-    let pause = env.simple("debug.pause").await;
+    let pause = env.simple("manage.pause").await;
     assert_eq!(pause["result"]["state"], "applied", "{pause}");
     assert_eq!(env.simple("hub.status").await["result"]["state"], "paused");
     env.restart_handler().await;
@@ -317,10 +317,10 @@ async fn real_bounded_guest_allows_durable_inbox_cancel_while_running() {
           (loop $busy br $busy) i32.const 0))"#;
     let mut env = receiver_env_guest(208, wat, 2_000_000_000).await;
     assert_eq!(
-        env.simple("debug.pause").await["result"]["state"],
+        env.simple("manage.pause").await["result"]["state"],
         "applied"
     );
-    let step = env.request("debug.step", json!({}));
+    let step = env.request("manage.step", json!({}));
     let session = env.session.clone();
     let running = tokio::spawn(async move { session.request(step).await.unwrap() });
     let shared = env
@@ -382,7 +382,7 @@ async fn real_bounded_guest_allows_durable_inbox_cancel_while_running() {
     let receipt = env.request("hub.receipt", json!({"operation_id":id}));
     assert_eq!(env.call(receipt).await["result"]["state"], "cancelled");
     let read = env.request(
-        "debug.read",
+        "manage.read",
         json!({"path":"/data/inbox.jsonl","offset":0,"limit":65536}),
     );
     assert_eq!(
@@ -402,10 +402,10 @@ async fn stop_waits_for_detached_guest_safe_boundary_and_receipt() {
           i32.const 0))"#;
     let mut env = receiver_env_guest(210, wat, 2_000_000_000).await;
     assert_eq!(
-        env.simple("debug.pause").await["result"]["state"],
+        env.simple("manage.pause").await["result"]["state"],
         "applied"
     );
-    let step = env.request("debug.step", json!({}));
+    let step = env.request("manage.step", json!({}));
     let session = env.session.clone();
     let running = tokio::spawn(async move { session.request(step).await.unwrap() });
     let shared = env
@@ -491,7 +491,7 @@ async fn ordinary_guest_completion_drives_deferred_inbox_without_another_request
         .unwrap()
         .share_service(&env.coglet)
         .unwrap();
-    // A real ordinary adapter pump, not debug.step (whose caller also drains).
+    // A real ordinary adapter pump, not manage.step (whose caller also drains).
     // The already applied inbox wake gives the guest one pending input.
     let service = shared.clone();
     let coglet = env.coglet.clone();
@@ -559,7 +559,7 @@ async fn ordinary_guest_completion_drives_deferred_inbox_without_another_request
     let receipt = env.request("hub.receipt", json!({"operation_id":id}));
     assert_eq!(env.call(receipt).await["result"]["state"], "applied");
     let read = env.request(
-        "debug.read",
+        "manage.read",
         json!({"path":"/data/inbox.jsonl","offset":0,"limit":65536}),
     );
     let result = env.call(read).await;
@@ -577,13 +577,13 @@ async fn ordinary_guest_completion_drives_deferred_inbox_without_another_request
 
 #[cfg(feature = "native-engine")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn back_channel_single_step_runs_real_wasm_once_and_reuses_original_receipt() {
+async fn manage_single_step_runs_real_wasm_once_and_reuses_original_receipt() {
     let mut env = receiver_env(204).await;
     assert_eq!(
-        env.simple("debug.pause").await["result"]["state"],
+        env.simple("manage.pause").await["result"]["state"],
         "applied"
     );
-    let step = env.request("debug.step", json!({}));
+    let step = env.request("manage.step", json!({}));
     let result = env.call(step.clone()).await;
     assert_eq!(result["result"]["receipt"]["state"], "applied", "{result}");
     assert_eq!(env.call(step.clone()).await, result);
@@ -598,7 +598,7 @@ async fn back_channel_single_step_runs_real_wasm_once_and_reuses_original_receip
     assert_eq!(record["status"], "committed");
     assert_eq!(record["engine"]["policy"], native_compute_mode());
     assert_eq!(record["events"].as_array().unwrap().len(), 1);
-    assert_eq!(record["events"][0]["kind"], "runtime.debug_step");
+    assert_eq!(record["events"][0]["kind"], "runtime.manage_step");
     assert_eq!(
         record["events"][0]["correlation_id"],
         step["correlation_id"]

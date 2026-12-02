@@ -61,8 +61,8 @@ fn build(dir: &Path) -> PathBuf {
         s(&dir.join("input.wasm")),
         "--manifest",
         s(&dir.join("manifest.json")),
-        "--source-commit",
-        &"a".repeat(40),
+        "--source-tree",
+        &"a".repeat(64),
         "--recipe",
         s(&dir.join("recipe")),
         "--policy",
@@ -80,7 +80,7 @@ fn cli_build_run_replay_equal_hash_list_and_inspect() {
     fs::create_dir(&runs).unwrap();
     let trace = runs.join("first.json");
     let events = d.path().join("events.json");
-    let batches: Vec<_> = (0..2).map(|step|json!([{"kind":"runtime.debug_step","source":manifest()["id"],"seq":step,"logical_time":step,"correlation_id":"1".repeat(32),"payload":{}}])).collect();
+    let batches: Vec<_> = (0..2).map(|step|json!([{"kind":"runtime.manage_step","source":manifest()["id"],"seq":step,"logical_time":step,"correlation_id":"1".repeat(32),"payload":{}}])).collect();
     fs::write(&events, serde_json::to_vec(&batches).unwrap()).unwrap();
     let daemon = std::env::var_os("COGLET_TEST_DAEMON")
         .map(PathBuf::from)
@@ -230,8 +230,8 @@ fn cli_cargo_build_compiles_real_rust_guest_before_packaging() {
             s(&wasm),
             "--manifest",
             s(&d.path().join("manifest.json")),
-            "--source-commit",
-            &"a".repeat(40),
+            "--source-tree",
+            &"a".repeat(64),
             "--recipe",
             s(&d.path().join("recipe")),
             "--policy",
@@ -269,8 +269,8 @@ fn cli_bad_manifest_reports_actionable_error_before_build() {
         s(&d.path().join("input.wasm")),
         "--manifest",
         s(&d.path().join("manifest.json")),
-        "--source-commit",
-        &"a".repeat(40),
+        "--source-tree",
+        &"a".repeat(64),
         "--recipe",
         s(&d.path().join("recipe")),
         "--policy",
@@ -324,7 +324,7 @@ fn sandbox_missing_grants_unknown_events_and_bad_wasm_are_rejected() {
         coglet_cli::build(
             &d.path().join("invalid.wasm"),
             &d.path().join("manifest.json"),
-            &"a".repeat(40),
+            &"a".repeat(64),
             &d.path().join("recipe"),
             &d.path().join("policy"),
             &d.path().join("bad-package")

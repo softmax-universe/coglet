@@ -18,6 +18,8 @@ use std::{
 use tokio::sync::Semaphore;
 mod actions;
 #[cfg(unix)]
+mod observe;
+#[cfg(unix)]
 mod operator;
 pub mod promotion;
 #[cfg(unix)]
@@ -61,6 +63,9 @@ struct State {
     authority: Authority,
     hub: EndpointId,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    /// Random per-open identity of this monotonic clock (ADR-0047). A restart
+    /// can never prove an older deadline, so unfinished observations fail.
+    epoch: String,
 }
 #[derive(Default)]
 struct DispatchFence {
@@ -79,7 +84,8 @@ pub struct Kernel {
 }
 fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
-        coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+        coglet_types_current::decode_profile(&bytes)
+            .is_ok_and(|v| coglet_types_current::validate(rule, &v).is_ok())
     })
 }
 impl State {
@@ -155,12 +161,20 @@ impl State {
             "hub.enroll" => {
                 // A pre-commit attempt record makes an interrupted enrollment recoverable
                 // without ever storing the invite, including when the final audit fails.
+                // Negotiate the implemented router revision before consuming a
+                // one-use invite. Presence 2.1 is owned by its separate rollout.
+                let supports_current = request["params"]["offer"]["versions"]
+                    .as_array()
+                    .is_some_and(|versions| versions.iter().any(|v| v == "2.0"));
+                if !supports_current {
+                    return Err(Error::UnsupportedVersion);
+                }
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"attempt"}))?;
                 self.authority
                     .enroll(peer, request["params"]["invite"].as_str())?;
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"enrolled"}))?;
                 Ok(
-                    json!({"selection":{"version":"0.1"},"device":peer.to_string(),"hub":self.hub.to_string()}),
+                    json!({"selection":{"version":"2.0"},"device":peer.to_string(),"hub":self.hub.to_string()}),
                 )
             }
             "hub.events" => {
@@ -303,6 +317,7 @@ impl Kernel {
                 authority,
                 hub,
                 clock,
+                epoch: hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]),
             })),
             blocking: Arc::new(Semaphore::new(8)),
             control: Arc::new(Semaphore::new(2)),
@@ -437,7 +452,14 @@ impl Kernel {
             // the revocation commit; already sent effects remain explicitly unknown.
             let mut fence = boundary.lock().map_err(|_| Error::Denied)?;
             s.record(json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"requested"}))?;
-            s.authority.revoke_peer(peer)?;
+            s.authority.configure_local(|_| -> Result<()> {
+                let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                Authority::revoke_peer_in(&tx, peer)?;
+                crate::operator::private::attach_purge_authority_in(&tx, &peer.to_string(), None, None)?;
+                audit(&tx, json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"applied"}))?;
+                tx.commit()?;
+                Ok(())
+            })?;
             fence.revoked.insert(peer);
             changed.send_modify(|v| *v = v.wrapping_add(1));
             Ok(())
@@ -449,7 +471,7 @@ impl Kernel {
             let device=r.device.parse().map_err(|_|Error::Invalid)?;
             // Reject malformed/expired initial intent before reserving its identity.
             // Use the shared verifier; Authority remains the sole persistent binding.
-            coglet_proto::signing::verify(&r.delegation,"delegation",&r.coglet[7..]).map_err(|_|Error::Denied)?;
+            coglet_proto::signing::delegation_methods(&r.delegation,&r.coglet[7..],(s.clock)()).map_err(|_|Error::Denied)?;
             let statement=&r.delegation["statement"];
             if statement["hub"]!=s.hub.to_string() || statement["device"]!=r.device || statement["coglet"]!=r.coglet || !(s.clock)().zip(statement["expires"].as_u64()).is_some_and(|(now,expiry)|now<expiry) {return Err(Error::Denied);}
             // Initial local speech ownership is exclusive, not a subscription.
@@ -496,7 +518,7 @@ impl Kernel {
             if same_policy != old || !r.delegation["statement"]["generation"].as_u64().zip(old.delegation["statement"]["generation"].as_u64()).is_some_and(|(new, old)| new > old) {
                 return Err(Error::Denied);
             }
-            coglet_proto::signing::verify(&r.delegation,"delegation",&r.coglet[7..]).map_err(|_|Error::Denied)?;
+            coglet_proto::signing::delegation_methods(&r.delegation,&r.coglet[7..],(s.clock)()).map_err(|_|Error::Denied)?;
             let statement = &r.delegation["statement"];
             if statement["hub"]!=s.hub.to_string() || statement["device"]!=r.device || statement["coglet"]!=r.coglet || !(s.clock)().zip(statement["expires"].as_u64()).is_some_and(|(now,expiry)|now<expiry) {return Err(Error::Denied);}
             // Separate immutable approval survives a second crash without rewriting
@@ -600,6 +622,7 @@ fn failure(id: Value, error: Error) -> Value {
     let code = match &error {
         Error::Conflict(_) => "conflict",
         Error::Invalid => "invalid_argument",
+        Error::UnsupportedVersion => "unsupported_version",
         Error::Full => "resource_exhausted",
         Error::Denied => "permission_denied",
         Error::Authority(e) => match e {

@@ -207,6 +207,10 @@ impl Snapshot {
     pub fn files(&self) -> &BTreeMap<String, String> {
         &self.0
     }
+    /// Byte length of an existing file (0 when absent).
+    pub(crate) fn file_len(&self, path: &str) -> u64 {
+        self.0.get(path).map_or(0, |hex| hex.len() as u64 / 2)
+    }
     pub(crate) fn append_host_log(&mut self, line: &[u8]) {
         self.1.take();
         #[cfg(feature = "native-engine")]
@@ -216,12 +220,6 @@ impl Snapshot {
             .or_default()
             .push_str(&hex::encode(line));
     }
-    /// Frozen hub0 debug read/write/audit identity, not the current ABI state ID.
-    /// ADR-0035 forbids redefining the published debug protocol in place.
-    pub(crate) fn frozen_hub0_hash(&self) -> Result<String> {
-        Ok(digest(&crate::cbor(&serde_json::json!(self.files()))?))
-    }
-
     pub fn tree_hash(&self) -> Result<String> {
         if let Some(hash) = self.1.get() {
             return Ok(hash.clone());

@@ -1,13 +1,13 @@
 //! Coordinator fault seams, separate from native-engine receiver qualification.
 use super::*;
 
-fn prepared(service: &mut RuntimeService, setup: &Value) -> Value {
-    let pause = request(setup, "debug.pause", 50, json!({}));
+pub(super) fn prepared(service: &mut RuntimeService, setup: &Value) -> Value {
+    let pause = request(setup, "manage.pause", 50, json!({}));
     service.receiver_admit(&pause).unwrap();
     service
         .receiver_apply(pause["correlation_id"].as_str().unwrap(), &|| Ok(()))
         .unwrap();
-    let step = request(setup, "debug.step", 51, json!({}));
+    let step = request(setup, "manage.step", 51, json!({}));
     service.receiver_admit(&step).unwrap();
     let mut next = service.state.clone();
     next.receiver.active_step = Some(step["correlation_id"].as_str().unwrap().into());
@@ -15,7 +15,7 @@ fn prepared(service: &mut RuntimeService, setup: &Value) -> Value {
     next.runtime.next_source_seq += 1;
     next.router
         .enqueue(
-            json!({"source":setup["manifest"]["id"],"kind":"runtime.debug_step","seq":seq,
+            json!({"source":setup["manifest"]["id"],"kind":"runtime.manage_step","seq":seq,
         "logical_time":0,"payload":{},"correlation_id":step["correlation_id"]}),
         )
         .unwrap();
@@ -37,7 +37,7 @@ fn detached_receiver_code_pending_blocks_prepare_and_live_entry_across_reopen() 
     let setup = setup();
     let mut original = service(&path, &setup, 8);
     prepared(&mut original, &setup);
-    original.debug_executing = true;
+    original.manage_executing = true;
     original.fence_code(true).unwrap();
     assert_eq!(
         original.prepare_detached(&setup["inputs"]).err().unwrap(),
@@ -89,7 +89,7 @@ fn detached_preguest_boundary_change_refuses_without_guest_and_preserves_publica
     let setup = setup();
     let mut original = service(&path, &setup, 8);
     prepared(&mut original, &setup);
-    original.debug_executing = true;
+    original.manage_executing = true;
     let run = original
         .prepare_detached(&setup["inputs"])
         .unwrap()
@@ -116,7 +116,7 @@ fn detached_preguest_boundary_change_refuses_without_guest_and_preserves_publica
         1
     );
     locked.detached_execution = false;
-    locked.debug_executing = false;
+    locked.manage_executing = false;
     drop(locked);
     drop(shared);
     let reopened = RuntimeService::open(&path, &setup, 8).unwrap();
@@ -149,7 +149,7 @@ fn detached_live_gate_refuses_before_fence_and_custody_is_released_only_by_calle
     let setup = setup();
     let mut original = service(&dir.path().join("state.wal"), &setup, 8);
     prepared(&mut original, &setup);
-    original.debug_executing = true;
+    original.manage_executing = true;
     let run = original
         .prepare_detached(&setup["inputs"])
         .unwrap()
@@ -224,10 +224,10 @@ fn integration_live_and_full_recovery_audit_use_pre_step_snapshot() {
     let setup = setup();
     let mut original = service(&dir.path().join("prestate.wal"), &setup, 8);
     let step = prepared(&mut original, &setup);
-    let before = original.state.runtime.files.frozen_hub0_hash().unwrap();
+    let before = original.state.runtime.files.tree_hash().unwrap();
     let mut inputs = setup["inputs"].clone();
     inputs["events"] = json!([original.state.router.events().next().unwrap().clone()]);
-    original.debug_executing = true;
+    original.manage_executing = true;
     assert!(original.run_next(&inputs, &mut Lost).is_err());
     let mut observer = original.state.runtime.clone();
     observer.unresolved_attempt = None;
@@ -237,14 +237,11 @@ fn integration_live_and_full_recovery_audit_use_pre_step_snapshot() {
         .step(&inputs, &mut MockEngine::new(script))
         .unwrap()["journal"]
         .clone();
-    let after = observer.files.frozen_hub0_hash().unwrap();
+    let after = observer.files.tree_hash().unwrap();
     assert_ne!(before, after, "a no-op cannot detect successor-as-prestate");
     let full =
         RuntimeService::reconcile_attempt(&original.state, original.records(), &record).unwrap();
-    assert_eq!(
-        original.state.runtime.files.frozen_hub0_hash().unwrap(),
-        before
-    );
+    assert_eq!(original.state.runtime.files.tree_hash().unwrap(), before);
     assert!(original.state.runtime.unresolved_attempt.is_some());
     original.recover_detached_attempt(&record).unwrap();
     let live = &original.state;
@@ -261,7 +258,7 @@ fn integration_live_and_full_recovery_audit_use_pre_step_snapshot() {
 }
 
 #[test]
-fn debug_step_audit_keeps_cbor_identity_on_completion_and_recovery() {
+fn manage_step_audit_keeps_tree_identity_on_completion_and_recovery() {
     struct Lost;
     impl Engine for Lost {
         fn execute(&mut self, _: &Value, _: &mut StepHost) -> Result<EngineReport> {
@@ -274,12 +271,12 @@ fn debug_step_audit_keeps_cbor_identity_on_completion_and_recovery() {
         let setup = setup();
         let mut original = service(&path, &setup, 8);
         let step = prepared(&mut original, &setup);
-        let before = digest(&cbor(&json!(original.state.runtime.files.files())).unwrap());
+        let before = original.state.runtime.files.tree_hash().unwrap();
         let mut observer = original.state.runtime.clone();
         let event = original.state.router.events().next().unwrap().clone();
         let mut inputs = setup["inputs"].clone();
         inputs["events"] = json!([event]);
-        original.debug_executing = true;
+        original.manage_executing = true;
         let record = if recover {
             assert!(original.run_next(&inputs, &mut Lost).is_err());
             drop(original);
@@ -296,9 +293,9 @@ fn debug_step_audit_keeps_cbor_identity_on_completion_and_recovery() {
                 .unwrap()["journal"]
                 .clone()
         };
-        let after = digest(&cbor(&json!(original.state.runtime.files.files())).unwrap());
-        assert_ne!(record["before_hash"], before);
-        assert_ne!(record["output_hash"], after);
+        let after = original.state.runtime.files.tree_hash().unwrap();
+        assert_eq!(record["before_hash"], before);
+        assert_eq!(record["output_hash"], after);
         let audit = original.state.receiver.audit.last().unwrap();
         assert_eq!(audit["operation_id"], step["correlation_id"]);
         assert_eq!(audit["before_hash"], before);
@@ -331,9 +328,9 @@ fn unresolved_step_cannot_cancel_and_reconciliation_finishes_original_receipt() 
     let event = original.state.router.events().next().unwrap().clone();
     let mut inputs = setup["inputs"].clone();
     inputs["events"] = json!([event]);
-    original.debug_executing = true;
+    original.manage_executing = true;
     assert!(original.run_next(&inputs, &mut Lost).is_err());
-    original.debug_executing = false;
+    original.manage_executing = false;
     let id = step["correlation_id"].as_str().unwrap();
     drop(original);
     let mut reopened = RuntimeService::open(&path, &setup, 8).unwrap();

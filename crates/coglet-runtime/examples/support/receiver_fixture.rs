@@ -1,22 +1,17 @@
 //! Isolated fixture library for the frozen receiver stdio peer.
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
+    manage_patch::{Patch, code_tree_hash},
     signing,
     transport::{ALPN, OperationHandler, RequestContext, Role, Session},
     wire,
 };
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin, digest};
-use iroh::{Endpoint, SecretKey, endpoint::Connection, endpoint::presets};
+use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
-    future::Future,
-    io::Write,
-    path::{Path, PathBuf},
-    pin::Pin,
-    process::Command,
-    sync::Arc,
+    collections::BTreeMap, future::Future, io::Write, path::PathBuf, pin::Pin, sync::Arc,
     time::Duration,
 };
 use tokio::{io::AsyncWriteExt, task::JoinHandle};
@@ -57,10 +52,6 @@ pub const CASES: &[&str] = &[
     "status-ended-ticket",
     "status-missing-ticket",
     "status-scoped-allowed",
-    "fetch-actor-isolation",
-    "fetch-ended-ticket",
-    "fetch-missing-ticket",
-    "fetch-scoped-allowed",
     "inbox-boundary-queued",
     "inbox-conflicting-id",
     "inbox-durable-dedup",
@@ -79,7 +70,7 @@ impl OperationHandler for Enroll {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
             json!({"type":"reply","correlation_id":request["correlation_id"],
-                "result":{"selection":{"version":"0.1"},
+                "result":{"selection":{"version":"2.0"},
                     "device":context.peer.to_string(),"hub":context.local.to_string()}})
         })
     }
@@ -93,7 +84,6 @@ pub struct Fixture {
     operator: String,
     other_actor: String,
     session: Session,
-    connection: Connection,
     handler: Option<DeviceHandler>,
     config: DeviceConfig,
     device_session: Session,
@@ -101,7 +91,6 @@ pub struct Fixture {
     baseline_records: Vec<Value>,
     observations: Vec<(Value, Value)>,
     prepared: Vec<(Value, Value)>,
-    quarantine_baseline: Vec<String>,
     serve: JoinHandle<()>,
     _hold: Option<JoinHandle<Value>>,
     held_since: Option<tokio::time::Instant>,
@@ -119,34 +108,9 @@ fn sign(key: &SecretKey, purpose: &str, statement: Value) -> Value {
     json!({"signature":hex::encode(signature.to_bytes()),"signer":key.public().to_string(),"statement":statement})
 }
 
-fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
-    let out = Command::new("/usr/bin/git")
-        .current_dir(dir)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "Test")
-        .env("GIT_COMMITTER_NAME", "Test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    out.stdout
-}
-
 fn validator_path() -> PathBuf {
-    // target/<profile>/examples/runtime_receiver_peer -> target/<profile>/validator
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.parent()?.join("coglet-runtime-git-validator")))
-        .unwrap_or_else(|| PathBuf::from("target/debug/coglet-runtime-git-validator"))
+    // This current harness never invokes a Git control-plane helper.
+    PathBuf::from("no-git-validator-in-current-receiver-harness")
 }
 
 fn counter_wasm() -> Result<Vec<u8>> {
@@ -176,20 +140,19 @@ fn guest_wasm(case: &str) -> Result<(Vec<u8>, u64)> {
 
 fn lifecycle_methods() -> &'static [&'static str] {
     &[
-        "hub.git.push",
+        "manage.patch",
         "hub.install",
         "hub.start",
         "hub.stop",
         "hub.status",
         "hub.receipt",
-        "debug.read",
-        "debug.write",
+        "manage.read",
+        "manage.write",
         "hub.inbox",
         "hub.cancel",
-        "debug.pause",
-        "debug.step",
+        "manage.pause",
+        "manage.step",
         "hub.actions",
-        "hub.git.fetch",
     ]
 }
 
@@ -197,17 +160,15 @@ fn hub_methods(case: &str) -> Vec<&'static str> {
     lifecycle_methods()
         .iter()
         .copied()
-        .filter(|method| *method != "debug.write" || case != "read-grant-is-not-write")
+        .filter(|method| *method != "manage.write" || case != "read-grant-is-not-write")
         .collect()
 }
 
 fn observation_method(case: &str) -> Option<&'static str> {
     if case.starts_with("read-") {
-        Some("debug.read")
+        Some("manage.read")
     } else if case.starts_with("status-") {
         Some("hub.status")
-    } else if case.starts_with("fetch-") {
-        Some("hub.git.fetch")
     } else {
         None
     }
@@ -221,39 +182,16 @@ fn write_paths(case: &str) -> Vec<&'static str> {
     }
 }
 
-fn fetch_logs_snapshot() -> Result<Value> {
-    // Crate-owned harness input (not a spec fixture): compiled in so the peer
-    // cannot lose it to an unrelated spec change. Guarded by
-    // tests/receiver_harness_inputs.rs. Content is the final `refs/heads/logs`
-    // entry of the frozen hub0 corpus (tests/data/hub0/fetch.json), unchanged.
-    let last: Value = serde_json::from_str(include_str!("receiver-fetch-logs-snapshot.json"))?;
-    if last["ref"] != "refs/heads/logs" {
-        return Err("logs snapshot missing".into());
-    }
-    Ok(json!({
-        "update": last["update"],
-        "bundle_hex": last["bundle_hex"],
-        "sha256": last["sha256"],
-    }))
-}
-
-fn bundle(
-    root: &Path,
+fn patch(
     hub_key: &SecretKey,
     coglet: &str,
     wasm: &[u8],
     compute: u64,
     case: &str,
-) -> Result<(Vec<u8>, Value)> {
-    let work = root.join("git-1");
-    std::fs::create_dir_all(&work)?;
-    git(&work, &["init", "--initial-branch=hub"]);
+) -> Result<(Vec<u8>, String)> {
     let pages = if case == "pause-single-step" { 256 } else { 2 };
-    // Held guests loop until this wall bound; the post-run oracle must wait for
-    // that real guest to finish, and the harness bounds the last reply.
     let wall_time_us: u64 = match case {
         "inbox-boundary-queued" => 600_000,
-        // 256 durable queued inboxes are filled while this real guest runs.
         "queue-backpressure" => 8_000_000,
         _ => 2_000_000,
     };
@@ -261,40 +199,37 @@ fn bundle(
         "required_capabilities":[],"exclusive_outputs":[],
         "budgets":{"compute":compute,"compute_mode":coglet_engine_wamr::COMPUTE_MODE,
             "memory_pages":pages,"wall_time_us":wall_time_us,"max_events":16,"host_bytes":1_048_576}});
-    std::fs::write(work.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
-    std::fs::create_dir_all(work.join("bin"))?;
-    std::fs::write(work.join("bin/step.wasm"), wasm)?;
-    let record = coglet_types::HubBuildRecord {
-        version: "0.1".into(),
-        source_commit: "ab".repeat(20),
-        recipe_sha256: "11".repeat(32),
-        policy_sha256: "22".repeat(32),
-        transform_sha256: "33".repeat(32),
-        original_sha256: hex::encode(Sha256::digest(wasm)),
-        rewritten_sha256: hex::encode(Sha256::digest(wasm)),
-    }
-    .to_cbor()?;
-    std::fs::create_dir_all(work.join("build"))?;
-    std::fs::write(work.join("build/provenance.cbor"), record)?;
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "-m", "code"]);
-    let tip = String::from_utf8(git(&work, &["rev-parse", "HEAD"]))?
-        .trim()
-        .to_owned();
-    let archive = git(&work, &["archive", "--format=tar", "HEAD"]);
-    git(
-        &work,
-        &["bundle", "create", "transfer.bundle", "refs/heads/hub"],
-    );
-    let bytes = std::fs::read(work.join("transfer.bundle"))?;
-    let signed = sign(
-        hub_key,
-        "hub-ref",
-        json!({"purpose":"hub-ref","hub":hub_key.public().to_string(),"coglet":coglet,
-            "ref":"refs/heads/hub","old":null,"new":tip,
-            "archive_sha256":hex::encode(Sha256::digest(&archive)),"generation":1}),
-    );
-    Ok((bytes, signed))
+    // Local admission provenance, not a qualified router H/build attestation.
+    let record = json!({"version":"2.0","source_tree":"ab".repeat(32),
+        "recipe_sha256":"11".repeat(32),"policy_sha256":"22".repeat(32),
+        "transform_sha256":"33".repeat(32),
+        "original_sha256":hex::encode(Sha256::digest(wasm)),
+        "rewritten_sha256":hex::encode(Sha256::digest(wasm))});
+    let files = BTreeMap::from([
+        ("bin/step.wasm".to_owned(), hex::encode(wasm)),
+        (
+            "build/provenance.cbor".to_owned(),
+            hex::encode(wire::encode(&record)?),
+        ),
+        (
+            "manifest.json".to_owned(),
+            hex::encode(serde_json::to_vec(&manifest)?),
+        ),
+    ]);
+    let revision = code_tree_hash(&files)?;
+    let changes: Vec<_> = files
+        .iter()
+        .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
+        .collect();
+    let mut value =
+        json!({"revision":revision,"generation":1,"files":changes,"signature":"00".repeat(64)});
+    let parsed = Patch::from_value(value.clone())?;
+    value["signature"] = json!(hex::encode(
+        hub_key
+            .sign(&parsed.preimage(&hub_key.public().to_string(), coglet)?)
+            .to_bytes()
+    ));
+    Ok((wire::encode(&value)?, revision))
 }
 
 fn request(
@@ -383,7 +318,7 @@ impl Fixture {
                 &authority,
                 hub.id(),
                 &grants,
-                &["debug.write", "debug.read", "hub.receipt", "hub.status"],
+                &["manage.write", "manage.read", "hub.receipt", "hub.status"],
                 &operator,
                 None,
             )?;
@@ -391,7 +326,7 @@ impl Fixture {
                 &authority,
                 hub.id(),
                 &grants,
-                &["debug.write", "hub.receipt", "hub.status"],
+                &["manage.write", "hub.receipt", "hub.status"],
                 &other_actor,
                 None,
             )?;
@@ -451,8 +386,8 @@ impl Fixture {
             "grant_generation": GRANT_GEN,
             "delegation_generation": DELEGATION_GEN,
             "native_schedule": {"trace_id":"11".repeat(16),"seed":1u64,"runtime_bytes":runtime_bytes,"stack_bytes":65_536u32},
-            "back_channel": {"read_paths":["/data/","@step/"],"write_paths":write_paths(case)},
-            "fetch_snapshots": {"refs/heads/logs": fetch_logs_snapshot()?},
+            "manage": {"read_paths":["/data/","@step/"],"write_paths":write_paths(case)},
+
         });
         let mut targets = BTreeMap::new();
         targets.insert(coglet.clone(), serde_json::from_value::<TargetPin>(pin)?);
@@ -497,7 +432,7 @@ impl Fixture {
             .request(
                 json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
                 "correlation_id":"ab".repeat(16),
-                "params":{"offer":{"versions":["0.1"]},"invite":"11".repeat(32)}}),
+                "params":{"offer":{"versions":["2.0"]},"invite":"11".repeat(32)}}),
             )
             .await
             .map_err(|e| format!("enroll transport: {e}"))?;
@@ -521,7 +456,6 @@ impl Fixture {
             operator: operator.clone(),
             other_actor: other_actor.clone(),
             session: hub_session,
-            connection: hub_conn,
             handler: Some(handler),
             config,
             device_session,
@@ -529,7 +463,6 @@ impl Fixture {
             baseline_records: Vec::new(),
             observations: Vec::new(),
             prepared: Vec::new(),
-            quarantine_baseline: Vec::new(),
             serve,
             _hold: None,
             held_since: None,
@@ -548,40 +481,40 @@ impl Fixture {
         delegation: Value,
     ) -> Result<()> {
         let (wasm, compute) = guest_wasm(case)?;
-        let (bytes, signed) = bundle(&self.root, hub_key, &self.coglet, &wasm, compute, case)?;
+        let (bytes, revision) = patch(hub_key, &self.coglet, &wasm, compute, case)?;
         let push = request(
             &self.coglet,
-            "hub.git.push",
+            "manage.patch",
             "00000000000000000000000000000001",
-            json!({"update":signed,"size":bytes.len(),"sha256":hex::encode(Sha256::digest(&bytes))}),
+            json!({"size":bytes.len(),"sha256":hex::encode(Sha256::digest(&bytes))}),
             &self.hub_actor,
             None,
         );
         let pushed = self
             .session
-            .push_git(push, &mut bytes.as_slice())
+            .patch(push, &mut bytes.as_slice())
             .await
             .map_err(|e| format!("push transport: {e}"))?;
-        if pushed["type"] != "reply" {
+        if pushed["type"] != "reply" || pushed["result"]["state"] != "applied" {
             return Err(format!("push failed: {pushed}").into());
         }
         let install = request(
             &self.coglet,
             "hub.install",
             "00000000000000000000000000000002",
-            json!({"initial":signed,"delegation":delegation}),
+            json!({"initial":revision,"delegation":delegation}),
             &self.hub_actor,
             None,
         );
         let installed = self.session.request(install).await?;
-        if installed["type"] != "reply" {
+        if installed["type"] != "reply" || installed["result"]["state"] != "applied" {
             return Err(format!("install failed: {installed}").into());
         }
         // Every default has a genuinely committed native step zero, not an
         // installed-but-never-run tree. No scheduler is pumped implicitly.
         for (n, method) in [
-            (0x20u32, "debug.pause"),
-            (0x21, "debug.step"),
+            (0x20u32, "manage.pause"),
+            (0x21, "manage.step"),
             (0x23, "hub.stop"),
         ] {
             let reply = self
@@ -598,7 +531,7 @@ impl Fixture {
             if reply["type"] != "reply" {
                 return Err(format!("step-zero {method} failed: {reply}").into());
             }
-            if method == "debug.step" && reply["result"]["receipt"]["state"] != "applied" {
+            if method == "manage.step" && reply["result"]["receipt"]["state"] != "applied" {
                 return Err(format!("step-zero guest failed: {reply}").into());
             }
         }
@@ -640,7 +573,6 @@ impl Fixture {
             return Err("baseline has an inbox file".into());
         }
         drop(store);
-        self.quarantine_baseline = self.quarantine_entries()?;
         self.reopen_receiver()?;
         if matches!(case, "inbox-boundary-queued" | "queue-backpressure") {
             self.hold_guest().await?;
@@ -679,7 +611,7 @@ impl Fixture {
             .session
             .request(request(
                 &self.coglet,
-                "debug.read",
+                "manage.read",
                 "00000000000000000000000000000024",
                 json!({"path":"@step/0","offset":0,"limit":64}),
                 &self.hub_actor,
@@ -694,7 +626,7 @@ impl Fixture {
 
     async fn seed_file(&self) -> Result<()> {
         let hash = self.tree_hash().await?;
-        let write = json!({"method":"debug.write","target":self.coglet,
+        let write = json!({"method":"manage.write","target":self.coglet,
             "correlation_id":"00000000000000000000000000000004","timeout_ms":30000,
             "params":{"path":"/data/test.txt","text":"original","expected_hash":hash,"actor":self.operator}});
         let reply = self.session.request(write).await?;
@@ -706,7 +638,7 @@ impl Fixture {
 
     async fn seed_other_receipt(&self) -> Result<()> {
         let hash = self.tree_hash().await?;
-        let write = json!({"method":"debug.write","target":self.coglet,
+        let write = json!({"method":"manage.write","target":self.coglet,
             "correlation_id":OTHER_OP,"timeout_ms":30000,
             "params":{"path":"/data/notes/other","text":"owned","expected_hash":hash,"actor":self.other_actor}});
         let reply = self.session.request(write).await?;
@@ -719,7 +651,7 @@ impl Fixture {
     async fn hold_guest(&mut self) -> Result<()> {
         let pause = request(
             &self.coglet,
-            "debug.pause",
+            "manage.pause",
             "00000000000000000000000000000005",
             json!({}),
             &self.hub_actor,
@@ -731,7 +663,7 @@ impl Fixture {
         }
         let step = request(
             &self.coglet,
-            "debug.step",
+            "manage.step",
             "00000000000000000000000000000006",
             json!({}),
             &self.hub_actor,
@@ -801,30 +733,12 @@ impl Fixture {
     }
 
     pub async fn forward(&mut self, request: Value) -> Result<Value> {
-        if request["method"] == "hub.git.fetch" {
-            let (mut send, mut recv) = self.connection.open_bi().await?;
-            wire::write_frame(&mut send, &request).await?;
-            let frame = wire::read_frame(&mut recv).await?;
-            if frame["type"] == "transfer" {
-                let _ = send.reset(1u32.into());
-                let _ = recv.stop(1u32.into());
-            } else {
-                let _ = send.finish();
-            }
-            self.observations.push((request, frame.clone()));
-            return Ok(frame);
+        if std::env::var_os("RECEIVER_FIXTURE_TRACE").is_some() {
+            eprintln!("fixture: forwarding {}", request["method"]);
         }
         let reply = self.session.request(request.clone()).await?;
         self.observations.push((request, reply.clone()));
         Ok(reply)
-    }
-
-    fn quarantine_entries(&self) -> Result<Vec<String>> {
-        let mut entries = std::fs::read_dir(&self.config.quarantine)?
-            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-            .collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort();
-        Ok(entries)
     }
 
     async fn retire_and_open(&mut self) -> Result<coglet_runtime::DurableStore> {
@@ -880,15 +794,6 @@ impl Fixture {
         }
         let store = self.retire_and_open().await?;
         let state = store.state().ok_or("missing wal state")?;
-        if case.starts_with("fetch-") {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-            while self.quarantine_entries()? != self.quarantine_baseline {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err("fetch reset retained a quarantine lease".into());
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        }
         if let Ok(path) = std::env::var("COGLET_RECEIVER_RESULT") {
             std::fs::write(
                 format!("{path}.oracle.json"),

@@ -1,0 +1,56 @@
+   Compiling ring v0.17.14
+   Compiling coglet-fs v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-fs)
+   Compiling coglet-transform v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-transform)
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling reqwest v0.13.5
+   Compiling n0-dns-resolver v0.1.1
+   Compiling noq-proto v1.5.0
+   Compiling iroh-dns v1.5.0
+   Compiling tokio-websockets v0.13.3
+   Compiling coglet-llm v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-llm)
+   Compiling noq v1.5.0
+   Compiling iroh-relay v1.5.0
+   Compiling iroh v1.5.0
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+    Finished `test` profile [unoptimized] target(s) in 26.15s
+     Running unittests examples/app_surface_peer.rs (target/debug/build/coglet-mock/5c2558d5d3fd27df/out/app_surface_peer-5c2558d5d3fd27df)
+
+running 4 tests
+test tests::real_socket_close_drains_health_sent_after_write_eof ... FAILED
+test tests::real_socket_close_requires_bounded_peer_eof ... FAILED
+test tests::real_socket_close_still_rejects_malformed_and_truncated_frames ... FAILED
+test tests::real_socket_close_with_unanswered_command_fails_naming_the_id ... ok
+
+failures:
+
+---- tests::real_socket_close_drains_health_sent_after_write_eof stdout ----
+
+thread 'tests::real_socket_close_drains_health_sent_after_write_eof' (2027010) panicked at crates/coglet-mock/examples/app_surface_peer.rs:2126:40:
+called `Result::unwrap()` on an `Err` value: Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::real_socket_close_requires_bounded_peer_eof stdout ----
+
+thread 'tests::real_socket_close_requires_bounded_peer_eof' (2027017) panicked at crates/coglet-mock/examples/app_surface_peer.rs:2161:35:
+called `Result::unwrap_err()` on an `Ok` value: ()
+
+---- tests::real_socket_close_still_rejects_malformed_and_truncated_frames stdout ----
+
+thread 'tests::real_socket_close_still_rejects_malformed_and_truncated_frames' (2027032) panicked at crates/coglet-mock/examples/app_surface_peer.rs:2145:48:
+called `Result::unwrap()` on an `Err` value: Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+
+
+failures:
+    tests::real_socket_close_drains_health_sent_after_write_eof
+    tests::real_socket_close_requires_bounded_peer_eof
+    tests::real_socket_close_still_rejects_malformed_and_truncated_frames
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.39s
+
+error: test failed, to rerun pass `-p coglet-mock --example app_surface_peer`

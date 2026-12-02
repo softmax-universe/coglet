@@ -7,9 +7,11 @@
 //! `waitid(WNOWAIT)` to retain the leader PID/process group until group kill;
 //! there is no reaping fallback on unsupported platforms. Porting exit detection
 //! alone is insufficient: the helper also requires Linux resource enforcement.
-//! Git never imports the attacker pack: the helper first
-//! expands it with allocation/depth fences, writes precharged loose objects, and
-//! runs only read-only Git commands. No working tree or accepted ref is created.
+//! The helper expands the attacker pack with allocation/depth fences, then
+//! checks every object's structure, typed references and protected metadata
+//! in-process. No loose repository is created and no Git executable is invoked.
+//! Signed tar identity remains in-helper. No working tree or accepted ref is
+//! created. Historical Git bytes remain immutable inputs, not a control plane.
 use crate::{git_metadata::VerifiedRef, quarantine::BundleEnvelope};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -23,7 +25,9 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod archive;
 mod pack;
+mod strict;
 mod tree;
 
 #[derive(Debug, thiserror::Error)]
@@ -47,8 +51,9 @@ fn resource(message: &str) -> ValidationError {
 
 /// All bounds are local receiver policy, never remote suggestions. Expanded
 /// bytes charge delta programs AND reconstructed objects, and archive output.
-/// CPU seconds are an aggregate ceiling split equally between the helper,
-/// fsck and archive. Sub-second remainder is deliberately unused.
+/// CPU seconds retain the original conservative thirds: the helper (including
+/// integrity checking, metadata and archive hashing) receives one third;
+/// retired subprocess shares and sub-second remainder remain unused.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -170,10 +175,6 @@ impl VerifiedBundle {
     }
     pub fn metadata(&self) -> &VerifiedRef {
         self.envelope.metadata()
-    }
-    /// Crate-private copy while exclusive validation custody is still held.
-    pub(crate) fn retained_bundle(&self) -> io::Result<Vec<u8>> {
-        fs::read(self.envelope.directory()?.join("bundle"))
     }
 }
 struct Cancel(Arc<AtomicBool>);
@@ -493,25 +494,6 @@ impl Disk {
             .ok_or_else(|| resource("disk"))?;
         Ok(())
     }
-    fn directory(&mut self, path: &Path) -> Result<()> {
-        self.charge(4096)?;
-        fs::create_dir(path)?;
-        Ok(())
-    }
-    fn write(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
-        use std::io::Write;
-        // Reserve a directory growth/index block as well as file data before
-        // creation. This deliberately overcharges tiny files and fanout growth.
-        self.charge(4096)?;
-        self.charge(bytes.len() as u64)?;
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        Ok(())
-    }
 }
 fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
     let stat = nix::sys::statvfs::statvfs(directory).map_err(io::Error::other)?;
@@ -538,106 +520,15 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
         return Err(invalid("bundle header"));
     }
     let objects = pack::decode(&raw[header.len()..], job.limits)?;
+    // Independent integrity pass precedes policy/expanded-path processing and
+    // visits every decoded object, including unreachable ones.
+    strict::check(&objects)?;
     let files = tree::check(&objects, job)?;
-    let repo = directory.join("repo");
-    disk.directory(&repo)?;
-    disk.directory(&repo.join("objects"))?;
-    disk.directory(&repo.join("refs"))?;
-    disk.write(&repo.join("HEAD"), b"ref: refs/heads/unborn\n")?;
-    disk.write(
-        &repo.join("config"),
-        b"[core]\nrepositoryformatversion = 0\nbare = true\nhooksPath = /dev/null\n",
-    )?;
-    use flate2::{Compression, write::ZlibEncoder};
-    use std::io::Write;
-    let mut dirs = std::collections::HashSet::new();
-    for object in objects.values() {
-        let name = hex::encode(object.oid);
-        if dirs.insert(name[..2].to_owned()) {
-            disk.directory(&repo.join("objects").join(&name[..2]))?;
-        }
-        let mut encoded = ZlibEncoder::new(Vec::new(), Compression::fast());
-        write!(encoded, "{} {}\0", object.kind, object.bytes.len())?;
-        encoded.write_all(&object.bytes)?;
-        let encoded = encoded.finish()?;
-        disk.write(
-            &repo.join("objects").join(&name[..2]).join(&name[2..]),
-            &encoded,
-        )?;
-    }
-    // No importer, refs, hooks, alternates, replace refs, filters, or attributes.
-    let mut fsck = git(&repo, job.limits.cpu_seconds / 3);
-    let status = fsck
-        .args([
-            "fsck",
-            "--full",
-            "--strict",
-            "--no-reflogs",
-            "--no-dangling",
-            &job.tip,
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if !status.success() {
-        return Err(if status.code().is_none() {
-            resource("fsck CPU")
-        } else {
-            invalid("strict fsck")
-        });
-    }
-    let mut archive = git(&repo, job.limits.cpu_seconds / 3);
-    let mut child = archive
-        .args(["archive", "--format=tar", &job.tip])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    use sha2::{Digest, Sha256};
-    let result = (|| {
-        let mut hash = Sha256::new();
-        let mut count = 0u64;
-        let mut buffer = [0; 8192];
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| invalid("archive output"))?;
-        loop {
-            let n = stdout.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            count = count
-                .checked_add(n as u64)
-                .filter(|n| *n <= job.limits.expanded_bytes)
-                .ok_or_else(|| resource("archive bytes"))?;
-            hash.update(&buffer[..n]);
-        }
-        if hex::encode(hash.finalize()) != job.archive {
-            return Err(invalid("archive digest"));
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    result?;
-    if !status.success() {
-        return Err(if status.code().is_none() {
-            resource("archive CPU")
-        } else {
-            invalid("archive")
-        });
-    }
-    // Persist all newly created directory entries before handing private custody
-    // back to the parent. These are known paths, not an untrusted recursive walk.
-    for prefix in dirs {
-        fs::File::open(repo.join("objects").join(prefix))?.sync_all()?;
-    }
-    fs::File::open(repo.join("objects"))?.sync_all()?;
-    fs::File::open(repo.join("refs"))?.sync_all()?;
-    fs::File::open(&repo)?.sync_all()?;
-    fs::File::open(directory)?.sync_all()?;
+    // Preserve the original signed archive identity; do not replace it with a
+    // filesystem/tree digest. Serialization runs under the helper's existing
+    // CPU/address-space/wall fences and streams into its bounded hash sink.
+    archive::verify(&objects, job)?;
+    // The helper retains its inherited lease and writes no output to disk.
     // Export only after every check succeeded; tree::check already charged each
     // path and blob against `expanded_bytes`.
     let mut frames = Vec::new();
@@ -652,28 +543,4 @@ fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
         frames.extend_from_slice(bytes);
     }
     Ok(frames)
-}
-fn git(repo: &Path, cpu: u64) -> Command {
-    let mut command = limited_command(Path::new("/usr/bin/git"), cpu);
-    command
-        .current_dir(repo)
-        .arg("--no-replace-objects")
-        .arg("-c")
-        .arg("core.attributesFile=/dev/null")
-        .arg("-c")
-        .arg("core.hooksPath=/dev/null")
-        .arg("-c")
-        .arg("protocol.allow=never");
-    // stdin is an inherited locked lease, never bundle input. Duplicate the
-    // same open description so Git retains custody if its supervisor crashes.
-    use std::os::fd::AsFd;
-    match std::io::stdin().as_fd().try_clone_to_owned() {
-        Ok(fd) => {
-            command.stdin(Stdio::from(fs::File::from(fd)));
-        }
-        Err(_) => {
-            command.arg("--invalid-lease");
-        } // fail closed
-    }
-    command
 }

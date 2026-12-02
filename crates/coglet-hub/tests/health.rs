@@ -47,7 +47,7 @@ async fn health_uses_accepted_local_elapsed_time_and_exact_connection_lifetimes(
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),
     };
-    let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+    let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     assert_eq!(kernel.handle(ctx(), enroll).await["type"], "reply");
     let health = json!({"method":"hub.health","target":null,"timeout_ms":1000,"correlation_id":"22".repeat(16),"params":{"device":device.to_string(),"uptime_ms":999999,"queue_depth":0,"available_bytes":1234,"coglets":[]}});
     assert_eq!(kernel.handle(ctx(), health.clone()).await["type"], "reply");

@@ -45,7 +45,7 @@ reducer. `bind_policy_registry` and
 methods. They retain immutable role/repository metadata and exact deterministic
 CBOR revisions in this Store, CAS replacements and atomically audit installation.
 Repository bindings are opaque ASCII references (`._:/-` plus alphanumerics),
-not URLs. Current target `hub.git.push` enrollment/delegation is an additional
+not URLs. Current target `manage.patch` enrollment/delegation is an additional
 eligibility requirement; it does not authorize the administrative caller.
 
 `promotion_installation` exercises restart/idempotency, role isolation,
@@ -83,7 +83,7 @@ bundle is a separate BLOB (nonempty, at most 64 MiB), not a CBOR integer array.
 The local schema is unreleased; incompatible experimental outbox layouts fail
 closed instead of silently rewriting retained commands. Card C must extend this
 same outbox, revalidate all authorities, retain exact signed bytes before I/O,
-reconcile the original `hub.git.push`/`hub.receipt` scope, and independently attest
+reconcile the original `manage.patch`/`hub.receipt` scope, and independently attest
 applied generation/executable before changing live state. Nothing here signs,
 sends, activates code, starts probation or qualifies a native runtime.
 
@@ -126,6 +126,13 @@ ALPN or TCP listener is added for administration.
 
 The optional trusted startup `operator` configuration is closed JSON:
 
+`serve` requires the configuration itself to be a service-UID-owned private
+regular file (mode `0600` or more restrictive), single-link, at most 1 MiB.
+It opens the final component without following symlinks and checks the opened
+inode; FIFOs, public files, arrays, duplicate fields and oversized inputs refuse
+startup before the local listener or bootstrap output. Protect its parent directory
+against replacement by other users as well. Existing configs must be made private.
+
 ```json
 {
   "operator": {
@@ -148,13 +155,50 @@ The UID must equal the actual service UID; the actor uses the common source-ID
 syntax. There are no ticket grants or wildcard peers/methods/targets. Each exact
 policy ceiling bounds both grant provisioning and initial invite grants; even an
 empty invite needs an allowed peer. Absence of `operator` keeps the listener but
-refuses **all** admissions; it never derives an actor from the UID. A missing
+refuses `local-1` admissions; it never derives an actor from the UID. A missing
 operation or ceiling denies admission. Configuration operations use the caller's
 atomic Store transaction. `serve` also installs the qualified initial-deploy saga
 executor for `deploy`, `push`, `stop` and `status`; build operations additionally
 require protected `recipes` and current exact downstream authority. See
 [operator-saga.md](operator-saga.md) for the executed real-iroh mock/runtime matrix,
 explicit binary and privileged proofs, and initial-deploy-only limits.
+
+### Bounded attach provisioning (ADR-0047)
+
+The independent optional top-level `observation` config enables only `local-2`
+`manage.read` / `manage.tail_log`; it does not require or grant any `local-1`
+operation. Its closed fields are `uid`, `actor`, `quota_bytes`, `max_workers`,
+`mappings`. Each mapping has exactly `device`, `target`, `read_paths`, `tail`,
+`max_expires_unix_s`. Supply actual node/coglet IDs, an explicit non-ticket actor,
+exact canonical `/data/...`, `/logs/...` or `@step/N` paths, an independent tail
+boolean and an exclusive trusted-clock expiry. UID must equal the service UID;
+worker count is 1..16 and quota is at least one worst-case encoded result and at
+most 256 MiB. An illustrative mapping shape (not usable credentials) is:
+
+```json
+{"observation":{"uid":1000,"actor":"coglet:PROVISIONED_64_HEX_ID",
+"quota_bytes":16777216,"max_workers":4,"mappings":[{
+"device":"RUNTIME_64_HEX_NODE_ID","target":"coglet:TARGET_64_HEX_ID",
+"read_paths":["/logs/stdout"],"tail":true,"max_expires_unix_s":1800000000}]}}
+```
+
+Register the exact target/device with its signed delegation first (`coglets` in
+the same startup config, or retained registration). Startup installs the exact
+mapping and non-ticket scopes before exposing the socket. Enrollment, downstream
+method grants/delegation, device path policy, kill switch and fresh authority
+still independently apply; this config is not an enrollment or runtime grant.
+Changing/removing mappings atomically retires affected private results; omitting
+`observation` explicitly retires all this service UID's retained mappings before
+listening. Original ID/receipt tombstones survive and purged IDs never resample.
+Use a fresh ID only for a new observation. Restart keeps committed results, while
+unfinished prior-epoch reads fail unavailable without dispatch. No implicit guest
+step, pause, start, write or event is part of attach.
+
+`observation_startup` qualifies binary protection/provision/retire; CLI `operator`
+tests qualify actual CLI → Unix socket → reference Service → encrypted iroh →
+production DeviceHandler, real native WASI log bytes, original retries and runtime
+historical-path denial. Those handler tests do not claim daemon death/restart or
+forced-cancellation scheduling; the retained daemon-tail target is separate.
 
 New installations keep shared Authority tables in `kernel.db`. Any existing
 `authority.db` entry fails startup with an explicit offline-migration requirement,

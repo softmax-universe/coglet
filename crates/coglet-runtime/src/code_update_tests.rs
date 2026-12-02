@@ -23,6 +23,9 @@ fn revision(setup: &Value, n: u64) -> CodeRevision {
     let mut code = setup["initial_files"].clone();
     code["/code/revision.txt"] = json!(hex::encode(n.to_string()));
     CodeRevision {
+        patch: None,
+        router: None,
+        target: None,
         setup: json!({"manifest": setup["manifest"], "initial_files": code}),
         signed_ref: json!({"statement":{"new":format!("{n:040x}"),"generation":n}}),
         operation_id: format!("{n:032x}"),
@@ -30,10 +33,140 @@ fn revision(setup: &Value, n: u64) -> CodeRevision {
         scope: ReceiptScope {
             actor: "hub:test".into(),
             ticket: None,
-            method: "hub.git.push".into(),
+            method: crate::retired_method::RetiredMethod::CodePush
+                .as_str()
+                .into(),
         },
     }
 }
+fn signed_patch(service: &RuntimeService, setup: &Value, n: u64) -> CodeRevision {
+    let (mut files, base, _) = service.managed_patch_basis().unwrap();
+    files.insert("revision.txt".into(), hex::encode(n.to_string()));
+    let key = iroh::SecretKey::from_bytes(&[37; 32]);
+    let router = key.public().to_string();
+    let mut patch = json!({"base":base,
+        "revision":coglet_proto::manage_patch::code_tree_hash(&files).unwrap(),
+        "generation":n,"files":[{"path":"revision.txt","bytes":hex::encode(n.to_string())}],
+        "signature":"0".repeat(128)});
+    let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+        .unwrap()
+        .preimage(&router, setup["manifest"]["id"].as_str().unwrap())
+        .unwrap();
+    patch["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+    let initial: serde_json::Map<String, Value> = files
+        .into_iter()
+        .map(|(p, b)| (format!("/code/{p}"), json!(b)))
+        .collect();
+    CodeRevision::from_patch(
+        json!({"manifest":setup["manifest"],"initial_files":initial}),
+        patch,
+        router,
+        format!("{n:032x}"),
+        format!("{n:064x}"),
+        ReceiptScope {
+            actor: "patch-owner".into(),
+            ticket: None,
+            method: "manage.patch".into(),
+        },
+    )
+}
+
+#[test]
+fn signed_patch_cas_private_data_and_wal_recovery() {
+    let root = TempDir::new().unwrap();
+    let setup = setup();
+    let mut service = service(&root, &setup);
+    // Materialize private data through the existing real old-trace boundary.
+    service.managed_start().unwrap();
+    service
+        .enqueue(setup["inputs"]["events"][0].clone())
+        .unwrap();
+    let mut script = setup["guest_script"].clone();
+    script["writes"]["/data/private"] = json!(hex::encode("preserved"));
+    service
+        .run_next(&setup["inputs"], &mut MockEngine::new(script))
+        .unwrap()
+        .unwrap();
+    let revision = signed_patch(&service, &setup, 1);
+    let receipt = service
+        .complete_code_revision(&revision, &|| Ok(0))
+        .unwrap();
+    assert_eq!(receipt["state"], "applied");
+    assert_eq!(
+        service.managed_status()["live_tree"],
+        revision.code_pin().clone()
+    );
+    assert_eq!(service.managed_status()["generation"], 1);
+    assert!(service.managed_status().get("live_commit").is_none());
+    assert_eq!(
+        service.state.runtime.files.files()["/data/private"],
+        hex::encode("preserved")
+    );
+    let encoded = serde_json::to_value(&revision).unwrap();
+    assert!(encoded["signed_ref"].is_null());
+    assert_eq!(encoded["patch"], revision.patch.clone().unwrap());
+    drop(service);
+    let mut service = RuntimeService::open(&root.path().join("state.wal"), &setup, 8).unwrap();
+    assert_eq!(
+        service
+            .complete_code_revision(&revision, &|| panic!("must not reapply"))
+            .unwrap(),
+        receipt
+    );
+    let next = signed_patch(&service, &setup, 2);
+    service.complete_code_revision(&next, &|| Ok(0)).unwrap();
+    drop(service);
+    let service = RuntimeService::open(&root.path().join("state.wal"), &setup, 8).unwrap();
+    assert_eq!(service.managed_patch_basis().unwrap().2, 2);
+    assert_eq!(
+        service.state.runtime.files.files()["/data/private"],
+        hex::encode("preserved")
+    );
+}
+
+#[test]
+fn signed_patch_refuses_detached_candidate_and_tampering_on_reconstruction() {
+    let root = TempDir::new().unwrap();
+    let setup = setup();
+    let mut service = service(&root, &setup);
+    let revision = signed_patch(&service, &setup, 1);
+    let mut bad = revision.clone();
+    bad.setup["initial_files"]["/code/forged"] = json!("aa");
+    assert!(service.apply_code_revision(&bad, &|| Ok(0)).is_err());
+    for field in ["signature", "base", "revision", "generation"] {
+        let mut bad = revision.clone();
+        bad.patch.as_mut().unwrap()[field] = if field == "generation" {
+            json!(9)
+        } else {
+            json!("0".repeat(if field == "signature" { 128 } else { 64 }))
+        };
+        assert!(
+            bad.successor(&service.state.runtime, &json!("a".repeat(32)))
+                .is_err(),
+            "{field}"
+        );
+    }
+    let mut bad = revision.clone();
+    bad.router = Some("0".repeat(64));
+    assert!(
+        bad.successor(&service.state.runtime, &json!("a".repeat(32)))
+            .is_err()
+    );
+    service.apply_code_revision(&revision, &|| Ok(0)).unwrap();
+    // A valid signed request prepared against an old exact tree cannot cut a new one.
+    let mut stale = revision.clone();
+    stale.operation_id = "9".repeat(32);
+    assert!(service.apply_code_revision(&stale, &|| Ok(0)).is_err());
+    let mut value = serde_json::to_value(&revision).unwrap();
+    value.as_object_mut().unwrap().remove("patch");
+    assert!(
+        serde_json::from_value::<CodeRevision>(value)
+            .unwrap()
+            .successor(&service.state.runtime, &json!("b".repeat(32)))
+            .is_err()
+    );
+}
+
 fn service(root: &TempDir, setup: &Value) -> RuntimeService {
     let mut service = RuntimeService::open(&root.path().join("state.wal"), setup, 8).unwrap();
     service

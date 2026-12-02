@@ -2,13 +2,64 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coglet.dev/docs/adr/local-operator/operator.schema.json",
   "title": "ADR-0018 local admin messages (not the hub ALPN)",
-  "oneOf": [{"$ref": "#/$defs/request"}, {"$ref": "#/$defs/response"}],
+  "oneOf": [{"$ref": "#/$defs/request"}, {"$ref": "#/$defs/response"}, {"$ref": "#/$defs/request2"}, {"$ref": "#/$defs/response2"}],
   "$defs": {
+    "op2": {"enum": ["manage.read", "manage.tail_log"]},
+    "read-params": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-read-params"},
+    "read-result": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-read-result"},
+    "tail-params": {
+      "type": "object", "additionalProperties": false, "required": ["from_offset"],
+      "properties": {"from_offset": {"$ref": "#/$defs/uint"}}
+    },
+    "tail-result": {
+      "type": "object", "additionalProperties": false, "required": ["hex", "next_offset"],
+      "properties": {
+        "hex": {"type": "string", "pattern": "^([0-9a-f]{2}){0,65536}(?![\\s\\S])"},
+        "next_offset": {"$ref": "#/$defs/uint"}
+      },
+      "description": "ADR-0047: next_offset equals from_offset plus decoded byte count (semantic check, checked for uint64 overflow)."
+    },
+    "request2": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "operation_id", "op", "timeout_ms", "params"],
+      "properties": {
+        "version": {"const": "local-2"}, "operation_id": {"$ref": "#/$defs/id"},
+        "op": {"$ref": "#/$defs/op2"}, "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 300000},
+        "params": {"type": "object"}
+      },
+      "oneOf": [
+        {"properties": {"op": {"const": "manage.read"}, "params": {"type": "object", "additionalProperties": false, "required": ["device", "target", "read"], "properties": {"device": {"$ref": "#/$defs/node"}, "target": {"$ref": "#/$defs/target"}, "read": {"$ref": "#/$defs/read-params"}}}}},
+        {"properties": {"op": {"const": "manage.tail_log"}, "params": {"type": "object", "additionalProperties": false, "required": ["device", "target", "tail"], "properties": {"device": {"$ref": "#/$defs/node"}, "target": {"$ref": "#/$defs/target"}, "tail": {"$ref": "#/$defs/tail-params"}}}}}
+      ]
+    },
+    "response2": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "operation_id", "op", "receipt", "result", "error"],
+      "properties": {
+        "version": {"const": "local-2"}, "operation_id": {"$ref": "#/$defs/id"}, "op": {"$ref": "#/$defs/op2"},
+        "receipt": {"oneOf": [{"$ref": "#/$defs/receipt"}, {"type": "null"}]},
+        "result": {}, "error": {"oneOf": [{"$ref": "#/$defs/error"}, {"type": "null"}]}
+      },
+      "oneOf": [
+        {"properties": {"receipt": {"type": "null"}, "result": {"type": "null"}, "error": {"$ref": "#/$defs/error"}}},
+        {
+          "properties": {"receipt": {"$ref": "#/$defs/receipt"}},
+          "if": {"properties": {"receipt": {"properties": {"state": {"const": "applied"}}}}},
+          "then": {
+            "properties": {"error": {"type": "null"}},
+            "oneOf": [
+              {"properties": {"op": {"const": "manage.read"}, "result": {"$ref": "#/$defs/read-result"}}},
+              {"properties": {"op": {"const": "manage.tail_log"}, "result": {"$ref": "#/$defs/tail-result"}}}
+            ]
+          },
+          "else": {"properties": {"result": {"type": "null"}}}
+        }
+      ]
+    },
     "id": {"$ref": "../../../spec/messages/common.schema.json#/$defs/correlation-id"},
     "node": {"$ref": "../../../spec/messages/common.schema.json#/$defs/node-id"},
     "target": {"$ref": "../../../spec/messages/common.schema.json#/$defs/coglet-id"},
     "uint": {"$ref": "../../../spec/messages/common.schema.json#/$defs/uint64"},
-    "oid": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-oid"},
     "hash": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-hash"},
     "method": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-method"},
     "error": {"$ref": "../../../spec/messages/common.schema.json#/$defs/error"},
@@ -40,10 +91,10 @@
     },
     "build": {
       "type": "object", "additionalProperties": false,
-      "required": ["device", "target", "source_commit", "build_profile", "delegation_id"],
+      "required": ["device", "target", "source_tree", "build_profile", "delegation_id"],
       "properties": {
         "device": {"$ref": "#/$defs/node"}, "target": {"$ref": "#/$defs/target"},
-        "source_commit": {"$ref": "#/$defs/oid"}, "build_profile": {"$ref": "#/$defs/local-ref"},
+        "source_tree": {"$ref": "#/$defs/hash"}, "build_profile": {"$ref": "#/$defs/local-ref"},
         "delegation_id": {"$ref": "#/$defs/local-ref"}
       }
     },

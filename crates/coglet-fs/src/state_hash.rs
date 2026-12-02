@@ -1,4 +1,4 @@
-//! ABI filesystem identity (ADR-0035), independent of the logs-only GitStore.
+//! ABI filesystem identity (ADR-0035), computed without a Git repository.
 use crate::{Result, Snapshot, hex, unhex};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

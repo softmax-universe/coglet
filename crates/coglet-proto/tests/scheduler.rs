@@ -64,17 +64,17 @@ fn decoded_byte_saturation_leaves_control_dispatch_budget() {
 }
 
 #[test]
-fn git_and_decoded_bytes_have_independent_caps() {
+fn manage_streams_and_decoded_bytes_have_independent_caps() {
     let scheduler = PeerScheduler::default();
     let first = scheduler
-        .admit("hub.git.push", MAX_QUEUED_BYTES / 2)
+        .admit("manage.patch", MAX_QUEUED_BYTES / 2)
         .unwrap();
     let second = scheduler
-        .admit("hub.git.fetch", MAX_QUEUED_BYTES / 2 - 65536)
+        .admit("manage.tail_log", MAX_QUEUED_BYTES / 2 - 65536)
         .unwrap();
-    assert!(scheduler.admit("hub.git.push", 0).is_err());
+    assert!(scheduler.admit("manage.patch", 0).is_err());
     assert!(scheduler.admit("hub.status", 1).is_err());
     drop(first);
-    assert!(scheduler.admit("hub.git.push", 1).is_ok());
+    assert!(scheduler.admit("manage.patch", 1).is_ok());
     drop(second);
 }

@@ -51,7 +51,7 @@ fn quoted_block(source: &str, open: &str, close: &str) -> Vec<String> {
 fn runner_cases() -> Vec<String> {
     quoted_block(
         &read(&crate_dir().join("run_receiver_conformance.py")),
-        "CASES = (",
+        "\nCASES = (",
         ")",
     )
 }
@@ -91,7 +91,24 @@ fn fetch_logs_snapshot_is_crate_owned_and_self_consistent() {
 #[test]
 fn every_frozen_receiver_case_input_exists_and_parses() {
     let cases = runner_cases();
-    assert_eq!(cases.len(), 25, "frozen receiver subset is 25 cases");
+    assert_eq!(cases.len(), 21, "current alias receiver subset is 21 cases");
+    let archived = quoted_block(
+        &read(&crate_dir().join("run_receiver_conformance.py")),
+        "ARCHIVED_GIT_CASES = (",
+        ")",
+    );
+    assert_eq!(archived.len(), 4);
+    for case in &archived {
+        assert!(!cases.contains(case));
+        let value: Value = serde_json::from_str(&read(
+            &repo_root().join(format!("conformance/hub/{case}.json")),
+        ))
+        .unwrap();
+        assert_eq!(
+            value["steps"][0]["send"]["method"],
+            coglet_proto::retired_method::RetiredMethod::Fetch.as_str()
+        );
+    }
     let fixture_cases = quoted_block(
         &read(&crate_dir().join("examples/support/receiver_fixture.rs")),
         "pub const CASES: &[&str] = &[",
@@ -117,6 +134,28 @@ fn every_frozen_receiver_case_input_exists_and_parses() {
 }
 
 #[test]
+fn current_receiver_subset_excludes_archived_export_execution() {
+    let runner = read(&crate_dir().join("run_receiver_conformance.py"));
+    let archived = quoted_block(&runner, "ARCHIVED_GIT_CASES = (", ")");
+    let cases = runner_cases();
+    let registry = read(&crate_dir().join("hub-receiver-conformance.toml"));
+    for case in archived {
+        assert!(!cases.contains(&case));
+        assert!(
+            !registry.contains(&format!("[implementations.fixtures.\"hub.{case}\"]")),
+            "archived export {case} is advertised as executable"
+        );
+    }
+    // Structural retirement guard only, not a wire or persistence oracle.
+    let fixture = read(&crate_dir().join("examples/support/receiver_fixture.rs"));
+    assert!(!fixture.contains("self.connection.open_bi()"));
+    assert!(!fixture.contains("quarantine_baseline"));
+    assert!(!fixture.contains("case.starts_with(\"fetch-\")"));
+    let oracle = read(&crate_dir().join("receiver_oracles.py"));
+    assert!(!oracle.contains("FETCH_LOGS_SNAPSHOT"));
+}
+
+#[test]
 fn harness_reads_no_spec_tree_file() {
     // The spec tree is owned by ADRs and may drop fixtures; the harness may
     // depend only on this crate and the frozen `conformance/` tree.
@@ -128,7 +167,10 @@ fn harness_reads_no_spec_tree_file() {
         );
     }
     let fixture = read(&crate_dir().join("examples/support/receiver_fixture.rs"));
-    assert!(fixture.contains("include_str!(\"receiver-fetch-logs-snapshot.json\")"));
+    assert!(fixture.contains(".patch(push, &mut bytes.as_slice())"));
+    assert!(!fixture.contains("Command::new"));
+    assert!(!fixture.contains("push_git("));
     let oracle = read(&crate_dir().join("receiver_oracles.py"));
-    assert!(oracle.contains(SNAPSHOT));
+    assert!(oracle.contains("from receiver_state_hash import snapshot_hash"));
+    assert!(crate_dir().join("receiver_state_hash.py").is_file());
 }

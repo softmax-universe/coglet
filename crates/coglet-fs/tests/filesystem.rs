@@ -88,15 +88,15 @@ fn runtime_heard_boundary_is_readable_hashed_and_survives_guest_abort() {
     assert_eq!(input.read(HEARD).unwrap(), bytes);
     let mut debug = input.transaction();
     assert_eq!(
-        debug.debug_write(HEARD, b"bad"),
+        debug.manage_write(HEARD, b"bad"),
         Err(Error::PermissionDenied)
     );
     assert_eq!(
-        debug.debug_write(INBOX, b"bad"),
+        debug.manage_write(INBOX, b"bad"),
         Err(Error::PermissionDenied)
     );
     assert_eq!(
-        debug.debug_write(EVENTS, b"bad"),
+        debug.manage_write(EVENTS, b"bad"),
         Err(Error::PermissionDenied)
     );
 }
@@ -110,14 +110,14 @@ fn host_appends_preserve_exact_bytes_and_debug_cannot_change_code_or_logs() {
     assert_eq!(tx.snapshot().read(INBOX).unwrap(), b"a\nb\n");
     assert_eq!(tx.snapshot().read(EVENTS).unwrap(), b"a\nb\n");
     assert_eq!(
-        tx.debug_write("/code/new", b"bad"),
+        tx.manage_write("/code/new", b"bad"),
         Err(Error::PermissionDenied)
     );
     assert_eq!(
-        tx.debug_write("/logs/new", b"bad"),
+        tx.manage_write("/logs/new", b"bad"),
         Err(Error::PermissionDenied)
     );
-    tx.debug_write("/data/state", b"debug").unwrap();
+    tx.manage_write("/data/state", b"debug").unwrap();
 }
 #[test]
 fn every_frozen_path_forbidden_fixture_through_real_guest_and_boundary_apis() {
@@ -138,7 +138,7 @@ fn every_frozen_path_forbidden_fixture_through_real_guest_and_boundary_apis() {
             "{}",
             case["name"]
         );
-        assert_eq!(tx.debug_write(path, b"bad"), Err(Error::PermissionDenied));
+        assert_eq!(tx.manage_write(path, b"bad"), Err(Error::PermissionDenied));
     }
     assert!(count > 0);
     println!("frozen path-forbidden fixtures rejected: {count}");

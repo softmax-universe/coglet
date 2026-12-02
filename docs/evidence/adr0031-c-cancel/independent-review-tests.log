@@ -1,0 +1,12 @@
+
+running 7 tests
+test authority::patches_tests::cancellation::cancellation_foreign_and_unknown_are_identical_with_both_scopes_provisioned ... ok
+test authority::patches_tests::preinstall_cancel_retains_original_intent_and_atomic_receipt ... ok
+test authority::patches_tests::cancellation::cancellation_rolls_back_audit_original_and_intent_on_each_sql_fault ... ok
+test authority::patches_tests::cancellation::cancellation_capacity_refuses_before_effect_but_keeps_original_retries ... ok
+test authority::patches_tests::cancellation::cancellation_reopen_retains_both_ids_and_fences_new_patch_and_lifecycle_ids ... ok
+test authority::patches_tests::cancellation::cancellation_and_completion_serialize_under_independent_sql_writers ... ok
+test authority::patches_tests::cancellation::cancellation_rechecks_both_authorities_time_absence_and_liveness_before_commit ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.84s
+

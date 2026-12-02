@@ -11,7 +11,7 @@ pub use trusted_catalog::TrustedExtensionCatalog;
 mod device;
 #[cfg(feature = "device")]
 pub use device::{
-    AdapterConfig, BackChannelLimits, DeviceConfig, DeviceHandler, MAX_CODE_BYTES, TargetPin,
+    AdapterConfig, DeviceConfig, DeviceHandler, MAX_CODE_BYTES, ManageLimits, TargetPin,
 };
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
@@ -24,10 +24,14 @@ mod filesystem;
 mod heard;
 mod host;
 mod journal;
+mod log_stream;
+pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
 mod output_lease;
 mod phase_evidence;
 #[cfg(feature = "device")]
 mod policy_local;
+#[path = "../../../archive/hub0/retired_method.rs"]
+mod retired_method;
 mod router;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
@@ -213,7 +217,7 @@ fn validate_current_json(rule: &str, value: &Value) -> Result<()> {
     // Both schema crates re-export the same ciborium::Value. JSON's map keys
     // are unique text; profile_value preserves integer/depth rejection and the
     // selected schema validator still checks the full profile and shape.
-    coglet_types_current::validate(rule, &profile_value(value, 0)?)
+    coglet_types::validate(rule, &profile_value(value, 0)?)
 }
 
 pub fn validate(rule: &str, value: &Value) -> Result<()> {
@@ -228,11 +232,23 @@ pub fn validate(rule: &str, value: &Value) -> Result<()> {
             | "abi::step-record"
             | "abi::boundary-record"
     ) || rule.starts_with("database::");
-    if abi && !(hash_upgrade::historical() && hash_upgrade::legacy_version(&value["version"])) {
+    if (rule == "boundary-change"
+        && !hash_upgrade::historical()
+        && !(hash_upgrade::recovering_manage() && value["method"] == "debug.write"))
+        || (rule == "hub-request"
+            && value["method"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("manage.")))
+        || (rule == "hub-request"
+            && value["method"] == "hub.install"
+            && value["params"]["initial"].is_string())
+        || (rule == "hub-status" && value.get("live_tree").is_some())
+        || (abi && !(hash_upgrade::historical() && hash_upgrade::legacy_version(&value["version"])))
+    {
         validate_current_json(rule, value)
     } else {
-        // Selected surface02 roots route to the current types; every other
-        // legacy/historical or frozen hub rule stays on the pinned hub0 types.
+        // Current admission and selected surface02 roots use the current codec;
+        // only explicitly scoped retained artifacts use private historical rules.
         profile_codec::validate(rule, &profile_value(value, 0)?)
     }
 }
@@ -283,8 +299,7 @@ mod direct_profile_tests {
             "database::db-step-record",
         ] {
             for value in &values {
-                let old = cbor(value)
-                    .and_then(|raw| coglet_types_current::decode(rule, &raw).map(|_| ()));
+                let old = cbor(value).and_then(|raw| coglet_types::decode(rule, &raw).map(|_| ()));
                 let direct = validate_current_json(rule, value);
                 assert_eq!(direct.is_ok(), old.is_ok(), "{rule}");
                 accepted += usize::from(direct.is_ok());

@@ -1,0 +1,9 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+error[E0609]: no field `operation_id` on type `Candidate`
+   --> crates/coglet-proto/src/authority/patches_tests/lifetime.rs:208:14
+    |
+208 |             .operation_id,
+    |              ^^^^^^^^^^^^ unknown field
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `coglet-proto` (lib test) due to 1 previous error

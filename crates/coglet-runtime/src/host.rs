@@ -13,6 +13,9 @@ pub struct StepHost {
     pub timers: Vec<Value>,
     pub llm_requests: Vec<Value>,
     pub logs: Vec<Value>,
+    /// Committed-on-success `/logs` appends in true invocation order across
+    /// stdout/stderr/guest log files and host structured output.
+    pub(crate) log_stream: Vec<crate::LogAppend>,
     pub ledger: EffectLedger,
     identity: Value,
     grants: Value,
@@ -35,6 +38,7 @@ impl StepHost {
             timers: vec![],
             llm_requests: vec![],
             logs: vec![],
+            log_stream: vec![],
             identity: inputs["coglet"].clone(),
             grants: inputs["grants"].clone(),
             host_limit: inputs["budgets"]["host_bytes"].as_u64().unwrap(),
@@ -104,7 +108,13 @@ impl StepHost {
                 } else {
                     let mut line = serde_json::to_vec(&argument).map_err(|e| e.to_string())?;
                     line.push(b'\n');
+                    let file_offset = self.files.file_len("/logs/events.jsonl");
                     self.files.append_host_log(&line);
+                    self.log_stream.push(crate::LogAppend {
+                        path: "/logs/events.jsonl".into(),
+                        file_offset,
+                        bytes: line,
+                    });
                     self.logs.push(argument.clone());
                 }
             }
@@ -118,7 +128,17 @@ impl StepHost {
     }
 
     pub fn guest_write(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
-        self.files.guest_write(path, bytes)
+        let before = self.files.file_len(path);
+        self.files.guest_write(path, bytes)?;
+        // Append-only mount: success implies the old bytes are an exact prefix.
+        if path.starts_with("/logs/") && bytes.len() as u64 > before {
+            self.log_stream.push(crate::LogAppend {
+                path: path.into(),
+                file_offset: before,
+                bytes: bytes[before as usize..].to_vec(),
+            });
+        }
+        Ok(())
     }
 
     pub fn import_value(&mut self, op: &str, argument: &Value) -> Result<i32> {

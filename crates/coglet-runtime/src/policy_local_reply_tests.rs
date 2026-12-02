@@ -1,18 +1,38 @@
 //! ADR-0033 local producer REPLY shapes. Validates the closed JSON Schema
-//! `tests/vectors/policy_local_replies.schema.json` and the shared positive/negative
-//! vectors in `tests/vectors/policy_local_replies.json` with a deliberately small,
+//! `../../../archive/hub0/local-producer/policy_local_replies.schema.json` and the shared positive/negative
+//! vectors in `../../../archive/hub0/local-producer/policy_local_replies.json` with a deliberately small,
 //! strict validator (an unsupported keyword panics, so the schema cannot drift into
 //! constructs this test silently ignores). The same files are consumed by the
 //! black-box harness and the production consumer.
 use super::*;
 
-const SCHEMA: &str = include_str!("../tests/vectors/policy_local_replies.schema.json");
-const REPLIES: &str = include_str!("../tests/vectors/policy_local_replies.json");
+#[path = "../tests/support/policy_attestation.rs"]
+mod attestation;
+
+const SCHEMA: &str =
+    include_str!("../../../archive/hub0/local-producer/policy_local_replies.schema.json");
+const REPLIES: &str =
+    include_str!("../../../archive/hub0/local-producer/policy_local_replies.json");
 
 // ---- minimal JSON Schema (draft 2020-12 subset used by the file) --------------
 
 /// `^` atoms `$` where an atom is a literal or `[class]`, optionally `{n}`/`{n,m}`.
 fn pattern_matches(pattern: &str, text: &str) -> bool {
+    // Exact generated manage patterns; the general subset below stays strict.
+    if pattern == r"^([0-9a-f]{2})*(?![\s\S])" {
+        return text.len().is_multiple_of(2)
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    }
+    if pattern == r"^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*(?![\s\S])" {
+        return text.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        });
+    }
     struct Atom {
         set: Vec<(char, char)>,
         min: usize,
@@ -143,6 +163,9 @@ fn valid(root: &Value, schema: &Value, value: &Value) -> bool {
             "items" => value
                 .as_array()
                 .is_none_or(|items| items.iter().all(|v| valid(root, rule, v))),
+            "minItems" => value
+                .as_array()
+                .is_none_or(|items| items.len() as u64 >= rule.as_u64().unwrap()),
             "maxItems" => value
                 .as_array()
                 .is_none_or(|items| items.len() as u64 <= rule.as_u64().unwrap()),
@@ -221,62 +244,7 @@ fn semantic(request: &Request, reply: &Value) -> std::result::Result<(), String>
         Method::AttestApplied => {
             pins(r)?;
             need!(r["target"] == json!(request.target), "target differs");
-            let statement = &r["code"]["signed_ref"]["statement"];
-            need!(statement["new"] == r["commit"], "statement.new != commit");
-            need!(
-                statement["generation"] == r["generation"],
-                "statement.generation"
-            );
-            need!(
-                statement["coglet"] == r["target"],
-                "statement.coglet != target"
-            );
-            need!(
-                statement["hub"] == r["router"]
-                    && r["code"]["signed_ref"]["signer"] == r["router"]
-                    && r["initial"]["router"] == r["router"],
-                "router identity differs"
-            );
-            let (initial, install) = (&r["initial"]["code"], &r["initial"]["install"]);
-            need!(
-                install["operation_id"] != initial["operation_id"],
-                "install reuses code op"
-            );
-            let boundary = &r["boundary"];
-            match boundary["kind"].as_str() {
-                Some("install") => {
-                    need!(
-                        r["code"] == *initial,
-                        "install attests the original admission"
-                    );
-                    need!(
-                        r["receipt"]["operation_id"] == install["operation_id"]
-                            && boundary["operation_id"] == install["operation_id"],
-                        "install receipt/boundary op differs from the install operation"
-                    );
-                    need!(
-                        r["receipt"]["step"] == json!(0) && r["record_offset"] == json!(0),
-                        "install step"
-                    );
-                }
-                Some("code") => {
-                    need!(
-                        r["receipt"]["operation_id"] == r["code"]["operation_id"]
-                            && boundary["operation_id"] == r["code"]["operation_id"],
-                        "code receipt/boundary op differs from the code admission"
-                    );
-                    need!(
-                        r["code"]["operation_id"] != initial["operation_id"],
-                        "code op repeats install admission"
-                    );
-                    need!(
-                        r["generation"].as_u64()
-                            > initial["signed_ref"]["statement"]["generation"].as_u64(),
-                        "code generation did not advance past the original admission"
-                    );
-                }
-                _ => return Err("boundary kind".into()),
-            }
+            attestation::validate(r)?;
         }
         Method::ObserveHealth => {
             pins(r)?;
@@ -353,7 +321,150 @@ pub(crate) fn assert_result_conforms(method: &str, target: &str, result: &Value)
     );
 }
 
+include!("../tests/support/policy_reply_schema.rs");
+
+fn current_patch_attestation(code_boundary: bool) -> (Value, Request, Value) {
+    let (schema, vectors) = files();
+    let v = vectors["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["valid"] == true && v["reply"]["result"]["boundary"]["kind"] == "install")
+        .unwrap();
+    let mut frame: Value = serde_json::from_str(v["request"].as_str().unwrap()).unwrap();
+    let mut reply = v["reply"].clone();
+    let tree = "a".repeat(64);
+    frame["params"]["commit"] = json!(tree);
+    reply["result"]["commit"] = json!(tree);
+    let code = &mut reply["result"]["code"];
+    code["signed_ref"] = Value::Null;
+    code["scope"]["method"] = json!("manage.patch");
+    code["patch"] = json!({"revision":tree,"generation":code_boundary as u64 + 1,
+        "files":[{"path":"bin/step.wasm","bytes":"00"}],"signature":"f".repeat(128)});
+    reply["result"]["generation"] = json!(code_boundary as u64 + 1);
+    frame["params"]["generation"] = reply["result"]["generation"].clone();
+    reply["result"]["initial"]["code"] = reply["result"]["code"].clone();
+    if code_boundary {
+        reply["result"]["initial"]["code"]["patch"]["generation"] = json!(1);
+        reply["result"]["code"]["patch"]["base"] = json!("b".repeat(64));
+        reply["result"]["code"]["operation_id"] = json!("9".repeat(32));
+        reply["result"]["receipt"]["operation_id"] = json!("9".repeat(32));
+        reply["result"]["boundary"] =
+            json!({"kind":"code","trace_id":"8".repeat(32),"operation_id":"9".repeat(32)});
+    }
+    let request = parse_request(&serde_json::to_vec(&frame).unwrap()).unwrap();
+    (schema, request, reply)
+}
+
+#[test]
+fn patch_reply_closed_schema_preserves_legacy_and_rejects_malformed_admissions() {
+    let (schema, request, reply) = current_patch_attestation(false);
+    let check = |value: &Value| {
+        let a = valid(&schema, &schema, value);
+        assert_eq!(
+            a,
+            reply_schema::valid(&schema, &schema, value),
+            "validator drift: {value}"
+        );
+        a
+    };
+    assert!(check(&reply));
+    assert_eq!(semantic(&request, &reply), Ok(()));
+    for (pointer, bad) in [
+        ("/result/code/signed_ref", json!({})),
+        ("/result/code/patch/signature", json!("f".repeat(127))),
+        ("/result/code/patch/base", Value::Null),
+        ("/result/code/patch/extra", json!(true)),
+        ("/result/code/patch/files", json!([])),
+        (
+            "/result/code/patch/files",
+            json!(vec![json!({"path":"a"}); 4097]),
+        ),
+        ("/result/code/scope/method", json!("hub.install")),
+        ("/result/commit", json!("a".repeat(40))),
+        ("/result/code/patch/files/0/bytes", json!("0")),
+        ("/result/code/patch/files/0/bytes", json!("AA")),
+        ("/result/code/patch/files/0/bytes", json!("00\n")),
+        ("/result/code/patch/files/0/path", json!("bin/step.wasm\n")),
+    ] {
+        let mut mutated = reply.clone();
+        if let Some(slot) = mutated.pointer_mut(pointer) {
+            *slot = bad;
+        } else {
+            mutated["result"]["code"]["patch"]["extra"] = bad;
+        }
+        assert!(!check(&mutated), "accepted {pointer}");
+    }
+    for field in ["patch", "signed_ref", "scope", "operation_id", "intent"] {
+        let mut mutated = reply.clone();
+        mutated["result"]["code"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(!check(&mutated), "missing {field}");
+    }
+    // Whole-file deletion (absent bytes), empty put and absent base are legal.
+    for bytes in [None, Some(json!(""))] {
+        let mut legal = reply.clone();
+        let file = legal["result"]["code"]["patch"]["files"][0]
+            .as_object_mut()
+            .unwrap();
+        file.remove("bytes");
+        if let Some(bytes) = bytes {
+            file.insert("bytes".into(), bytes);
+        }
+        assert!(check(&legal));
+    }
+}
+
+#[test]
+fn patch_reply_semantics_check_install_and_code_custody_without_relabeling() {
+    for code_boundary in [false, true] {
+        let (schema, request, reply) = current_patch_attestation(code_boundary);
+        assert!(valid(&schema, &schema, &reply));
+        assert!(reply_schema::valid(&schema, &schema, &reply));
+        assert_eq!(semantic(&request, &reply), Ok(()));
+        for (pointer, bad) in [
+            ("/result/code/patch/revision", json!("b".repeat(64))),
+            ("/result/code/patch/generation", json!(0)),
+            ("/result/initial/router", json!("0".repeat(64))),
+            ("/result/receipt/operation_id", json!("0".repeat(32))),
+            ("/result/boundary/operation_id", json!("0".repeat(32))),
+            (
+                "/result/initial/install/operation_id",
+                reply["result"]["initial"]["code"]["operation_id"].clone(),
+            ),
+            ("/result/initial/code/patch/generation", json!(9)),
+            ("/result/code/patch/files/0/path", json!("..")),
+            ("/result/code/patch/files/0/path", json!(".GiT")),
+            ("/result/code/patch/files/0/path", json!("a".repeat(129))),
+            (
+                "/result/code/patch/files/0/path",
+                json!(vec!["a"; 33].join("/")),
+            ),
+        ] {
+            let mut mutated = reply.clone();
+            *mutated.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                valid(&schema, &schema, &mutated),
+                "semantic mutation must retain shape: {pointer}"
+            );
+            assert!(semantic(&request, &mutated).is_err(), "accepted {pointer}");
+        }
+        for files in [
+            json!([{"path":"b"},{"path":"a"}]),
+            json!([{"path":"a"},{"path":"a"}]),
+        ] {
+            let mut mutated = reply.clone();
+            mutated["result"]["code"]["patch"]["files"] = files;
+            assert!(valid(&schema, &schema, &mutated));
+            assert!(semantic(&request, &mutated).is_err());
+        }
+    }
+}
+
 fn files() -> (Value, Value) {
+    assert_eq!(SCHEMA, reply_schema::SCHEMA);
     (
         serde_json::from_str(SCHEMA).unwrap(),
         serde_json::from_str(REPLIES).unwrap(),
@@ -506,9 +617,17 @@ fn schema_is_closed_everywhere() {
                         .collect();
                     assert!(required.is_subset(&props), "{path}");
                     let optional: Vec<_> = props.difference(&required).collect();
-                    // Only a receipt scope may omit a field: an absent ticket is omission.
+                    let allowed: &[&str] = if path.ends_with("/patch") {
+                        &["base"]
+                    } else if path.ends_with("/patch_file") {
+                        &["bytes"]
+                    } else if optional_ok {
+                        &["ticket"]
+                    } else {
+                        &[]
+                    };
                     assert!(
-                        optional.is_empty() || (optional_ok && optional == [&"ticket".to_owned()]),
+                        optional.iter().all(|k| allowed.contains(&k.as_str())),
                         "{path}: optional {optional:?}"
                     );
                 }
@@ -516,7 +635,7 @@ fn schema_is_closed_everywhere() {
                     walk(
                         &format!("{path}/{k}"),
                         v,
-                        optional_ok || k == "receipt_scope",
+                        optional_ok || k == "receipt_scope" || k == "patch_scope",
                     );
                 }
             }

@@ -163,14 +163,14 @@ fn producer_code(reply: &Value) -> &str {
 }
 
 impl Daemon {
-    async fn start_enabled(&mut self, bundle: &Bundle) {
+    async fn start_enabled(&mut self, bundle: &PatchFixture) {
         applied(&self.env.simple("hub.start").await);
         self.enable(bundle).await;
     }
     /// Start, enable the lease, connect the adapter and deliver two events; the
     /// installed guest runs and its first real action is read back from the
     /// adapter (physical output BEFORE any revoke).
-    async fn execute_action(&mut self, bundle: &Bundle) -> (UnixStream, Value) {
+    async fn execute_action(&mut self, bundle: &PatchFixture) -> (UnixStream, Value) {
         self.start_enabled(bundle).await;
         let mut link = adapter_up(&self.socket, &self.surface, &self.env.coglet).await;
         for seq in 1..=2 {
@@ -193,7 +193,7 @@ impl Daemon {
         let status = self.env.simple("hub.status").await;
         status["result"]["step"].as_u64().unwrap()
     }
-    async fn health(&mut self, bundle: &Bundle) -> Value {
+    async fn health(&mut self, bundle: &PatchFixture) -> Value {
         self.local("observe_health", self.pins(bundle)).await
     }
 }

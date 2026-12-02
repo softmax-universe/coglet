@@ -1,0 +1,27 @@
+{
+  "name": "consumers",
+  "command": [
+    "cargo",
+    "test",
+    "--locked",
+    "-j2",
+    "-p",
+    "coglet-cli",
+    "-p",
+    "coglet-hub",
+    "-p",
+    "coglet-llm",
+    "-p",
+    "coglet-fast-loop",
+    "-p",
+    "coglet-memory",
+    "--no-fail-fast"
+  ],
+  "watchdog_seconds": 5400,
+  "start": "2026-11-29T23:36:08.793704+00:00",
+  "env": {
+    "RUST_TEST_THREADS": "1",
+    "RUST_BACKTRACE": "1"
+  },
+  "child_pid": 2478059
+}

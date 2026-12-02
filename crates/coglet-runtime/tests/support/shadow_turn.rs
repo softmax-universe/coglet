@@ -26,18 +26,18 @@ use std::{
 
 const UTTERANCE: &str = "0123456789abcdef0123456789abcdef";
 const DEVICE: &str = "probe-device-1";
-/// Exactly the frozen operations this skeleton uses; no `debug.write`, no actions.
+/// Exactly the frozen operations this skeleton uses; no `manage.write`, no actions.
 const SHADOW_METHODS: [&str; 10] = [
-    "hub.git.push",
+    "manage.patch",
     "hub.install",
     "hub.start",
     "hub.stop",
     "hub.status",
     "hub.receipt",
-    "debug.read",
+    "manage.read",
     "hub.inbox",
-    "debug.pause",
-    "debug.step",
+    "manage.pause",
+    "manage.step",
 ];
 
 /// Immutable reviewed product input, not a controller owned by the generic kernel.
@@ -267,7 +267,7 @@ fn now_ms() -> u64 {
 }
 
 /// The actual receiver seam for the production outbox driver: ordinary frozen
-/// `hub.inbox`/`debug.read` against the real `cogletd` child, never a mock adapter.
+/// `hub.inbox`/`manage.read` against the real `cogletd` child, never a mock adapter.
 /// The daemon's host-owned configuration is the current `llm.complete` grant source.
 struct Link<'a> {
     shadow: &'a mut Shadow,
@@ -437,7 +437,7 @@ impl Shadow {
                 "delegation_generation":DELEGATION_GEN,
                 "native_schedule":{"trace_id":"11".repeat(16),"seed":1,
                     "runtime_bytes":33_554_432,"stack_bytes":262_144},
-                "back_channel":{"read_paths":["/data/","@step/"],"write_paths":[]},
+                "manage":{"read_paths":["/data/","@step/"],"write_paths":[]},
                 "trace_archive":traces}},
             "kill_switch":env.root.join("kill.json"),"hub_addr":addr,"invite":invite});
         let config_path = root.join("router.json");
@@ -473,13 +473,13 @@ impl Shadow {
             fast_loop_wasm(),
             &manifest,
         );
-        assert_eq!(env.push(&bundle).await["result"]["state"], "queued");
-        let installed = env.install(&bundle.signed, &delegation).await;
+        assert_eq!(env.push(&bundle).await["result"]["state"], "applied");
+        let installed = env.install(&bundle.initial, &delegation).await;
         let log_text = std::fs::read_to_string(&log).unwrap_or_default();
         assert_eq!(installed["type"], "reply", "{installed}\n{log_text}");
         applied(&installed);
         applied(&env.simple("hub.start").await);
-        applied(&env.simple("debug.pause").await);
+        applied(&env.simple("manage.pause").await);
         Self {
             env,
             child,
@@ -498,7 +498,7 @@ impl Shadow {
         std::fs::read_to_string(self.root.join("child.log")).unwrap_or_default()
     }
 
-    /// `hub.inbox` as `actor` (the frozen operation; params carry actor/ticket).
+    /// `hub.inbox` keeps its frozen actor/ticket params (no context field).
     async fn deliver_as(&mut self, actor: &str, message: Value) -> Value {
         let mut request = self.env.request(
             "hub.inbox",
@@ -526,7 +526,7 @@ impl Shadow {
     }
 
     async fn step(&mut self) -> u64 {
-        let reply = self.env.simple("debug.step").await;
+        let reply = self.env.simple("manage.step").await;
         assert_eq!(
             reply["result"]["receipt"]["state"],
             "applied",
@@ -536,13 +536,13 @@ impl Shadow {
         reply["result"]["step"].as_u64().unwrap()
     }
 
-    /// Whole file/record text, paged through the frozen `debug.read` window.
+    /// Whole file/record text, paged through the frozen `manage.read` window.
     async fn read(&mut self, path: &str) -> Option<String> {
         let mut text = String::new();
         let mut offset = 0u64;
         loop {
             let request = self.env.request(
-                "debug.read",
+                "manage.read",
                 json!({"path":path,"offset":offset,"limit":65536}),
             );
             let reply = self.env.call(request).await;
@@ -887,7 +887,43 @@ async fn code_cut_same_step_publishes_distinct_receipts() {
         assert_eq!(files.len(),1);
         let status=shadow.env.simple("hub.status").await;
         let old=state(&status).1.as_str().unwrap().to_owned();
-        let bundle=shadow.env.bundle(2,Some(&old),&[]);
+        let mut bundle=shadow.env.bundle(2,Some(&old),&[]);
+        // A patch retains unspecified files. This replacement tree deliberately
+        // removes the predecessor's config/corpus; bind those deletes into the
+        // original signed patch rather than claiming the three-file tree while
+        // leaving two extra files installed.
+        let mut patch = coglet_proto::wire::decode(&bundle.bytes).unwrap();
+        let changes = patch["files"].as_array_mut().unwrap();
+        changes.extend([json!({"path":"config.json"}), json!({"path":"memory/seed.jsonl"})]);
+        changes.sort_by(|a,b| a["path"].as_str().cmp(&b["path"].as_str()));
+        let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone()).unwrap()
+            .preimage(&shadow.env.hub.id().to_string(), &shadow.env.coglet).unwrap();
+        patch["signature"] = json!(hex::encode(shadow.env.hub_key.sign(&preimage).to_bytes()));
+        bundle.bytes = coglet_proto::wire::encode(&patch).unwrap();
+        // A valid signature cannot authorize a false result-tree claim. Keep
+        // this refusal control next to the corrected full-candidate positive.
+        let mut bad = patch.clone();
+        bad["revision"] = json!("ff".repeat(32));
+        let preimage = coglet_proto::manage_patch::Patch::from_value(bad.clone()).unwrap()
+            .preimage(&shadow.env.hub.id().to_string(), &shadow.env.coglet).unwrap();
+        bad["signature"] = json!(hex::encode(shadow.env.hub_key.sign(&preimage).to_bytes()));
+        let bad = PatchFixture { bytes: coglet_proto::wire::encode(&bad).unwrap(),
+            initial: json!("ff".repeat(32)), tip: "ff".repeat(32) };
+        let refused = shadow.env.push(&bad).await;
+        let bad_id = operation_id(&refused);
+        let mut failed = false;
+        for _ in 0..600 {
+            let receipt = receipt_of(&mut shadow.env, &bad_id).await;
+            if receipt["result"]["state"] != "queued" {
+                assert_eq!(receipt["result"]["state"], "failed", "{receipt}");
+                assert_eq!(receipt["result"]["error"]["code"], "invalid_argument", "{receipt}");
+                failed = true; break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(failed, "false-revision patch did not terminalize");
+        assert_eq!(state(&shadow.env.simple("hub.status").await).1, json!(old));
+        assert_eq!(receipts(&shadow.traces).len(), 1, "refused patch published an archive");
         let pushed=shadow.env.push(&bundle).await;
         let id=operation_id(&pushed);
         let mut done=false;

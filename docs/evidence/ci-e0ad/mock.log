@@ -1,0 +1,105 @@
+{"source": "e0ad7240a48a9ac7f5af223ffe0cea3ef29dc945", "host": "hermes-worker-a3", "name": "mock", "command": ["cargo", "test", "--locked", "-j2", "-p", "coglet-mock", "--no-fail-fast"], "watchdog_seconds": 1800, "start": "2026-11-29T23:34:25.253502+00:00", "env": {"RUST_TEST_THREADS": "1", "RUST_BACKTRACE": "1"}}
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+    Finished `test` profile [unoptimized] target(s) in 5.69s
+     Running unittests src/lib.rs (target/debug/build/coglet-mock/499a83b5f7f6ace3/out/coglet_mock-499a83b5f7f6ace3)
+
+running 4 tests
+test manage::state::log_tests::mock_logs_all_historical_path_grants_and_empty_denial ... ok
+test manage::state::log_tests::mock_logs_bounded_pressure_and_sql_fault_rollback ... ok
+test manage::state::log_tests::mock_logs_invalid_paths_collisions_and_uninstalled_atomic ... ok
+test manage::state::log_tests::mock_logs_original_sqlite_reopen_unicode_order_split_offsets ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running unittests src/bin/coglet-mock-surface.rs (target/debug/build/coglet-mock/59ff9038169d5d2a/out/coglet_mock_surface-59ff9038169d5d2a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/engine.rs (target/debug/build/coglet-mock/e1464bb99c6abae5/out/engine-e1464bb99c6abae5)
+
+running 13 tests
+test admission_and_instantiation_never_call_factory_and_recheck_limits ... ok
+test all_four_imports_share_aggregate_host_bytes_and_copy ... ok
+test db_import_requires_opt_in_and_forwards_four_args ... ok
+test deadline_is_not_renewed_after_initialization ... ok
+test exact_identity_and_duplicate_registration_fail_closed ... ok
+test expired_absolute_deadline_blocks_factory ... ok
+test fresh_closure_state_memory_and_full_width_inputs ... ok
+test invalid_import_pointers_never_reach_host_or_charge_bytes ... ok
+test linear_memory_cap_growth_and_checked_copy_bounds ... ok
+test nonzero_exit_trap_and_panic_abort_and_next_step_recovers ... ok
+test one_allowance_spans_all_phases_and_exact_exhaustion_blocks_next_call ... ok
+test rejects_unknown_bytes_modes_zero_limits_and_signed_envelope_overflow ... ok
+test simulated_runtime_and_stack_bounds_are_distinct_from_linear_pages ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/engine_faults.rs (target/debug/build/coglet-mock/24ebffd621d3dd16/out/engine_faults-24ebffd621d3dd16)
+
+running 5 tests
+test exact_exhaustion_then_ignored_safe_point_aborts_but_final_exact_charge_succeeds ... ok
+test input_copy_alone_can_exhaust_host_bytes_before_handle ... ok
+test proc_exit_zero_cannot_be_accepted_by_host_or_swallowed ... ok
+test swallowed_compute_and_reservation_errors_cannot_commit ... ok
+test wasi_result_copies_are_metered_and_ignored_faults_still_abort ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hub.rs (target/debug/build/coglet-mock/39affd2322edf447/out/hub-39affd2322edf447)
+
+running 5 tests
+test connect_requires_authenticated_enrollment ... ok
+test disconnect_updates_kernel_connection_status ... ok
+test enrollment_is_identity_bound_and_one_use ... ok
+test reconnect_recovers_same_identity_without_reusing_invite ... ok
+test revoked_and_unknown_identities_are_refused ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.74s
+
+     Running tests/llm_gateway.rs (target/debug/build/coglet-mock/57587d8d83fbc729/out/llm_gateway-57587d8d83fbc729)
+
+running 6 tests
+test concurrent_connections_share_reservations_and_durable_claims ... ok
+test definitive_timeout_and_cancellation_are_journaled_failures ... ok
+test invalid_requests_grants_routes_duplicates_and_receipts_fail_closed ... ok
+test recorded_reply_and_exact_inbox_replay_offline_after_reopen ... ok
+test reservations_prevent_overspend_and_ledger_sums_per_coglet ... ok
+test uncertainty_survives_restart_no_resend_or_double_debit ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests/manage_preinstall.rs (target/debug/build/coglet-mock/7b004e4e0ffebad7/out/manage_preinstall-7b004e4e0ffebad7)
+
+running 6 tests
+test installed::mock_install_receipt_scope_and_cross_method_ids_are_fenced ... ok
+test installed::mock_installed_state_first_receipt_recovers_failed_sql_mirror_after_revocation ... ok
+test mock_preinstall_reopen_completes_original_queued_id_without_retransmission ... ok
+test mock_preinstall_wire_enforces_actual_abi_manifest_and_provenance ... ok
+test mock_preinstall_wire_rejects_replay_base_paths_signature_and_oversize ... ok
+test mock_preinstall_wire_retains_original_receipt_scope_and_reopen ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.75s
+
+     Running tests/surface.rs (target/debug/build/coglet-mock/3f6920b5deaa1c0e/out/surface-3f6920b5deaa1c0e)
+
+running 9 tests
+test actual_admission_then_semantic_effect_and_completion ... ok
+test binary_both_transports_clock_zero_kill_and_cleanup ... ok
+test captured_native_timeline_flows_through_core_normalizer ... ok
+test in_process_pair_routes_real_core_and_disconnect_cancels ... ok
+test install_is_atomic_and_case_only_selects_startup_epoch ... ok
+test invalid_script_data_rejected ... ok
+test kill_before_completion_and_deadline_at_completion_have_no_effect ... ok
+test revoke_cancels_effect_and_fences_captured_native_epoch ... ok
+test timeline_json_roundtrip_and_order_bounds ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+   Doc-tests coglet_mock
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

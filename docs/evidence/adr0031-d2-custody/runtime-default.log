@@ -1,0 +1,311 @@
+    Finished `test` profile [unoptimized] target(s) in 0.17s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/32257056694293cd/out/coglet_runtime-32257056694293cd)
+
+running 167 tests
+test cbor_tests::borrowed_cbor_depth_boundary ... ok
+test cbor_tests::borrowed_cbor_generated_nested_values ... ok
+test cbor_tests::borrowed_cbor_integer_boundaries_and_negatives ... ok
+test cbor_tests::borrowed_cbor_refuses_non_profile_numbers ... ok
+test cbor_tests::borrowed_cbor_text_and_encoded_key_order ... ok
+test device::code_recovery::tests::changed_history_during_real_artifact_validation_is_refused ... ok
+test device::code_recovery::tests::genuine_historical_roots_and_successors_recover_through_current_patches ... ok
+test device::code_recovery::tests::mixed_history_refuses_wrong_pins_missing_artifacts_and_patch_ambiguity ... ok
+test device::code_recovery::tests::overwritten_historical_root_and_intermediate_must_still_authenticate ... ok
+test device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror ... ok
+test device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen ... ok
+test device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen ... ok
+test device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation ... ok
+test device::producer_ops::recorder_tests::one_pending_recorder_is_coalesced_and_its_slot_reclaimed ... ok
+test device::producer_ops::recorder_tests::panicking_recorder_releases_the_slot ... ok
+test device::producer_ops::recorder_tests::spawn_failure_marks_uncertain_and_releases_the_slot ... ok
+test device::retired_custody_tests::retired_queued_original_blocks_handler_before_recovery_tasks ... ok
+test device::tests::target_pin_refuses_removed_publication_configuration ... ok
+test device::tests::wire_maps_detailed_internal_errors_to_their_code ... ok
+test direct_profile_tests::direct_current_validation_matches_strict_wire_acceptance ... ok
+test direct_profile_tests::streamed_cbor_hash_matches_independent_profile_encoder ... ok
+test execution::boundary_stage_tests::empty_boundary_matches_full_clone_path_and_leaves_runtime_untouched ... ok
+test execution::boundary_stage_tests::invalid_boundary_still_fails_and_is_not_bypassed_by_fast_path ... ok
+test execution::boundary_stage_tests::non_empty_boundary_still_applies_and_matches_full_clone_path ... ok
+test execution::clock::tests::clock_accounts_for_downtime_and_refuses_reboot_rollback_overflow ... ok
+test execution::clock::tests::ios_anchored_wal_refuses_another_process_before_guest_admission ... ok
+test execution::clock::tests::ios_process_epoch_is_stable_and_entropy_failure_refuses ... ok
+test execution::clock::tests::native_boot_sample_is_stable_and_monotonic ... ok
+test execution::clock::tests::prepared_dispatch_recovery_refuses_new_boot_and_missing_anchor ... ok
+test execution::clock::tests::same_boot_wal_recovery_preserves_epoch_and_elapsed_time ... ok
+test execution::clock::tests::same_process_wal_reopen_preserves_epoch_and_elapsed_time ... ok
+test execution::dispatch::tests::native_provider_item_requires_unambiguous_historical_session_and_current_epoch ... ok
+test execution::dispatch::tests::tool_result_pending_or_terminal_dispatch_fences_new_ids_but_rejection_does_not ... ok
+test execution::hash_upgrade_tests::disk_store_upgrades_cbor_named_trees ... ok
+test execution::hash_upgrade_tests::hash_upgrade_database_keeps_exact_historical_record_bytes ... ok
+test execution::hash_upgrade_tests::hash_upgrade_defers_unknown_attempt_then_reconciles_without_guest_reentry ... ok
+test execution::hash_upgrade_tests::hash_upgrade_empty_predecessor_has_internal_cut_without_abi_boundary ... ok
+test execution::hash_upgrade_tests::hash_upgrade_preserves_staged_mutations_queue_and_retained_blobs ... ok
+test execution::hash_upgrade_tests::hash_upgrade_public_paths_reject_historical_versions ... ok
+test execution::hash_upgrade_tests::hash_upgrade_rejects_changed_root_and_unmappable_final_tree_without_append ... ok
+test execution::hash_upgrade_tests::hash_upgrade_requires_explicit_cut_discriminator_on_every_reopen ... ok
+test execution::hash_upgrade_tests::integration_restore_maps_legacy_root_and_restores_cow_records ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_hash_upgrade_with_pending_attempt_and_reopen ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_historical_code_revision_then_hash_upgrade_and_reopen ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_resolved_hash_upgrade_and_reopen ... ok
+test execution::hash_upgrade_tests::surface02_historical_database_record_keeps_exact_bytes ... ok
+test execution::hash_upgrade_tests::surface02_historical_unresolved_attempt_reconciles_through_resumed_boundary ... ok
+test execution::hash_upgrade_tests::surface02_historical_wal_resumes_with_exact_bytes_and_public_negatives ... ok
+test execution::heard_deadline_tests::expire_reads_does_not_disconnect_before_native_completion ... {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"surface.read_expired","expiry_tick":1000131,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+ok
+test execution::heard_deadline_tests::expired_heard_completion_is_fenced_by_revoke_kill_and_disconnect ... {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+ok
+test execution::heard_deadline_tests::expired_read_completes_negatively_to_supervisor ... {"event":"surface.read_expired","expiry_tick":1200130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+ok
+test execution::heard_deadline_tests::negative_heard_reply_is_fail_closed_not_a_successful_empty_observation ... ok
+test execution::heard_deadline_tests::publication_sample_does_not_invalidate_same_entry_transport_pump ... ok
+test execution::heard_deadline_tests::queued_read_reply_control_without_delay ... ok
+test execution::heard_deadline_tests::queued_replies_behind_slow_store_remain_fifo_and_do_not_extend_issued_deadlines ... {"event":"surface.read_expired","expiry_tick":1500130,"issued_deadline":1500130,"queued_inbound_frames_ahead":null,"read_id":"29784684652dfea7a48392ae68b99423"}
+ok
+test execution::heard_deadline_tests::reply_at_or_after_published_deadline_completes_negatively_and_keeps_reasoning_fenced ... {"event":"surface.read_expired","expiry_tick":1600130,"issued_deadline":1600130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"surface.read_expired","expiry_tick":1600131,"issued_deadline":1600130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+ok
+test execution::heard_deadline_tests::slow_durable_store_gives_heard_read_one_second_from_publication ... ok
+test execution::heard_deadline_tests::slow_store_does_not_renew_expired_grants_or_inactivity ... ok
+test execution::heard_deadline_tests::timely_event_receipt_not_previous_message_anchors_inactivity_during_commit ... ok
+test execution::heard_deadline_tests::unconsumed_heard_expiries_backpressure_without_silent_drop ... {"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"04b1cdb97ee42c5d7a0567bec53bd8e5"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"055fa388470e5d3c12a777e23c15f563"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"0c1d9c9af9d3424c1fc344440bd0ebb9"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"10f68efa45e875c69e22fdf69a87ed1b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1339a710ac644a53e7be3395f88114a0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"145499889ab50086b8d401112a18649a"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"15380e16a4e03d93ee9aa749f69438bd"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"182935efbac878a2ff287a35cfcd940f"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"18b8d8f6838d23f8a451077a55b0041f"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"19218852ff907aee4f2318d4f72ffb60"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1c179fdca4ca696380162ef8cfff29bd"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1f70e932afc85d4f03b4e49fa4d65b59"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2078161f72c5cf4b556313d428c9814d"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"227a9b40ffbf6b81ca86484b8d752df0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"24c38d9ba14879cb7c56375ff4270aa0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2533e5ef554eec4131f15c8d1a522b67"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"29784684652dfea7a48392ae68b99423"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2aa92c9fa9e33906b367a1302231dcf3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2b25411f0540d36a62ea49a037b9f133"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2db8f785594106fb4fefb0edf32cda56"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2dc296cc203349cf28e13b6ddf61db2b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"30f45e83d99cefab42c3b7ab6f5e211b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3229f08c0ceeea31ac30597288badb03"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"324d2e00063585671aee4ccbdb30951a"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"33870a6f6c68563df93ac01df780a7e3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"35b747ca71e190fe95f91c6d4ea568e8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"361596ff2e2775b8ffb634db8037ecc3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"383ce394000d63be9899b3519714e04c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3a4e3a1896d72b7cbeb20d53df81bead"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3baa787e7e4a99a5b08d85ef3752c961"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3cf3302846ca81d8610c95b5d536502d"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3d89ddafe484d081ed6b5009f4218835"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"416ef33723b35207724fe302ce8f45c5"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4678c2dc0faab83f43299d221f60e828"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4c40f8ee84925575f54ea20752bad57a"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4c78ca21d4691de062d09491e1302a48"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"55a06967aa5b7db1c1226fbd578d5eeb"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"574a197e65c4aefe0bac1d18d60aeac2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"5d9f1916e3235e1fb0e321441393da31"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"63f95f3b4547ec670f1960c1a12d2040"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"649c6ab95f5f32657030eec9c8c9d7ca"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"655602c2005981e37327942560b6778c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"664fc9156f3439228557140956cd4a16"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"676cffdc79e259251136f67972294a57"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"692aa4581d482be48ab60547ccb101e1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6da313320c518b6c2d622f7face2d4b2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6f8f019f66f90fcd3a9ad571a673859b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"718e55bf6cf6886f30d6109524773144"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"732013d283811c76defc93732f355dad"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"75166ef00e4d4d0c6cc73d03e38092f4"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"75f1d8bcb238ba8c60d84434873cbd73"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"76f926399b29bd8a97125dfdedf1dcc1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"78253943a6415b4104318fa06c83dfcd"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"790b894550a60e5c8851cd9f3125d213"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7c725b5b8a55f23525a715799a8a9c58"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d0e4581f8d62cd817d65529d76ed2fe"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d154107c0464dbfab7a9413c292630d"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d7691888be18a3f724e846677add601"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"83ef743c53672b7de7c0e4cd2f9db516"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"842fcbdee72b2bd8813437f2d83e59ec"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"853c6a22808405eb299cee2534480b12"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"858edb563c3ab367bdb6e0bf1062debd"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"870b6b68805780fab2d432daa1819594"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"89e8a32172d089a7fba2db477ac52c82"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"89fd717e1f51650f2fcd165fb6797eeb"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8a1d996daa5d10db449c7e32ea8a135e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8c46403516bbdf0618d323b448b92589"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8c4d1784311dfec93f06dc7cf063b1e1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8cff58d299fd07da03f355554e15c46e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8d4718f8c6d381a4528ab41a73375148"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8e4268c70c897ff9445b222b98dc05d0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8f780c03e3ff4b3ede3c91a7b68f7173"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"905642c2b182459fc1efdae8ac8e7fca"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"934c0775328ecdb38e4de10b34e27db0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"949874291874b306b15e288d283511d8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"958d6d213e97a641630a0b8177353caf"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"98327008916d0b8a745a71f04f208658"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"989699780f679d008ec46ac4b303148a"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"98b34510f0ca26dc352a3ae6b5577234"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9a4d6c9b7299932bc67163c69e53c6da"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9a51642edff2e4bce28e9463a5f98319"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9b73038ea279061f363a4ba33b1b920e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"a1a2d41eb87d57508d2f5bf31766dcd1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aa7bfaec076a06f50f11118e8f243de6"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aaaa52e6dc8fbdd495f45279847bb66c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ad54797609ac66e6e444ec8f9cb53d76"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ad5efd4d0f2259941f25cfe9b7cd9404"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"adeb393c7b163cf3a366c4f2af2a7557"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aec1d87f6953cdb4723070fa7df339d2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"afc919492484f6d56e03f25d68033d60"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b04d0725cc99dfa16f54c7bcf57df22e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b07b0c613b36ce15d75f196179660faa"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b1d4857a9b1c23622125f3e79453c1da"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b2d836f0dfe5d10d5a833cac0b2fe886"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b5a0828ddcfcda69492752149668e52c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b6b768906b94400a70a746361ab04b85"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b8b41692c1ed4cd0101b71c82777ea0b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ba01803bffffc22ceeab032faefd2b21"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bb2cfc9c1828a7db8287183904b285a6"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bb4d69bdcf1a69c126a930cb11a4bb96"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bcc2b153a5c5d0b1bfdbfd2641da3ce2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bfc125fddc1d4944da855eae214a7e7c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c039f84ca49354bb94bc6d841b269dae"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c8b58058c69138f507c36f9e10e7d7ec"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c93e7b360a5790696d619d7fe2820d79"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"cdc11bed750740b0c80121569d11ee19"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ce72246f73e51eaa735c69b28b6a6b00"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d5dc47a88e49e2afaba877472b109c7e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d6eac9d8abfff94b90880f8e1e062e29"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d80a86d41691ff635509349589a79358"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d9f9a01fec3d097bc3a8df92f6b76223"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"db831bb1495679aa8c94364aaf8a1bb2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"dbb71ecbe43cb742d2de237688c86db8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e2db9a1efb8b69002583bf02aa3beb40"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e5021d63e34471594224047ba80307e8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e507b7c499b53b1a400eb36ecb3eb6f4"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e715e0ad9264727766baf48e64a35e09"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e7e048fdd5438cd7ad8ff004428451fc"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"eda07aa478523c5d90293222d1731ffd"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ef35272507f508aec48ece4111212e4f"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f1703b501dc6eaa0f28930d384f16051"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f170e835c3f211d581e25b7f0aba1c8c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f4f9ee5a56fbec38ae16f3655dfbc0e6"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f6db72e7239187593ec204c8d1951035"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f8b5c915d03abcb67fa3832e6e57f6c3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"fc2bede5e6edf3faa992d57c981d08af"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ff212eec155da072f3e54703f4ee83e0"}
+ok
+test execution::log_stream_forgery_tests::empty_log_file_creation_commits_reopens_and_later_appends_from_zero ... ok
+test execution::log_stream_forgery_tests::legacy_prefix_is_lenient_only_before_activation_and_never_backfilled ... ok
+test execution::log_stream_forgery_tests::modern_frames_without_the_delta_or_marker_are_refused_even_with_no_entries ... ok
+test execution::log_stream_forgery_tests::same_length_forged_log_bytes_are_refused_live_and_on_reopen ... ok
+test execution::log_stream_tests::capacity_refusal_is_a_recorded_abort_before_commit_and_never_drops_history ... ok
+test execution::log_stream_tests::unexplained_logs_growth_is_refused_before_any_wal_write ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_empty_stage_preserves_source_reservations_across_reopen ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_pending_fences_next_step_across_reopen ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_receipt_pressure_is_no_effect_and_preserves_stop_slot ... ok
+test execution::managed::code_update::tests::installed_code_cut_refuses_private_overlay_stale_generation_and_expired_gate ... ok
+test execution::managed::code_update::tests::installed_code_multiple_stopped_cuts_keep_empty_segments_and_root_pin ... ok
+test execution::managed::code_update::tests::installed_push_preserves_private_data ... ok
+test execution::managed::code_update::tests::signed_patch_cas_private_data_and_wal_recovery ... ok
+test execution::managed::code_update::tests::signed_patch_refuses_detached_candidate_and_tampering_on_reconstruction ... ok
+test execution::managed::policy_state::tests::policy_admission_is_closed_and_retains_absent_ticket ... ok
+test execution::managed::policy_state::tests::policy_counter_exhaustion_refuses_before_entry ... ok
+test execution::managed::policy_state::tests::policy_counters_reserve_before_entry_and_keep_unknown_uncertain ... ok
+test execution::managed::policy_state::tests::policy_install_attestation_health_sequence_and_reopen_are_atomic ... ok
+test execution::managed::policy_state::tests::policy_missing_legacy_provenance_is_not_backfilled ... ok
+test execution::managed::policy_state::tests::policy_signed_patch_preserves_original_provenance_on_reopen ... ok
+test execution::managed::policy_state::tests::policy_wal_coordinator_keeps_unknown_and_reconciles_once ... ok
+test execution::managed::restart_tests::restart_code_validation_compares_recovered_bytes_to_verified_archive ... ok
+test execution::managed::restart_tests::restart_context_and_fault_commit_with_receipts_and_survive_reopen ... ok
+test execution::managed::restart_tests::restart_context_missing_or_not_bound_to_original_receipt_is_refused ... ok
+test execution::managed::restart_tests::restart_missing_context_faults_until_fresh_authorized_start ... ok
+test execution::managed::restart_tests::restart_unresolved_attempt_and_pending_stop_prevent_resume ... ok
+test execution::managed::tests::failed_stop_is_fenced_recorded_and_replayed_as_the_original_receipt ... ok
+test execution::managed::tests::last_operation_ledger_slot_is_reserved_for_a_recorded_stop ... ok
+test execution::managed::tests::start_is_refused_once_only_the_reserved_stop_slot_is_left ... ok
+test execution::playback::tests::barge_pair_matches_exact_cutoff_and_replay_never_rolls_back_progress ... ok
+test execution::playback::tests::duplicate_duck_stop_and_restart_fences ... ok
+test execution::playback::tests::read_snapshot_highwater_survives_progress_and_restart ... ok
+test execution::playback::tests::recovery_rejects_orphan_stream_and_malformed_barge ... ok
+test execution::playback::tests::stream_chunk_and_provider_bindings_cannot_be_reassigned ... ok
+test execution::receiver::tests::cancellation_original_request_id_is_durable_and_cannot_cancel_a_different_intent ... ok
+test execution::receiver::tests::debug_write_cas_is_rechecked_at_application_and_failure_is_atomic ... ok
+test execution::receiver::tests::debug_write_queued_then_committed_snapshot_survives_reopen ... ok
+test execution::receiver::tests::inbox_backpressure_commits_no_partial_append_or_wake ... ok
+test execution::receiver::tests::inbox_id_from_another_append_path_cannot_hide_different_content ... ok
+test execution::receiver::tests::inbox_queue_receipt_and_wake_commit_together_and_dedup_across_restart ... ok
+test execution::receiver::tests::legacy::actual_predecessor_applied_write_wal_reopens_and_commits_canonical_boundary ... ok
+test execution::receiver::tests::legacy::predecessor_receiver_ledgers_reopen_without_rebinding_or_guest_reentry ... ok
+test execution::receiver::tests::legacy::predecessor_unknown_step_retains_original_attempt_and_audit_hashes ... ok
+test execution::receiver::tests::manage_hash_uses_current_abi_tree_and_refuses_frozen_cbor_identity ... ok
+test execution::receiver::tests::receipt_ownership_cancel_and_revocation_do_not_change_files ... ok
+test execution::receiver::tests::receiver_append_preserves_selected_app_inbox_history ... ok
+test execution::receiver::tests::receiver_inbox_preserves_selected_profile_across_stage_and_reopen ... ok
+test execution::receiver::tests::recovery::manage_step_audit_keeps_tree_identity_on_completion_and_recovery ... ok
+test execution::receiver::tests::recovery::prepared_step_revocation_and_cancel_retire_source_reservations_atomically ... ok
+test execution::receiver::tests::recovery::unresolved_step_cannot_cancel_and_reconciliation_finishes_original_receipt ... ok
+test execution::recovery::live_replay_differential_tests::live_and_full_both_refuse_tampered_observations ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_for_prefix_and_final_step_kinds ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_with_events_queued_after_the_fence ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_with_highwaters_beyond_journal_prefix ... ok
+test execution::speech_temporal::tests::capture_position_regression_is_not_an_end ... ok
+test execution::speech_temporal::tests::identity_bounds_do_not_evict_tombstones ... ok
+test execution::speech_temporal::tests::provider_calls_are_deduplicated_not_reexecuted_or_revised ... ok
+test execution::speech_temporal::tests::revisions_and_end_fence_stale_text_without_reopening ... ok
+test ffi::timing::tests::output_kind_matches_real_encoded_frames_without_private_payloads ... ok
+test ffi::timing::tests::timing_ring_is_bounded_and_retains_first_failure ... ok
+test filesystem::tests::chunked_hex_validation_matches_scalar_at_every_boundary_and_byte ... ok
+test filesystem::tests::snapshot_hash_cache_preserves_wire_equality_and_invalidates_mutations ... ok
+test filesystem::tests::strict_hex_matches_reference_and_rejects_every_non_lowercase_byte ... ok
+test heard::tests::heard_truncation_hello_world_1200_of_3000 ... ok
+test heard::tests::owner_reads_append_exact_prefix_and_freeze_entire_stopped_item ... ok
+test journal::phase_tests::phase_wal_success_and_real_write_failure_preserve_order_and_state ... ok
+test journal::tests::dropping_the_store_releases_the_lock_while_a_shared_descriptor_lives ... ok
+test log_stream::tests::canonical_sorted_unicode_split_entries_round_trip ... ok
+test output_lease::tests::concurrent_publishers_never_expose_after_revoke_returns ... ok
+test output_lease::tests::gate_boots_closed_and_refuses_publication ... ok
+test output_lease::tests::nonreading_peer_cannot_hold_revoke_or_expose_after_return ... ok
+test output_lease::tests::publication_preserves_an_already_nonblocking_stream ... ok
+test output_lease::tests::revoke_is_sticky_and_blocks_later_publication ... ok
+test output_lease::tests::revoke_waits_for_started_write_and_nothing_follows ... ok
+test phase_evidence::tests::phase_failure_output_is_bounded_and_preserves_original_error ... ok
+test phase_evidence::tests::phase_ring_retains_latest_64_in_order ... ok
+test phase_evidence::tests::phase_ring_services_are_isolated_and_contention_is_reported ... ok
+test policy_local::reply_tests::patch_reply_closed_schema_preserves_legacy_and_rejects_malformed_admissions ... ok
+test policy_local::reply_tests::patch_reply_semantics_check_install_and_code_custody_without_relabeling ... ok
+test policy_local::reply_tests::production_failure_replies_match_the_schema ... ok
+test policy_local::reply_tests::raw_reply_lines_follow_the_frame_rules ... ok
+test policy_local::reply_tests::schema_is_closed_everywhere ... ok
+test policy_local::reply_tests::shared_reply_vectors_hold_for_schema_and_semantics ... ok
+test policy_local::tests::binding_mismatch_is_refused_before_effect_or_disclosure ... ok
+test policy_local::tests::profile_validation_rejects_ambiguity ... ok
+test policy_local::tests::repeated_nonce_on_one_connection_is_rejected ... ok
+test policy_local::tests::shared_frame_vectors ... ok
+test policy_local::tests::shared_reserved_endpoint_vectors ... ok
+test policy_local::tests::socket::listener_pair_binds_both_or_neither ... ok
+test policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames ... ok
+test policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply ... ok
+test policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated ... ok
+test policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots ... ok
+test policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not ... ok
+test profile_codec::tests::selected_codec_preserves_integer_boundaries_and_closed_validation ... ok
+test profile_codec::tests::selected_family_does_not_unpin_default_or_hub_contracts ... ok
+test socket::d1_tests::d1_complete_invalid_cbor_consumed_without_receive_refresh ... ok
+test socket::d1_tests::d1_empty_and_partial_eof_do_not_refresh_receive_authority ... ok
+test socket::d1_tests::d1_full_valid_frame_fixed_below_refreshes_only_after_body_and_send ... ok
+test socket::d1_tests::d1_full_valid_frame_fixed_exact_expires_before_header_consumption ... ok
+test socket::d1_tests::d1_jump_inside_body_pump_consumes_body_but_presend_rejects ... ok
+test socket::d1_tests::d1_jump_inside_header_pump_consumes_header_but_body_tick_rejects ... ok
+test socket::phase_tests::phase_output_gate_closed_marks_refusal_and_disconnect ... ok
+test socket::phase_tests::phase_output_gate_open_marks_physical_write ... ok
+test socket::phase_tests::phase_output_gate_revoked_marks_refusal_and_disconnect ... ok
+test socket::phase_tests::phase_output_gate_ungated_marks_physical_write ... ok
+test socket::phase_tests::phase_socket_failure_retains_read_and_teardown_order_without_masking ... ok
+
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 76.50s
+

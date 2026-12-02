@@ -1,0 +1,24 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `test` profile [unoptimized] target(s) in 3.16s
+     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/2e86d98b8a926365/out/device_lifecycle-2e86d98b8a926365)
+
+running 1 test
+test generation_lifetime::generation_lifetime_real_receiver_retains_cas_across_local_authority_renewal ... FAILED
+
+failures:
+
+---- generation_lifetime::generation_lifetime_real_receiver_retains_cas_across_local_authority_renewal stdout ----
+
+thread 'generation_lifetime::generation_lifetime_real_receiver_retains_cas_across_local_authority_renewal' (2428626) panicked at crates/coglet-runtime/tests/device_lifecycle.rs:675:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000002","error":{"code":"not_found","message":"not_found","retryable":false},"type":"error"}
+  left: "not_found"
+ right: "permission_denied"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    generation_lifetime::generation_lifetime_real_receiver_retains_cas_across_local_authority_renewal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 46 filtered out; finished in 1.40s
+
+error: test failed, to rerun pass `-p coglet-runtime --test device_lifecycle`

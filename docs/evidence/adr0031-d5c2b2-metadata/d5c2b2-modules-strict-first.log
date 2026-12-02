@@ -1,0 +1,36 @@
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling reqwest v0.13.5
+   Compiling n0-dns-resolver v0.1.1
+   Compiling noq-proto v1.5.0
+   Compiling iroh-dns v1.5.0
+   Compiling tokio-websockets v0.13.3
+   Compiling noq v1.5.0
+   Compiling iroh-relay v1.5.0
+   Compiling iroh v1.5.0
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `test` profile [unoptimized] target(s) in 22.82s
+     Running unittests src/lib.rs (target/debug/build/coglet-proto/22c37d83fc69b6a2/out/coglet_proto-22c37d83fc69b6a2)
+
+running 14 tests
+test validator::strict::tests::d5c2b_git_differential_commit_headers_and_identity ... ok
+test validator::strict::tests::d5c2b_git_differential_tree_order_duplicates_and_references ... ok
+test validator::strict::tests::d5c2b_hfs_ignored_codepoints_and_ntfs_kinds_are_independent ... ok
+test validator::strict::tests::d5c2b_metadata_names_and_attribute_bounds_match_git ... ok
+test validator::strict::tests::d5c2b_module_config_warning_callback_and_url_match_git ... ok
+test validator::strict::tests::d5c2b_module_only_fallback_dispatch ... ok
+test validator::strict::tests::d5c2b_module_parser_linear_retained_header_and_value ... ok
+test validator::strict::tests::d5c2b_shared_attribute_oid_is_checked_once_after_all_trees ... ok
+test validator::strict::tests::strict_checks_references_in_every_stored_object ... ok
+test validator::strict::tests::strict_commit_headers_and_opaque_signed_extensions ... ok
+test validator::strict::tests::strict_identity_accepts_historical_noncanonical_spacing_and_zones ... ok
+test validator::strict::tests::strict_identity_rejects_structure_dates_and_timezone_errors ... ok
+test validator::strict::tests::strict_tree_null_missing_wrong_type_modes_and_aliases ... ok
+test validator::strict::tests::strict_tree_order_and_nonadjacent_file_directory_duplicates ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 56 filtered out; finished in 1.99s
+

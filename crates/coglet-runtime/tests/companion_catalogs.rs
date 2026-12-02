@@ -3,7 +3,7 @@
 //! byte strings, unknown fields and out-of-range milli coordinates. This does NOT
 //! qualify any native adapter (ScreenCaptureKit, overlay, browser, MCP, GUI).
 use coglet_runtime::{TrustedExtensionCatalog, digest};
-use coglet_types_current::{Value, validate_with_schema};
+use coglet_types::{Value, validate_with_schema};
 use std::path::PathBuf;
 
 const FAMILIES: [(&str, usize); 5] = [

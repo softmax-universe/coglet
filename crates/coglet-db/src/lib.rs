@@ -18,6 +18,7 @@ mod admission;
 mod catalog;
 mod coordinator;
 mod dispatch;
+mod historical_record;
 mod maintenance;
 mod outbox;
 mod protocol;

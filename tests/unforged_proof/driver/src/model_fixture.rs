@@ -58,7 +58,9 @@ pub fn record(root: &Path) -> Result<Value, String> {
             .ok_or("provenance")?,
     )
     .map_err(|e| e.to_string())?;
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &provenance_bytes)?
+    // Local retained fixture editing only. Runtime::from_fixture validates the
+    // full versioned record; this is native replay smoke, not H qualification.
+    let mut provenance: Value = coglet_types::decode_profile(&provenance_bytes)?
         .deserialized()
         .map_err(|e| e.to_string())?;
     provenance["rewritten_sha256"] = json!(digest(&code));

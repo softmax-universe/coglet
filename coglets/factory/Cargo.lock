@@ -337,7 +337,6 @@ version = "0.1.0"
 dependencies = [
  "coglet-engine",
  "coglet-types",
- "coglet-types-hub0",
  "fs2",
  "hex",
  "rusqlite",
@@ -395,6 +394,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-fs"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "coglet-guest-macros"
 version = "0.1.0"
 dependencies = [
@@ -420,7 +429,6 @@ dependencies = [
  "coglet-proto",
  "coglet-transform",
  "coglet-types",
- "coglet-types-hub0",
  "ed25519-dalek 2.2.0",
  "hex",
  "iroh",
@@ -453,11 +461,15 @@ name = "coglet-mock"
 version = "0.1.0"
 dependencies = [
  "coglet-engine",
+ "coglet-fs",
  "coglet-hub",
  "coglet-llm",
  "coglet-proto",
  "coglet-surface-rust",
+ "coglet-types",
+ "hex",
  "iroh",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
@@ -469,7 +481,8 @@ name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
  "ciborium",
- "coglet-types-hub0",
+ "coglet-fs",
+ "coglet-types",
  "ed25519-dalek 2.2.0",
  "flate2",
  "hex",
@@ -517,17 +530,6 @@ name = "coglet-types"
 version = "0.1.0"
 dependencies = [
  "ciborium",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "coglet-types-hub0"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "coglet-types",
  "regex",
  "serde",
  "serde_json",

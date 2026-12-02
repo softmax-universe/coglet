@@ -1,0 +1,23 @@
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling reqwest v0.13.5
+   Compiling n0-dns-resolver v0.1.1
+   Compiling noq-proto v1.5.0
+   Compiling iroh-dns v1.5.0
+   Compiling tokio-websockets v0.13.3
+   Compiling noq v1.5.0
+   Compiling iroh-relay v1.5.0
+   Compiling iroh v1.5.0
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `test` profile [unoptimized] target(s) in 22.91s
+     Running unittests src/lib.rs (target/debug/build/coglet-proto/22c37d83fc69b6a2/out/coglet_proto-22c37d83fc69b6a2)
+
+running 1 test
+test transport::scheduler_fixture_tests::shared_fixture_classifications_reset_third_enrollment_but_unique_identities_do_not ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.19s
+
