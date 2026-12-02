@@ -27,7 +27,7 @@ jobs:
   # required check does not need a macOS runner. Apple-specific coverage lives in
   # swift.yml, which only runs when Swift-related paths change.
   swift-codegen:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +50,7 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         run: swift test --package-path sdk/surface-swift
   conformance:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:

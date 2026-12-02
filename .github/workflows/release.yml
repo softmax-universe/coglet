@@ -20,9 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: linux-x86_64, target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04}
-          - {platform: linux-aarch64, target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm}
-          - {platform: linux-armv7, target: armv7-unknown-linux-gnueabihf, runner: ubuntu-24.04}
+          - {platform: linux-x86_64, target: x86_64-unknown-linux-gnu, runner: blacksmith-8vcpu-ubuntu-2404}
+          - {platform: linux-aarch64, target: aarch64-unknown-linux-gnu, runner: blacksmith-4vcpu-ubuntu-2404-arm}
+          - {platform: linux-armv7, target: armv7-unknown-linux-gnueabihf, runner: blacksmith-8vcpu-ubuntu-2404}
           - {platform: macos-arm64, target: aarch64-apple-darwin, runner: macos-15}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -70,7 +70,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   native-armv7:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +102,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   packages:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -163,7 +163,7 @@ jobs:
           COGLET_RELEASE_SOURCE="file://$RUNNER_TEMP/coglet" swift run --package-path release/swift-consumer --scratch-path "$RUNNER_TEMP/swift-consumer-build" PinProbe
   inventory:
     needs: [binaries, native-armv7, packages, swift-package]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -188,7 +188,7 @@ jobs:
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: inventory
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     permissions:
       contents: write

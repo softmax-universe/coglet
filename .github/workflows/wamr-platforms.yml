@@ -21,7 +21,7 @@ jobs:
   apple:
     if: always()
     needs: [apple-runtime, apple-factory, apple-release-smoke, ios-runtime, armv7-qemu]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -134,7 +134,7 @@ jobs:
           path: ${{ runner.temp }}/ios-runtime
           if-no-files-found: error
   armv7-qemu:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

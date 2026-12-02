@@ -27,7 +27,7 @@ jobs:
   scheduler-stall:
     if: ${{ !inputs.native_simulator }}
     # Deliberately non-required; execute the script directly, never Go's test cache.
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +48,7 @@ jobs:
         run: python3 sdk/surface-go/stress_fixture_clock.py target/stability-go-surface --repeats "$REPEATS"
   quarantine-age:
     if: ${{ !inputs.native_simulator }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
       - name: Every quarantined test has an owner and is under 14 days old
@@ -62,7 +62,7 @@ jobs:
       stability-repeats: ${{ fromJSON(format('{0}', inputs.repeats || 20)) }}
   rust-quarantined:
     if: ${{ !inputs.native_simulator }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
       # Plain cargo (network allowed): this job is not required, so it skips the
@@ -97,7 +97,7 @@ jobs:
   native-simulator:
     # Opt-in qualification only; required rust runs the original suite once.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_simulator }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:

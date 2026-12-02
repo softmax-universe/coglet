@@ -38,7 +38,7 @@ jobs:
   python-startup-budget:
     # Match the required Python job: this is Linux fixture qualification, not
     # an expansion of the SDK's macOS peer-credential/SQLite support.
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
           path: target/python-readiness/
           if-no-files-found: error
   startup-budget:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
