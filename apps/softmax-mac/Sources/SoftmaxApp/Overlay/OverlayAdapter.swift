@@ -761,6 +761,13 @@ public final class OverlayAdapter {
     public let scrollFollower: OverlayScrollFollower
     public let speechPacer: OverlaySpeechPacer
 
+    public var workerSupervisor: OverlayWorkerSupervisor?
+    public let metalStages = OverlayMetalStageStore()
+    var sketches: [String: OverlaySketchRuntime] = [:]
+    var proceduralItems: [String: OverlayItemSummary] = [:]
+    var buildTickets: [String: UUID] = [:]
+    /// Opt-in host callback; the host applies mute, settings and speech ducking.
+    public var onDrawingCue: (@MainActor () -> Void)?
     private let escapeMonitor: any OverlayEscapeKeyMonitor
     private var activeOwner: String?
     private var liveItemKinds: [String: OverlayItemKind] = [:]
@@ -789,6 +796,7 @@ public final class OverlayAdapter {
         self.speechPacer = speechPacer ?? OverlaySpeechPacer()
         self.escapeMonitor = escapeMonitor ?? AppKitOverlayEscapeKeyMonitor()
         self.onEvent = onEvent
+        self.workerSupervisor = try? OverlayWorkerSupervisor.bundled()
 
         wireSubsystems()
     }
@@ -834,13 +842,13 @@ public final class OverlayAdapter {
         guard existing == owner else {
             throw OverlayError.permissionDenied("owner '\(owner)' cannot release \(OverlayLimits.exclusiveResourceName) held by '\(existing)'")
         }
-        if isVisible || !pendingActions.isEmpty {
+        if isVisible || !pendingActions.isEmpty || !buildTickets.isEmpty {
             clearEverything(emitDismissed: true, reason: reason)
         }
         activeOwner = nil
     }
 
-    private func enforceOwnership(owner: String) throws {
+    func enforceOwnership(owner: String) throws {
         try OverlayValidation.validateID(owner, field: "owner")
         if let existing = activeOwner {
             guard existing == owner else {
@@ -904,7 +912,10 @@ public final class OverlayAdapter {
                     ))
                 }
             case .sketch, .figure:
-                break
+                if let summary = proceduralItems[id] {
+                    summaries.append(OverlayItemSummary(id: id, kind: kind, displayID: summary.displayID, bounds: summary.bounds,
+                        partCount: UInt64(sketches[id]?.partCount ?? Int(summary.partCount))))
+                }
             }
         }
 
@@ -1073,12 +1084,14 @@ public final class OverlayAdapter {
         try enforceOwnership(owner: owner)
         speechPacer.pause(id: target.id)
         pointerStage.pause(id: target.id)
+        pauseSketches(id: target.id)
     }
 
     /// Executes `overlay.resume`.
     public func resume(_ target: OverlayTargetPayload, owner: String) throws {
         try enforceOwnership(owner: owner)
         pointerStage.resume(id: target.id)
+        resumeSketches(id: target.id)
         speechPacer.resume(id: target.id)
     }
 
@@ -1119,6 +1132,9 @@ public final class OverlayAdapter {
         case "overlay.card":
             let decoded = try OverlayValidation.decodeCard(payload)
             try card(decoded, owner: owner, actionID: actionID, completion: completion)
+            return nil
+        case "overlay.edit":
+            _ = try editSketch(payload, owner: owner)
             return nil
         case "overlay.pause":
             let decoded = try OverlayValidation.decodeTarget(payload)
@@ -1181,7 +1197,7 @@ public final class OverlayAdapter {
     /// `overlay.dismissed {reason: "user_escape"}`.
     @discardableResult
     public func triggerEscapeKillSwitch() -> Bool {
-        guard isVisible || !pendingActions.isEmpty else { return false }
+        guard isVisible || !pendingActions.isEmpty || !buildTickets.isEmpty else { return false }
         clearEverything(emitDismissed: true, reason: .userEscape)
         return true
     }
@@ -1195,7 +1211,7 @@ public final class OverlayAdapter {
     /// Cleanly tears down monitors, scroll observers, and all overlay panels on app quit.
     public func shutdown() {
         escapeMonitor.stop()
-        if isVisible || !pendingActions.isEmpty {
+        if isVisible || !pendingActions.isEmpty || !buildTickets.isEmpty {
             clearEverything(emitDismissed: true, reason: .kill)
         }
         scrollFollower.detachAll()
@@ -1224,19 +1240,23 @@ public final class OverlayAdapter {
         speechPacer.onReleaseBeat = { [weak self] overlayID in
             guard let self else { return }
             self.pointerStage.revealItem(id: overlayID)
+            self.sketches[overlayID]?.revealAll()
+            self.metalStages.stage(for: overlayID)?.isHidden = false
             self.completePendingActions(forOverlayID: overlayID, outcome: .succeeded)
         }
         speechPacer.onPauseChanged = { [weak self] paused, targetID in
             guard let self else { return }
             if paused {
                 self.pointerStage.pause(id: targetID)
+                self.pauseSketches(id: targetID)
             } else {
                 self.pointerStage.resume(id: targetID)
+                self.resumeSketches(id: targetID)
             }
         }
     }
 
-    private func ensureCapacityForItem(id: String) throws {
+    func ensureCapacityForItem(id: String) throws {
         if liveItemKinds[id] == nil && liveItemKinds.count >= OverlayLimits.maxLiveItems {
             throw OverlayError.resourceExhausted(
                 "live overlay item cap reached (\(OverlayLimits.maxLiveItems))"
@@ -1244,14 +1264,14 @@ public final class OverlayAdapter {
         }
     }
 
-    private func recordLiveItem(id: String, kind: OverlayItemKind) {
+    func recordLiveItem(id: String, kind: OverlayItemKind) {
         if liveItemKinds[id] == nil {
             liveItemOrder.append(id)
         }
         liveItemKinds[id] = kind
     }
 
-    private func cleanupPreviousKindIfChanged(id: String, newKind: OverlayItemKind) {
+    func cleanupPreviousKindIfChanged(id: String, newKind: OverlayItemKind) {
         guard let previous = liveItemKinds[id], previous != newKind else { return }
         switch previous {
         case .point, .highlight:
@@ -1259,8 +1279,13 @@ public final class OverlayAdapter {
             scrollFollower.detach(overlayID: id)
         case .card:
             cardStore.removeCard(id: id)
-        case .sketch, .figure:
-            break
+        case .sketch:
+            sketches[id]?.rootLayer?.removeFromSuperlayer()
+            sketches.removeValue(forKey: id)?.clear()
+            proceduralItems[id] = nil
+        case .figure:
+            metalStages.clear(id: id)
+            proceduralItems[id] = nil
         }
         speechPacer.clear(id: id)
     }
@@ -1268,6 +1293,7 @@ public final class OverlayAdapter {
     private func removeSingleItem(id: String, emitDismissedReason: OverlayDismissReason?) {
         let existed = liveItemKinds.removeValue(forKey: id) != nil
         liveItemOrder.removeAll { $0 == id }
+        clearProceduralItem(id)
         pointerStage.remove(id: id)
         cardStore.removeCard(id: id)
         scrollFollower.detach(overlayID: id)
@@ -1287,6 +1313,9 @@ public final class OverlayAdapter {
     private func clearEverything(emitDismissed: Bool, reason: OverlayDismissReason) {
         liveItemKinds.removeAll()
         liveItemOrder.removeAll()
+        workerSupervisor?.cancel()
+        buildTickets.removeAll()
+        for id in Array(proceduralItems.keys) { clearProceduralItem(id) }
         pointerStage.clearAll()
         cardStore.clearAll()
         scrollFollower.detachAll()
@@ -1316,8 +1345,8 @@ public final class OverlayAdapter {
         }
     }
 
-    private func syncEscapeMonitorAndVisibility() {
-        let active = isVisible || !pendingActions.isEmpty
+    func syncEscapeMonitorAndVisibility() {
+        let active = isVisible || !pendingActions.isEmpty || !buildTickets.isEmpty
         if active {
             escapeMonitor.start { [weak self] in
                 self?.triggerEscapeKillSwitch() ?? false

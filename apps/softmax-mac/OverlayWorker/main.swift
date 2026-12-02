@@ -35,7 +35,7 @@ func runWorker() throws {
     let measure: @convention(block) (String, Double) -> Double = { text, size in
         guard text.utf8.count <= 1024, size.isFinite, size > 0, size <= 2000 else { return 0 }
         let sized = CTFontCreateCopyWithAttributes(font, CGFloat(size), nil, nil)
-        let attributes = [kCTFontAttributeName as NSAttributedString.Key: sized]
+        let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): sized]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         return CTLineGetTypographicBounds(line, nil, nil, nil)
     }

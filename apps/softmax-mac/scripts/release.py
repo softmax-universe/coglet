@@ -70,7 +70,8 @@ def sign_tree(app, identity, mode):
             if magic in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca', b'\xca\xfe\xba\xbf'):
                 candidates.add(p)
     for p in sorted(candidates, key=lambda x: (-len(x.parts),str(x))):
-        run('codesign','--force','--sign',identity,*options,p)
+        extra = ['--identifier', 'com.softmax.overlay-worker', '--entitlements', ROOT/'OverlayWorker/worker.entitlements'] if p.name == 'SoftmaxOverlayWorker' else []
+        run('codesign','--force','--sign',identity,*options,*extra,p)
     try:
         run('codesign','--force','--sign',identity,*options,'--entitlements',entitlements,app)
     finally:
@@ -79,7 +80,7 @@ def sign_tree(app, identity, mode):
     run('codesign','--verify','--deep','--strict','--verbose=2',app)
 
 
-HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub')
+HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker')
 
 
 def verify_helpers(app):

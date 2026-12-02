@@ -32,6 +32,23 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
         helperRequirement = nil; parentRequirement = nil
     }
 
+    public static func bundled() throws -> OverlayWorkerSupervisor {
+        var code: SecCode?
+        var info: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+              let info, let team = (info as NSDictionary)[kSecCodeInfoTeamIdentifier] as? String,
+              team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
+            throw OverlayWorkerFailure.permissionDenied
+        }
+        let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
+        let anchor = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+        return OverlayWorkerSupervisor(helper: contents.appendingPathComponent("Helpers/SoftmaxOverlayWorker"),
+            resources: contents.appendingPathComponent("Resources/Overlay"),
+            helperRequirement: "identifier \"com.softmax.overlay-worker\" and " + anchor,
+            parentRequirement: "identifier \"com.softmax.app\" and " + anchor)
+    }
+
     public func cancel() {
         lock.lock(); let process = active; lock.unlock()
         if let process, process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
@@ -59,7 +76,17 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
     }
 
     private func perform(_ kind: Build, input: String) throws -> Data {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("softmax-overlay-" + UUID().uuidString)
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Softmax/run", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        var metadata = stat()
+        guard lstat(root.path, &metadata) == 0, metadata.st_uid == geteuid(),
+              metadata.st_mode & S_IFMT == S_IFDIR, metadata.st_mode & 0o077 == 0 else {
+            throw OverlayWorkerFailure.permissionDenied
+        }
+        // Keep below Darwin's 104-byte sun_path, including on CI runner home paths.
+        let directory = root.appendingPathComponent("ov-" + String(UUID().uuidString.prefix(12)))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                attributes: [.posixPermissions: 0o700])
         let path = directory.appendingPathComponent("worker.sock").path
@@ -124,7 +151,10 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
             var pollFD = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
             if poll(&pollFD, 1, 10) > 0 { fd = accept(server, nil, nil) }
         }
-        defer { close(fd) }
+        defer {
+            guardState.lock.lock(); guardState.finished = true; guardState.fd = -1; guardState.lock.unlock()
+            close(fd)
+        }
         OverlayWorkerProtocol.configure(fd)
         guardState.lock.lock(); guardState.fd = fd; guardState.lock.unlock()
         do {
