@@ -1,6 +1,29 @@
 # Seed-203 confirmation status: FAILED, not merge clearance
 
-## Latest signed exact-pair result and normal-path candidate (2026-12-02, run e1c0eda3)
+## Latest normal-path attempt (2026-12-02, run 4ef6253b): observer INCOMPLETE
+
+The new production-route `0e5ab531` bundle is now owner-signed and verified:
+strict original identity, all 37 file-backed sections, fresh microphone status 3.
+Exactly two authorized SOUNDLESS normal-path cycles completed with 38,400 frames
+each, no starvation/recovery, AU aggregate 149/159 retained through start, and
+native per-cycle destroy status 0. However, the independent observer recorded
+ZERO process-route rows; its unresolved executable alias is a matching defect.
+Physical normal-path routing remains UNVERIFIED. All 68 global inventory samples
+omit private aggregates even while active, so their absence cannot prove cleanup.
+Defaults/inventory and volume 35 unchanged; final no app process. No playback.
+
+See `diagnostics/normal-path-attempt-run4ef6253b.md`, raw receipts under
+`diagnostics/run4ef6253b/`, and executable `diagnostics/normal-path-summary.py`.
+Corrected observer identity/cleanup/no-samples handling has 11/11 pure tests on
+Linux AND the mini; a harmless aliased-shell check on the mini verified exact
+PID selection and actual TERM disappearance. It launched NO additional acoustic
+cycle. The two-cycle allowance is consumed; request an explicit owner decision
+for one additional two-cycle soundless attempt with the SAME signed bundle, not
+another signing/password flow. Prior seed-203 failures and frozen limits remain
+unchanged; Swift timeout and rust-core initializer-timing CI failures also remain
+open. No acoustic/merge clearance or final exact-head review is claimed.
+
+## Prior signed exact-pair result and normal-path candidate (2026-12-02, run e1c0eda3)
 
 The original-signer `2cb0ee92` bundle passed strict leaf+identifier and all 37
 file-backed section checks; fresh app microphone status was 3. TWO soundless

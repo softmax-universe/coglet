@@ -60,8 +60,13 @@ It never treats private-device invisibility as cleanup proof.
 
 An independent helper review requested these cleanup/identity corrections before
 any future hardware execution; they have been implemented with pure regression
-coverage. That review is not final exact-head PR approval. No additional hardware
-run has qualified the corrected helper yet.
+coverage. All 11 observer tests actually passed on Linux and on the mini's Python
+3.9. A harmless aliased `/bin/sh` process (no app or audio) additionally proved
+canonical PID selection plus unique-argument ownership and verified TERM exit on
+macOS. Raw Mac test and PID receipts are in `run4ef6253b/observer-pure-mac/`;
+source is pinned to `1479c07e0a0e6df71c1a433480f9554d80e98493`. The 32 existing
+acoustic Python tests also pass. That review is not final exact-head PR approval.
+No additional hardware run has qualified the corrected helper yet.
 
 The previous authorization was explicitly limited to TWO cycles and is consumed.
 Next owner decision: authorize **one additional two-cycle SOUNDLESS normal-path
