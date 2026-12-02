@@ -13,14 +13,16 @@
       "requirement": "router2.0 not_found nondisclosure under full receipt and original-method actor grants; actual retained manage.patch receipt with independent reopened original SQL scope oracle"
     },
     "debug-inbox-protected": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-write-inbox-protected",
+      "method": "manage.write",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
     },
     "debug-traversal": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-write-traversal",
+      "method": "manage.write",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
     },
     "enroll-expired": {
       "status": "implemented",
@@ -109,9 +111,10 @@
       "requirement": "foreign hub actor permission_denied on real manage.tail_log; independently reopened WAL bytes undisclosed and unchanged"
     },
     "fetch-ended-ticket": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-ended-ticket",
       "method": "manage.tail_log",
-      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
     },
     "fetch-logs-catch-up": {
       "status": "implemented",
@@ -138,9 +141,10 @@
       "requirement": "resume inside the ordered stream; concatenate raw chunks; independent reopened WAL bytes"
     },
     "fetch-missing-ticket": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-missing-ticket",
       "method": "manage.tail_log",
-      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
     },
     "fetch-published-catch-up": {
       "status": "pending",
@@ -163,9 +167,10 @@
       "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
     },
     "fetch-scoped-allowed": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-scoped-allowed",
       "method": "manage.tail_log",
-      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
     },
     "git-bundle-hash-mismatch": {
       "status": "implemented",

@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 45)
-        self.assertEqual(len(pending), 28)
+        self.assertEqual(len(active), 50)
+        self.assertEqual(len(pending), 23)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -142,7 +142,7 @@ class Router2GateTests(unittest.TestCase):
             with patch.object(generator, "ROOT", destination):
                 generator.generate()
             generated = sorted(destination.rglob("*.json"))
-            self.assertEqual(len(generated), 14)  # 13 cases + expected state
+            self.assertEqual(len(generated), 16)  # 15 cases + expected state
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))

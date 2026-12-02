@@ -31,6 +31,35 @@
     },
     {
       "send": {
+        "correlation_id": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+        "method": "manage.tail_log",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "from_offset": 0
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "88888888888888888888888888888888"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "send": {
+        "type": "credit",
+        "correlation_id": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+        "bytes": 65536
+      }
+    },
+    {
+      "match": {
+        "error.code": "permission_denied",
+        "correlation_id": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
         "correlation_id": "1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d",
         "method": "manage.tail_log",
         "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",

@@ -30,6 +30,34 @@
     },
     {
       "send": {
+        "correlation_id": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+        "method": "manage.tail_log",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "from_offset": 0
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "send": {
+        "type": "credit",
+        "correlation_id": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+        "bytes": 65536
+      }
+    },
+    {
+      "match": {
+        "error.code": "permission_denied",
+        "correlation_id": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
         "correlation_id": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
         "method": "manage.tail_log",
         "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",

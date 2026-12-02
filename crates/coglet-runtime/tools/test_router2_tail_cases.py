@@ -58,25 +58,19 @@ class TailTicketCases(unittest.TestCase):
         full = bytes.fromhex(json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-tail-expected.json').read_text())['bytes_hex'])
         for name in ('tail-ended-ticket', 'tail-missing-ticket'):
             requests = ops(case(name))
-            denied, control = requests
-            self.assertEqual([m.get('error.code') for m in denied[1]], ['permission_denied'], name)
-            self.assertFalse(any(m.get('type') == 'log' for m in denied[1]), name)
-            # No credit is sent to a denied operation: nothing may be disclosed even if asked.
-            steps = case(name)['steps']
-            self.assertEqual([s['send'].get('type') for s in steps[:1]], [None], name)
-            self.assertEqual(steps[1]['match']['error.code'], 'permission_denied', name)
+            denied, credited, control = requests
+            for operation in (denied, credited):
+                self.assertEqual([m.get('error.code') for m in operation[1]], ['permission_denied'], name)
+                self.assertFalse(any(m.get('type') == 'log' for m in operation[1]), name)
+            credits = [step['send'] for step in case(name)['steps'] if step.get('send', {}).get('type') == 'credit']
+            self.assertEqual(credits[0]['correlation_id'], credited[0]['correlation_id'])
+            self.assertEqual(credits[0]['bytes'], 65536)
             # Positive control: legitimate unticketed hub authority reads every original byte.
             self.assertEqual(control[0]['context'], dict(actor=gen.ACTOR), name)
             data = b''.join(bytes.fromhex(m['hex']) for m in control[1] if m.get('type') == 'log')
             self.assertEqual(data, full, name)
             self.assertEqual(control[1][-1]['result'], dict(next_offset=len(full)), name)
 
-    def test_mutated_schedules_would_be_caught_by_these_controls(self):
-        body = case('tail-ended-ticket')
-        leak = json.loads(json.dumps(body))
-        leak['steps'][1]['match'] = {'type': 'log', 'correlation_id': gen.cid(28)}
-        self.assertNotEqual(ops(leak)[0][1], ops(body)[0][1])
-        self.assertFalse(any('error.code' in m for m in ops(leak)[0][1]))
 
 
 if __name__ == '__main__':

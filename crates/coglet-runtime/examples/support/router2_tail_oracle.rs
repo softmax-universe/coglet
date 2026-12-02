@@ -10,6 +10,33 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+/// Read the actual next frame and enforce a closed, bounded denial stream.
+pub async fn read_checked<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R,
+    expects_denial: bool,
+) -> Result<Value, Error> {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+    let reply = tokio::time::timeout(
+        Duration::from_secs(8),
+        coglet_proto::wire::read_frame(reader),
+    )
+    .await??;
+    if expects_denial && reply["type"] != "error" {
+        return Err("denied operation disclosed a non-error frame".into());
+    }
+    if reply["type"] == "error" {
+        check_error_frame(&reply)?;
+    }
+    if matches!(reply["type"].as_str(), Some("reply" | "error")) {
+        let mut byte = [0u8];
+        if tokio::time::timeout(Duration::from_secs(5), reader.read(&mut byte)).await?? != 0 {
+            return Err("unexpected trailing receiver bytes".into());
+        }
+    }
+    Ok(reply)
+}
+
 /// What the strict raw reader reconstructed from the original bytes.
 pub struct Raw {
     /// Concatenated `log_stream` deltas, in journal order.
@@ -144,6 +171,32 @@ pub fn verify(wal: &Path, setup: &Value, expected: &[u8]) -> Result<(), Error> {
         .into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod stream_controls {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+    #[tokio::test]
+    async fn actual_stream_guard_rejects_log_first_and_error_then_log() {
+        let denial = json!({"type":"error","correlation_id":"aa".repeat(16),"error":{"code":"permission_denied","message":"permission_denied","retryable":false}});
+        let log =
+            json!({"type":"log","correlation_id":"aa".repeat(16),"offset":0,"hex":"736563726574"});
+        for (frames, good) in [
+            (vec![denial.clone()], true),
+            (vec![log.clone()], false),
+            (vec![denial, log], false),
+        ] {
+            let (mut tx, mut rx) = tokio::io::duplex(4096);
+            for frame in frames {
+                coglet_proto::wire::write_frame(&mut tx, &frame)
+                    .await
+                    .unwrap();
+            }
+            tx.shutdown().await.unwrap();
+            assert_eq!(read_checked(&mut rx, true).await.is_ok(), good);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -205,6 +205,17 @@ def generate():
          send(write(64, '/data/notes/../outside.txt', 'x', h0)), match(error(64, 'permission_denied')),
          send(write(65, '/data/notes//empty.txt', 'x', h0)), match(error(65, 'permission_denied'))]
         + read_ok(66, ACTOR, None), baseline)
+    add('manage-write-inbox-protected',
+        'Full /data write scope still cannot replace the runtime-owned inbox or runtime namespace.',
+        [send(write(68, '/data/inbox.jsonl', 'forged inbox', h0)), match(error(68, 'permission_denied')),
+         send(write(69, '/data/runtime/cursor', 'forged cursor', h0)), match(error(69, 'permission_denied'))]
+        + read_ok(70, ACTOR, None) + [send(write_req), applied_match] + changed(75), applied)
+    add('manage-write-traversal',
+        'Full /data write scope still denies dot, parent and empty components before any mutation.',
+        [send(write(71, '/data/../data/test.txt', 'forged', h0)), match(error(71, 'permission_denied')),
+         send(write(72, '/data/./test.txt', 'forged', h0)), match(error(72, 'permission_denied')),
+         send(write(73, '/data//test.txt', 'forged', h0)), match(error(73, 'permission_denied'))]
+        + read_ok(74, ACTOR, None) + [send(write_req), applied_match] + changed(76), applied)
     add('manage-write-wal-reopen',
         'Applied write survives handler/SQL/WAL reopen; original receipt/audit/hash remain after retry.',
         [send(write_req), applied_match, send(read(67, ACTOR, None, path=NOTE)),

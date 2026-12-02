@@ -125,6 +125,9 @@ def generate():
     denied = lambda op, **kw: [
         dict(send=request(op, 0, **kw)),
         match({'error.code': 'permission_denied', 'correlation_id': cid(op)}),
+        dict(send=request(op + 64, 0, **kw)),
+        dict(send=dict(type='credit', correlation_id=cid(op + 64), bytes=65536)),
+        match({'error.code': 'permission_denied', 'correlation_id': cid(op + 64)}),
     ]
     files = {
         'tail-identical-jsonl': case(

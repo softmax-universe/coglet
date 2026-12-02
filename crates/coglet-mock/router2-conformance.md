@@ -130,11 +130,22 @@ expect current `permission_denied`, not a withheld-grant side effect.
 Handler/SQL/WAL reopen retires the original handler on the same authenticated
 link; it is not daemon SIGKILL or process restart.
 
-Before the final reply, an independently reopened `RuntimeService` checks exact
-highwater and stream bytes against the Python-constructed expected JSONL.
-`fetch-ended-ticket` / `fetch-missing-ticket` / scoped-path allow and native
-receiver cases remain pending. Ticket-end, all-method relay, saturation/crash,
-qualified build/replay, CI, exact-head review and merge remain.
+Before production reopen, an independent raw, read-only framed-CBOR parser
+checks the original WAL checksum/chain and exact Python-constructed log bytes.
+This narrow reader is not complete WAL semantic qualification: production
+`RuntimeService::open` still checks the recovered highwater/bytes afterwards and
+is explicitly not described as read-only. Partial/trailing/corrupt/reordered WAL
+controls must be rejected without repairs.
+
+The same suite now qualifies coglet actor+ticket scope, provisioned-then-ended
+and omitted-ticket denials. The allowed ticket is not a bearer token for another
+actor. Both no-credit and immediate-credit denial requests require a bounded
+canonical error followed by EOF; log-first and error-then-log stream mutants
+exercise the actual bridge guard. Request+immediate credit are coalesced into one
+QUIC write to avoid the receiver's legitimate input-stop racing a second write.
+These read-only cases require original WAL bytes to be unchanged. Positive hub
+controls still read every original byte. Midstream revocation, all-method relay,
+saturation/crash, qualified build/replay, CI, exact-head review and merge remain.
 
 Additional narrow checks:
 
@@ -153,7 +164,7 @@ native guest execution or daemon restart.
 
 `generate_router2_manage_cases.py` is neutral Python. It assembles the ABI wasm
 and provenance, recomputes the ABI Git SHA-256 snapshot hash (`manage.read`
-`snapshot_hash`, `manage.write.expected_hash`), and writes both the 13 cases and
+`snapshot_hash`, `manage.write.expected_hash`), and writes both the 15 cases and
 `router2-manage-expected.json`. The peer refuses to run if its Rust code-tree hash
 disagrees. Fixed identities and hub-write-path limits (`/data/[a-zA-Z0-9_./-]`)
 come from the schema; `manage.write` carries actor/ticket in params, never context.
@@ -179,6 +190,19 @@ write-stale-snapshot). `manage-write-applied-retry`, `manage-write-path-limits` 
 pressure, action expiry, durable queued/revocation crash atomicity, start-missing-capability,
 native receiver, all-method relay, CI, exact-head review and merge. The gate remains
 INCOMPLETE (exit 2).
+
+
+## Reserved namespaces and traversal
+
+`manage-write-inbox-protected` and `manage-write-traversal` migrate the two
+historical protection identities. They deliberately provision full `/data/`
+write limits and original manage.write actor authority: denial cannot be caused
+by a narrower `/data/notes/` prefix. Correct snapshot hashes still cannot replace
+`/data/inbox.jsonl`, `/data/runtime/cursor`, dot/parent or empty components.
+After each denial set, a valid write must apply and read back correctly. The
+independent original-WAL oracle requires exactly that valid operation, receipt,
+audit and staged change, and no side effect from any rejected request. These
+are not native guest, sender-policy or daemon-crash qualification.
 
     cargo test --locked -j2 -p coglet-runtime --example router2_manage_peer
     cargo clippy --locked -j2 -p coglet-runtime --example router2_manage_peer -- -D warnings

@@ -299,7 +299,8 @@ async fn main() -> Result<(), Error> {
     let mut output = tokio::io::stdout();
     let mut active: Option<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> = None;
     let mut completed = 0usize;
-    for step in steps {
+    let mut pending_request = None;
+    for (index, step) in steps.iter().enumerate() {
         if step.get("send").is_some() {
             let frame = wire::read_frame(&mut input).await?;
             if frame.get("method").is_some() {
@@ -310,26 +311,31 @@ async fn main() -> Result<(), Error> {
                 active = Some((send, recv));
             }
             let (send, _) = active.as_mut().ok_or("frame without request")?;
-            wire::write_frame(send, &frame).await?;
+            // Coalesce immediate request+credit into one QUIC write, avoiding a
+            // race where the receiver stops its input before the second write.
+            // The credit is still actual wire input, not an inferred observation.
+            if frame.get("method").is_some()
+                && steps
+                    .get(index + 1)
+                    .is_some_and(|s| s["send"]["type"] == "credit")
+            {
+                pending_request = Some(frame);
+            } else if let Some(request) = pending_request.take() {
+                let mut bytes = Vec::new();
+                for value in [request, frame] {
+                    let raw = wire::encode(&value)?;
+                    bytes.extend_from_slice(&(u32::try_from(raw.len())?).to_be_bytes());
+                    bytes.extend_from_slice(&raw);
+                }
+                send.write_all(&bytes).await?;
+            } else {
+                wire::write_frame(send, &frame).await?;
+            }
         } else if step.get("match").is_some() {
             let (_, recv) = active.as_mut().ok_or("read without request")?;
-            let reply =
-                tokio::time::timeout(Duration::from_secs(8), wire::read_frame(recv)).await??;
             let expects_denial = step["match"].get("error.code").is_some();
-            if expects_denial && reply["type"] != "error" {
-                return Err(
-                    format!("denied operation disclosed a non-error frame: {reply}").into(),
-                );
-            }
-            if reply["type"] == "error" {
-                oracle::check_error_frame(&reply)?;
-            }
+            let reply = oracle::read_checked(recv, expects_denial).await?;
             if matches!(reply["type"].as_str(), Some("reply" | "error")) {
-                let eof =
-                    tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0])).await??;
-                if eof.is_some() {
-                    return Err("unexpected trailing receiver bytes".into());
-                }
                 active.take();
                 completed += 1;
                 if case == "tail-catch-up" && completed == 1 {

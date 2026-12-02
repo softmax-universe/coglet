@@ -39,6 +39,8 @@ const CASES: &[&str] = &[
     "manage-write-applied-retry",
     "manage-write-path-limits",
     "manage-write-wal-reopen",
+    "manage-write-inbox-protected",
+    "manage-write-traversal",
 ];
 const TICKET_66: &str = "66666666666666666666666666666666";
 const TICKET_77: &str = "77777777777777777777777777777777";
@@ -196,7 +198,14 @@ async fn main() -> Result<(), Error> {
                 native_schedule: None,
                 manage: ManageLimits {
                     read_paths: vec!["/data/".into(), "/logs/".into()],
-                    write_paths: vec!["/data/notes/".into()],
+                    write_paths: if matches!(
+                        case.as_str(),
+                        "manage-write-inbox-protected" | "manage-write-traversal"
+                    ) {
+                        vec!["/data/".into()]
+                    } else {
+                        vec!["/data/notes/".into()]
+                    },
                 },
                 trace_archive: None,
             },
