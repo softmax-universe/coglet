@@ -867,6 +867,8 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
 }
 
 // Trace-receipt commit/publication recovery (separate file; shares this fixture).
+#[path = "shadow_aws_retention.rs"]
+mod aws_retention;
 #[path = "shadow_replay.rs"]
 mod replay;
 #[path = "shadow_trace_recovery.rs"]
