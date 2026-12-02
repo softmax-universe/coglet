@@ -126,102 +126,336 @@ mod tests {
     use super::*;
 
     #[cfg(unix)]
+    struct PrivateDir(PathBuf);
+    #[cfg(unix)]
+    impl PrivateDir {
+        fn new(label: &str) -> Self {
+            use std::os::unix::fs::DirBuilderExt;
+            let path = std::env::temp_dir()
+                .join(format!("coglet-ci-client-{}-{label}", std::process::id()));
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&path)
+                .unwrap();
+            Self(path)
+        }
+    }
+    #[cfg(unix)]
+    impl Drop for PrivateDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    #[cfg(unix)]
     #[test]
     fn failed_live_client_is_diagnosed_without_secrets_or_retry() {
+        use std::os::unix::fs::PermissionsExt;
         const CHILD: &str = "COGLET_TEST_FAILED_CI_CLIENT_CHILD";
         const NAME: &str = "qualification::test_fixtures::tests::failed_live_client_is_diagnosed_without_secrets_or_retry";
         const OPERATIONS: [&str; 4] = ["run", "jobs", "artifacts", "archive"];
         if std::env::var_os(CHILD).is_none() {
-            for operation in OPERATIONS {
-                let output = Command::new(std::env::current_exe().unwrap())
+            for operation in OPERATIONS.into_iter().chain(["success"]) {
+                let dir = PrivateDir::new(operation);
+                let stdout = dir.0.join("stdout");
+                let stderr = dir.0.join("stderr");
+                let mut child = Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", NAME, "--nocapture"])
                     .env(CHILD, operation)
-                    .output()
+                    .stdout(std::fs::File::create(&stdout).unwrap())
+                    .stderr(std::fs::File::create(&stderr).unwrap())
+                    .spawn()
                     .unwrap();
-                assert!(output.status.success(), "child failed: {output:?}");
-                let stderr = String::from_utf8(output.stderr).unwrap();
-                assert!(
-                    stderr.contains(&format!("r3-ci acquisition operation={operation} exit=1")),
-                    "{stderr}"
-                );
-                for bytes in [output.stdout.as_slice(), stderr.as_bytes()] {
-                    assert!(!String::from_utf8_lossy(bytes).contains("PRIVATE_CLIENT_SENTINEL"));
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+                let status = loop {
+                    if let Some(status) = child.try_wait().unwrap() {
+                        break status;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("client diagnostic control exceeded watchdog");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                };
+                assert!(status.success(), "child failed for {operation}");
+                let actual = std::fs::read_to_string(&stderr).unwrap();
+                let expected = if operation == "success" {
+                    String::new()
+                } else {
+                    [ ("unknown", "present"), ("http-404", "present"), ("http-403", "present"),
+                      ("unknown", "empty"), ("unknown", "present"), ("unknown", "truncated"),
+                      ("unknown", "present"), ("unknown", "present"), ("unknown", "present"),
+                      ("unknown", "present"), ("unknown", "truncated") ]
+                    .iter().map(|(class, state)| format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state}\n")).collect()
+                };
+                assert_eq!(actual, expected, "fixed-label output only");
+                let out = std::fs::read(&stdout).unwrap();
+                for secret in [
+                    b"PRIVATE_CLIENT_SENTINEL".as_slice(),
+                    b"ghp_PRIVATE_TOKEN",
+                    b"X-Amz-Signature",
+                    b"\xff\xfe",
+                ] {
+                    assert!(!out.windows(secret.len()).any(|w| w == secret));
                 }
             }
             return;
         }
         let operation = std::env::var(CHILD).unwrap();
-        assert!(OPERATIONS.contains(&operation.as_str()));
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        struct PrivateDir(PathBuf);
-        impl Drop for PrivateDir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let path =
-            std::env::temp_dir().join(format!("coglet-ci-client-test-{}", std::process::id()));
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&path)
-            .unwrap();
-        let dir = PrivateDir(path);
-        let client = dir.0.join("client");
-        let calls = dir.0.join("calls");
-        let (raw, mut trust) = fixture();
-        std::fs::write(
-            dir.0.join("run.json"),
-            serde_json::to_vec(&raw.run).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.0.join("jobs.json"),
-            serde_json::to_vec(&json!({"total_count": raw.jobs.len(), "jobs": raw.jobs})).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.0.join("artifacts.json"),
-            serde_json::to_vec(
-                &json!({"total_count": raw.artifacts.len(), "artifacts": raw.artifacts}),
+        let cases = [
+            "printf 'PRIVATE_CLIENT_SENTINEL_STDERR ghp_PRIVATE_TOKEN https://private/?X-Amz-Signature=PRIVATE' >&2",
+            "printf 'gh: PRIVATE_CLIENT_SENTINEL (HTTP 404)\\n' >&2",
+            "printf 'gh: private rate message (HTTP 403)\\n' >&2",
+            ":",
+            "printf '\\377\\376' >&2",
+            "head -c 1048576 /dev/zero >&2",
+            "printf 'private midline (HTTP 404)' >&2",
+            "printf 'gh: one (HTTP 404)\\ngh: two (HTTP 403)\\n' >&2",
+            "printf 'gh: malformed (HTTP 99999)\\n' >&2",
+            "printf 'gh: unterminated (HTTP 404' >&2",
+            "i=0; while [ $i -lt 64 ]; do head -c 4096 /dev/zero >&2; head -c 4096 /dev/zero; i=$((i+1)); done",
+        ];
+        let count = if operation == "success" {
+            1
+        } else {
+            cases.len()
+        };
+        for (index, script) in cases.iter().enumerate().take(count) {
+            let dir = PrivateDir::new(&format!("{operation}-{index}"));
+            let client = dir.0.join("client");
+            let (raw, mut trust) = fixture();
+            std::fs::write(
+                dir.0.join("run.json"),
+                serde_json::to_vec(&raw.run).unwrap(),
             )
-            .unwrap(),
-        )
-        .unwrap();
-        // The client is hermetic. Only valid preceding pages are served; the
-        // selected request always fails, before any archive can be accepted.
-        std::fs::write(
-            &client,
-            format!(
-                r#"#!/bin/sh
+            .unwrap();
+            std::fs::write(
+                dir.0.join("jobs.json"),
+                serde_json::to_vec(&json!({"total_count":raw.jobs.len(), "jobs":raw.jobs}))
+                    .unwrap(),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.0.join("artifacts.json"),
+                serde_json::to_vec(
+                    &json!({"total_count":raw.artifacts.len(), "artifacts":raw.artifacts}),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            for row in &raw.artifacts {
+                let name = row["name"].as_str().unwrap();
+                std::fs::write(
+                    dir.0.join(format!("archive-{}.zip", row["id"])),
+                    &raw.blobs[&format!("artifact/{name}.zip")],
+                )
+                .unwrap();
+            }
+            std::fs::write(
+                &client,
+                format!(
+                    r#"#!/bin/sh
 cd -- "${{0%/*}}" || exit 99
 for path do :; done
 case "$path" in
-  */attempts/2) op=run ;;
-  */jobs\?*) op=jobs ;;
-  */artifacts\?*) op=artifacts ;;
-  */zip) op=archive ;;
+  */attempts/2) op=run; file=run.json ;;
+  */jobs\?*) op=jobs; file=jobs.json ;;
+  */artifacts\?*) op=artifacts; file=artifacts.json ;;
+  */artifacts/1/zip) op=archive; file=archive-1.zip ;;
+  */artifacts/2/zip) op=archive; file=archive-2.zip ;;
   *) exit 99 ;;
 esac
 printf '%s\n' "$op" >> calls
-if [ "$op" = '{operation}' ]; then
+if [ '{operation}' = success ]; then
+  head -c 1048576 /dev/zero >&2
+  printf 'gh: PRIVATE_CLIENT_SENTINEL (HTTP 403)\n' >&2
+elif [ "$op" = '{operation}' ]; then
+  {script}
   printf 'PRIVATE_CLIENT_SENTINEL_STDOUT'
-  printf 'PRIVATE_CLIENT_SENTINEL_STDERR' >&2
   exit 1
 fi
-cat "$op.json"
+cat "$file"
 "#
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o500)).unwrap();
-        trust.github_client = client;
-        assert!(matches!(
-            RawCiEvidence::fetch(&trust, 7, 2),
-            Err(QualificationError::Transport)
-        ));
-        let index = OPERATIONS.iter().position(|op| *op == operation).unwrap();
-        let expected = OPERATIONS[..=index].join("\n") + "\n";
-        assert_eq!(std::fs::read_to_string(calls).unwrap(), expected);
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o500)).unwrap();
+            trust.github_client = client;
+            let fetched = RawCiEvidence::fetch(&trust, 7, 2);
+            let expected = if operation == "success" {
+                assert_eq!(
+                    fetched.unwrap().retained_blobs(),
+                    &BTreeMap::from([
+                        (
+                            format!("repos/{REPO}/actions/runs/7/attempts/2"),
+                            std::fs::read(dir.0.join("run.json")).unwrap()
+                        ),
+                        (
+                            format!(
+                                "repos/{REPO}/actions/runs/7/attempts/2/jobs?per_page=100&page=1"
+                            ),
+                            std::fs::read(dir.0.join("jobs.json")).unwrap()
+                        ),
+                        (
+                            format!("repos/{REPO}/actions/runs/7/artifacts?per_page=100&page=1"),
+                            std::fs::read(dir.0.join("artifacts.json")).unwrap()
+                        ),
+                        (
+                            "artifact/transform-native-aarch64-normal.zip".into(),
+                            raw.blobs["artifact/transform-native-aarch64-normal.zip"].clone()
+                        ),
+                        (
+                            "artifact/transform-native-x86_64-normal.zip".into(),
+                            raw.blobs["artifact/transform-native-x86_64-normal.zip"].clone()
+                        ),
+                    ])
+                );
+                "run\njobs\nartifacts\narchive\narchive\n".to_owned()
+            } else {
+                assert!(matches!(fetched, Err(QualificationError::Transport)));
+                let end = OPERATIONS.iter().position(|op| *op == operation).unwrap();
+                OPERATIONS[..=end].join("\n") + "\n"
+            };
+            assert_eq!(
+                std::fs::read_to_string(dir.0.join("calls")).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn client_stderr_classifier_accepts_only_unambiguous_gh_http_suffix() {
+        for (number, class) in [
+            (401, "http-401"),
+            (403, "http-403"),
+            (404, "http-404"),
+            (410, "http-410"),
+            (429, "http-429"),
+            (500, "http-500"),
+            (502, "http-502"),
+            (503, "http-503"),
+            (504, "http-504"),
+            (418, "http-other"),
+        ] {
+            let capture = drain_stderr(Cursor::new(format!(
+                "gh: PRIVATE_CLIENT_SENTINEL (HTTP {number})\r\n"
+            )));
+            assert_eq!(stderr_labels(&capture), (class, "present"));
+        }
+        for bytes in [
+            b"private (HTTP 404)".as_slice(),
+            b"gh: x (HTTP 99)",
+            b"gh: x (HTTP 9999)",
+            b"gh: x (HTTP 999)",
+            b"gh: x (HTTP 404)\ngh: y (HTTP 404)",
+            "gh: x (HTTP ４０４)".as_bytes(),
+            b"\xff\xfe",
+        ] {
+            assert_eq!(
+                stderr_labels(&drain_stderr(Cursor::new(bytes))),
+                ("unknown", "present")
+            );
+        }
+        assert_eq!(
+            stderr_labels(&drain_stderr(Cursor::new([]))),
+            ("unknown", "empty")
+        );
+        for state in ["read-error", "timeout", "panic", "unavailable"] {
+            assert_eq!(
+                stderr_labels(&ClientStderr {
+                    bytes: b"gh: x (HTTP 403)".to_vec(),
+                    truncated: false,
+                    state
+                }),
+                ("unknown", state)
+            );
+        }
+        assert_eq!(
+            stderr_labels(&ClientStderr {
+                bytes: b"gh: x (HTTP 403)".to_vec(),
+                truncated: true,
+                state: "present"
+            }),
+            ("unknown", "truncated")
+        );
+    }
+
+    #[test]
+    fn client_stderr_drain_bounds_retention_and_reports_failures_by_fixed_labels() {
+        let read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        struct Counting {
+            count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+            remaining: usize,
+        }
+        impl Read for Counting {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.remaining.min(buffer.len());
+                buffer[..n].fill(b'x');
+                self.remaining -= n;
+                self.count.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
+                Ok(n)
+            }
+        }
+        let capture = drain_stderr(Counting {
+            count: read.clone(),
+            remaining: 10 * 1024 * 1024,
+        });
+        assert_eq!(capture.bytes.len(), MAX_STDERR);
+        assert_eq!(
+            read.load(std::sync::atomic::Ordering::SeqCst),
+            10 * 1024 * 1024
+        );
+        assert_eq!(stderr_labels(&capture), ("unknown", "truncated"));
+        struct Fault {
+            step: usize,
+            fail: bool,
+        }
+        impl Read for Fault {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                self.step += 1;
+                match self.step {
+                    1 => Err(std::io::ErrorKind::Interrupted.into()),
+                    2 => {
+                        buffer[0] = b'x';
+                        Ok(1)
+                    }
+                    _ if self.fail => Err(std::io::ErrorKind::Other.into()),
+                    _ => Ok(0),
+                }
+            }
+        }
+        assert_eq!(
+            stderr_labels(&drain_stderr(Fault {
+                step: 0,
+                fail: false
+            })),
+            ("unknown", "present")
+        );
+        assert_eq!(
+            stderr_labels(&drain_stderr(Fault {
+                step: 0,
+                fail: true
+            })),
+            ("unknown", "read-error")
+        );
+        let (send, recv) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            wait.recv().unwrap();
+            send.send(drain_stderr(Cursor::new([]))).unwrap();
+        });
+        assert_eq!(
+            stderr_labels(&collect_stderr(&recv, std::time::Duration::from_millis(50))),
+            ("unknown", "timeout")
+        );
+        release.send(()).unwrap();
+        thread.join().unwrap();
+        let (send, recv) = std::sync::mpsc::channel();
+        drop(send);
+        assert_eq!(
+            stderr_labels(&collect_stderr(&recv, std::time::Duration::ZERO)),
+            ("unknown", "panic")
+        );
     }
 
     #[test]

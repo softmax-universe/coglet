@@ -49,6 +49,48 @@ refusal, one invocation (no retry), operation/exit diagnostics, and no sentinel
 leakage. This reproduces an acquisition fault and the diagnostic gap, NOT the
 unknown original hosted cause. All previous tests remain in the exact inventory.
 
+## Bounded client failure classification
+
+A failed trusted client now drains stderr concurrently, retaining at most 16 KiB
+in memory and discarding the rest. Raw stderr is never printed or persisted.
+The existing operation/exit and Transport refusal are unchanged. On non-success
+exit only, a second fixed-label line reports `class=` and `stderr=`. The parser
+recognizes exactly one `gh: ... (HTTP ddd)` line (optional CRLF, ASCII 100–599),
+then maps to an allowlist: http-401/403/404/410/429/500/502/503/504/other. Ambiguous,
+malformed or truncated input gives unknown. A 403 label is NOT a rate-limit claim.
+These are client-reported text labels, not independently verified HTTP causes.
+Real gh formatting is not assumed; non-matching text honestly yields unknown.
+`stderr=empty|present|truncated|read-error|timeout|panic|unavailable` distinguishes
+missing diagnostic text from an unrecognized message without exposing it.
+Success stderr has no effect on acceptance or output bytes. No retries are added.
+
+The drain starts immediately after spawn and keeps draining after its retention
+bound. Failure collection waits at most two seconds: inherited stderr writers
+cannot introduce an unbounded join. Successful fetches do not wait on diagnostic
+collection. A reader may remain detached until an inherited writer closes; this
+is a documented bounded-memory diagnostic limitation, not a qualification bypass.
+Thread startup failure kills/reaps the child and refuses. Logging remains best
+effort. No command, token, trust/pin, public error, wire or ABI boundary changes.
+
+Tests retain all four existing transform lib tests and add two pure classifier/
+drain tests to the exact inventory. The executing client regression covers all
+four acquisition stages, secret/token/URL sentinels, non-UTF8, malformed/ambiguous
+status text, empty stderr, large/interleaved pipes and exact no-retry call counts.
+Its parent watchdog prevents a deadlocked control from hanging indefinitely.
+A noisy full successful fetch must retain byte-identical responses and archives
+without emitting diagnostics. The new synthetic strings demonstrate parser and
+failure handling, NOT the unknown historical hosted cause.
+
+The approved next experiment is at most ONE new opt-in full-authenticated capture,
+maximum 20 samples, stop first failure, no retries or retry-to-green. Preserve
+all previous failed attempts. Explicit cleanup: test private directories use RAII;
+controlled reader threads are released/joined; local unused private build targets
+are cleaned after verification; hosted ephemeral runner workspace is discarded
+at job teardown. Only fixed-label diagnostics enter logs/artifacts, never raw client
+stderr. Archive and independently read back failed evidence before artifact expiry.
+No clean sample count automatically resolves the incident. Original Stage2 is
+archived under retirement; do not reopen it or infer Stage2PASS.
+
 ## Policy and outstanding gates
 
 The same-tree failure/pass meets the general quarantine trigger in AGENTS.md and

@@ -230,6 +230,103 @@ impl Acquisition {
     }
 }
 
+// Client text is untrusted diagnostic input, never evidence or logged bytes.
+const MAX_STDERR: usize = 16 * 1024;
+struct ClientStderr {
+    bytes: Vec<u8>,
+    truncated: bool,
+    state: &'static str,
+}
+fn drain_stderr(mut reader: impl Read) -> ClientStderr {
+    let mut capture = ClientStderr {
+        bytes: Vec::new(),
+        truncated: false,
+        state: "empty",
+    };
+    let mut buffer = [0u8; 4096];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return capture,
+            Ok(n) => {
+                capture.state = "present";
+                let keep = n.min(MAX_STDERR - capture.bytes.len());
+                capture.bytes.extend_from_slice(&buffer[..keep]);
+                capture.truncated |= keep < n;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                capture.state = "read-error";
+                return capture;
+            }
+        }
+    }
+}
+fn stderr_labels(capture: &ClientStderr) -> (&'static str, &'static str) {
+    if capture.state == "read-error" {
+        return ("unknown", "read-error");
+    }
+    if capture.truncated {
+        return ("unknown", "truncated");
+    }
+    if !matches!(capture.state, "empty" | "present") {
+        return ("unknown", capture.state);
+    }
+    let mut code = None;
+    for line in capture.bytes.split(|b| *b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if !line.starts_with(b"gh: ") {
+            continue;
+        }
+        let Some(tail) = line.strip_suffix(b")") else {
+            continue;
+        };
+        if tail.len() < 10 {
+            continue;
+        }
+        let (prefix, digits) = tail.split_at(tail.len() - 3);
+        if !prefix.ends_with(b" (HTTP ") || !digits.iter().all(u8::is_ascii_digit) {
+            continue;
+        }
+        let number = (digits[0] - b'0') as u16 * 100
+            + (digits[1] - b'0') as u16 * 10
+            + (digits[2] - b'0') as u16;
+        if !(100..=599).contains(&number) {
+            continue;
+        }
+        if code.replace(number).is_some() {
+            return ("unknown", capture.state);
+        }
+    }
+    let class = match code {
+        Some(401) => "http-401",
+        Some(403) => "http-403",
+        Some(404) => "http-404",
+        Some(410) => "http-410",
+        Some(429) => "http-429",
+        Some(500) => "http-500",
+        Some(502) => "http-502",
+        Some(503) => "http-503",
+        Some(504) => "http-504",
+        Some(_) => "http-other",
+        None => "unknown",
+    };
+    (class, capture.state)
+}
+fn collect_stderr(
+    receiver: &std::sync::mpsc::Receiver<ClientStderr>,
+    timeout: std::time::Duration,
+) -> ClientStderr {
+    receiver
+        .recv_timeout(timeout)
+        .unwrap_or_else(|error| ClientStderr {
+            bytes: Vec::new(),
+            truncated: false,
+            state: match error {
+                std::sync::mpsc::RecvTimeoutError::Timeout => "timeout",
+                std::sync::mpsc::RecvTimeoutError::Disconnected => "panic",
+            },
+        })
+}
 fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u8>> {
     let mut child = Command::new(&trust.github_client)
         .args([
@@ -248,12 +345,32 @@ fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u
         .env_remove("GH_REPO")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| {
             operation.failure("spawn-failed");
             QualificationError::Transport
         })?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    if let Some(stderr) = child.stderr.take() {
+        if std::thread::Builder::new()
+            .spawn(move || {
+                let _ = sender.send(drain_stderr(stderr));
+            })
+            .is_err()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            operation.failure("spawn-failed");
+            return Err(QualificationError::Transport);
+        }
+    } else {
+        let _ = sender.send(ClientStderr {
+            bytes: Vec::new(),
+            truncated: false,
+            state: "unavailable",
+        });
+    }
     let mut bytes = Vec::new();
     let read = child
         .stdout
@@ -276,6 +393,13 @@ fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u
             Some(code) => operation.failure(&code.to_string()),
             None => operation.failure("no-exit-code"),
         }
+        // A helper may inherit stderr. Never join or wait indefinitely for EOF.
+        let capture = collect_stderr(&receiver, std::time::Duration::from_secs(2));
+        let (class, stderr) = stderr_labels(&capture);
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "r3-ci client-failure class={class} stderr={stderr}"
+        );
         return Err(QualificationError::Transport);
     }
     Ok(bytes)
