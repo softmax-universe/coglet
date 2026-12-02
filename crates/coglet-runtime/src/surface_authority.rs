@@ -1,7 +1,9 @@
 //! Authority established only by authenticated, negotiated surface messages.
 use super::*;
 
-#[cfg(test)]
+// This admission path exists only in native-engine builds. Keep its proof
+// under the same feature gate so the default portable runtime still tests.
+#[cfg(all(test, feature = "native-engine"))]
 mod execution_subscription_tests {
     use super::*;
 
