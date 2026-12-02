@@ -111,6 +111,108 @@ async fn ten_shadow_turns_replay_identical_fs_hashes() {
     }).await.expect("ten native turns/replay exceeded explicit test bound");
 }
 
+/// A real compiled-product reply is appended by the receiver but deliberately
+/// left unread. A trusted-local archive/export owner then takes the stopped
+/// daemon's exclusive WAL, seals it, reopens twice and explicitly starts a new
+/// trace segment. The restarted daemon consumes the same reply, not a re-send.
+/// This is native unread-boundary qualification, not installed gateway adoption.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn native_unread_reply_export_reopen_and_segment_consumption() {
+    tokio::time::timeout(Duration::from_secs(600), async {
+        use coglet_runtime::{DurableStore, RuntimeService};
+        let fake = Fake::start(r#"{"text":"Synthetic unread answer","expression":"neutral"}"#);
+        let mut shadow = Shadow::start(0x6a).await;
+        let coglet = shadow.coglet.clone();
+        let mut provider = provider(&fake);
+        let gateway_path = shadow.root.join("gateway.db");
+        let mut gateway = gateway(&gateway_path, &coglet, provider.required_ceiling());
+        let transcript = turn_message(
+            &shadow.router, 1,
+            turn(DEVICE, DEVICE, UTTERANCE, "[probe] synthetic unread reply"),
+        );
+        shadow.deliver(transcript).await;
+        let request_step = shadow.step().await;
+        assert_eq!(shadow.record(request_step).await["actions"], json!([]));
+        let deliveries = shadow.drive_outbox_mode(request_step, &mut gateway, &mut provider, false).await;
+        assert_eq!(deliveries.len(), 1);
+        let request_id = deliveries[0].message["event"]["payload"]["request_id"].as_str().unwrap().to_owned();
+        let confirmed_line = gateway.replay_inbox(&coglet, &request_id).unwrap();
+        let unread_inbox = shadow.read("/data/inbox.jsonl").await.unwrap();
+        assert!(unread_inbox.as_bytes().ends_with(&confirmed_line));
+        assert_eq!(fake.hits(), 1);
+        assert!(shadow.read(&format!("@step/{}", request_step + 1)).await.is_none());
+        shadow.child.kill_and_wait();
+        let wal = shadow.root.join("wal").join(coglet_runtime::digest(coglet.as_bytes())).join("state.wal");
+        let store = DurableStore::open(&wal).unwrap();
+        let durable = store.state().unwrap();
+        let setup = durable["runtime"]["initial_setup"].clone();
+        let cutoff = durable["runtime"]["time"].as_u64().unwrap();
+        drop(store);
+        let predecessor = shadow.config["targets"][&coglet]["native_schedule"]["trace_id"].clone();
+        let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+        // The Link inserts one unrelated message before the real llm.reply.
+        assert_eq!(service.queued(), 2, "both unread receiver appends own wakes");
+        let before_records = service.records().to_vec();
+        let trace = service.export_trace(&predecessor, cutoff).unwrap();
+        assert!(!trace["trailing_boundary"].is_null(), "actual unread append is sealed");
+        assert_eq!(service.queued(), 2, "export must not duplicate native unread wakes");
+        Runtime::import_trace(&trace).unwrap();
+        let sealed_records = service.records().to_vec();
+        assert_eq!(sealed_records.len(), before_records.len() + 1, "one trailing seal, no new guest step");
+        drop(service);
+        for _ in 0..2 {
+            let mut reopened = RuntimeService::open(&wal, &setup, 128).unwrap();
+            assert_eq!(reopened.queued(), 2);
+            assert_eq!(reopened.records(), sealed_records);
+            assert_eq!(reopened.export_trace(&predecessor, cutoff).unwrap(), trace);
+        }
+        let successor = json!("33".repeat(16));
+        let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+        service.start_segment(&successor).unwrap(); // explicit local administrator transition
+        assert_eq!(service.queued(), 2);
+        drop(service);
+        shadow.config["targets"][&coglet]["native_schedule"]["trace_id"] = successor.clone();
+        drop(gateway);
+        shadow.restart().await;
+        assert_eq!(shadow.read("/data/inbox.jsonl").await.unwrap(), unread_inbox);
+        let mut gateway = super::gateway(&gateway_path, &coglet, provider.required_ceiling());
+        assert_eq!(gateway.replay_inbox(&coglet, &request_id).unwrap(), confirmed_line);
+        assert!(!gateway.dispatch_next(|_| panic!("unread reply must not resend provider I/O")).unwrap());
+        let reply_step = shadow.step().await;
+        // @step/N is trace-local and may select the predecessor's same-number
+        // record after a segment cut. Bind the native publisher's archive to the
+        // new trace identity instead of treating that ambiguous read as new work.
+        let consumed = final_trace(&shadow, reply_step).await;
+        assert_eq!(consumed["trace_id"], successor);
+        let record = consumed["records"].as_array().unwrap().last().unwrap();
+        assert_eq!(record["status"], "committed");
+        assert_eq!(record["actions"], json!([]));
+        assert_eq!(record["llm_requests"], json!([]));
+        assert_eq!(shadow.shadow_state().await["plan"]["text"], "Synthetic unread answer");
+        assert_eq!(fake.hits(), 1, "restart/export/segment cannot call provider again");
+        shadow.child.kill_and_wait();
+        drop(gateway);
+        drop(provider);
+        drop(fake);
+        for archive in [&trace, &consumed] {
+            let setup = initial_setup(archive);
+            let mut runtime = Runtime::from_fixture(&setup).unwrap();
+            let mut engine = NativeEngine::new(fast_loop_wasm().to_vec(), &setup["manifest"]["budgets"], 33_554_432, 262_144).unwrap();
+            let mut records = archive["records"].as_array().unwrap().clone();
+            assert_eq!(records.len(), 1, "one independent compiled handle per segment");
+            // replay() validates on a private candidate and does not advance its
+            // caller. Supply the trailing boundary in the SAME replay invocation.
+            if !archive["trailing_boundary"].is_null() {
+                records.push(archive["trailing_boundary"].clone());
+            }
+            let hashes = runtime.replay(&records, &mut engine).unwrap();
+            assert_eq!(hashes.len(), records.len());
+            assert_eq!(hashes.last().unwrap(), archive["final_hash"].as_str().unwrap());
+        }
+        eprintln!("native unread reply: 2 wakes before/after export and two WAL reopens; same exact inbox; explicit segment; 2 independently replayed native handles; 1 HTTP; 0 actions");
+    }).await.expect("native unread boundary proof exceeded its explicit bound");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn shadow_duplicate_turn_after_restart_does_not_redispatch() {
     tokio::time::timeout(Duration::from_secs(600), async {
