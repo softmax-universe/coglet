@@ -624,7 +624,7 @@ Face coglet does the deciding directly.</p>
 in-process in the <code>apps/softmax-mac</code> walking skeleton, and planned to move into
 a bundled helper process (<code>Contents/Helpers/cogletd</code> over a private <code>0600</code> Unix
 domain socket so a runtime or guest fault cannot crash the Mac UI; see
-<a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049</a>) — and like every
+<a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049 S5</a>) — and like every
 runtime that joins a cogent it runs a <a href="index.html#hub">hub</a>: a router and an
 optimizer. The coglets that need to be close to the user run there too, on the
 user's machine:</p>

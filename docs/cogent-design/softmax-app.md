@@ -179,7 +179,7 @@ The app hosts a [runtime](coglets-and-runtime.md#runtime) — currently embedded
 in-process in the `apps/softmax-mac` walking skeleton, and planned to move into
 a bundled helper process (`Contents/Helpers/cogletd` over a private `0600` Unix
 domain socket so a runtime or guest fault cannot crash the Mac UI; see
-[ADR-0049](../adr/0049-softmax-mac-companion-adapters.md)) — and like every
+[ADR-0049 S5](../adr/0049-softmax-mac-companion-adapters.md)) — and like every
 runtime that joins a cogent it runs a [hub](README.md#hub): a router and an
 optimizer. The coglets that need to be close to the user run there too, on the
 user's machine:

@@ -81,14 +81,17 @@ Softmax.app/Contents/
   exact `(catalog pin(s), contract_profile)` pair, migrating from the in-process
   WAMR walking skeleton to `Contents/Helpers/cogletd` MUST NOT mutate or
   reopen the embedded WAL under a different catalog set or profile. Instead,
-  `Softmax.app` cleanly closes all embedded links and stops the embedded
-  `RuntimeService`, preserves the existing embedded WAL untouched as a
-  read-only audit archive (`~/Library/Application Support/Softmax/wal-embedded-archive/`),
-  and launches `cogletd` against a fresh explicitly selected WAL path with its
-  reviewed `--contract-profile` and digest-pinned `--trusted-extension-catalog`
-  artifact(s). User Settings, paired hub identity, and consent preferences live
-  outside the WAL and carry forward; rolling back to an embedded build never
-  corrupts or reopens the `cogletd` WAL.
+  `Softmax.app` drains or cancels pending embedded extension actions, cleanly
+  closes all embedded links and stops the embedded `RuntimeService`, preserves
+  the existing embedded WAL untouched as a read-only audit archive
+  (`~/Library/Application Support/Softmax/wal-embedded-archive/`), never replays
+  unacknowledged embedded receipts across the WAL boundary, and launches
+  `cogletd` as the **sole WAL owner/writer** against a fresh explicitly selected
+  WAL path with its reviewed `--contract-profile` and digest-pinned
+  `--trusted-extension-catalog` artifact(s) preserved on every subsequent reopen.
+  User Settings, paired hub identity, and consent preferences live outside the
+  WAL and carry forward; rolling back to an embedded build never corrupts or
+  reopens the `cogletd` WAL.
 - **Clean shutdown:** On `⌘Q` or menu **Quit**, `Softmax.app` stops capture and
   playback, dismisses overlays, terminates `SoftmaxOverlayWorker`, closes
   browser task tabs not marked `keep`, terminates child MCP servers, and
@@ -132,7 +135,7 @@ Target modules under `apps/softmax-mac/Sources/SoftmaxApp/Screen/`:
 | `ScreenCaptureAdapter.swift` | Implements `screen.active_window` and `screen.capture` using `ScreenCaptureKit` (`screen.catalog.v1.json`). Requests Screen Recording TCC only when the user enables screen context. |
 | `SoftmaxWindowExclusion.swift` | Maintains the live set of all `NSWindow`/`NSPanel` window numbers owned by `Softmax.app` and builds `SCContentFilter` excluding them from every capture. |
 | `FrameSettleSampler.swift` | Bounded `0..250 ms` frame-stability sampler that avoids capturing mid-scroll or mid-transition frames. |
-| `PrivateFrameStore.swift` | Owner-scoped ephemeral blob cache (memory-first with `0600` spill, 300 s TTL, max 16 live frames), minting 32-hex `frame_id` + SHA-256 handles for CBOR envelopes, gating cloud dereference on explicit egress opt-in, and purging immediately on revocation or quit. |
+| `PrivateFrameStore.swift` | Owner-scoped ephemeral blob cache (memory-first with `0600` spill, 300 s TTL, max 16 live frames), binding each 32-hex `frame_id` + SHA-256 to `(owner_coglet_id, grant_epoch, provider_egress_epoch)`, verifying owner + grant epoch + explicit cloud-egress opt-in on dereference, and purging cached frames + cancelling in-flight cloud uploads immediately on `screen.revoked` or quit. |
 | `ActiveDocumentReader.swift` | Implements `screen.document`: reads `AXDocument` from the frontmost window and extracts bounded text (`PDFKit` for PDFs, UTF-8 text/markdown/CSV parsers), respecting per-folder macOS TCC and hard `65,536`-byte / `32`-page limits. |
 
 ### 2.3 Zero-WebView Native Overlay (`overlay.control`)
@@ -144,7 +147,7 @@ exclusive resource `overlay.surface`):
 | File / Helper | Responsibility |
 |---|---|
 | `OverlayWindowManager.swift` | Manages one transparent, non-activating `.screenSaver`-level `NSPanel` (`.canJoinAllSpaces`) per display, registered with `SoftmaxWindowExclusion`. |
-| `OverlayPointerStage.swift` | **S3a (in-process, zero JS):** Renders smooth companion cursor flight, region highlights (`circle`, `underline`, `box`, `arrow`), and declarative `marks_v1` 2D sketches in Core Text + Core Animation; clamps/rejects out-of-bounds `RectMilli` (`x + w > 10000`) and collapses animations under Reduce Motion. |
+| `OverlayPointerStage.swift` | **S3a (in-process, zero JS):** Renders smooth companion cursor flight, region highlights (`circle`, `underline`, `box`, `arrow`), and declarative `marks_v1` 2D sketches in Core Text + Core Animation; clamps `RectMilli` `x + w` / `y + h` to `10000` (display edge) and collapses animations under Reduce Motion. |
 | `OverlayWorkerSupervisor.swift` | **S3b supervisor:** Launches and supervises `Contents/Helpers/SoftmaxOverlayWorker` over a `0600` UDS with hard OS wall-clock watchdogs (`50 ms` 2D / `500 ms` 3D) and RSS/footprint limits (`64 MB` 2D / `256 MB` 3D). `SIGKILL`s and cleanly respawns the worker on breach, returning `deadline_exceeded` or `resource_exhausted` without affecting `Softmax.app`. |
 | `Contents/Helpers/SoftmaxOverlayWorker` | **S3b unprivileged worker:** Hosts zero-network, zero-FS, zero-TCC **JavaScriptCore (`JSC`)** contexts running the pinned 2D `script_v1` drawing runtime (`Resources/Overlay/draw-engine.js` + `draw-native.js`) and the tree-shaken 3D geometry builder (`Resources/Overlay/three-core.js` + `three-parts.js`) from closed typed `OverlayFigurePart` params, emitting bounded draw commands (≤2,048 marks) or typed mesh buffers (`MAX_VERTICES = 120,000` per part, `32` parts per scene). |
 | `OverlayMetalStageView.swift` | Native `MTKView` / `CAMetalLayer` renderer displaying validated typed mesh buffers from `SoftmaxOverlayWorker` inside a draggable, orbitable floating card. |
@@ -157,8 +160,11 @@ exclusive resource `overlay.surface`):
 Target locations (backed by `browser.catalog.v1.json`):
 - Helper: `apps/softmax-mac/BrowserHost/` (small Rust or Swift binary installed
   into `Contents/Helpers/SoftmaxBrowserHost`, communicating with
-  `Softmax.app` / `cogletd` over a `0600` UDS with peer UID + Team ID +
-  per-session bearer token authentication — never a `127.0.0.1` TCP port).
+  `Softmax.app` / `cogletd` over a `0600` UDS — never a `127.0.0.1` TCP port —
+  reading the per-session 256-bit bearer token from `0600`
+  `~/Library/Application Support/Softmax/run/browser.token` written on launch
+  while the server independently enforces `LOCAL_PEERCRED` + `LOCAL_PEERTOKEN`
+  code-signing verification).
   Installs each browser's Native Messaging manifest under
   `~/Library/Application Support/<Browser>/NativeMessagingHosts/com.softmax.browser.json`
   ONLY after explicit user opt-in in Settings › Connected Apps, pinning ONLY

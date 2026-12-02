@@ -131,8 +131,11 @@ Add the proposed [screen and overlay capability spec](../../spec/capabilities/sc
   recording is forbidden.
 - **Self-window exclusion & settle sampling:** Excludes all Softmax-owned
   `NSWindow`/`NSPanel` instances (Face, orb, HUD, overlays) via
-  `SCContentFilter`, and runs a bounded `SettleSampler` (up to 250 ms) so active
-  scrolls or window transitions settle before snapping the frame.
+  `SCContentFilter` — matching by own PID/process group, `com.softmax.`
+  bundle-ID prefix (covering `com.softmax.app`, `com.softmax.app.core`, and
+  bundled helpers), and Softmax's Apple Developer Team ID — and runs a bounded
+  `SettleSampler` (up to 250 ms) so active scrolls or window transitions settle
+  before snapping the frame.
 - **No raw pixels on the CBOR wire:** Captured frames are stored in a private,
   short-lived, owner-scoped local blob cache and referenced in CBOR envelopes by
   opaque 32-hex `frame_id` and 64-hex `sha256` digest (plus closed integer
@@ -301,16 +304,22 @@ catalog) in [spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/bro
      reopening an embedded WAL under a changed catalog set or profile MUST fail
      closed and MUST NOT rewrite or reinterpret historical receipts.
    - Therefore, the S5 cutover from in-process WAMR to `Contents/Helpers/cogletd`
-     performs a clean WAL cutover: (1) `Softmax.app` closes every live embedded
-     adapter link and cleanly stops the embedded `RuntimeService`, preserving
+     performs a clean WAL cutover: (1) `Softmax.app` drains or cancels any
+     pending in-flight embedded extension actions, closes every live embedded
+     adapter link, and cleanly stops the embedded `RuntimeService`, preserving
      the existing embedded WAL untouched as a read-only audit archive
-     (`~/Library/Application Support/Softmax/wal-embedded-archive/`); (2)
-     `cogletd` opens a **new, explicitly selected WAL path** provisioned with
-     its reviewed `--contract-profile` (`surface-0.2` or `surface-0.1`) and
-     pinned `--trusted-extension-catalog` artifact(s); (3) user-level Settings,
-     paired hub identity, and consent preferences live outside the WAL and carry
-     forward unchanged. Rolling back to an earlier embedded build never mutates
-     or reopens the `cogletd` WAL.
+     (`~/Library/Application Support/Softmax/wal-embedded-archive/`); unacknowledged
+     embedded extension receipts are never replayed across the WAL boundary;
+     (2) `Contents/Helpers/cogletd` becomes the **sole WAL owner/writer** and
+     opens a **new, explicitly selected WAL path** provisioned with its reviewed
+     `--contract-profile` (`surface-0.2` or `surface-0.1`) and pinned
+     `--trusted-extension-catalog` artifact(s), preserving that exact
+     `(catalog pin(s), contract_profile)` pair on every subsequent reopen
+     (`Softmax.app` speaks only over the `0600` UDS and never opens the
+     `cogletd` WAL directly); (3) user-level Settings, paired hub identity, and
+     consent preferences live outside the WAL and carry forward unchanged.
+     Rolling back to an earlier embedded build never mutates or reopens the
+     `cogletd` WAL.
 
 ### Explicit non-goals & preserved boundaries
 
@@ -320,8 +329,10 @@ catalog) in [spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/bro
   overlay JS runs strictly inside the unprivileged `SoftmaxOverlayWorker`
   helper process.
 - **No Accessibility scraping of Softmax's own UI:** Self-observation and
-  control of `Softmax.app` remain exclusively under
-  [ADR-0030](0030-softmax-app-surface.md)'s closed semantic control tree.
+  control of `Softmax.app` — matched by own PID/process group, `com.softmax.`
+  bundle-ID prefix (covering `com.softmax.app`, `com.softmax.app.core`, and
+  bundled helpers), and Softmax's Apple Developer Team ID — remain exclusively
+  under [ADR-0030](0030-softmax-app-surface.md)'s closed semantic control tree.
 - **No fabricated state or silent cloud switches:** Unwired features are not
   presented as active; missing permissions, disabled cloud screen egress, or
   offline hubs fail honestly.
@@ -413,20 +424,22 @@ gated per vertical slice in
   - **Golden positive & negative fixtures:**
     `spec/fixtures/{screen,overlay,browser,mcp,macos}/cases.json` (golden
     positives with canonical `cbor_hex` plus closed negatives covering floats
-    including integer-valued floats, unknown/missing fields, out-of-range
-    `0..10000` milli coordinates, oversize strings/arrays, unknown enums, and
-    forbidden raw pixel/secret fields).
+    including integer-valued floats on milli coordinates, unknown/missing
+    fields, generic-envelope bypass attempts, out-of-range `0..10000` milli
+    coordinates, `browser.batch` 21-step refusal, oversize strings/arrays,
+    unknown enums, and forbidden raw pixel/secret fields).
   - **Python & Rust conformance suites:**
     - `python3 -m unittest spec/tests/test_companion.py` (verifies single-namespace
-      catalog invariants, exclusive resources `overlay.surface` and `macos.gui`,
-      cross-agreement across CDDL oracle, JSON Schema 2020-12, and generated
-      codecs, plus wire-level float and major-type-2 byte-string rejection).
+      catalog invariants and out-of-namespace rejection, exclusive resources
+      `overlay.surface` and `macos.gui`, cross-agreement across CDDL oracle,
+      JSON Schema 2020-12, and generated codecs, plus wire-level float,
+      generic-envelope bypass, and major-type-2 byte-string rejection).
     - `cargo test -p coglet-runtime --test companion_catalogs`
       (`crates/coglet-runtime/tests/companion_catalogs.rs`: loads all five
       catalogs through `TrustedExtensionCatalog::from_pinned_bytes` with their
-      reviewed pins, rejects wrong pins and 1-byte mutations, and fails closed
-      in the embedded IR on floats, CBOR byte strings, unknown fields, and
-      out-of-range milli values).
+      reviewed pins, rejects wrong pins, 1-byte mutations, and out-of-namespace
+      entries/operations/resources, and fails closed in the embedded IR on
+      floats, CBOR byte strings, unknown fields, and out-of-range milli values).
   - **Catalog tightening required prior to S3b/S4/S5 qualification:** PR #286's
     initial v1 catalogs were generated from draft 1 of this ADR and MUST be
     updated (with freshly reviewed `.sha256` pins and matching fixture updates)
@@ -450,14 +463,16 @@ gated per vertical slice in
     crash, 120k vertex cap, float-free `0..10000` milli-coords with overflow
     clamping/rejection, `SpeechPosition` pacing, `Escape` kill switch, Reduce
     Motion fallback).
-  - **S4 (Browser & MCP):** `BrowserBridgeProtocolTests` (`0600` UDS + peer
-    Team ID/token auth, per-browser pinned `allowed_origins`, tab-group
-    isolation, batch ≤20 with host-side refusal of password/submit/sensitive/
-    cross-origin-iframe steps, mandatory host-enforced `browser.commit` consent
-    with no guest waiver, toolbar `Kill`); `MCPAdapterTests` (`0600` UDS + peer
-    auth, closed `schema_sha256`-pinned host tool manifest refusing self-declared
-    server read hints and unknown tools, secret scrubbing, mandatory `"person"`
-    confirmation on `mcp.write_call`).
+  - **S4 (Browser & MCP):** `BrowserBridgeProtocolTests` (`0600` UDS + `0600`
+    `browser.token` + peer Team ID/token auth, per-browser pinned
+    `allowed_origins`, tab-group isolation, `browser.tabs` owned-tab default,
+    batch ≤20 + 21-step refusal, stale `nav_seq` → `conflict`, host-side refusal
+    of password/submit/sensitive/cross-origin-iframe steps, mandatory
+    host-enforced `browser.commit` consent with no guest waiver, toolbar
+    `Kill`); `MCPAdapterTests` (`0600` UDS + peer auth, closed
+    `schema_sha256`-pinned host tool manifest refusing self-declared server read
+    hints and unknown tools, secret scrubbing, mandatory `"person"` confirmation
+    on `mcp.write_call`).
   - **S5 (Helper isolation, `macos.step` & WAL cutover):**
     `HelperCrashRecoveryTests` (`SIGKILL` on `cogletd` leaves `Softmax.app`
     alive, stops audio/overlays, recovers on Restart; WAL cutover preserves

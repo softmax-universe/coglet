@@ -37,11 +37,16 @@ policy.
 - **No raw pixels on the CBOR wire:** Image bytes MUST NOT be embedded in CBOR
   envelopes (major type 2 is forbidden, and base64-encoded image payloads are
   forbidden). The adapter stores each captured image in a private, owner-scoped,
-  memory-first or `0600` ephemeral local blob store (default TTL 300 s, hard
-  cap 16 live frames per session) and returns an opaque 32-hex `frame_id` plus
-  its 64-hex `sha256` digest. Out-of-band vision/LLM gateways or realtime media
-  transports dereference `frame_id` only under the same authenticated owner and
-  grant epoch.
+  memory-first or `0600` ephemeral local blob store (`PrivateFrameStore`,
+  default TTL 300 s, hard cap 16 live frames per session), binding each
+  `frame_id` at capture time to `(owner_coglet_id, grant_epoch,
+  provider_egress_epoch, sha256)`, and returns only the opaque 32-hex `frame_id`
+  plus its 64-hex `sha256` digest. Any out-of-band vision/LLM gateway or
+  realtime media transport calling `dereference(frame_id, owner, grant_epoch)`
+  MUST present the active authenticated owner identity and current runtime
+  `grant_epoch`; `PrivateFrameStore` compares both against the frame's bound
+  metadata, re-verifies `sha256`, and rejects any owner mismatch, stale grant
+  epoch, or expired handle with `permission_denied`.
 - **Explicit cloud media-egress consent:** Granting local `screen.perception`
   (or macOS Screen Recording TCC) NEVER implicitly authorizes uploading captured
   frames to Google Gemini Live, OpenAI, or any other cloud provider. A media
@@ -51,7 +56,8 @@ policy.
      in Settings naming the destination provider (distinct from voice-only
      realtime audio).
   2. Both `screen.perception` and the provider's cloud media-egress grant are
-     active in the current grant epoch.
+     active in the current grant epoch, verified on dereference against the
+     frame's bound `(owner_coglet_id, grant_epoch, provider_egress_epoch)`.
   3. The source window is NOT `private_window=true` and NOT on the user's
      excluded-app / excluded-origin list.
   4. A visible on-screen indicator (menu-bar / TalkHUD badge) shows that a
@@ -60,11 +66,17 @@ policy.
      continuous video streaming).
   When cloud screen egress is disabled or unavailable, frames remain strictly
   local (or the turn runs audio-only with an explicit status indicator; the
-  adapter MUST NOT silently upload pixels).
+  adapter MUST NOT silently upload pixels). Revoking `screen.perception`,
+  revoking macOS Screen Recording TCC, or toggling off **Cloud screen sharing**
+  MUST immediately invalidate all cached frame handles, cancel any in-flight
+  cloud provider frame uploads, and emit `screen.revoked`.
 - **Self-window exclusion:** On macOS (`ScreenCaptureKit`), the adapter MUST
   exclude every Softmax-owned `NSWindow` and `NSPanel` (Face, orb, PTT HUD,
-  menu extra, overlay panels, consent cards) via `SCContentFilter` so Softmax
-  UI never leaks into captured frames.
+  menu extra, overlay panels, consent cards) via `SCContentFilter` — matching by
+  own PID/process group, `com.softmax.` bundle-ID prefix (covering
+  `com.softmax.app`, `com.softmax.app.core`, and all bundled helpers), and
+  Softmax's Apple Developer Team ID signing identity — so Softmax UI never leaks
+  into captured frames.
 - **Settle sampling:** Before committing a frame, the adapter SHOULD run a
   bounded `SettleSampler` (default wait window `0..250 ms`, configurable per
   request via `settle_ms`) comparing consecutive display hashes so active window
@@ -101,8 +113,8 @@ RectPx
 RectMilli
   x           MilliPos                # 0..10000
   y           MilliPos                # 0..10000
-  w           MilliExtent             # 1..10000 (renderer clamps/rejects x + w > 10000)
-  h           MilliExtent             # 1..10000 (renderer clamps/rejects y + h > 10000)
+  w           MilliExtent             # 1..10000 (renderer clamps x + w to 10000)
+  h           MilliExtent             # 1..10000 (renderer clamps y + h to 10000)
 ```
 
 Normalized coordinates inside a display or window ALWAYS use integer
@@ -118,7 +130,7 @@ is closed (unknown fields fail validation).
 | `screen.capture` | action | `{scope: "active_display" \| "active_window" \| "cursor_display", settle_ms: 0..250, max_edge_px: 512..2560}` | Captures one frame on demand. Fails `permission_denied` if macOS Screen Recording is not granted or if the target window is marked `private_window=true` by policy. Outcome result: `{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..2560, height_px: 1..2560, bounds: RectPx, app_bundle_id: str(0..256), window_title: str(0..256), expires_ms: 0..300000}`. |
 | `screen.document` | action | `{max_bytes: 1024..65536, max_pages: 1..32}` | Separate grant required. Resolves the frontmost window's backing document URL (via Accessibility `AXDocument` or app metadata) and extracts UTF-8 text (e.g. `PDFKit` for PDFs, bounded UTF-8 read for text/markdown/spreadsheets). Never walks Desktop/Documents/Downloads unsolicited. Fails `permission_denied` if folder TCC or grant is absent, `not_found` if frontmost window has no backing file. Outcome result: `{doc_sha256: Sha256Hex, mime: str(1..128), title: str(0..256), page_count: 0..1000000, truncated: bool, text: str(0..65536)}`. |
 | `screen.frame_ready` | event | `{frame_id: FrameId, sha256: Sha256Hex, trigger: "ptt" \| "action", bounds: RectPx, app_bundle_id: str(0..256), expires_ms: 0..300000}` | Emitted when a PTT-coupled or admitted capture completes. |
-| `screen.revoked` | event | `{reason: "tcc_revoked" \| "policy_disabled" \| "session_closed"}` | Emitted when Screen Recording permission or user toggle is revoked; adapter immediately purges cached frames. |
+| `screen.revoked` | event | `{reason: "tcc_revoked" \| "policy_disabled" \| "session_closed"}` | Emitted when Screen Recording permission, Cloud screen sharing, or user toggle is revoked; adapter immediately purges cached frames and cancels any in-flight cloud provider frame uploads. |
 
 ### Limits and replay
 
@@ -237,7 +249,13 @@ OverlayFigurePart = {part_id: OverlayId, kind: FigureKind, params: [0*32 Overlay
 ```
 
 Open maps (`ProfileMap`) and free-form embedded JSON blobs (`recipe_json`) are
-disallowed on the wire.
+disallowed on the wire. The single bounded text payload `overlay.sketch.source`
+(`str(1..32768)`) is strictly adapter-interpreted drawing data (`marks_v1` in
+S3a; pure-2D draw commands inside zero-network/zero-FS/zero-TCC
+`SoftmaxOverlayWorker` in S3b) that can never register or invoke Coglet
+operations or perform I/O; during deterministic replay, the runtime replays the
+journaled `source` and returned `part_ids` outcome without re-executing
+`SoftmaxOverlayWorker`.
 
 ### Operations
 
@@ -245,7 +263,7 @@ disallowed on the wire.
 |---|---|---|---|
 | `overlay.state` | read | `{}` → `{visible: bool, paused: bool, display_ids: [0*16 DisplayId], items: [0*64 {id: OverlayId, kind: "point" \| "highlight" \| "card" \| "sketch" \| "figure", display_id: DisplayId, bounds: RectPx, part_count: 0..2048}]}` | Returns up to 64 live overlay items. No exclusive resource required. |
 | `overlay.point` | action | `{id: OverlayId, display_id: DisplayId, x_milli: MilliPos, y_milli: MilliPos, label?: str(1..128), duration_ms: 500..30000, pace_stream?: StreamId, say_index?: SayIndex}` | Requires `overlay.surface`. Moves the companion pointer along a smooth path to the target point and displays an optional short callout. |
-| `overlay.highlight` | action | `{id: OverlayId, display_id: DisplayId, rect_milli: RectMilli, style: "circle" \| "underline" \| "box" \| "arrow", tone: OverlayTone, label?: str(1..128), anchor_window?: str(1..256), pace_stream?: StreamId, say_index?: SayIndex}` | Requires `overlay.surface`. Draws an animated annotation around a screen region. Renderer clamps or rejects `x + w > 10000` / `y + h > 10000`. |
+| `overlay.highlight` | action | `{id: OverlayId, display_id: DisplayId, rect_milli: RectMilli, style: "circle" \| "underline" \| "box" \| "arrow", tone: OverlayTone, label?: str(1..128), anchor_window?: str(1..256), pace_stream?: StreamId, say_index?: SayIndex}` | Requires `overlay.surface`. Draws an animated annotation around a screen region. Renderer clamps `x + w` and `y + h` to `10000` (display edge) without overflowing onto adjacent displays. |
 | `overlay.card` | action | `{id: OverlayId, display_id: DisplayId, x_milli: MilliPos, y_milli: MilliPos, title: str(1..128), markdown: str(1..8192), pinnable: bool, actions?: [0*4 {action_id: OverlayId, label: str(1..128)}]}` | Requires `overlay.surface`. Shows a floating draggable card (max 8 live cards, max 4 buttons per card). Button clicks emit `overlay.action`. |
 | `overlay.sketch` | action | `{id: OverlayId, display_id: DisplayId, bounds_milli: RectMilli, format: "marks_v1" \| "script_v1", source: str(1..32768), pace_stream?: StreamId, say_index?: SayIndex, sound_cues: bool}` | Requires `overlay.surface`. Renders a 2D Core Animation sketch (`marks_v1` natively in S3a; `script_v1` via isolated `SoftmaxOverlayWorker` in S3b). Outcome result: `{id: OverlayId, part_ids: [0*2048 OverlayId]}`. |
 | `overlay.figure` | action | `{id: OverlayId, display_id: DisplayId, bounds_milli: RectMilli, title?: str(1..128), parts: [1*32 OverlayFigurePart], interactive: bool, pace_stream?: StreamId, say_index?: SayIndex}` | Requires `overlay.surface`. Builds procedural 3D meshes in `SoftmaxOverlayWorker` (≤120k vertices/part, ≤32 parts) from closed typed `OverlayFigurePart` params and renders on the Metal stage. Outcome result: `{id: OverlayId, part_ids: [0*2048 OverlayId]}`. |
@@ -275,4 +293,6 @@ disallowed on the wire.
 - Memory, vertex, or item-count overflow fails cleanly with
   `resource_exhausted`; watchdog expiry fails cleanly with `deadline_exceeded`
   (per [shared errors](../conventions.md#shared-errors)) and `SIGKILL`s +
-  respawns `SoftmaxOverlayWorker` without affecting `Softmax.app`.
+  respawns `SoftmaxOverlayWorker` without affecting `Softmax.app`. Both the
+  wall-clock watchdog and RSS ceiling are proved by `OverlaySandboxTests`
+  (ADR-0049 S3b).
