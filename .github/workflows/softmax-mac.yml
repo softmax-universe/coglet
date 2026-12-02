@@ -125,16 +125,17 @@ jobs:
         run: swift test --package-path apps/softmax-mac --filter HubNativeConnectionTests
       - name: Install pinned header generator
         run: cargo install cbindgen --version 0.29.2 --locked
-      - name: Build test runtime xcframework (real WAMR, both Apple architectures)
+      - name: Build runtime helper (cogletd, real WAMR, out-of-process)
         env:
-          COGLET_RUNTIME_TEST_HOOKS: '1'
-        run: bash scripts/build-runtime-xcframework.sh
+          COGLET_HELPER_HOST_ONLY: '1'
+        run: bash apps/softmax-mac/scripts/build-runtime-helper.sh "$RUNNER_TEMP/helper/cogletd"
       - name: Install real compiled speech and trap guests
         run: |
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo" --wal "$RUNNER_TEMP/speech-echo/state.wal"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-trap" --wal "$RUNNER_TEMP/speech-trap/state.wal" --trap-injection
-      - name: RuntimeHostTests (native C ABI, speech echo, guest trap and caught panic)
+      - name: RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)
         env:
+          COGLET_RUNTIME_HELPER: ${{ runner.temp }}/helper/cogletd
           SOFTMAX_ECHO_INSTALL: ${{ runner.temp }}/speech-echo
           SOFTMAX_TRAP_INSTALL: ${{ runner.temp }}/speech-trap
         run: swift test --package-path apps/softmax-mac/Runtime -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS -Xcc -DCOGLET_RUNTIME_TEST_HOOKS

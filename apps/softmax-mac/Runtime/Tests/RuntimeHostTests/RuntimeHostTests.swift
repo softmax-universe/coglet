@@ -8,13 +8,17 @@ import FaceMac
 private struct NativeRuntimeBoundaryFailure: Swift.Error {}
 
 final class RuntimeHostTests: XCTestCase {
+    @MainActor static func waitForState(_ host: RuntimeHost, _ state: RuntimeState, seconds: Double = 10) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while host.state != state, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    }
     @MainActor private static func stopForTeardown(_ host: RuntimeHost) async {
         await host.stop()
         host.onAction = nil
         host.onStopOutput = nil
     }
 
-    private static func provision(_ directory: URL, from source: String) throws {
+    static func provision(_ directory: URL, from source: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("surface"), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         try Data(CBORCodec.encodeProfile(.map([]))).write(to: directory.appendingPathComponent("surface/ledger.cbor"))
@@ -217,16 +221,17 @@ final class RuntimeHostTests: XCTestCase {
         try await requireRunning(host, boundary: "expected running")
         XCTAssertEqual(try outcome(beforeRestartReceipt)?["status"], .text("succeeded"))
         try await stopOnAssertionFailure(host)
-        // No synthetic UI-success path: actual C ABI panic returns an error.
+        // No synthetic UI-success path: a real helper SIGKILL becomes an error.
         #if COGLET_RUNTIME_TEST_HOOKS
-        await host.injectCaughtPanicForTesting()
+        await host.killHelperForTesting()
+        try await Self.waitForState(host, .error)
         XCTAssertEqual(host.state, .error)
         try await stopOnAssertionFailure(host)
         await host.restart()
         try await requireRunning(host, boundary: "expected running")
-        await host.submitTranscript("After caught panic", generation: host.generation)
+        await host.submitTranscript("After helper crash", generation: host.generation)
         try await requireRunning(host, boundary: "after poll or transcript handoff")
-        XCTAssertEqual(host.actions.last?.text, "After caught panic")
+        XCTAssertEqual(host.actions.last?.text, "After helper crash")
         try await stopOnAssertionFailure(host)
         #else
         XCTFail("Native acceptance must enable COGLET_RUNTIME_TEST_HOOKS")

@@ -272,6 +272,7 @@ final class ShellModel: ObservableObject {
         guard !testing, !runtime.isTerminating, speechDelivery == nil else { return }
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         runtime.onStopOutput = { [weak self] in self?.faceHost.stopRuntimeOutput() }
+        runtime.onHelperFault = { [weak self] in self?.ptt.cancel() }
         runtime.onAction = { [weak self] action in
             guard let self else { return }
             faceHost.perform(action) { [weak self] error in self?.runtime.complete(action, error: error) }
@@ -634,6 +635,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
+        model.runtime.beginTermination()
+        model.runtime.finishTermination()
         #if DEBUG
         wireProof?.stop()
         #endif
