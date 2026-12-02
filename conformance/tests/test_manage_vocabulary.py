@@ -37,6 +37,18 @@ class ManageVocabulary(unittest.TestCase):
                     self.assertNotEqual(event.get('kind'), 'runtime.debug_step', path)
         self.assertTrue({'manage.read', 'manage.write', 'manage.pause', 'manage.step'} <= seen)
 
+    def test_enrollment_uses_current_hub_profile_except_explicit_negative(self):
+        for path in (ROOT / 'conformance/hub').glob('*.json'):
+            case = json.loads(path.read_text())
+            for step in case['steps']:
+                frame = step.get('send', {})
+                if frame.get('method') == 'hub.enroll':
+                    expected = ['9.0'] if path.stem == 'enroll-unsupported-version' else ['2.0']
+                    self.assertEqual(frame['params']['offer']['versions'], expected, path)
+                match = step.get('match', {})
+                if 'result.selection.version' in match:
+                    self.assertEqual(match['result.selection.version'], '2.0', path)
+
     def test_retired_transfers_are_preserved_outside_current_suite(self):
         archive = ROOT / 'archive/hub0/conformance'
         paths = sorted(archive.glob('*.json'))
