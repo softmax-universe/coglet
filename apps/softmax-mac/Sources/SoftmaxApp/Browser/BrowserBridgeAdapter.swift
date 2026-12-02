@@ -67,7 +67,7 @@ public actor BrowserBridgeAdapter {
     private var transport: (any BrowserBridgeTransport)?
     private var transportGeneration: UInt64 = 0
     private var killGeneration: UInt64 = 0
-    private var pending: [String: CheckedContinuation<BrowserJSON, Error>] = [:]
+    private var pending: [String: CheckedContinuation<BrowserJSON, Swift.Error>] = [:]
     private var pendingOperation: [String: String] = [:]
     private var frames: [String: String] = [:]
     private var commitInFlight = false
@@ -333,7 +333,7 @@ public actor BrowserBridgeAdapter {
         let data = try BrowserEnvelope.encodeRequest(id: id, operation: operation, args: args, context: context)
         let timeout = requestTimeoutNs
         let result: BrowserJSON = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BrowserJSON, Error>) in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BrowserJSON, Swift.Error>) in
                 pending[id] = continuation
                 pendingOperation[id] = operation
                 if Task.isCancelled { resume(id, .failure(.cancelled)); return }
@@ -368,7 +368,7 @@ public actor BrowserBridgeAdapter {
         var failed = false
         if case .failure = result { failed = true; frames[id] = nil }
         if failed || pendingOperation[id] != "browser.screenshot" { pendingOperation[id] = nil }
-        continuation.resume(with: result.mapError { $0 as Error })
+        continuation.resume(with: result.mapError { $0 as Swift.Error })
     }
 
     private func failAll(_ error: BrowserBridgeError) {
