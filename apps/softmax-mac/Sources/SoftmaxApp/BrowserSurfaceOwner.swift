@@ -34,15 +34,19 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                     }
                 }
             }))
-        Task { await adapter.setEventHandler { [weak mailbox] operation, payload in
+        Task { [adapter, mailbox] in await adapter.setEventHandler { [weak mailbox] operation, payload in
             guard let mailbox, let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
             mailbox.observe(operation: operation, payload: bytes)
         } }
-        pump = Task.detached { [weak self] in
+        let newPump = Task.detached { [weak self] in
             while !Task.isCancelled {
                 await self?.drain()
                 try? await Task.sleep(for: .milliseconds(25))
             }
+        }
+        lock.withLock {
+            if self.mailbox === mailbox { pump = newPump }
+            else { newPump.cancel() }
         }
     }
 
@@ -61,10 +65,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     }
 
     private func drain() async {
-        lock.lock()
-        let mailbox = self.mailbox
-        let adapter = self.adapter
-        lock.unlock()
+        let (mailbox, adapter) = lock.withLock { (self.mailbox, self.adapter) }
         guard let mailbox, let adapter, let next = mailbox.nextRunnable() else { return }
         let command = next.command
         let startsTask = next.startsTask
