@@ -412,7 +412,7 @@ impl Session {
     /// Version selected by this connection's verified hub.enroll, if any.
     pub fn selected_version(&self) -> Option<&'static str> {
         match self.selected.load(Ordering::Acquire) {
-            v @ (20 | 21 | 22) => Some(version_name(v)),
+            v @ 20..=22 => Some(version_name(v)),
             _ => None,
         }
     }
