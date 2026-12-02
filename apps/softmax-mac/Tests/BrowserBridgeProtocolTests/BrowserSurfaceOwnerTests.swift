@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import AppKit
 import CogletTypes
 import SoftmaxCore
 #if canImport(SoftmaxBrowserKit)
@@ -26,11 +27,14 @@ private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
     private var failEnd = false
     private var alwaysFailEnd = false
     private var holdFirstBegin = true
+    private var holdTabs = false
 
     func connect(_ reply: @escaping @Sendable (Data) -> Void) { lock.withLock { self.reply = reply } }
     func configure(failEnd: Bool = false, alwaysFailEnd: Bool = false) {
         lock.withLock { self.failEnd = failEnd; self.alwaysFailEnd = alwaysFailEnd }
     }
+    func allowInitialBegin() { lock.withLock { holdFirstBegin = false } }
+    func delayTabs() { lock.withLock { holdTabs = true } }
     var all: [BrowserJSON] { lock.withLock { messages } }
     var operations: [String] { all.compactMap { $0["operation"]?.stringValue } }
     func close() {}
@@ -40,6 +44,7 @@ private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
             messages.append(message)
             let op = message["operation"]?.stringValue
             if op == "task.begin", holdFirstBegin { holdFirstBegin = false; return (false, false) }
+            if op == "browser.tabs", holdTabs { return (false, false) }
             if op == "task.end", failEnd || alwaysFailEnd { failEnd = false; return (true, true) }
             return (op != "task.end" || !holdEnds, false)
         }
@@ -57,9 +62,15 @@ private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
         let body: BrowserJSON
         if failure { body = .object(["id": id, "error": .object(["code": .string("unavailable"), "message": .string("retry cleanup")])]) }
         else {
-            let result: BrowserJSON = message["operation"]?.stringValue == "browser.tabs"
-                ? .object(["connected": .bool(true), "browser": .string("Fixture"), "tabs": .array([])])
-                : .object([:])
+            let result: BrowserJSON
+            switch message["operation"]?.stringValue {
+            case "browser.tabs":
+                result = .object(["connected": .bool(true), "browser": .string("Fixture"), "tabs": .array([])])
+            case "browser.prepare_commit":
+                result = .object(["origin": .string("https://example.com"), "target": .string("Send"),
+                                  "action": .string("submit"), "nonce": .string(String(repeating: "a", count: 32)), "nav_seq": .int(1)])
+            default: result = .object([:])
+            }
             body = .object(["id": id, "result": result])
         }
         if let data = try? body.serialized(), let reply = lock.withLock({ self.reply }) { reply(data) }
@@ -183,5 +194,71 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         try enqueue(recovered, "recovered")
         await eventually("shared lane recovers after cleanup becomes possible") { transport.operations.contains("browser.snapshot") }
         XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 2)
+    }
+
+    func testTaskEndDismissesRealNativeConsentAndNeverDispatchesCommit() async throws {
+        _ = NSApplication.shared
+        let adapter = BrowserBridgeAdapter(policy: { .init(allowedOrigins: ["https://example.com"]) },
+                                           consent: NativeBrowserConsentPresenter())
+        let transport = LaneTransport()
+        transport.allowInitialBegin()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task { await adapter.receive(data, generation: generation) } }
+        let box = BrowserSurfaceMailbox()
+        try box.activate(incarnation: 1, epoch: 7,
+                         grant: .init(owner: "owner", operations: ["browser.commit"], expires: UInt64.max))
+        let native = BrowserSurfaceOwner()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { transport.releaseEnd(); native.detach() }
+        let args = try CBORCodec.encodeProfile(.map([
+            .init("tab_id", .unsigned(1)), .init("nav_seq", .unsigned(1)),
+            .init("step", .map([.init("kind", .text("submit")), .init("ref", .text("e1"))])),
+            .init("summary", .text("Send fixture"))]))
+        try box.enqueue(owner: "owner", id: "commit", operation: "browser.commit", args: args,
+                        taskLabel: nil, epoch: 7, deadline: UInt64.max)
+        func consentVisible() -> Bool {
+            NSApp.windows.contains { $0.identifier?.rawValue == "softmax.browser.consent" && $0.isVisible }
+        }
+        await eventually("real modeless consent visible") { consentVisible() }
+        box.endTasks()
+        await eventually("task-end dismisses native card without answering") { !consentVisible() }
+        await eventually("cleanup starts after cancelled consent returns") { transport.operations.contains("task.end") }
+        XCTAssertFalse(transport.operations.contains("browser.commit"))
+    }
+
+    func testCleanupTimeoutDoesNotEmitDelayedStopIntoSuccessor() async throws {
+        let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent(), requestTimeoutNs: 50_000_000)
+        let transport = LaneTransport()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task { await adapter.receive(data, generation: generation) } }
+        let native = BrowserSurfaceOwner(), old = try mailbox(), successor = try mailbox()
+        native.attach(mailbox: old, adapter: adapter)
+        defer { transport.releaseEnd(); native.detach() }
+        try enqueue(old, "old")
+        await eventually("old begin dispatched") { transport.operations.contains("task.begin") }
+        native.attach(mailbox: successor, adapter: adapter)
+        successor.openTurn()
+        await eventually("bounded cleanup reached second attempt") { transport.operations.filter { $0 == "task.end" }.count == 2 }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(successor.isControlClosed)
+        XCTAssertTrue(successor.drainEvents().isEmpty, "internal cleanup timeout is not a person/connection Stop")
+    }
+
+    func testActionReceiptDoesNotWaitForOptionalTabsRefreshOrStopOnItsTimeout() async throws {
+        let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent(), requestTimeoutNs: 100_000_000)
+        let transport = LaneTransport()
+        transport.allowInitialBegin(); transport.delayTabs()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task { await adapter.receive(data, generation: generation) } }
+        let native = BrowserSurfaceOwner(), box = try mailbox()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { transport.releaseEnd(); native.detach() }
+        try enqueue(box, "effect")
+        await eventually("optional refresh dispatched") { transport.operations.contains("browser.tabs") }
+        XCTAssertEqual(box.drainReceipts().map(\.id), ["effect"], "receipt precedes optional read response/timeout")
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertFalse(box.isControlClosed)
+        XCTAssertTrue(box.drainEvents().isEmpty)
+        XCTAssertFalse(transport.all.contains { $0["type"]?.stringValue == "kill" })
     }
 }

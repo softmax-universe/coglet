@@ -384,6 +384,12 @@ public actor BrowserBridgeAdapter {
 
     private func timeoutRequest(_ id: String) async {
         guard pending[id] != nil else { return }
+        if pendingOperation[id] == "browser.tabs" {
+            // An optional, fixed read has no physical effects to revoke. Its
+            // failed cache refresh must not stop an otherwise live task.
+            resume(id, .failure(.deadlineExceeded))
+            return
+        }
         let cleanup = pendingOperation[id] == "task.end"
         // Revoke subsequent steps before reporting timeout. An already dispatched effect
         // cannot be undone; cancellation is not a rollback guarantee.
@@ -393,6 +399,10 @@ public actor BrowserBridgeAdapter {
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }
+        if pendingOperation[id] == "browser.tabs" {
+            resume(id, .failure(.cancelled))
+            return
+        }
         await kill(reason: "runtime_kill", emitEvent: false)
     }
 

@@ -88,14 +88,16 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         guard let mailbox, let adapter, let next = mailbox.nextRunnable() else { return }
         let command = next.command
         let startsTask = next.startsTask
+        let turn = mailbox.turnGeneration
         let task = lane.submit {
             let result = await Self.execute(command, startsTask: startsTask, adapter: adapter, mailbox: mailbox)
-            // Do not retire the running slot until the final native read has
-            // returned: no later task may overtake this effect's bookkeeping.
-            if command.isCurrent, !Task.isCancelled {
-                await Self.publishTabs(adapter: adapter, mailbox: mailbox, owner: command.owner)
-            }
+            let publish = command.isCurrent && !Task.isCancelled
+            // Report the operation before an optional cache refresh. The lane
+            // still orders that refresh before later cleanup/begin work.
             mailbox.finish(command, result)
+            if publish {
+                await Self.publishTabs(adapter: adapter, mailbox: mailbox, owner: command.owner, turn: turn)
+            }
         }
         mailbox.attach(task: task, to: command)
     }
@@ -128,10 +130,10 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         }
     }
 
-    private static func publishTabs(adapter: BrowserBridgeAdapter, mailbox: BrowserSurfaceMailbox, owner: String) async {
+    private static func publishTabs(adapter: BrowserBridgeAdapter, mailbox: BrowserSurfaceMailbox, owner: String, turn: UInt64) async {
         do {
             let tabs = try await adapter.handle("browser.tabs", args: .map([]), cogletID: owner)
-            _ = mailbox.publishTabs(try CogletTypes.CBORCodec.encodeProfile(tabs))
+            _ = mailbox.publishTabs(try CogletTypes.CBORCodec.encodeProfile(tabs), expectedTurn: turn)
         } catch {
             // A disconnected extension leaves the cache untouched so a still-fresh copy can be read.
         }

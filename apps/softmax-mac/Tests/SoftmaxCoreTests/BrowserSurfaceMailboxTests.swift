@@ -128,6 +128,12 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertTrue(log.all.isEmpty, "a person's Stop is not a runtime stop; the incarnation stays alive")
         mailbox.openTurn()
         XCTAssertNoThrow(try enqueue(mailbox, "d"))
+        XCTAssertFalse(running.isCurrent)
+        mailbox.finish(running, .cancelled)
+        XCTAssertNil(mailbox.nextRunnable(), "next turn must wait for old-task cleanup")
+        XCTAssertEqual(log.all, [.endTask(owner: owner)])
+        mailbox.didEndTask(owner: owner)
+        XCTAssertTrue(try XCTUnwrap(mailbox.nextRunnable()).startsTask)
     }
 
     func testEventsAreWhitelistedBoundedAndDroppedWhenInactive() throws {
@@ -173,6 +179,11 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertEqual(mailbox.tabsSnapshot(), [1, 2, 3])
         clock.advance(BrowserSurfaceMailbox.tabsMaxAgeMicros + 1)
         XCTAssertNil(mailbox.tabsSnapshot(), "a stale list is unavailable, never presented as current")
+        let turn = mailbox.turnGeneration
+        XCTAssertTrue(mailbox.publishTabs([4], expectedTurn: turn))
+        mailbox.endTasks()
+        XCTAssertNil(mailbox.tabsSnapshot())
+        XCTAssertFalse(mailbox.publishTabs([5], expectedTurn: turn), "late refresh from the ended turn cannot repopulate cache")
     }
 
     func testOwnerLocalCancelDoesNotRetireIncarnation() throws {

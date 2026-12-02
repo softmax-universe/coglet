@@ -224,13 +224,15 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// Bounded copy of the latest `browser.tabs` result, published by the native
     /// owner after asking the extension. Reads never block on the extension.
     @discardableResult
-    public func publishTabs(_ cbor: [UInt8]) -> Bool {
+    public func publishTabs(_ cbor: [UInt8], expectedTurn: UInt64? = nil) -> Bool {
         guard cbor.count <= Self.maxTabsBytes else { return false }
         lock.lock(); defer { lock.unlock() }
-        guard active, let now = sampleLocked() else { return false }
+        guard active, let now = sampleLocked(), expectedTurn == nil || expectedTurn == turn else { return false }
         tabs = (cbor, now)
         return true
     }
+
+    public var turnGeneration: UInt64 { lock.withLock { turn } }
 
     /// Adapter event callback. Only `browser.navigated` / `browser.stopped` of a
     /// bounded size from an active incarnation are retained; everything else is
@@ -325,6 +327,10 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// Host-only. Called when a NEW user turn is delivered; reopens browser
     /// control after a Stop. A coglet cannot reach this.
     public func openTurn() {
+        // A new user turn supersedes any interrupted task. In particular, Stop
+        // suspends extension authority; merely reopening this Boolean would let
+        // the next action skip the required fresh task.begin.
+        endTasks()
         lock.lock(); defer { lock.unlock() }
         if active { controlClosed = false }
     }
