@@ -390,6 +390,14 @@ impl Session {
         self.connection.remote_id()
     }
 
+    pub fn selected_version(&self) -> Option<&'static str> {
+        match self.selected.load(Ordering::Acquire) {
+            20 => Some("2.0"),
+            21 => Some("2.1"),
+            _ => None,
+        }
+    }
+
     /// Opens a new stream per operation. Run `serve` concurrently to receive
     /// operations initiated by the other endpoint on the same connection.
     pub async fn request(&self, request: Value) -> Result<Value, TransportError> {

@@ -57,6 +57,7 @@ struct Liveness {
 }
 struct State {
     elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
+    presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
     live: std::collections::BTreeMap<EndpointId, Liveness>,
     next_connection: u64,
     store: Store,
@@ -161,21 +162,95 @@ impl State {
             "hub.enroll" => {
                 // A pre-commit attempt record makes an interrupted enrollment recoverable
                 // without ever storing the invite, including when the final audit fails.
-                // Negotiate the implemented router revision before consuming a
-                // one-use invite. Presence 2.1 is owned by its separate rollout.
-                let supports_current = request["params"]["offer"]["versions"]
+                // Negotiate the greatest offered supported router revision (2.1 > 2.0)
+                // before consuming a one-use invite.
+                let selected = request["params"]["offer"]["versions"]
                     .as_array()
-                    .is_some_and(|versions| versions.iter().any(|v| v == "2.0"));
-                if !supports_current {
-                    return Err(Error::UnsupportedVersion);
-                }
+                    .and_then(|versions| {
+                        ["2.1", "2.0"]
+                            .into_iter()
+                            .find(|v| versions.iter().any(|x| x == *v))
+                    })
+                    .ok_or(Error::UnsupportedVersion)?;
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"attempt"}))?;
                 self.authority
                     .enroll(peer, request["params"]["invite"].as_str())?;
                 self.record(json!({"method":method,"peer":peer.to_string(),"operation_id":request["correlation_id"],"outcome":"enrolled"}))?;
                 Ok(
-                    json!({"selection":{"version":"2.0"},"device":peer.to_string(),"hub":self.hub.to_string()}),
+                    json!({"selection":{"version":selected},"device":peer.to_string(),"hub":self.hub.to_string()}),
                 )
+            }
+            "presence.get" | "presence.set" | "presence.request" => {
+                let expected_cogent = format!("hub:{}", self.hub);
+                let cogent = request["params"]["cogent"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?;
+                if cogent != expected_cogent {
+                    return Err(Error::Denied);
+                }
+                let actor = request["context"]["actor"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?;
+                let ticket = request["context"]["ticket"].as_str();
+                let generation: String = self
+                    .store
+                    .db
+                    .query_row(
+                        "SELECT generation FROM presence_peer_grants WHERE peer=?1 AND method=?2",
+                        params![peer.to_string(), method],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .ok_or(Error::Denied)?;
+                let generation: u64 = generation.parse().map_err(|_| Error::Denied)?;
+                let scope = coglet_proto::authority::Scope {
+                    actor: actor.to_owned(),
+                    ticket: ticket.map(str::to_owned),
+                };
+                let grant = Grant {
+                    method: method.to_owned(),
+                    target: None,
+                    expires: 0,
+                    generation,
+                };
+                self.authority
+                    .authorize_scope(peer, &scope, &grant, (self.clock)())?;
+                let corr = request["correlation_id"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?;
+                match method {
+                    "presence.get" => {
+                        self.store
+                            .presence_get(&request["params"], actor, ticket)
+                    }
+                    "presence.set" => {
+                        self.store
+                            .presence_set(corr, &request["params"], actor, ticket)
+                    }
+                    "presence.request" => {
+                        let claimed = request["params"]["coglet"]
+                            .as_str()
+                            .ok_or(Error::Invalid)?;
+                        // Enforce runtime-stamped hosted-source binding: the
+                        // requested coglet must be hosted on THIS authenticated
+                        // peer AND match the authenticated source actor.
+                        let hosted_device =
+                            self.store.presence_member_device(cogent, claimed)?;
+                        if hosted_device.as_deref() != Some(&peer.to_string()) || actor != claimed {
+                            return Err(Error::Denied);
+                        }
+                        let sample = (self.presence_clock)();
+                        self.store.presence_request(
+                            corr,
+                            &request["params"],
+                            actor,
+                            ticket,
+                            claimed,
+                            sample.as_ref(),
+                        )
+                    }
+                    _ => unreachable!(),
+                }
             }
             "hub.events" => {
                 let target = request["target"].as_str().ok_or(Error::Invalid)?;
@@ -299,6 +374,39 @@ impl Kernel {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
     ) -> Result<Self> {
+        let epoch = hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]);
+        let presence_elapsed = elapsed.clone();
+        let presence_epoch = epoch.clone();
+        let presence_clock = Arc::new(move || {
+            Some(crate::presence::MonotonicSample {
+                epoch: presence_epoch.clone(),
+                ms: presence_elapsed().as_millis().min(u64::MAX as u128) as u64,
+            })
+        });
+        Self::open_with_clocks(root, hub, clock, elapsed, presence_clock, epoch)
+    }
+
+    /// Trusted clock injection with explicit durable monotonic presence clock.
+    pub fn open_with_presence_clock(
+        root: impl AsRef<Path>,
+        hub: EndpointId,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
+    ) -> Result<Self> {
+        let start = std::time::Instant::now();
+        let elapsed = Arc::new(move || start.elapsed());
+        let epoch = hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]);
+        Self::open_with_clocks(root, hub, clock, elapsed, presence_clock, epoch)
+    }
+
+    fn open_with_clocks(
+        root: impl AsRef<Path>,
+        hub: EndpointId,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
+        presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
+        epoch: String,
+    ) -> Result<Self> {
         // Reject any old split entry (including dangling symlinks) before
         // creating a replacement database. Never silently lose enrollment.
         match std::fs::symlink_metadata(root.as_ref().join("authority.db")) {
@@ -306,18 +414,19 @@ impl Kernel {
             _ => return Err(Error::SplitAuthority),
         }
         let store = Store::open(root.as_ref().join("kernel.db"))?;
-        store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
+        store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS presence_peer_grants(peer TEXT NOT NULL, method TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method)); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
                 elapsed,
+                presence_clock,
                 live: Default::default(),
                 next_connection: 0,
                 store,
                 authority,
                 hub,
                 clock,
-                epoch: hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]),
+                epoch,
             })),
             blocking: Arc::new(Semaphore::new(8)),
             control: Arc::new(Semaphore::new(2)),
@@ -396,6 +505,20 @@ impl Kernel {
                 let tx=s.store.db.transaction()?;
                 tx.execute("INSERT OR IGNORE INTO health_grants VALUES(?1,?2)",params![peer.to_string(),g.generation.to_string()])?;
                 audit(&tx,json!({"method":"operator.health_grant","peer":peer.to_string(),"generation":g.generation,"outcome":"configured"}))?;
+                tx.commit()?;
+            }
+            let presence_grants: Vec<_> = grants
+                .iter()
+                .filter(|g| g.method.starts_with("presence.") && g.target.is_none())
+                .collect();
+            if !presence_grants.is_empty() {
+                let tx = s.store.db.transaction()?;
+                for g in presence_grants {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO presence_peer_grants(peer, method, generation) VALUES(?1,?2,?3)",
+                        params![peer.to_string(), g.method, g.generation.to_string()],
+                    )?;
+                }
                 tx.commit()?;
             }
             Ok(invite)
@@ -573,6 +696,78 @@ impl Kernel {
         self.work(move |s| s.store.ack_events(&target, through))
             .await
     }
+    /// Trusted local operator API: provision actor/ticket scope for presence
+    /// relay intersection on `Authority`.
+    pub async fn provision_presence_scope(
+        &self,
+        peer: EndpointId,
+        scope: coglet_proto::authority::Scope,
+        grant: Grant,
+    ) -> Result<()> {
+        self.work(move |s| {
+            s.authority.provision_scope(peer, &scope, &grant)?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Trusted local operator API: initialize this hub's cogent presence state.
+    pub async fn presence_init_cogent(
+        &self,
+        attention: String,
+        owner_actor: String,
+        members: Vec<crate::presence::PresenceMember>,
+        config: crate::presence::PresenceConfig,
+    ) -> Result<Value> {
+        self.work(move |s| {
+            let cogent = format!("hub:{}", s.hub);
+            s.store
+                .presence_init_cogent(&cogent, &attention, &owner_actor, &members, config)
+        })
+        .await
+    }
+
+    pub async fn presence_grant(
+        &self,
+        actor: String,
+        ticket: Option<String>,
+        permission: String,
+    ) -> Result<()> {
+        self.work(move |s| {
+            let cogent = format!("hub:{}", s.hub);
+            s.store
+                .presence_grant(&cogent, &actor, ticket.as_deref(), &permission)
+        })
+        .await
+    }
+
+    pub async fn presence_revoke_grant(
+        &self,
+        actor: String,
+        ticket: Option<String>,
+        permission: String,
+    ) -> Result<()> {
+        self.work(move |s| {
+            let cogent = format!("hub:{}", s.hub);
+            s.store
+                .presence_revoke_grant(&cogent, &actor, ticket.as_deref(), &permission)
+        })
+        .await
+    }
+
+    pub async fn presence_pending_outbox(&self) -> Result<Vec<crate::presence::PresenceOutboxEntry>> {
+        self.work(|s| {
+            let cogent = format!("hub:{}", s.hub);
+            s.store.presence_pending_outbox(&cogent)
+        })
+        .await
+    }
+
+    pub async fn presence_ack_outbox(&self, notification_id: String) -> Result<bool> {
+        self.work(move |s| s.store.presence_ack_outbox(&notification_id))
+            .await
+    }
+
     pub async fn audit(&self) -> Result<Vec<Value>> {
         self.work(|s| s.store.audit()).await
     }
@@ -622,6 +817,9 @@ fn failure(id: Value, error: Error) -> Value {
     let code = match &error {
         Error::Conflict(_) => "conflict",
         Error::Invalid => "invalid_argument",
+        Error::Unauthenticated => "unauthenticated",
+        Error::DeadlineExceeded => "deadline_exceeded",
+        Error::Unavailable => "unavailable",
         Error::UnsupportedVersion => "unsupported_version",
         Error::Full => "resource_exhausted",
         Error::Denied => "permission_denied",

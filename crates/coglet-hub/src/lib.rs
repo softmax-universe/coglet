@@ -7,6 +7,8 @@ pub mod build;
 pub mod kernel;
 pub mod memory_boundary;
 pub mod operator;
+pub mod peering;
+pub mod presence;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
 mod scoped_memory;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
@@ -17,6 +19,12 @@ pub enum Error {
     Conflict(u64),
     #[error("invalid_argument")]
     Invalid,
+    #[error("unauthenticated")]
+    Unauthenticated,
+    #[error("deadline_exceeded")]
+    DeadlineExceeded,
+    #[error("unavailable")]
+    Unavailable,
     #[error("unsupported_version")]
     UnsupportedVersion,
     #[error("resource_exhausted")]
@@ -67,6 +75,8 @@ impl Store {
         kernel::saga::initialize(&db)?;
         build::initialize(&db)?;
         memory_boundary::initialize(&db)?;
+        presence::initialize(&db)?;
+        peering::initialize(&db)?;
         Ok(Self { db })
     }
     /// Caller authorizes the authenticated relay binding before this atomic admission.

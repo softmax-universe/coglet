@@ -6,6 +6,7 @@ mod historical_artifact;
 pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;
+pub mod peering;
 pub mod quarantine;
 /// Exact identities of retained records, never current admission or aliases.
 #[path = "../../../archive/hub0/retired_method.rs"]

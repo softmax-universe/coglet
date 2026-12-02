@@ -28,6 +28,7 @@ mod log_stream;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
 mod output_lease;
 mod phase_evidence;
+pub mod presence;
 #[cfg(feature = "device")]
 mod policy_local;
 #[path = "../../../archive/hub0/retired_method.rs"]
@@ -45,6 +46,9 @@ pub use filesystem::{Snapshot, digest, valid_path};
 pub use host::{EffectLedger, StepHost};
 pub use journal::DurableStore;
 pub use output_lease::{LeaseState, OutputGate};
+pub use presence::{
+    DeliveredCheckIn, ForwardedPresenceRequest, PresenceSnapshot, PresenceTracker,
+};
 pub use router::Router;
 pub use surface::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
 
