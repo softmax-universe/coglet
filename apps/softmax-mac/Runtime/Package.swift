@@ -6,6 +6,8 @@ let package = Package(name: "SoftmaxRuntime", platforms: [.macOS(.v14)],
     targets: [
         // S5a: WAMR is no longer linked into Softmax.app; it runs in the bundled
         // Contents/Helpers/cogletd child (scripts/build-runtime-helper.sh).
-        .target(name: "SoftmaxRuntime", dependencies: [.product(name: "CogletSurface", package: "surface-swift"), .product(name: "SoftmaxAppSurface", package: "Surface")]),
+        // S4a: SoftmaxCore supplies only the runtime-neutral BrowserSurfaceMailbox (Foundation-only);
+        // Runtime never depends on the App/SoftmaxBrowser targets.
+        .target(name: "SoftmaxRuntime", dependencies: [.product(name: "CogletSurface", package: "surface-swift"), .product(name: "CogletTypes", package: "surface-swift"), .product(name: "SoftmaxAppSurface", package: "Surface"), .product(name: "SoftmaxCore", package: "softmax-mac")]),
         .testTarget(name: "RuntimeHostTests", dependencies: ["SoftmaxRuntime", .product(name: "SoftmaxCore", package: "softmax-mac")])
     ])

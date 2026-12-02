@@ -1,0 +1,215 @@
+import XCTest
+@testable import SoftmaxCore
+
+private final class MailboxTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: UInt64 = 1_000
+    var now: UInt64 { lock.lock(); defer { lock.unlock() }; return value }
+    func advance(_ micros: UInt64) { lock.lock(); value += micros; lock.unlock() }
+    func set(_ micros: UInt64) { lock.lock(); value = micros; lock.unlock() }
+}
+
+private final class MailboxFenceLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fences: [BrowserSurfaceFence] = []
+    private var wakes = 0
+    func record(_ fence: BrowserSurfaceFence) { lock.lock(); fences.append(fence); lock.unlock() }
+    func wake() { lock.lock(); wakes += 1; lock.unlock() }
+    var all: [BrowserSurfaceFence] { lock.lock(); defer { lock.unlock() }; return fences }
+    var wakeCount: Int { lock.lock(); defer { lock.unlock() }; return wakes }
+}
+
+final class BrowserSurfaceMailboxTests: XCTestCase {
+    private let owner = "coglet-a"
+    private let control: Set<String> = ["browser.open", "browser.snapshot", "browser.keep", "browser.close", "browser.extract"]
+
+    private func make(operations: Set<String>? = nil, expires: UInt64 = 10_000_000, epoch: UInt64 = 7)
+        throws -> (BrowserSurfaceMailbox, MailboxTestClock, MailboxFenceLog) {
+        let clock = MailboxTestClock(), log = MailboxFenceLog()
+        let mailbox = BrowserSurfaceMailbox(clock: { clock.now })
+        mailbox.setHandlers(.init(wake: { log.wake() }, fence: { log.record($0) }))
+        try mailbox.activate(incarnation: 1, epoch: epoch,
+            grant: BrowserSurfaceGrant(owner: owner, operations: operations ?? control, expires: expires))
+        return (mailbox, clock, log)
+    }
+    private func enqueue(_ mailbox: BrowserSurfaceMailbox, _ id: String, _ operation: String = "browser.snapshot",
+                         deadline: UInt64 = 5_000_000, epoch: UInt64 = 7, label: String? = nil) throws {
+        try mailbox.enqueue(owner: owner, id: id, operation: operation, args: [0xa0], taskLabel: label, epoch: epoch, deadline: deadline)
+    }
+
+    func testFIFOOneAtATimeAndTaskStartsOnce() throws {
+        let (mailbox, _, log) = try make()
+        try enqueue(mailbox, "a", "browser.open", label: "Shop")
+        try enqueue(mailbox, "b")
+        XCTAssertEqual(log.wakeCount, 2)
+        let first = try XCTUnwrap(mailbox.nextRunnable())
+        XCTAssertEqual(first.command.id, "a"); XCTAssertEqual(first.command.taskLabel, "Shop"); XCTAssertTrue(first.startsTask)
+        XCTAssertNil(mailbox.nextRunnable(), "a second effect must not interleave with a running one")
+        mailbox.finish(first.command, .succeeded([0xa0]))
+        let second = try XCTUnwrap(mailbox.nextRunnable())
+        XCTAssertEqual(second.command.id, "b"); XCTAssertFalse(second.startsTask)
+        mailbox.finish(second.command, .cancelled)
+        let receipts = mailbox.drainReceipts()
+        XCTAssertEqual(receipts.map(\.id), ["a", "b"])
+        XCTAssertEqual(receipts.first?.result, .succeeded([0xa0]))
+        XCTAssertEqual(receipts.last?.result, .cancelled)
+        XCTAssertTrue(mailbox.drainReceipts().isEmpty, "exactly one receipt per command")
+    }
+
+    func testAdmissionIsExactAndClosed() throws {
+        let (mailbox, _, _) = try make()
+        XCTAssertThrowsError(try mailbox.admit(owner: owner, operation: "browser.eval")) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .permissionDenied) }
+        XCTAssertThrowsError(try mailbox.admit(owner: owner, operation: "browser.commit"), "sensitive op is not granted") { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .permissionDenied) }
+        XCTAssertThrowsError(try mailbox.admit(owner: "other", operation: "browser.snapshot")) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .permissionDenied) }
+        XCTAssertThrowsError(try mailbox.admit(owner: owner, operation: "browser.tabs"), "reads never enter the action mailbox")
+        XCTAssertNoThrow(try mailbox.admit(owner: owner, operation: "browser.snapshot"))
+        XCTAssertThrowsError(try enqueue(mailbox, "x", epoch: 6)) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .unavailable) }
+        XCTAssertThrowsError(try enqueue(mailbox, "x", deadline: 500)) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .permissionDenied) }
+        for index in 0..<BrowserSurfaceMailbox.maxPending { try enqueue(mailbox, "q\(index)") }
+        XCTAssertThrowsError(try mailbox.admit(owner: owner, operation: "browser.snapshot")) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .resourceExhausted) }
+        XCTAssertThrowsError(try enqueue(mailbox, "over")) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .resourceExhausted) }
+    }
+
+    func testCommitRequiresItsOwnGrantButMailboxNeverWaivesConsent() throws {
+        let (mailbox, _, _) = try make(operations: control.union(["browser.commit"]))
+        XCTAssertNoThrow(try enqueue(mailbox, "c", "browser.commit"))
+        let run = try XCTUnwrap(mailbox.nextRunnable())
+        // The only thing the mailbox offers is bytes to hand to the adapter; there is
+        // no approval, preapproval or consent-state API on the command.
+        XCTAssertEqual(run.command.operation, "browser.commit")
+        XCTAssertTrue(run.command.isCurrent)
+    }
+
+    func testStopFencesQueuedAndCancelsRunningAndNotifiesOnce() throws {
+        let (mailbox, _, log) = try make()
+        try enqueue(mailbox, "a"); try enqueue(mailbox, "b")
+        let running = try XCTUnwrap(mailbox.nextRunnable()).command
+        let task = Task { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+        mailbox.attach(task: task, to: running)
+        XCTAssertTrue(running.isCurrent)
+        mailbox.stop(); mailbox.stop()
+        XCTAssertFalse(running.isCurrent, "a Kill that lands during consent must not be followed by an effect")
+        XCTAssertEqual(log.all, [.stopAll, .endTask(owner: owner)], "one stop, one task end")
+        XCTAssertNil(mailbox.nextRunnable())
+        // Queued work is cancelled; the entered effect reports its own actual result.
+        let first = mailbox.drainReceipts()
+        XCTAssertEqual(first.map(\.id), ["b"]); XCTAssertEqual(first.first?.result, .cancelled)
+        mailbox.finish(running, .failed(code: "cancelled"))
+        XCTAssertEqual(mailbox.drainReceipts().map(\.id), ["a"])
+        XCTAssertThrowsError(try enqueue(mailbox, "late"))
+        XCTAssertThrowsError(try mailbox.activate(incarnation: 2, epoch: 8,
+            grant: BrowserSurfaceGrant(owner: owner, operations: control, expires: 10_000_000)), "stop is terminal after activation")
+        task.cancel()
+    }
+
+    func testAttachAfterFenceCancelsTaskImmediately() async throws {
+        let (mailbox, _, _) = try make()
+        try enqueue(mailbox, "a")
+        let command = try XCTUnwrap(mailbox.nextRunnable()).command
+        mailbox.stop()
+        let cancelled = expectation(description: "task cancelled")
+        let task = Task { while !Task.isCancelled { try? await Task.sleep(nanoseconds: 1_000_000) }; cancelled.fulfill() }
+        mailbox.attach(task: task, to: command)
+        await fulfillment(of: [cancelled], timeout: 2)
+    }
+
+    func testToolbarStopClosesControlUntilNextTurn() throws {
+        let (mailbox, _, log) = try make()
+        try enqueue(mailbox, "a"); try enqueue(mailbox, "b")
+        let running = try XCTUnwrap(mailbox.nextRunnable()).command
+        mailbox.observe(operation: "browser.stopped", payload: [0xa1])
+        XCTAssertTrue(mailbox.isControlClosed)
+        XCTAssertFalse(running.isCurrent)
+        XCTAssertNil(mailbox.nextRunnable())
+        XCTAssertThrowsError(try mailbox.admit(owner: owner, operation: "browser.snapshot")) { XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .permissionDenied) }
+        XCTAssertThrowsError(try enqueue(mailbox, "c"))
+        XCTAssertEqual(mailbox.drainReceipts().map(\.id), ["b"], "queued work behind the Stop never starts")
+        XCTAssertEqual(mailbox.drainEvents().map(\.operation), ["browser.stopped"])
+        XCTAssertTrue(log.all.isEmpty, "a person's Stop is not a runtime stop; the incarnation stays alive")
+        mailbox.openTurn()
+        XCTAssertNoThrow(try enqueue(mailbox, "d"))
+    }
+
+    func testEventsAreWhitelistedBoundedAndDroppedWhenInactive() throws {
+        let (mailbox, _, _) = try make()
+        mailbox.observe(operation: "browser.eval", payload: [0xa0])
+        mailbox.observe(operation: "browser.navigated", payload: [UInt8](repeating: 0, count: BrowserSurfaceMailbox.maxEventPayloadBytes + 1))
+        XCTAssertTrue(mailbox.drainEvents().isEmpty)
+        for _ in 0..<(BrowserSurfaceMailbox.maxEvents + 10) { mailbox.observe(operation: "browser.navigated", payload: [0xa0]) }
+        XCTAssertEqual(mailbox.drainEvents().count, BrowserSurfaceMailbox.maxEvents)
+        let inactive = BrowserSurfaceMailbox(clock: { 5 })
+        inactive.observe(operation: "browser.navigated", payload: [0xa0])
+        XCTAssertTrue(inactive.drainEvents().isEmpty)
+    }
+
+    func testDeadlineAndGrantExpiryFailBeforeAnyEffect() throws {
+        let (mailbox, clock, _) = try make(expires: 4_000_000)
+        try enqueue(mailbox, "a", deadline: 2_000_000)
+        clock.advance(2_000_000)
+        XCTAssertNil(mailbox.nextRunnable())
+        let late = mailbox.drainReceipts()
+        XCTAssertEqual(late.first?.result, .failed(code: "deadline_exceeded"))
+        try enqueue(mailbox, "b", deadline: 3_500_000)
+        clock.set(5_000_000)
+        XCTAssertNil(mailbox.nextRunnable(), "expired grant")
+        XCTAssertEqual(mailbox.drainReceipts().first?.result, .cancelled)
+    }
+
+    func testFailureCodesAreNormalizedToTheWireSet() throws {
+        let (mailbox, _, _) = try make()
+        try enqueue(mailbox, "a")
+        let command = try XCTUnwrap(mailbox.nextRunnable()).command
+        mailbox.finish(command, .failed(code: "unsupported"))
+        XCTAssertEqual(mailbox.drainReceipts().first?.result, .failed(code: "unavailable"))
+        XCTAssertEqual(BrowserSurfaceFailureCode.normalized("whatever"), "internal")
+        XCTAssertEqual(BrowserSurfaceFailureCode.normalized("not_found"), "not_found")
+    }
+
+    func testTabsSnapshotIsBoundedAndExpires() throws {
+        let (mailbox, clock, _) = try make()
+        XCTAssertNil(mailbox.tabsSnapshot())
+        XCTAssertFalse(mailbox.publishTabs([UInt8](repeating: 0, count: BrowserSurfaceMailbox.maxTabsBytes + 1)))
+        XCTAssertTrue(mailbox.publishTabs([1, 2, 3]))
+        XCTAssertEqual(mailbox.tabsSnapshot(), [1, 2, 3])
+        clock.advance(BrowserSurfaceMailbox.tabsMaxAgeMicros + 1)
+        XCTAssertNil(mailbox.tabsSnapshot(), "a stale list is unavailable, never presented as current")
+    }
+
+    func testOwnerLocalCancelDoesNotRetireIncarnation() throws {
+        let (mailbox, _, log) = try make()
+        try enqueue(mailbox, "a"); try enqueue(mailbox, "b")
+        mailbox.cancelPending(owner: "someone-else")
+        XCTAssertTrue(mailbox.drainReceipts().isEmpty)
+        mailbox.cancelPending(owner: owner)
+        XCTAssertEqual(mailbox.drainReceipts().count, 2)
+        XCTAssertTrue(log.all.isEmpty)
+        XCTAssertNoThrow(try enqueue(mailbox, "c"))
+    }
+
+    func testEndTasksAsksNativeOwnerOncePerOwner() throws {
+        let (mailbox, _, log) = try make()
+        try enqueue(mailbox, "a")
+        let command = try XCTUnwrap(mailbox.nextRunnable()).command
+        mailbox.finish(command, .succeeded([0xa0]))
+        mailbox.endTasks(); mailbox.endTasks()
+        XCTAssertEqual(log.all, [.endTask(owner: owner)])
+        try enqueue(mailbox, "b")
+        XCTAssertTrue(try XCTUnwrap(mailbox.nextRunnable()).startsTask, "a later action begins a fresh task")
+    }
+
+    func testClockRollbackFencesFailClosed() throws {
+        let (mailbox, clock, log) = try make()
+        clock.set(500)
+        XCTAssertNil(mailbox.nextRunnable())
+        XCTAssertThrowsError(try enqueue(mailbox, "a"))
+        mailbox.stop()
+        XCTAssertEqual(log.all.first, .stopAll)
+    }
+
+    func testRetireBeforeActivationPermanentlyRefuses() {
+        let mailbox = BrowserSurfaceMailbox(clock: { 5 })
+        mailbox.retire()
+        XCTAssertThrowsError(try mailbox.activate(incarnation: 1, epoch: 1,
+            grant: BrowserSurfaceGrant(owner: "o", operations: ["browser.open"], expires: 100)))
+    }
+}

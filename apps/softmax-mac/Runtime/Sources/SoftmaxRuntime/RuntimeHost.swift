@@ -9,6 +9,7 @@ import class SoftmaxAppSurface.AppSurfaceConnection
 import struct SoftmaxAppSurface.AppSurfaceCapture
 import struct SoftmaxAppSurface.AppSurfaceProvisioning
 import typealias SoftmaxAppSurface.AppSurfaceEventHandler
+import class SoftmaxCore.BrowserSurfaceMailbox
 
 public enum RuntimeState: String, Sendable { case running, stopped, error }
 public struct InstalledCoglet: Identifiable, Sendable {
@@ -231,6 +232,7 @@ private actor RuntimeExecutor {
     private let sink: PendingFaceSink
     private var backend: RuntimeSurfaceBackend?
     private var appConnection: AppSurfaceConnection?
+    private var browserConnection: BrowserSurfaceConnection?
     private var owner: String?
     private var token: NativeObservationToken?
     private var queued: [[UInt8]] = []
@@ -364,7 +366,7 @@ private actor RuntimeExecutor {
         }
     }
     func start(localReset: Bool, generation: UInt64, appMailbox: AppSurfaceMailbox? = nil,
-               appCapture: AppSurfaceCapture? = nil) throws -> [InstalledCoglet] {
+               appCapture: AppSurfaceCapture? = nil, browserMailbox: BrowserSurfaceMailbox? = nil) throws -> [InstalledCoglet] {
         guard !active else { throw HostFailure("Runtime already running") }
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("start begin generation=\(generation) localReset=\(localReset)")
@@ -390,12 +392,16 @@ private actor RuntimeExecutor {
                   bindingValue["permitted_coglets"] as? [String] == [id] else {
                 throw HostFailure("Invalid installed runtime configuration (one pinned coglet per coordinator)")
             }
-            let provision = try AppSurfaceProvisioning(configuration: configuration)
+            let provision = try RuntimeSurfaceProvision(configuration: configuration)
             guard !provision.enablesApp || (appMailbox != nil && appCapture != nil) else {
                 throw HostFailure("App surface native owner not installed")
             }
+            guard !provision.enablesBrowser || browserMailbox != nil else {
+                throw HostFailure("Browser surface native owner not installed")
+            }
             let operationNames = provision.operationNames, operations = provision.operations
-            let composite = RuntimeSurfaceBackend(face: sink, mailbox: provision.enablesApp ? appMailbox : nil)
+            let composite = RuntimeSurfaceBackend(face: sink, mailbox: provision.enablesApp ? appMailbox : nil,
+                browser: provision.enablesBrowser ? browserMailbox : nil)
             backend = composite
             try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal, profile: provision.profile)
             active = true
@@ -440,6 +446,10 @@ private actor RuntimeExecutor {
                 appConnection = try AppSurfaceConnection(session: surface, mailbox: appMailbox, grant: grant,
                     operations: operations, capture: appCapture)
             }
+            if provision.enablesBrowser, let browserMailbox {
+                browserConnection = try BrowserSurfaceConnection(session: surface, mailbox: browserMailbox, grant: grant,
+                    operations: operations)
+            }
             sink.output.resume()
             self.generation = generation
             // An app-enabled guest must not see caps/grants or copied private
@@ -465,11 +475,11 @@ private actor RuntimeExecutor {
     }
     func pump() throws {
         guard let surface = session, let link else { return }
-        try appConnection?.validate(surface)
+        try appConnection?.validate(surface); try browserConnection?.validate(surface)
         try backend?.reconcile(surface)
-        try appConnection?.publishEvents(surface)
+        try appConnection?.publishEvents(surface); try browserConnection?.publishEvents(surface)
         for iteration in 0..<128 {
-            try appConnection?.validate(surface)
+            try appConnection?.validate(surface); try browserConnection?.validate(surface)
             let generated = surface.drain()
             guard queued.count + generated.count <= 128 else { throw HostFailure("Surface control queue exhausted") }
             queued += generated
@@ -478,6 +488,7 @@ private actor RuntimeExecutor {
                 // identical bytes, but drain inbound frames before retrying.
                 let sent: Bool
                 if let appConnection { sent = try appConnection.emit(session: surface) { try link.send(first) } }
+                else if let browserConnection { sent = try browserConnection.emit(session: surface) { try link.send(first) } }
                 else { sent = try link.send(first) }
                 guard sent else { break }
                 #if COGLET_RUNTIME_TEST_HOOKS
@@ -485,14 +496,14 @@ private actor RuntimeExecutor {
                 #endif
                 queued.removeFirst()
             }
-            try appConnection?.validate(surface)
+            try appConnection?.validate(surface); try browserConnection?.validate(surface)
             if let raw = try link.receive() {
                 #if COGLET_RUNTIME_TEST_HOOKS
                 traceFrame("received", raw)
                 #endif
-                try appConnection?.validate(surface)
+                try appConnection?.validate(surface); try browserConnection?.validate(surface)
                 try surface.receive(raw)
-                try appConnection?.validate(surface)
+                try appConnection?.validate(surface); try browserConnection?.validate(surface)
             }
             else {
                 #if COGLET_RUNTIME_TEST_HOOKS
@@ -573,7 +584,7 @@ private actor RuntimeExecutor {
         }
         try? session?.close(); session = nil; token = nil; owner = nil; queued = []
         link?.close(); link = nil
-        appConnection = nil; backend = nil
+        appConnection = nil; browserConnection = nil; backend = nil
         // Graceful helper shutdown: SIGTERM -> bounded wait -> SIGKILL, reaped
         // before the supervision lock is released (no orphaned daemon).
         stopping = true
@@ -641,6 +652,8 @@ private final class HelperExitRelay: @unchecked Sendable {
     private var setAppEvents: ((AppSurfaceEventHandler?) -> Void)?
     private var appMailbox: AppSurfaceMailbox?
     private var appIncarnation: UInt64?
+    private var browserAttach: (@MainActor (BrowserSurfaceMailbox) -> Void)?
+    private var browserMailbox: BrowserSurfaceMailbox?
     /// Install before startup. Replacing the native owner retires its whole old
     /// stream, never lends an old callback the successor's observation token.
     public func installAppSurface(_ adapter: AppSurfaceAdapter, refresh: @escaping () throws -> Void,
@@ -649,8 +662,28 @@ private final class HelperExitRelay: @unchecked Sendable {
         detachAppSurface()
         appAdapter = adapter; refreshApp = refresh; setAppEvents = events
     }
+    /// S4a. Install before startup. Each boot gets a FRESH one-incarnation mailbox and
+    /// hands it to `attach` (MainActor) BEFORE the runtime starts: the native owner
+    /// installs `setHandlers`, routes adapter events to `observe`, and drains
+    /// `nextRunnable()` into `BrowserBridgeAdapter.handle`. Retiring the host (stop,
+    /// restart, fault, termination) retires the mailbox, which fences in-flight work
+    /// and asks the owner to kill/end tasks. Has effect only when the installed
+    /// configuration selects the browser catalog; otherwise the mailbox stays idle.
+    public func installBrowserSurface(attach: @escaping @MainActor (BrowserSurfaceMailbox) -> Void) {
+        guard !isTerminating else { return }
+        browserMailbox?.retire(); browserMailbox = nil
+        browserAttach = attach
+    }
+    /// Host-only: the person's Stop on the toolbar closes browser control for the
+    /// turn; a new user turn (transcript) reopens it. Exposed so the app can also call
+    /// it for a non-speech turn. Never reachable from a coglet.
+    public func openBrowserTurn() { browserMailbox?.openTurn() }
+    /// Host-only explicit task end (no turn-end signal exists on the wire): closes
+    /// the coglet's non-kept task tabs through the native owner.
+    public func endBrowserTasks() { browserMailbox?.endTasks() }
     private func detachAppSurface() {
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
+        browserMailbox?.retire(); browserMailbox = nil
     }
     private func refreshAppSurface() throws {
         guard !isTerminating else { return }
@@ -705,13 +738,16 @@ private final class HelperExitRelay: @unchecked Sendable {
         do {
             let mailbox = appAdapter.map { _ in AppSurfaceMailbox() }
             appMailbox = mailbox
+            let browser = browserAttach.map { _ in BrowserSurfaceMailbox() }
+            browserMailbox = browser
+            if let browser { browserAttach?(browser) }
             // Native capture failures do not break legacy built-in-only hosts;
             // the control owner refuses app-required startup without a capture.
             let capture: AppSurfaceCapture?
             do { try refreshApp?(); capture = try appAdapter?.capture() } catch { capture = nil }
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
-            let installed = try await executor.start(localReset: localReset, generation: expected, appMailbox: mailbox, appCapture: capture)
+            let installed = try await executor.start(localReset: localReset, generation: expected, appMailbox: mailbox, appCapture: capture, browserMailbox: browser)
             await afterBootHandoff?()
             guard !isTerminating, generation == expected else { return }
             coglets = installed
@@ -783,6 +819,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func submitTranscript(_ text: String, generation expected: UInt64) async {
         guard !isTerminating, state == .running, !busy, generation == expected else { return }
         let outputEpoch = output.epoch
+        browserMailbox?.openTurn()
         beforeTranscriptHandoff?()
         do {
             try refreshAppSurface()
