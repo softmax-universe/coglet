@@ -72,11 +72,14 @@ def smoke(library, installed, trap=False, panic=False):
 
     send("hello", {"surface": binding["surface"], "offer": {"versions": ["0.1"]}, "clock": 1000, "correlation_id": "1" * 32})
     assert recv()["type"] == "hello_reply"
-    operations = ["speech.start", "speech.end", "speech.speak_chunk"]
+    events = ["speech.start", "speech.partial", "speech.end", "speech.barge_in"]
+    actions = ["speech.speak_chunk"]
+    operations = events + actions
     schema = "https://coglet.dev/spec/messages/speech.schema.json#/$defs/"
+    definitions = ["speech-start", "speech-partial", "speech-end", "speech-barge-in", "speak-chunk"]
     send("capabilities", {"revision": 1, "clock": 1100, "entries": [{"name": "speech.control",
-        "events": operations[:2], "reads": [], "actions": operations[2:],
-        "exclusive": ["audio.mic", "audio.speaker"], "schemas": dict(zip(operations, [schema + x for x in ["speech-start", "speech-end", "speak-chunk"]]))}], "correlation_id": "2" * 32})
+        "events": events, "reads": [], "actions": actions,
+        "exclusive": ["audio.mic", "audio.speaker"], "schemas": dict(zip(operations, [schema + x for x in definitions]))}], "correlation_id": "2" * 32})
     send("grants", {"epoch": 1, "entries": [{"coglet": binding["permitted_coglets"][0], "operations": operations,
         "resources": ["audio.mic", "audio.speaker"], "expires": 100_000_000}], "correlation_id": "3" * 32})
     send("event", {"source": binding["surface"], "kind": "speech.start", "seq": 1, "logical_time": 1200,
@@ -112,8 +115,10 @@ def smoke(library, installed, trap=False, panic=False):
     assert lib.coglet_runtime_stop() == 0
     records = read_records(runtime["wal"])
     steps = [r for r in records if "status" in r]
-    assert len(steps) == 1, [(r.get("status"), r.get("events")) for r in records]
-    step = steps[0]
+    expected_steps = 2 if "speech.start" in runtime["setup"]["manifest"]["subscriptions"] else 1
+    assert len(steps) == expected_steps, [(r.get("status"), r.get("events")) for r in records]
+    assert all(s["status"] == "committed" and not s["actions"] for s in steps[:-1])
+    step = steps[-1]
     assert step["status"] == ("aborted" if trap else "committed"), step.get("failure")
     assert step["usage"]["compute"] > 0
     assert len(step["actions"]) == (0 if trap else 1)

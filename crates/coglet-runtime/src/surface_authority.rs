@@ -1,6 +1,49 @@
 //! Authority established only by authenticated, negotiated surface messages.
 use super::*;
 
+#[cfg(test)]
+mod execution_subscription_tests {
+    use super::*;
+
+    #[test]
+    fn action_outcome_subscription_is_not_a_capability_grant() {
+        let coglet = format!("coglet:{}", "a".repeat(64));
+        let mut session = SurfaceSession::new(
+            SurfaceBinding::new(format!("surface:{}", "b".repeat(64)), vec![coglet.clone()])
+                .unwrap(),
+        );
+        session.negotiated = true;
+        session.stopped = false;
+        session.mapping = Some((0, 0));
+        session.operations.insert(
+            "speech.speak_chunk".into(),
+            BTreeSet::from(["action".into()]),
+        );
+        session.grants.insert(
+            coglet.clone(),
+            json!({
+                "coglet":coglet,"operations":["speech.speak_chunk"],
+                "resources":["audio.speaker"],"expires":1000
+            }),
+        );
+        let mut manifest = json!({"id":coglet,"exclusive_outputs":["audio.speaker"],
+            "required_capabilities":["speech.speak_chunk"],"subscriptions":["action.outcome"]});
+        assert!(session.execution_grants(&manifest, 1).unwrap().is_some());
+        // The receipt is not authority for any adapter operation, nor may a
+        // manifest request it as an executable capability.
+        assert!(
+            session
+                .authorize(&coglet, "action.outcome", "event", 1)
+                .is_err()
+        );
+        manifest["subscriptions"] = json!(["speech.start"]);
+        assert!(session.execution_grants(&manifest, 1).unwrap().is_none());
+        manifest["subscriptions"] = json!([]);
+        manifest["required_capabilities"] = json!(["action.outcome"]);
+        assert!(session.execution_grants(&manifest, 1).unwrap().is_none());
+    }
+}
+
 impl SurfaceSession {
     /// ADR-0014 trusted in-process constructor, never transport negotiation.
     pub fn with_echo_fixture(
@@ -285,7 +328,13 @@ impl SurfaceSession {
             .chain(
                 manifest["subscriptions"]
                     .as_array()
-                    .ok_or("subscriptions")?,
+                    .ok_or("subscriptions")?
+                    .iter()
+                    // Common terminal receipts are bound to an already admitted
+                    // action, not separately advertised/granted capabilities
+                    // (spec/capabilities/bindings.md). This does not authorize
+                    // an adapter to publish arbitrary action.outcome events.
+                    .filter(|op| op.as_str() != Some("action.outcome")),
             )
         {
             if !allowed.iter().any(|name| op == name) {

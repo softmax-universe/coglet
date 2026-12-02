@@ -79,7 +79,7 @@ def install(output, wal, trap=False, realtime_route=None):
     if not trap:
         manifest_value["subscriptions"] = ["speech.start", "speech.partial", "speech.end", "speech.barge_in", "action.outcome"]
     if realtime_route:
-        manifest_value["subscriptions"] += ["speech.position", "speech.work_intent", "speech.work_done", "intent.report"]
+        manifest_value["subscriptions"] += ["speech.position", "speech.work_intent", "speech.work_done"]
         manifest_value["required_capabilities"] += ["speech.session_open", "speech.session_close", "speech.work_result", "speech.work_state"]
     setup = {"manifest": manifest_value,
              "initial_files": {"/code/bin/step.wasm": wasm.hex(),
