@@ -29,6 +29,23 @@ private final class HostLedger: SurfaceLedgerStore {
 }
 
 final class FaceHostTests: XCTestCase {
+    func testLocalFaceManifestMatchesAdvertisedOperationsWithoutCloudAuthority() async throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("coglets/face/manifest.json"))
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let subscriptions = try XCTUnwrap(manifest["subscriptions"] as? [String])
+        let required = try XCTUnwrap(manifest["required_capabilities"] as? [String])
+        let requested = Set(subscriptions.filter { $0 != "action.outcome" } + required)
+        await MainActor.run {
+            let advertised = Set(FaceSurfaceHost.operations.map(\.name))
+            XCTAssertTrue(requested.isSubset(of: advertised), "unadvertised manifest events silently prevent guest execution: \(requested.subtracting(advertised))")
+            XCTAssertTrue(requested.isDisjoint(with: ["speech.tool_call", "speech.work_intent", "speech.work_done"]), "local profile must not require cloud work authority")
+        }
+    }
+
     func testAdmissionResamplesAfterDurableSaveBeforeSynthesis() async throws {
         try await MainActor.run {
             for grantExpiry in [false, true] {

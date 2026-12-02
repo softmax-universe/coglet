@@ -79,6 +79,8 @@ impl<S: SecretStore> HttpProvider<S> {
                     .and_then(|y| x.checked_add(y))
             })
             .ok_or("pricing overflow")?;
+        // Share the process provider with iroh; an existing installation wins.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .timeout(config.timeout)
             .connect_timeout(config.timeout)

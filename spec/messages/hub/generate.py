@@ -108,7 +108,7 @@ methods = ['hub.enroll', 'hub.install', 'hub.start', 'hub.stop', 'hub.status',
            'manage.read', 'manage.write', 'manage.pause', 'manage.step',
            'hub.inbox', 'hub.health', 'hub.receipt', 'hub.cancel',
            'presence.get', 'presence.set', 'presence.request',
-           'presence.changed', 'presence.check_in']
+           'presence.changed', 'presence.check_in', 'hub.realtime_token']
 enum('hub-method', methods)
 array('hub-methods', 'hub-method', 17)  # Preserve the existing delegation list bound.
 enum('hub-purpose-delegation', ['delegation'])
@@ -168,6 +168,22 @@ obj('presence-set-params', {'cogent': 'hub-id', 'base': 'uint64',
 EX['presence-set-params'].update(add=[], remove=[])
 obj('presence-request-params', {'cogent': 'hub-id', 'coglet': 'coglet-id',
     'urgency': 'presence-urgency', 'reason': 'presence-reason'})
+# Router 2.2 realtime token: device-originated, connection scope, no context.
+enum('hub-realtime-route', ['openai_realtime', 'gemini_live'])
+obj('hub-realtime-token-params', {'route': 'hub-realtime-route'})
+# RE2 (Go) caps each counted repetition (and nested repetition product) at 1000,
+# while adjacent variable quantifiers cause catastrophic backtracking in Python,
+# Swift, and JSON Schema NFA engines on >4096-byte inputs. A disjoint 1000-byte
+# prefix tree keeps exact 1..4096 / 0..1024 bounds in linear time everywhere.
+text('hub-realtime-token-value',
+     '^(?:[!-~]{1000}(?:[!-~]{1000}(?:[!-~]{1000}(?:[!-~]{1000}[!-~]{0,96}|[!-~]{0,999})|[!-~]{0,999})|[!-~]{0,999})|[!-~]{1,999})$',
+     'ephemeral-token')
+text('hub-realtime-model', '^[a-zA-Z0-9._/-]{1,128}$', 'gpt-realtime')
+text('hub-realtime-url',
+     '^wss://[a-zA-Z0-9.-]{1,253}/(?:[!-~]{1000}[!-~]{0,24}|[!-~]{0,999})$',
+     'wss://api.openai.com/v1/realtime?model=gpt-realtime')
+obj('hub-realtime-token-result', {'route': 'hub-realtime-route', 'token': 'hub-realtime-token-value',
+    'expires_at': 'uint64', 'model': 'hub-realtime-model', 'url': 'hub-realtime-url'})
 array('presence-held', 'hub-inbox-delivery', 64)
 obj('presence-check-in-params', {'cogent': 'hub-id', 'coglet': 'coglet-id',
     'status': 'hub-status', 'held': 'presence-held', 'dropped': 'uint64'})
@@ -176,13 +192,13 @@ params = ['hub-enroll-params', 'hub-install-params', 'hub-empty', 'hub-empty', '
           'hub-read-params', 'hub-write-params', 'hub-empty', 'hub-empty', 'hub-inbox-params',
           'hub-health-params', 'hub-operation-params', 'hub-operation-params',
           'presence-get-params', 'presence-set-params', 'presence-request-params',
-          'presence-state', 'presence-check-in-params']
+          'presence-state', 'presence-check-in-params', 'hub-realtime-token-params']
 requests = []
 obj('hub-context', {'actor': 'source-id', 'ticket': 'correlation-id'}, optional=['ticket'])
 for method, p in zip(methods, params):
     name = method.replace('.', '-') + '-request'
     m = enum(name + '-method', [method])
-    target = 'hub-null' if method in ['hub.enroll', 'hub.health'] or method.startswith('presence.') else 'coglet-id'
+    target = 'hub-null' if method in ['hub.enroll', 'hub.health', 'hub.realtime_token'] or method.startswith('presence.') else 'coglet-id'
     fields = {'method': m, 'target': target, 'correlation_id': 'correlation-id',
               'timeout_ms': 'hub-timeout', 'params': p}
     if method.startswith('presence.') or method in ['hub.install', 'hub.start', 'hub.stop', 'hub.status', 'manage.patch', 'manage.tail_log', 'manage.read', 'hub.actions', 'manage.pause', 'manage.step', 'hub.receipt', 'hub.cancel']:
@@ -196,7 +212,7 @@ obj('hub-read-result', {'step': 'uint64', 'snapshot_hash': 'hub-hash', 'text': '
 obj('hub-events-result', {'next_offset': 'uint64'})
 obj('hub-step-result', {'receipt': 'hub-mutation-receipt', 'step': 'uint64'})
 results = ['hub-enroll-result', 'hub-mutation-receipt', 'hub-status', 'action-accept',
-           'hub-read-result', 'hub-events-result', 'hub-step-result', 'hub-empty', 'presence-state']
+           'hub-read-result', 'hub-events-result', 'hub-step-result', 'hub-empty', 'presence-state', 'hub-realtime-token-result']
 union('hub-result', results)
 obj('hub-success', {'type': enum('hub-success-type', ['reply']), 'correlation_id': 'correlation-id', 'result': 'hub-result'})
 obj('hub-failure', {'type': enum('hub-failure-type', ['error']), 'correlation_id': 'correlation-id', 'error': 'error'})
@@ -317,6 +333,31 @@ for rule, bad in [('presence-limit', 256), ('presence-limit', -1),
                   ('presence-held', [EX['hub-inbox-delivery']] * 65),
                   ('presence-reason', ''), ('presence-urgency', 'urgent')]:
     fixture(f'presence-bounds-{len(cases)}', rule, bad, False)
+
+# Router 2.2 hub.realtime_token: closed request, no context, bounded result.
+good = copy.deepcopy(EX['hub-realtime_token-request'])
+for rule in ['hub-realtime_token-request', 'hub-request', 'hub-frame']:
+    fixture(f'hub-realtime-token-{rule}-control', rule, good, True)
+    for field in ['unknown', 'context', 'route', 'target']:
+        bad = copy.deepcopy(good)
+        if field == 'unknown':
+            bad['params']['unknown'] = True
+        elif field == 'context':
+            bad['context'] = {'actor': 'hub:' + H}
+        elif field == 'route':
+            bad['params']['route'] = 'local_mac'
+        else:
+            bad['target'] = COG
+        fixture(f'hub-realtime-token-{rule}-{field}', rule, bad, False)
+ok = {'type': 'reply', 'correlation_id': ID, 'result': copy.deepcopy(EX['hub-realtime-token-result'])}
+for rule in ['hub-success', 'hub-frame']:
+    fixture(f'hub-realtime-token-result-{rule}', rule, ok, True)
+for field, bad_value in [('token', ''), ('token', 'a b'), ('token', 'x' * 4097), ('url', 'ws://example.com/'),
+                         ('url', 'https://example.com/'), ('model', 'bad model'), ('route', 'text'),
+                         ('expires_at', -1)]:
+    bad = copy.deepcopy(EX['hub-realtime-token-result'])
+    bad[field] = bad_value
+    fixture(f'hub-realtime-token-result-bad-{len(cases)}', 'hub-realtime-token-result', bad, False)
 
 folder = SPEC / 'fixtures/hub'
 folder.mkdir(exist_ok=True)

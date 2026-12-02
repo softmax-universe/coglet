@@ -18,6 +18,7 @@ public struct InstalledCoglet: Identifiable, Sendable {
 }
 public struct RuntimeAction: Sendable, Equatable {
     public let capability: String
+    public let arguments: CBORValue
     public let text: String?
     public let expression: String?
     public let stream: String?
@@ -32,6 +33,7 @@ public struct RuntimeAction: Sendable, Equatable {
     let ticket = UUID()
     init(action: CBORValue, epoch: UInt64) {
         capability = action["capability"]!.hostText!
+        arguments = action["args"] ?? .map([])
         text = action["args"]?["text"]?.hostText
         expression = action["args"]?["expression"]?.hostText
         stream = action["args"]?["stream"]?.hostText
@@ -233,6 +235,7 @@ private actor RuntimeExecutor {
     private var appConnection: AppSurfaceConnection?
     private var owner: String?
     private var token: NativeObservationToken?
+    private var providerWork: [String: (epoch: UInt64, turn: CBORValue)] = [:]
     private var queued: [[UInt8]] = []
     private var lockFD: Int32 = -1
     private var active = false
@@ -555,6 +558,32 @@ private actor RuntimeExecutor {
             let actions = sink.actions; sink.actions = []; return actions
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
+    func speechObservation(kind: String, payload: CBORValue, providerGeneration: String, generation expected: UInt64, outputEpoch: UInt64) throws -> (Bool, [RuntimeAction]) {
+        guard generation == expected, let session, let token else { return (false, []) }
+        try pump()
+        guard sink.output.resume(ifCurrent: outputEpoch) else { return (false, []) }
+        if kind == "speech.tool_call" {
+            guard let captured = providerWork[providerGeneration] else { return (false, []) }
+            let request = CBORValue.record([("turn", captured.turn), ("call", payload["call"]!),
+                ("epoch", .unsigned(captured.epoch)), ("name", .text("face." + (payload["name"]?.hostText ?? "invalid"))), ("arguments", payload["arguments"]!)])
+            guard try session.stageSpeechWork(token, expectedEpoch: captured.epoch, requests: [request]) else { return (false, []) }
+        } else {
+            guard try session.publishObservation(token, kind: kind, payload: payload) else { return (false, []) }
+            if kind == "speech.start" {
+                providerWork = [providerGeneration: (session.workEpoch, payload["utterance"]!)]
+            } else if kind == "speech.barge_in", let captured = providerWork[providerGeneration] {
+                providerWork[providerGeneration] = (session.workEpoch, captured.turn)
+            }
+        }
+        try pump()
+        let actions = sink.actions; sink.actions = []
+        return (true, actions)
+    }
+    func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws {
+        guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return }
+        try session.fenceSpeechWork(token); providerWork[providerGeneration] = nil
+        try pump()
+    }
     func stop() throws {
         cleanup()
         log("runtime stopped")
@@ -563,7 +592,7 @@ private actor RuntimeExecutor {
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("cleanup begin active=\(active) generation=\(String(describing: generation)) helper=\(String(describing: helper?.pid))")
         #endif
-        backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []
+        backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []; providerWork = [:]
         // Fence native effects first, then persist settled BACK CHANNEL receipts
         // while the ADAPTER session is connected. close() cancels pending actions.
         // SDK completion failures kill the session; teardown must still finish.
@@ -789,6 +818,24 @@ private final class HelperExitRelay: @unchecked Sendable {
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
             if generation == expected { deliver(received) }
         } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
+    }
+    /// Uses the installed SDK operation/grant set; missing speech.session/work
+    /// support is unavailable, never permission for a direct native executor.
+    public func submitSpeechObservation(kind: String, payload: CBORValue, providerGeneration: String, generation expected: UInt64) async -> Bool {
+        guard !isTerminating, state == .running, !busy, generation == expected else { return false }
+        let epoch = output.epoch
+        do {
+            try refreshAppSurface()
+            let (accepted, received) = try await executor.speechObservation(kind: kind, payload: payload, providerGeneration: providerGeneration,
+                generation: expected, outputEpoch: epoch)
+            guard generation == expected else { return false }
+            deliver(received); return accepted
+        } catch { return false }
+    }
+    public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
+        guard generation == expected, state == .running, !isTerminating else { return }
+        do { try await executor.fenceSpeech(providerGeneration: providerGeneration, generation: expected) }
+        catch { if generation == expected { try? await executor.stop(); fail(error) } }
     }
     public func poll() async {
         guard !isTerminating, state == .running, !busy else { return }

@@ -41,6 +41,13 @@ public struct Utterance: Sendable, Equatable {
     public var permissionProvider: (() -> PermissionSnapshot)?
     public var stopPlayback: (() -> Void)?
     public var playStartSound: (() -> Void)?
+    /// Monotonic latency milestones (key_down/capture_start/key_up) for diagnostics.
+    public var onMilestone: ((TurnTimingRecorder.Milestone) -> Void)?
+    /// Live frames from the one existing capture owner, only while this press is
+    /// held. Never an independent microphone: the stream is the AudioCapture's.
+    public var onLiveFrame: ((PCMFrame, UInt64) -> Void)?
+    private var liveTask: Task<Void, Never>?
+    private var captureOpenedAt: TimeInterval = 0
     private var startedAt: TimeInterval?
     private var keyDown = false
     private var enabled = false
@@ -58,10 +65,29 @@ public struct Utterance: Sendable, Equatable {
         }
         enabled = keys.start()
         if !enabled { routeToPermissions?() }
+        startLiveForwarding()
     }
     public func shutdown() {
         enabled = false; cancel(); keys.stop(); keys.onEvent = nil
+        liveTask?.cancel(); liveTask = nil
     }
+    private func startLiveForwarding() {
+        guard liveTask == nil else { return }
+        let stream = audio.frames
+        liveTask = Task { [weak self] in
+            for await frame in stream {
+                guard !Task.isCancelled, let self else { return }
+                // The bounded stream may still hold frames from an earlier capture,
+                // and the final drain at release is authoritative: forward only
+                // frames produced by this held press.
+                guard startedAt != nil, state == .listening, frame.timestamp >= captureOpenedAt,
+                      frame.timestamp - captureOpenedAt < 0.5 || liveForwarded else { continue }
+                liveForwarded = true
+                onLiveFrame?(frame, operationID)
+            }
+        }
+    }
+    private var liveForwarded = false
     /// Runtime/Face sets speaking before playback starts. Leaving listening cancels capture.
     public func setState(_ state: AppState) {
         if state != .listening { cancel() }
@@ -95,6 +121,7 @@ public struct Utterance: Sendable, Equatable {
             guard state != .onboarding else { routeToPermissions?(); return }
             let pressTime = timestamp ?? now()
             operationID &+= 1
+            onMilestone?(.keyDown)
             let wasSpeaking = state == .speaking
             // A new capture also fences replies pending synthesis or between
             // chunks. Only actual speaking emits a barge-in MESSAGE.
@@ -102,11 +129,13 @@ public struct Utterance: Sendable, Equatable {
             if wasSpeaking {
                 output.yield(.bargeIn(timestamp: now()))
             }
+            captureOpenedAt = now(); liveForwarded = false
             do { try audio.start() }
             catch {
                 _ = audio.stop(); state = .error; onChange?(); return
             }
             startedAt = pressTime; elapsed = 0; state = .listening
+            onMilestone?(.captureStart)
             playStartSound?(); onChange?()
             timer?.cancel()
             timer = Task { [weak self] in
@@ -138,6 +167,7 @@ public struct Utterance: Sendable, Equatable {
         guard let start = startedAt else { return }
         timer?.cancel(); timer = nil; startedAt = nil
         let end = min(timestamp ?? now(), start + 120)
+        onMilestone?(.keyUp)
         let captured = audio.stop()
         if audio.captureFailed { state = .error; onChange?(); return }
         elapsed = max(0, end - start)

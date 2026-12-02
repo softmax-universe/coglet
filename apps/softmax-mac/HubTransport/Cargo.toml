@@ -16,6 +16,8 @@ hex = "0.4"
 
 [dev-dependencies]
 coglet-mock = { path = "../../../crates/coglet-mock" }
+coglet-hub = { path = "../../../crates/coglet-hub" }
+tempfile = "3"
 
 [profile.dev]
 debug = 0

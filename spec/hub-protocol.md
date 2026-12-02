@@ -1,8 +1,10 @@
-# Router protocol — 2.1 (2.0 retained)
+# Router protocol — 2.2 (2.1 and 2.0 retained)
 
 Router 2.1 adds the presence methods specified below by
 [ADR-0045](../docs/adr/0045-presence-attention-router-wire.md).
-The prior 2.0 method semantics and build-provenance version remain unchanged.
+Router 2.2 adds `hub.realtime_token` (ephemeral Realtime voice session tokens;
+[ADR-0050](../docs/adr/0050-hub-realtime-token.md)). The prior 2.0 and 2.1 method
+semantics and build-provenance version remain unchanged.
 
 ADR-0035 takes its fallback: merged router 1.0 retains its CBOR hash meaning.
 Its normative text and schema snapshots are retained in
@@ -39,8 +41,8 @@ bad arguments receives `invalid_argument`; a valid operation failure receives
 SHOULD send a failure before closing when it can safely identify the request.
 
 Every connection begins with `hub.enroll`, initiated by the device, with common
-`version-offer`; a success carries common `version-selection`. Versions 2.0 and
-2.1 are supported here; greatest offered supported version wins. Presence
+`version-offer`; a success carries common `version-selection`. Versions 2.0,
+2.1 and 2.2 are supported here; greatest offered supported version wins. Presence
 methods/results and presence method names in delegations MUST NOT be sent or
 accepted on a 2.0 session. The ALPN suffix identifies unchanged transport framing, not
 the selected message version. Common and surface 0.1 shapes remain unchanged;
@@ -112,6 +114,7 @@ revokes its grants and cancels its unapplied writes; provenance records carry it
 | `manage.pause`, `manage.step` | router → device | coglet; independent control grants |
 | `hub.inbox` | router → device | coglet; append only |
 | `hub.health` | device → router | null; metadata only |
+| `hub.realtime_token` | device → router | null; exact grant, 2.2 only |
 | `hub.receipt`, `hub.cancel` | either | original target; original authenticated caller only |
 
 All router-originated requests, including status, manage.read and manage.tail_log,
@@ -133,7 +136,7 @@ relay binding instead, and enroll uses its one-use invite/allowlist.
 
 `manage.read` and `manage.write` never imply one another or pause/step. A manage
 reader needing pause or single-step needs those additional explicit grants.
-All methods above plus the 2.1 presence table below are the entire method set;
+All methods above plus the 2.1 presence table and 2.2 realtime token below are the entire method set;
 unknown methods fail
 `invalid_argument`, not extension fallback. Grant provisioning/revocation is
 operator configuration, not a remotely self-authorizing method.
@@ -142,7 +145,7 @@ The successful `hub-success.result` union is selected by the original method,
 not freely interchangeable: enroll → hub-enroll-result; status → hub-status;
 read → hub-read-result; events → hub-events-result; actions → common
 action-accept; step → hub-step-result; tail_log → manage-tail-log-result; health → hub-empty;
-presence.get/set → presence-state; presence.request/changed/check_in → hub-empty;
+presence.get/set → presence-state; presence.request/changed/check_in → hub-empty; realtime_token → hub-realtime-token-result;
 all other methods → hub-mutation-receipt. Reply shape mismatch fails the operation.
 Mutation receipts may be queued or terminal except pause/stop/step/manage.patch,
 which wait for their specified boundary or time out; receipt polling recovers
@@ -265,6 +268,44 @@ Unprovable continuity fails closed (`unavailable`), never resets a rate bucket.
 These temporal and authority constraints are separate from shape validation.
 Spec-only oracles and golden vectors do not qualify a serving router or a real
 client reply/expression stream. Product payloads remain product-owned.
+
+## Realtime token (2.2 only)
+
+`hub.realtime_token` lets an enrolled device obtain one short-lived provider
+session token for speech-to-speech voice. It exists so the provider API key never
+ships in an app bundle and never enters a coglet. Request params are exactly
+`{route}`, `route` being `openai_realtime` or `gemini_live`; the request uses the
+closed hub request record with `target: null` and **no** `context` (the actor is the
+authenticated device, like `hub.health`). The success result is
+`hub-realtime-token-result = {route, token, expires_at, model, url}`.
+
+- **Authorization precedes minting.** The router checks the exact
+  `(authenticated peer, "hub.realtime_token", null)` grant, its expiry and
+  generation before it resolves any secret or contacts a provider, and checks it
+  again before returning the token. A missing/expired/revoked grant is
+  `permission_denied` with no provider traffic. Enrollment grants nothing by itself.
+- **The request chooses only the route.** Provider, endpoint, model, voice,
+  secret identity and lifetime are trusted router host policy. An unconfigured
+  route fails `unavailable` (not distinguishable from provider failure).
+  Lifetime is at most 600 seconds; the router clamps any provider expiry to its
+  policy and rejects an already-expired receipt. `expires_at` is Unix seconds
+  from the router's trusted clock. `url` is a `wss://` URL with no embedded credential.
+- **Secrets stay on the router.** The provider API key is resolved from the host
+  secret store at mint time, sent only to the provider in a sensitive header, and
+  never cached, logged, audited, returned or passed to a coglet. The returned
+  token is the only credential on the wire. It MUST NOT appear in a durable
+  receipt, audit record, trace, diagnostic or error. Audit records carry peer,
+  route, `correlation_id`, outcome and `expires_at` only.
+- **Not idempotent and not a mutation receipt.** A mint is never replayed from a
+  saved reply: a retry with the same `correlation_id` is a new mint attempt and is
+  subject to the rate limit. Rate limit per peer: at most 6 per minute and 1 in
+  flight; excess returns `resource_exhausted`, `retryable: true`. Provider
+  errors map to `permission_denied`/`resource_exhausted`/`unavailable` without
+  provider detail. It is an ordinary unary operation, never one of the
+  stop/cancel/health/receipt control operations, so it cannot use their reserved
+  slot. It MUST NOT be sent on a session that did not select 2.2 and MUST NOT
+  appear in a delegation's `methods` list.
+- A router without a realtime policy fails every request `unavailable`.
 
 ## Lifecycle and boundary ordering
 

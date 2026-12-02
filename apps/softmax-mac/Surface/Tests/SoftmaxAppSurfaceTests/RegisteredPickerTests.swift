@@ -25,6 +25,7 @@ final class RegisteredPickerTests: XCTestCase {
         let appearance: [(value: String, wire: String)]
         let sizes: [(value: Double, wire: String)]
         let pickerID: String, sizeID: String
+        var sensitive = false
         let failure: (ControlRegistryFailure) -> Void
         var body: some View {
             let appearanceBinding = Binding(get: { model.appearance }, set: { model.appearance = $0; model.appearanceWrites += 1 })
@@ -36,12 +37,12 @@ final class RegisteredPickerTests: XCTestCase {
                         Text(choice.wire).tag(choice.value)
                             .cogletPickerChoice(id: pickerID + "." + choice.wire.lowercased(), registry: registry,
                                 window: "settings", route: route, label: choice.wire,
-                                selection: appearanceBinding, choice: choice.value, failure: failure)
+                                selection: appearanceBinding, choice: choice.value, sensitive: sensitive, failure: failure)
                     }
                 }
                 .pickerStyle(.radioGroup)
                 .cogletPickerSelection(id: pickerID, registry: registry, window: "settings", route: route,
-                    label: "Appearance", selection: appearanceBinding, choices: appearance, failure: failure)
+                    label: "Appearance", selection: appearanceBinding, choices: appearance, sensitive: sensitive, failure: failure)
                 Picker("Text size", selection: sizeBinding) {
                     ForEach(sizes, id: \.wire) { choice in
                         Text(choice.wire).tag(choice.value)
@@ -72,14 +73,16 @@ final class RegisteredPickerTests: XCTestCase {
         }
         XCTAssertTrue(ready(), "Native registration did not reach the expected state", file: file, line: line)
     }
-    private func harness(route: String = "general", failure: @escaping (ControlRegistryFailure) -> Void = { XCTFail("Registration failed: \($0)") }) -> Harness {
+    private func harness(route: String = "general", sensitive: Bool = false, failure: @escaping (ControlRegistryFailure) -> Void = { XCTFail("Registration failed: \($0)") }) -> Harness {
         _ = NSApplication.shared
         let box = RouteBox(), model = Model()
         let registry = ControlRegistry(revision: 0, currentRoute: { _ in box.open })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 320),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: fixture(model, registry, route, failure))
+        var root = fixture(model, registry, route, failure)
+        root.sensitive = sensitive
+        let hosting = NSHostingView(rootView: root)
         window.contentView = hosting
         window.orderFrontRegardless()
         hosting.layoutSubtreeIfNeeded()
@@ -173,6 +176,26 @@ final class RegisteredPickerTests: XCTestCase {
             try press(h.registry, sizeID + "." + choice.wire); XCTAssertEqual(h.model.textSize, choice.value)
             try select(h.registry, sizeID, choice.wire); XCTAssertEqual(h.model.textSize, choice.value)
         }
+    }
+
+    func testSensitivePickerAndEveryChoiceRequireSensitiveInvocation() throws {
+        let h = harness(sensitive: true); defer { h.window.close() }
+        for choice in appearanceChoices {
+            let child = pickerID + "." + choice.wire.lowercased()
+            XCTAssertThrowsError(try press(h.registry, child)) {
+                XCTAssertEqual($0 as? ControlRegistryFailure, .permissionDenied)
+            }
+            XCTAssertThrowsError(try select(h.registry, pickerID, choice.wire)) {
+                XCTAssertEqual($0 as? ControlRegistryFailure, .permissionDenied)
+            }
+        }
+        XCTAssertEqual(h.model.appearance, "System")
+        XCTAssertEqual(h.model.appearanceWrites, 0)
+        try h.registry.perform(h.registry.prepare(args(pickerID, verb: "select", value: "Dark"), sensitive: true), authorized: { true })
+        XCTAssertEqual(h.model.appearance, "Dark")
+        try h.registry.perform(h.registry.prepare(args(pickerID + ".light", verb: "press"), sensitive: true), authorized: { true })
+        XCTAssertEqual(h.model.appearance, "Light")
+        XCTAssertEqual(h.model.appearanceWrites, 2)
     }
 
     func testInvalidSelectInputRefusedWithoutMutation() throws {

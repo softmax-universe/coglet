@@ -1,5 +1,6 @@
 import SwiftUI
 import ServiceManagement
+import SoftmaxCore
 import SoftmaxAppSurface
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -169,6 +170,43 @@ struct SettingsView: View {
                         case .audio:
                             MicrophoneControls(model: model, window: "settings", route: "audio", idPrefix: "settings.audio")
                             Text("Default system input · voice processing and echo cancellation enabled.")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Voice route").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
+                                Picker("Voice route", selection: $model.preferredVoiceRoute) {
+                                    Text("On-device Mac speech").cogletPickerChoice(id: "settings.audio.voice_route.local_mac",
+                                        registry: model.appControls, window: "settings", route: "audio", label: "On-device Mac speech",
+                                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.localMac, sensitive: true,
+                                        failure: model.appControlFailure).tag(VoiceRoute.localMac)
+                                    Text("OpenAI Realtime · sends PTT audio").cogletPickerChoice(id: "settings.audio.voice_route.openai_realtime",
+                                        registry: model.appControls, window: "settings", route: "audio", label: "OpenAI Realtime · sends PTT audio",
+                                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.openaiRealtime, sensitive: true,
+                                        failure: model.appControlFailure).tag(VoiceRoute.openaiRealtime)
+                                    Text("Gemini Live · sends PTT audio").cogletPickerChoice(id: "settings.audio.voice_route.gemini_live",
+                                        registry: model.appControls, window: "settings", route: "audio", label: "Gemini Live · sends PTT audio",
+                                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.geminiLive, sensitive: true,
+                                        failure: model.appControlFailure).tag(VoiceRoute.geminiLive)
+                                    Text("Text only").cogletPickerChoice(id: "settings.audio.voice_route.text",
+                                        registry: model.appControls, window: "settings", route: "audio", label: "Text only",
+                                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.text, sensitive: true,
+                                        failure: model.appControlFailure).tag(VoiceRoute.text)
+                                }.pickerStyle(.radioGroup).labelsHidden()
+                                    // Changing providers is a privacy-sensitive setting on BOTH
+                                    // parent select and child press paths, never ordinary app.invoke.
+                                    .cogletPickerSelection(id: "settings.audio.voice_route", registry: model.appControls,
+                                        window: "settings", route: "audio", label: "Voice route", selection: $model.preferredVoiceRoute,
+                                        choices: [(VoiceRoute.localMac, "local_mac"), (VoiceRoute.openaiRealtime, "openai_realtime"),
+                                                  (VoiceRoute.geminiLive, "gemini_live"), (VoiceRoute.text, "text")],
+                                        sensitive: true, failure: model.appControlFailure)
+                            }
+                            Text("Active: \(model.voiceRouteLabel)")
+                            if let reason = model.voiceRouteReason {
+                                Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
+                            }
+                            Text("Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
+                                // 14 pt medium preserves high-contrast stroke density at 1x resolution.
+                                .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+                                .foregroundStyle(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink))
+                                .fixedSize(horizontal: false, vertical: true)
                             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                                 window: "settings", route: "audio", isOn: $model.startSound, failure: model.appControlFailure)
                         case .hub:
@@ -184,7 +222,7 @@ struct SettingsView: View {
                             }, registry: model.appControls, failure: model.appControlFailure)
                         case .updates: UpdatesView(updates: model.updates, registry: model.appControls, failure: model.appControlFailure)
                         case .privacy:
-                            Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). Runtime speech delivery is a separate integration.")
+                            Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). A selected cloud voice streams that audio while push-to-talk is listening and commits the turn when listening stops. Prewarming connects the provider but never opens the microphone.")
                             Text("Microphone: \(model.permissions.microphone.rawValue)")
                             Text("Input Monitoring: \(model.permissions.inputMonitoring.rawValue)")
                             CogletButton("Microphone Settings", id: "settings.privacy.microphone_settings",

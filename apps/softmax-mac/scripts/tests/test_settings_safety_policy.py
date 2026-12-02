@@ -28,6 +28,21 @@ class SettingsSafetyPolicy(unittest.TestCase):
                     self.assertIn('sensitive: true', declaration)
                     self.assertIn('adapterSynchronous: false', declaration)
 
+    def test_voice_provider_picker_and_every_alias_are_registered_sensitive(self):
+        source = (APP / 'Windows.swift').read_text()
+        ids = ['settings.audio.voice_route' + suffix for suffix in
+               ['', '.local_mac', '.openai_realtime', '.gemini_live', '.text']]
+        for identity in ids:
+            with self.subTest(identity=identity):
+                tail = source.split('id: "' + identity + '"', 1)[1]
+                declaration = tail.split('failure: model.appControlFailure', 1)[0]
+                self.assertIn('sensitive: true', declaration)
+        self.assertIn('}.pickerStyle(.radioGroup).labelsHidden()', source)
+        picker = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegisteredPicker.swift').read_text()
+        self.assertEqual(picker.count('sensitive: Bool = false'), 2)
+        self.assertEqual(picker.count('label: label, sensitive: sensitive, verbs:'), 2)
+        self.assertNotIn('receives that audio after release', source)
+
     def test_sensitive_async_commands_refuse_before_external_effect(self):
         cases = [('SoftmaxApp.swift', 'func requestMicrophone(context:', 'AVCaptureDevice.requestAccess'),
                  ('Updates.swift', 'func checkForUpdates(context:', 'availability.command.run'),

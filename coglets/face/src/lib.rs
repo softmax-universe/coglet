@@ -4,6 +4,8 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod tools;
+
 pub const ID: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 pub const STATE_PATH: &str = "/data/face-state.json";
 pub const MAX_STATE_BYTES: usize = 8192;
@@ -28,6 +30,23 @@ struct State {
     /// before router speech existed.
     #[serde(default, skip_serializing_if = "is_zero")]
     inbox_cursor: u64,
+    /// Legacy S1 publication mappings, accepted only for migration and cleared
+    /// on the next wake. New guests never retain or dispatch application work.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pending: BTreeMap<String, Pending>,
+}
+/// Legacy state shape only; it confers no report or execution authority.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+enum Pending {
+    /// Historical `speech.tool_call` mapping, no longer actionable.
+    Session { session: String },
+    /// Historical `speech.work_intent` mapping, no longer actionable.
+    Work {
+        turn: String,
+        epoch: u64,
+        source: String,
+    },
 }
 fn is_zero(n: &u64) -> bool {
     *n == 0
@@ -39,6 +58,10 @@ struct Capture {
     utterance: Option<String>,
     revision: u64,
     closed: bool,
+    #[serde(default)]
+    provider: bool,
+    #[serde(default)]
+    open_action: Option<String>,
 }
 fn hex_id(s: &str, len: usize) -> bool {
     s.len() == len
@@ -210,6 +233,120 @@ fn say_row<H: Host>(
     })
 }
 
+fn emit_action<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    capability: &str,
+    args: BTreeMap<String, Value>,
+    correlation: &str,
+) -> Result<(), HostError> {
+    let id = ctx.next_id()?;
+    ctx.emit(&Action {
+        id,
+        coglet: own.into(),
+        capability: capability.into(),
+        args,
+        deadline: ctx
+            .logical_time
+            .checked_add(30_000_000)
+            .ok_or(HostError::InvalidArgument)?,
+        correlation_id: correlation.into(),
+    })
+}
+
+fn epoch(payload: &BTreeMap<String, Value>) -> Result<u64, HostError> {
+    payload
+        .get("epoch")
+        .and_then(Value::as_integer)
+        .and_then(|v| u64::try_from(v).ok())
+        .filter(|n| *n > 0)
+        .ok_or(HostError::InvalidArgument)
+}
+
+/// Fail closed until a reviewed application contract and authorized consumer
+/// are installed (ADR-0051, PR #292). Speech staging is not work admission.
+/// Each supported call gets only a terminal unavailable error, never `started`,
+/// an unbound intent action, or a second completion from an unverified report.
+fn route_tools<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    state: &mut State,
+    events: &[Event],
+) -> Result<(), HostError> {
+    // Older S1 guests retained unbound requests. Drop their publication mappings
+    // without claiming to cancel effects: no authorized cancellation path exists.
+    state.pending.clear();
+    for event in events {
+        match event.kind.as_str() {
+            "speech.tool_call" => {
+                if !valid_source(&event.source) {
+                    return Err(HostError::InvalidArgument);
+                }
+                let session = text(&event.payload, "session")?;
+                let call = text(&event.payload, "call")?;
+                let name = text(&event.payload, "name")?;
+                if !hex_id(session, 32) || !hex_id(call, 32) {
+                    return Err(HostError::InvalidArgument);
+                }
+                let args = BTreeMap::from([
+                    ("session".to_owned(), Value::Text(session.into())),
+                    ("call".to_owned(), Value::Text(call.into())),
+                    ("ok".to_owned(), Value::Bool(false)),
+                    (
+                        "value".to_owned(),
+                        tools::error_value(tool_error(name, event.payload.get("arguments"))),
+                    ),
+                ]);
+                emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
+            }
+            "speech.work_intent" => {
+                if !valid_source(&event.source) {
+                    return Err(HostError::InvalidArgument);
+                }
+                let turn = text(&event.payload, "turn")?;
+                let call = text(&event.payload, "call")?;
+                let name = text(&event.payload, "name")?;
+                let epoch = epoch(&event.payload)?;
+                if !hex_id(turn, 32) || !hex_id(call, 32) {
+                    return Err(HostError::InvalidArgument);
+                }
+                let value = tools::error_value(tool_error(name, event.payload.get("arguments")));
+                let args = work_result(turn, call, epoch, "failed", value);
+                emit_action(ctx, own, "speech.work_result", args, &event.correlation_id)?;
+            }
+            // No application report is authoritative without a reviewed binding
+            // and retained admission/provenance. In particular, hub-shaped source
+            // strings and call IDs are not proof of an executor's result.
+            "intent.report" | "speech.work_done" => {}
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn tool_error(name: &str, arguments: Option<&Value>) -> &'static str {
+    match arguments.and_then(|args| tools::normalize(name, args)) {
+        Some(_) => "unavailable",
+        None => "invalid_argument",
+    }
+}
+
+fn work_result(
+    turn: &str,
+    call: &str,
+    epoch: u64,
+    status: &str,
+    value: Value,
+) -> BTreeMap<String, Value> {
+    BTreeMap::from([
+        ("turn".to_owned(), Value::Text(turn.into())),
+        ("call".to_owned(), Value::Text(call.into())),
+        ("epoch".to_owned(), Value::Integer(epoch.into())),
+        ("status".to_owned(), Value::Text(status.into())),
+        ("value".to_owned(), value),
+    ])
+}
+
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     let own = identity(ctx)?;
@@ -220,7 +357,38 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::Conflict);
     }
     state.last_step = Some(ctx.step);
+    let realtime_route = ctx
+        .read_file("/code/face/realtime.json")?
+        .map(|raw| {
+            serde_json::from_slice::<BTreeMap<String, String>>(&raw)
+                .map_err(|_| HostError::InvalidArgument)
+        })
+        .transpose()?;
+    let realtime_route = realtime_route
+        .as_ref()
+        .and_then(|config| config.get("route"));
+    if realtime_route
+        .is_some_and(|route| !matches!(route.as_str(), "openai_realtime" | "gemini_live"))
+    {
+        return Err(HostError::InvalidArgument);
+    }
+    for event in events
+        .iter()
+        .filter(|e| e.kind == "action.outcome" && valid_source(&e.source))
+    {
+        for capture in state.sources.values_mut() {
+            if capture.open_action.is_some()
+                && capture.open_action.as_deref()
+                    == event.payload.get("id").and_then(Value::as_text)
+            {
+                capture.provider =
+                    event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
+                capture.open_action = None;
+            }
+        }
+    }
     say_from_router(ctx, &own, &mut state, events)?;
+    route_tools(ctx, &own, &mut state, events)?;
     for event in events {
         if !matches!(
             event.kind.as_str(),
@@ -254,6 +422,26 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 capture.utterance = Some(utterance.into());
                 capture.revision = 0;
                 capture.closed = false;
+                capture.provider = false;
+                if let Some(route) = realtime_route {
+                    let id = ctx.next_id()?;
+                    let session = ctx.next_id()?;
+                    capture.open_action = Some(id.clone());
+                    ctx.emit(&Action {
+                        id,
+                        coglet: own.clone(),
+                        capability: "speech.session_open".into(),
+                        args: BTreeMap::from([
+                            ("session".into(), Value::Text(session)),
+                            ("route".into(), Value::Text(route.clone())),
+                        ]),
+                        deadline: ctx
+                            .logical_time
+                            .checked_add(30_000_000)
+                            .ok_or(HostError::InvalidArgument)?,
+                        correlation_id: event.correlation_id.clone(),
+                    })?;
+                }
             }
             continue;
         }
@@ -275,7 +463,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         if transcript.len() > 16384 {
             return Err(HostError::InvalidArgument);
         }
-        if transcript.trim().is_empty() {
+        if capture.provider || transcript.trim().is_empty() {
             continue;
         }
         let mut end = transcript.len().min(MAX_TEXT_BYTES);

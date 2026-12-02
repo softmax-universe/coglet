@@ -124,6 +124,8 @@ public final class SurfaceSession {
     private var observationTokens: [String: NativeObservationToken] = [:]
     private var extensionTokens: [String: ExtensionObservationToken] = [:]
     private var normalizers: [String: SpeechObservations] = [:]
+    private let speechWork = SpeechWork()
+    public var workEpoch: UInt64 { ledger.workEpoch }
     public var grantEpoch: UInt64 { ledger.epoch }
     /// Trusted embedding hosts may reconstruct native admission tombstones, never
     /// replay effects. Only durable accepted actions are returned, in key order;
@@ -171,6 +173,8 @@ public final class SurfaceSession {
         backend.stop(owner: nil)
         guard ledger.epoch < UInt64.max else { throw SurfaceFailure.exhausted }
         ledger.epoch += 1
+        guard ledger.workEpoch < UInt64.max else { throw SurfaceFailure.exhausted }
+        ledger.workEpoch += 1
         // Recovery never resumes an uncertain physical effect.
         ledger.running = true
         for (key, record) in ledger.records where record.accept["accepted"] == .boolean(true) && record.outcome == nil {
@@ -230,6 +234,7 @@ public final class SurfaceSession {
         egressCustody = UUID()
         backend.stop(owner: owner)
         output.removeAll { $0.observationOwner == owner && $0.extensionOperation == nil }
+        if let old = observationTokens[owner] { try fenceSpeechWork(old, deliver: false) }
         let token = NativeObservationToken(owner: owner, epoch: epoch, session: UUID())
         observationTokens[owner] = token; normalizers[owner] = SpeechObservations()
         return token
@@ -238,6 +243,7 @@ public final class SurfaceSession {
         guard observationTokens[token.owner] == token else { return }
         egressCustody = UUID()
         backend.stop(owner: token.owner)
+        do { try fenceSpeechWork(token, deliver: false) } catch { disconnect() }
         observationTokens[token.owner] = nil; normalizers[token.owner] = nil
         output.removeAll { $0.observationOwner == token.owner && $0.extensionOperation == nil }
     }
@@ -306,6 +312,7 @@ public final class SurfaceSession {
     public func publishObservation(_ token: NativeObservationToken, kind: String, payload: CBORValue) throws -> Bool {
         guard connected, negotiated, !ledger.killed, token.epoch == ledger.epoch,
               observationTokens[token.owner] == token else { return false }
+        guard kind != "speech.work_intent", kind != "speech.work_done" else { throw NativeSurfaceError("permission_denied") }
         var published = false
         try guarded {
             let now = try sample()
@@ -315,15 +322,61 @@ public final class SurfaceSession {
             try CBORCodec.validate(operation.inputRule, payload)
             let normalizer = normalizers[token.owner]!
             if kind == "speech.start" {
+                if speechWork.pending(owner: token.owner) > 0 { try fenceSpeechWork(token) }
                 try normalizer.start(utterance: payload["utterance"]!.textValue!)
             } else if kind == "speech.partial" || kind == "speech.end" {
                 guard try normalizer.transcript(utterance: payload["utterance"]!.textValue!,
                     revision: payload["revision"]!.uintValue!, text: payload["text"]!.textValue!, final: kind == "speech.end") else { return }
             }
             try emitEvent(kind: kind, payload: payload, correlationID: correlation(), now: now, observationOwner: token.owner)
+            if kind == "speech.barge_in" { try fenceSpeechWork(token) }
             published = true
         }
         return published
+    }
+
+    /// Reserve a complete bounded batch before exposing ANY request to a guest.
+    /// The caller captures expectedEpoch when its provider generation starts.
+    @discardableResult
+    public func stageSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64, requests: [CBORValue]) throws -> Bool {
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+        let now = try sample()
+        guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
+        try authorize(owner: token.owner, operation: operation, epoch: token.epoch, deadline: now + 1, now: now)
+        let staged = SpeechWork(); staged.calls = speechWork.calls
+        var fresh: [CBORValue] = []
+        for payload in requests {
+            try CBORCodec.validate("speech::work-intent", payload)
+            guard payload["epoch"] == .unsigned(expectedEpoch) else { return false }
+            if try staged.stage(owner: token.owner, payload: payload) { fresh.append(payload) }
+        }
+        guard output.count + fresh.count <= SurfaceWire.maximumQueuedMessages else { throw NativeSurfaceError("resource_exhausted") }
+        try guarded {
+            speechWork.calls = staged.calls
+            for payload in fresh {
+                try emitEvent(kind: "speech.work_intent", payload: payload, correlationID: correlation(), now: now, observationOwner: token.owner)
+            }
+        }
+        return true
+    }
+
+    /// Fence before notifying callbacks. Durable epoch is never reused, including
+    /// after an orderly restart; uncertain restart still requires reconciliation.
+    public func fenceSpeechWork(_ token: NativeObservationToken, deliver: Bool = true) throws {
+        guard observationTokens[token.owner] == token else { return }
+        guard ledger.workEpoch < UInt64.max else { throw SurfaceFailure.exhausted }
+        let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished }
+        ledger.workEpoch += 1; try ledger.save()
+        speechWork.calls.removeAll { $0.owner == token.owner }
+        guard deliver, let operation = operations["speech.work_done"] else { return }
+        let now = try sample()
+        try authorize(owner: token.owner, operation: operation, epoch: token.epoch, deadline: now + 1, now: now)
+        for call in cancelled {
+            let payload = CBORValue.record([("turn", call.payload["turn"]!), ("call", call.payload["call"]!),
+                ("epoch", call.payload["epoch"]!), ("status", .text("cancelled")), ("value", NativeSurfaceError("cancelled").value)])
+            try emitEvent(kind: "speech.work_done", payload: payload, correlationID: correlation(), now: now, observationOwner: token.owner)
+        }
     }
 
     public func receive(_ bytes: [UInt8]) throws {
@@ -370,6 +423,7 @@ public final class SurfaceSession {
             egressCustody = UUID()
             backend.stop(owner: nil)
             output.removeAll { $0.observationOwner != nil }
+            for token in Array(observationTokens.values) { try fenceSpeechWork(token, deliver: false) }
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
             ledger.epoch += 1; grants = replacement
@@ -421,6 +475,14 @@ public final class SurfaceSession {
             case .succeeded(let value):
                 let operation = operations[request["capability"]!.textValue!]!
                 try check(operation, output: true, value: value)
+                if request["capability"] == .text("speech.work_result") {
+                    guard request["args"]?["epoch"] == .unsigned(ledger.workEpoch),
+                          let i = speechWork.calls.firstIndex(where: { $0.owner == owner && $0.resultAction == id && !$0.finished }) else {
+                        try terminal(key: key, status: "failed", value: NativeSurfaceError("not_found").value, now: now); return
+                    }
+                    speechWork.calls[i].finished = true
+                    try emitEvent(kind: "speech.work_done", payload: request["args"]!, correlationID: correlation(), now: now, observationOwner: owner)
+                }
                 try terminal(key: key, status: "succeeded", value: value, now: now)
             case .failed(let error): try terminal(key: key, status: "failed", value: error.value, now: now)
             case .cancelled: try terminal(key: key, status: "cancelled", value: NativeSurfaceError("cancelled").value, now: now)
@@ -439,6 +501,7 @@ public final class SurfaceSession {
             if ledger.epoch < UInt64.max { ledger.epoch += 1 }
             let now = lastClock
             output.removeAll { $0.observationOwner != nil }
+            for token in Array(observationTokens.values) { try fenceSpeechWork(token, deliver: false) }
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
             try ledger.save()
@@ -472,6 +535,7 @@ public final class SurfaceSession {
         backend.stop(owner: nil)
         guard connected else { return }
         connected = false; grants = []; output = []
+        for token in Array(observationTokens.values) { try? fenceSpeechWork(token, deliver: false) }
         observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
         // Even on storage failure, never resume effects. Reopen must reconcile.
         do {
@@ -569,7 +633,10 @@ public final class SurfaceSession {
             try authorize(owner: owner, operation: operation, epoch: body["grant_epoch"]!.uintValue!, deadline: body["deadline"]!.uintValue!, now: now)
             do { try check(operation, output: false, value: body["args"]!) }
             catch { throw NativeSurfaceError("invalid_argument") }
-            let value = try backend.read(operation: name, args: body["args"]!, owner: owner, now: now)
+            let value: CBORValue
+            if name == "speech.work_state" {
+                value = .record([("epoch", .unsigned(ledger.workEpoch)), ("pending", .unsigned(UInt64(speechWork.pending(owner: owner))))])
+            } else { value = try backend.read(operation: name, args: body["args"]!, owner: owner, now: now) }
             try check(operation, output: true, value: value)
             try authorize(owner: owner, operation: operation, epoch: body["grant_epoch"]!.uintValue!, deadline: body["deadline"]!.uintValue!, now: sample())
             if name == "speech.heard", value["item"] != body["args"]?["item"] {
@@ -612,6 +679,7 @@ public final class SurfaceSession {
                    text.utf8.count > 4096 { throw NativeSurfaceError("invalid_argument") }
             } catch { throw NativeSurfaceError("invalid_argument") }
             guard pending < SurfaceWire.maximumQueuedMessages else { throw NativeSurfaceError("resource_exhausted") }
+            if name == "speech.work_result" { _ = try speechWork.index(owner: owner, args: action["args"]!, epoch: ledger.workEpoch) }
             try backend.preflight(action: action, now: now)
         } catch let error as NativeSurfaceError { rejection = error }
         let receipt = accept(action, error: rejection)
@@ -619,6 +687,10 @@ public final class SurfaceSession {
         try ledger.save() // admission/rejection before ack or physical effect
         try emit(.message("accept", receipt))
         guard rejection == nil else { return }
+        if name == "speech.work_result" {
+            let i = try speechWork.index(owner: owner, args: action["args"]!, epoch: ledger.workEpoch)
+            speechWork.calls[i].resultAction = action["id"]!.textValue!
+        }
         let result: NativeSurfaceResult?
         let effectNow = try sample()
         do {

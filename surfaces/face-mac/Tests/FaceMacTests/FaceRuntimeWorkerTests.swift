@@ -131,12 +131,22 @@ private func workerReply(_ id: UInt64) throws -> [UInt8] {
         ("ok", .boolean(true)), ("value", .record([])), ("snapshot", .unsigned(0))])), from: .surface)
 }
 final class FaceRuntimeWorkerTests: XCTestCase {
-    @MainActor private static func waitForDrain(_ link: FaceEmbeddedRuntimeLink) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !(try link.flush()) && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
+    /// Deterministic queue drain: each step is one full serial-worker-queue pump
+    /// (the same `pump()` the 5 ms timer fires), awaited to completion. Progress
+    /// is bounded by a pump COUNT, never by wall-clock time or timer cadence, so
+    /// a loaded CI host cannot turn "128 sends at one per tick" into a flake.
+    /// Only call while no ABI step is being held by the test.
+    @MainActor private static func pumpUntil(_ link: FaceEmbeddedRuntimeLink, maxPumps: Int = 4096,
+                                             _ done: () throws -> Bool) async throws -> Bool {
+        for _ in 0..<maxPumps {
+            if try done() { return true }
+            await link.pumpOnceForTesting()
         }
-        XCTAssertTrue(try link.flush(), "worker did not drain within watchdog")
+        return try done()
+    }
+    @MainActor private static func waitForDrain(_ link: FaceEmbeddedRuntimeLink) async throws {
+        let drained = try await pumpUntil(link) { try link.flush() }
+        XCTAssertTrue(drained, "worker did not drain within bounded pump count")
     }
     func testPendingInboundReadDeliveredBeforeQueuedSendCanExpireIt() async throws {
         try await Self.exercisePendingInboundRead()
@@ -719,16 +729,17 @@ final class FaceRuntimeWorkerTests: XCTestCase {
         await successor.close(); try await successor.shutdown()
     }
     func testBoundedMailboxRetriesIdenticalBytesAndConfinesWholeLifecycleOffMain() async throws {
+        try await Self.exerciseBoundedMailbox()
+    }
+    @MainActor private static func exerciseBoundedMailbox() async throws {
         let f = WorkerFixture(); WorkerFixture.lock.withLock { WorkerFixture.current = f }
         let link = try await FaceEmbeddedRuntimeLink.start(abi: functions(), binding: [123,125], configuration: [123,125])
         let message = try hello()
-        try await MainActor.run {
-            for _ in 0..<128 { XCTAssertTrue(try link.send(message)) }
-            XCTAssertFalse(try link.send(message))
-        }
+        for _ in 0..<128 { XCTAssertTrue(try link.send(message)) }
+        XCTAssertFalse(try link.send(message))
         f.lock.withLock { f.blocked = false }
-        let deadline = ContinuousClock.now + .seconds(3)
-        while f.lock.withLock({ f.messages.count }) < 128 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        let reached = try await pumpUntil(link) { f.lock.withLock { f.messages.count } >= 128 }
+        XCTAssertTrue(reached, "worker did not commit 128 sends within bounded pump count")
         XCTAssertEqual(f.lock.withLock { f.messages }, Array(repeating: message, count: 128))
         await link.close()
         try await link.shutdown()

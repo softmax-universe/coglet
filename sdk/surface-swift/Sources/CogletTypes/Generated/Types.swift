@@ -129,7 +129,7 @@ internal enum GeneratedSchema {
         "hub::hub-maybe-secret": .union([.reference("hub::hub-secret"), .reference("hub::hub-null")]),
         "hub::hub-empty": .boundedMap(0, 0, .text, .reference("common::profile-value")),
         "hub::hub-state": .union([.literal(.text("stopped")), .literal(.text("running")), .literal(.text("paused")), .literal(.text("faulted"))]),
-        "hub::hub-method": .union([.literal(.text("hub.enroll")), .literal(.text("hub.install")), .literal(.text("hub.start")), .literal(.text("hub.stop")), .literal(.text("hub.status")), .literal(.text("manage.patch")), .literal(.text("manage.tail_log")), .literal(.text("hub.events")), .literal(.text("hub.actions")), .literal(.text("manage.read")), .literal(.text("manage.write")), .literal(.text("manage.pause")), .literal(.text("manage.step")), .literal(.text("hub.inbox")), .literal(.text("hub.health")), .literal(.text("hub.receipt")), .literal(.text("hub.cancel")), .literal(.text("presence.get")), .literal(.text("presence.set")), .literal(.text("presence.request")), .literal(.text("presence.changed")), .literal(.text("presence.check_in"))]),
+        "hub::hub-method": .union([.literal(.text("hub.enroll")), .literal(.text("hub.install")), .literal(.text("hub.start")), .literal(.text("hub.stop")), .literal(.text("hub.status")), .literal(.text("manage.patch")), .literal(.text("manage.tail_log")), .literal(.text("hub.events")), .literal(.text("hub.actions")), .literal(.text("manage.read")), .literal(.text("manage.write")), .literal(.text("manage.pause")), .literal(.text("manage.step")), .literal(.text("hub.inbox")), .literal(.text("hub.health")), .literal(.text("hub.receipt")), .literal(.text("hub.cancel")), .literal(.text("presence.get")), .literal(.text("presence.set")), .literal(.text("presence.request")), .literal(.text("presence.changed")), .literal(.text("presence.check_in")), .literal(.text("hub.realtime_token"))]),
         "hub::hub-methods": .boundedArray(0, 17, .reference("hub::hub-method")),
         "hub::hub-purpose-delegation": .literal(.text("delegation")),
         "hub::hub-delegation-statement": .record([.init(name: "purpose", optional: false, node: .reference("hub::hub-purpose-delegation")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "device", optional: false, node: .reference("common::node-id")), .init(name: "hub", optional: false, node: .reference("common::node-id")), .init(name: "generation", optional: false, node: .reference("common::uint64")), .init(name: "expires", optional: false, node: .reference("common::uint64")), .init(name: "methods", optional: false, node: .reference("hub::hub-methods"))]),
@@ -173,6 +173,12 @@ internal enum GeneratedSchema {
         "hub::presence-get-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id"))]),
         "hub::presence-set-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id")), .init(name: "base", optional: false, node: .reference("common::uint64")), .init(name: "add", optional: false, node: .reference("hub::presence-coglets")), .init(name: "remove", optional: false, node: .reference("hub::presence-coglets")), .init(name: "attention", optional: true, node: .reference("common::coglet-id")), .init(name: "limit", optional: true, node: .reference("hub::presence-limit")), .init(name: "reason", optional: true, node: .reference("hub::presence-reason"))]),
         "hub::presence-request-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "urgency", optional: false, node: .reference("hub::presence-urgency")), .init(name: "reason", optional: false, node: .reference("hub::presence-reason"))]),
+        "hub::hub-realtime-route": .union([.literal(.text("openai_realtime")), .literal(.text("gemini_live"))]),
+        "hub::hub-realtime-token-params": .record([.init(name: "route", optional: false, node: .reference("hub::hub-realtime-route"))]),
+        "hub::hub-realtime-token-value": .intersection([.text, .regexp("^(?:[!-~]{1000}(?:[!-~]{1000}(?:[!-~]{1000}(?:[!-~]{1000}[!-~]{0,96}|[!-~]{0,999})|[!-~]{0,999})|[!-~]{0,999})|[!-~]{1,999})$")]),
+        "hub::hub-realtime-model": .intersection([.text, .regexp("^[a-zA-Z0-9._/-]{1,128}$")]),
+        "hub::hub-realtime-url": .intersection([.text, .regexp("^wss://[a-zA-Z0-9.-]{1,253}/(?:[!-~]{1000}[!-~]{0,24}|[!-~]{0,999})$")]),
+        "hub::hub-realtime-token-result": .record([.init(name: "route", optional: false, node: .reference("hub::hub-realtime-route")), .init(name: "token", optional: false, node: .reference("hub::hub-realtime-token-value")), .init(name: "expires_at", optional: false, node: .reference("common::uint64")), .init(name: "model", optional: false, node: .reference("hub::hub-realtime-model")), .init(name: "url", optional: false, node: .reference("hub::hub-realtime-url"))]),
         "hub::presence-held": .boundedArray(0, 64, .reference("hub::hub-inbox-delivery")),
         "hub::presence-check-in-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "status", optional: false, node: .reference("hub::hub-status")), .init(name: "held", optional: false, node: .reference("hub::presence-held")), .init(name: "dropped", optional: false, node: .reference("common::uint64"))]),
         "hub::hub-context": .record([.init(name: "actor", optional: false, node: .reference("common::source-id")), .init(name: "ticket", optional: true, node: .reference("common::correlation-id"))]),
@@ -220,12 +226,14 @@ internal enum GeneratedSchema {
         "hub::presence-changed-request": .record([.init(name: "method", optional: false, node: .reference("hub::presence-changed-request-method")), .init(name: "target", optional: false, node: .reference("hub::hub-null")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "timeout_ms", optional: false, node: .reference("hub::hub-timeout")), .init(name: "params", optional: false, node: .reference("hub::presence-state")), .init(name: "context", optional: false, node: .reference("hub::hub-context"))]),
         "hub::presence-check_in-request-method": .literal(.text("presence.check_in")),
         "hub::presence-check_in-request": .record([.init(name: "method", optional: false, node: .reference("hub::presence-check_in-request-method")), .init(name: "target", optional: false, node: .reference("hub::hub-null")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "timeout_ms", optional: false, node: .reference("hub::hub-timeout")), .init(name: "params", optional: false, node: .reference("hub::presence-check-in-params")), .init(name: "context", optional: false, node: .reference("hub::hub-context"))]),
-        "hub::hub-request": .union([.reference("hub::hub-enroll-request"), .reference("hub::hub-install-request"), .reference("hub::hub-start-request"), .reference("hub::hub-stop-request"), .reference("hub::hub-status-request"), .reference("hub::manage-patch-request"), .reference("hub::manage-tail_log-request"), .reference("hub::hub-events-request"), .reference("hub::hub-actions-request"), .reference("hub::manage-read-request"), .reference("hub::manage-write-request"), .reference("hub::manage-pause-request"), .reference("hub::manage-step-request"), .reference("hub::hub-inbox-request"), .reference("hub::hub-health-request"), .reference("hub::hub-receipt-request"), .reference("hub::hub-cancel-request"), .reference("hub::presence-get-request"), .reference("hub::presence-set-request"), .reference("hub::presence-request-request"), .reference("hub::presence-changed-request"), .reference("hub::presence-check_in-request")]),
+        "hub::hub-realtime_token-request-method": .literal(.text("hub.realtime_token")),
+        "hub::hub-realtime_token-request": .record([.init(name: "method", optional: false, node: .reference("hub::hub-realtime_token-request-method")), .init(name: "target", optional: false, node: .reference("hub::hub-null")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "timeout_ms", optional: false, node: .reference("hub::hub-timeout")), .init(name: "params", optional: false, node: .reference("hub::hub-realtime-token-params"))]),
+        "hub::hub-request": .union([.reference("hub::hub-enroll-request"), .reference("hub::hub-install-request"), .reference("hub::hub-start-request"), .reference("hub::hub-stop-request"), .reference("hub::hub-status-request"), .reference("hub::manage-patch-request"), .reference("hub::manage-tail_log-request"), .reference("hub::hub-events-request"), .reference("hub::hub-actions-request"), .reference("hub::manage-read-request"), .reference("hub::manage-write-request"), .reference("hub::manage-pause-request"), .reference("hub::manage-step-request"), .reference("hub::hub-inbox-request"), .reference("hub::hub-health-request"), .reference("hub::hub-receipt-request"), .reference("hub::hub-cancel-request"), .reference("hub::presence-get-request"), .reference("hub::presence-set-request"), .reference("hub::presence-request-request"), .reference("hub::presence-changed-request"), .reference("hub::presence-check_in-request"), .reference("hub::hub-realtime_token-request")]),
         "hub::hub-enroll-result": .record([.init(name: "selection", optional: false, node: .reference("common::version-selection")), .init(name: "device", optional: false, node: .reference("common::node-id")), .init(name: "hub", optional: false, node: .reference("common::node-id"))]),
         "hub::hub-read-result": .record([.init(name: "step", optional: false, node: .reference("common::uint64")), .init(name: "snapshot_hash", optional: false, node: .reference("hub::hub-hash")), .init(name: "text", optional: false, node: .reference("hub::hub-text")), .init(name: "next_offset", optional: false, node: .reference("common::uint64")), .init(name: "eof", optional: false, node: .reference("hub::hub-bool"))]),
         "hub::hub-events-result": .record([.init(name: "next_offset", optional: false, node: .reference("common::uint64"))]),
         "hub::hub-step-result": .record([.init(name: "receipt", optional: false, node: .reference("hub::hub-mutation-receipt")), .init(name: "step", optional: false, node: .reference("common::uint64"))]),
-        "hub::hub-result": .union([.reference("hub::hub-enroll-result"), .reference("hub::hub-mutation-receipt"), .reference("hub::hub-status"), .reference("common::action-accept"), .reference("hub::hub-read-result"), .reference("hub::hub-events-result"), .reference("hub::hub-step-result"), .reference("hub::hub-empty"), .reference("hub::presence-state")]),
+        "hub::hub-result": .union([.reference("hub::hub-enroll-result"), .reference("hub::hub-mutation-receipt"), .reference("hub::hub-status"), .reference("common::action-accept"), .reference("hub::hub-read-result"), .reference("hub::hub-events-result"), .reference("hub::hub-step-result"), .reference("hub::hub-empty"), .reference("hub::presence-state"), .reference("hub::hub-realtime-token-result")]),
         "hub::hub-success-type": .literal(.text("reply")),
         "hub::hub-success": .record([.init(name: "type", optional: false, node: .reference("hub::hub-success-type")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "result", optional: false, node: .reference("hub::hub-result"))]),
         "hub::hub-failure-type": .literal(.text("error")),
@@ -511,7 +519,7 @@ internal enum GeneratedSchema {
         "hub-maybe-secret": .union([.reference("hub::hub-secret"), .reference("hub::hub-null")]),
         "hub-empty": .boundedMap(0, 0, .text, .reference("common::profile-value")),
         "hub-state": .union([.literal(.text("stopped")), .literal(.text("running")), .literal(.text("paused")), .literal(.text("faulted"))]),
-        "hub-method": .union([.literal(.text("hub.enroll")), .literal(.text("hub.install")), .literal(.text("hub.start")), .literal(.text("hub.stop")), .literal(.text("hub.status")), .literal(.text("manage.patch")), .literal(.text("manage.tail_log")), .literal(.text("hub.events")), .literal(.text("hub.actions")), .literal(.text("manage.read")), .literal(.text("manage.write")), .literal(.text("manage.pause")), .literal(.text("manage.step")), .literal(.text("hub.inbox")), .literal(.text("hub.health")), .literal(.text("hub.receipt")), .literal(.text("hub.cancel")), .literal(.text("presence.get")), .literal(.text("presence.set")), .literal(.text("presence.request")), .literal(.text("presence.changed")), .literal(.text("presence.check_in"))]),
+        "hub-method": .union([.literal(.text("hub.enroll")), .literal(.text("hub.install")), .literal(.text("hub.start")), .literal(.text("hub.stop")), .literal(.text("hub.status")), .literal(.text("manage.patch")), .literal(.text("manage.tail_log")), .literal(.text("hub.events")), .literal(.text("hub.actions")), .literal(.text("manage.read")), .literal(.text("manage.write")), .literal(.text("manage.pause")), .literal(.text("manage.step")), .literal(.text("hub.inbox")), .literal(.text("hub.health")), .literal(.text("hub.receipt")), .literal(.text("hub.cancel")), .literal(.text("presence.get")), .literal(.text("presence.set")), .literal(.text("presence.request")), .literal(.text("presence.changed")), .literal(.text("presence.check_in")), .literal(.text("hub.realtime_token"))]),
         "hub-methods": .boundedArray(0, 17, .reference("hub::hub-method")),
         "hub-purpose-delegation": .literal(.text("delegation")),
         "hub-delegation-statement": .record([.init(name: "purpose", optional: false, node: .reference("hub::hub-purpose-delegation")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "device", optional: false, node: .reference("common::node-id")), .init(name: "hub", optional: false, node: .reference("common::node-id")), .init(name: "generation", optional: false, node: .reference("common::uint64")), .init(name: "expires", optional: false, node: .reference("common::uint64")), .init(name: "methods", optional: false, node: .reference("hub::hub-methods"))]),
@@ -555,6 +563,12 @@ internal enum GeneratedSchema {
         "presence-get-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id"))]),
         "presence-set-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id")), .init(name: "base", optional: false, node: .reference("common::uint64")), .init(name: "add", optional: false, node: .reference("hub::presence-coglets")), .init(name: "remove", optional: false, node: .reference("hub::presence-coglets")), .init(name: "attention", optional: true, node: .reference("common::coglet-id")), .init(name: "limit", optional: true, node: .reference("hub::presence-limit")), .init(name: "reason", optional: true, node: .reference("hub::presence-reason"))]),
         "presence-request-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "urgency", optional: false, node: .reference("hub::presence-urgency")), .init(name: "reason", optional: false, node: .reference("hub::presence-reason"))]),
+        "hub-realtime-route": .union([.literal(.text("openai_realtime")), .literal(.text("gemini_live"))]),
+        "hub-realtime-token-params": .record([.init(name: "route", optional: false, node: .reference("hub::hub-realtime-route"))]),
+        "hub-realtime-token-value": .intersection([.text, .regexp("^(?:[!-~]{1000}(?:[!-~]{1000}(?:[!-~]{1000}(?:[!-~]{1000}[!-~]{0,96}|[!-~]{0,999})|[!-~]{0,999})|[!-~]{0,999})|[!-~]{1,999})$")]),
+        "hub-realtime-model": .intersection([.text, .regexp("^[a-zA-Z0-9._/-]{1,128}$")]),
+        "hub-realtime-url": .intersection([.text, .regexp("^wss://[a-zA-Z0-9.-]{1,253}/(?:[!-~]{1000}[!-~]{0,24}|[!-~]{0,999})$")]),
+        "hub-realtime-token-result": .record([.init(name: "route", optional: false, node: .reference("hub::hub-realtime-route")), .init(name: "token", optional: false, node: .reference("hub::hub-realtime-token-value")), .init(name: "expires_at", optional: false, node: .reference("common::uint64")), .init(name: "model", optional: false, node: .reference("hub::hub-realtime-model")), .init(name: "url", optional: false, node: .reference("hub::hub-realtime-url"))]),
         "presence-held": .boundedArray(0, 64, .reference("hub::hub-inbox-delivery")),
         "presence-check-in-params": .record([.init(name: "cogent", optional: false, node: .reference("common::hub-id")), .init(name: "coglet", optional: false, node: .reference("common::coglet-id")), .init(name: "status", optional: false, node: .reference("hub::hub-status")), .init(name: "held", optional: false, node: .reference("hub::presence-held")), .init(name: "dropped", optional: false, node: .reference("common::uint64"))]),
         "hub-context": .record([.init(name: "actor", optional: false, node: .reference("common::source-id")), .init(name: "ticket", optional: true, node: .reference("common::correlation-id"))]),
@@ -602,12 +616,14 @@ internal enum GeneratedSchema {
         "presence-changed-request": .record([.init(name: "method", optional: false, node: .reference("hub::presence-changed-request-method")), .init(name: "target", optional: false, node: .reference("hub::hub-null")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "timeout_ms", optional: false, node: .reference("hub::hub-timeout")), .init(name: "params", optional: false, node: .reference("hub::presence-state")), .init(name: "context", optional: false, node: .reference("hub::hub-context"))]),
         "presence-check_in-request-method": .literal(.text("presence.check_in")),
         "presence-check_in-request": .record([.init(name: "method", optional: false, node: .reference("hub::presence-check_in-request-method")), .init(name: "target", optional: false, node: .reference("hub::hub-null")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "timeout_ms", optional: false, node: .reference("hub::hub-timeout")), .init(name: "params", optional: false, node: .reference("hub::presence-check-in-params")), .init(name: "context", optional: false, node: .reference("hub::hub-context"))]),
-        "hub-request": .union([.reference("hub::hub-enroll-request"), .reference("hub::hub-install-request"), .reference("hub::hub-start-request"), .reference("hub::hub-stop-request"), .reference("hub::hub-status-request"), .reference("hub::manage-patch-request"), .reference("hub::manage-tail_log-request"), .reference("hub::hub-events-request"), .reference("hub::hub-actions-request"), .reference("hub::manage-read-request"), .reference("hub::manage-write-request"), .reference("hub::manage-pause-request"), .reference("hub::manage-step-request"), .reference("hub::hub-inbox-request"), .reference("hub::hub-health-request"), .reference("hub::hub-receipt-request"), .reference("hub::hub-cancel-request"), .reference("hub::presence-get-request"), .reference("hub::presence-set-request"), .reference("hub::presence-request-request"), .reference("hub::presence-changed-request"), .reference("hub::presence-check_in-request")]),
+        "hub-realtime_token-request-method": .literal(.text("hub.realtime_token")),
+        "hub-realtime_token-request": .record([.init(name: "method", optional: false, node: .reference("hub::hub-realtime_token-request-method")), .init(name: "target", optional: false, node: .reference("hub::hub-null")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "timeout_ms", optional: false, node: .reference("hub::hub-timeout")), .init(name: "params", optional: false, node: .reference("hub::hub-realtime-token-params"))]),
+        "hub-request": .union([.reference("hub::hub-enroll-request"), .reference("hub::hub-install-request"), .reference("hub::hub-start-request"), .reference("hub::hub-stop-request"), .reference("hub::hub-status-request"), .reference("hub::manage-patch-request"), .reference("hub::manage-tail_log-request"), .reference("hub::hub-events-request"), .reference("hub::hub-actions-request"), .reference("hub::manage-read-request"), .reference("hub::manage-write-request"), .reference("hub::manage-pause-request"), .reference("hub::manage-step-request"), .reference("hub::hub-inbox-request"), .reference("hub::hub-health-request"), .reference("hub::hub-receipt-request"), .reference("hub::hub-cancel-request"), .reference("hub::presence-get-request"), .reference("hub::presence-set-request"), .reference("hub::presence-request-request"), .reference("hub::presence-changed-request"), .reference("hub::presence-check_in-request"), .reference("hub::hub-realtime_token-request")]),
         "hub-enroll-result": .record([.init(name: "selection", optional: false, node: .reference("common::version-selection")), .init(name: "device", optional: false, node: .reference("common::node-id")), .init(name: "hub", optional: false, node: .reference("common::node-id"))]),
         "hub-read-result": .record([.init(name: "step", optional: false, node: .reference("common::uint64")), .init(name: "snapshot_hash", optional: false, node: .reference("hub::hub-hash")), .init(name: "text", optional: false, node: .reference("hub::hub-text")), .init(name: "next_offset", optional: false, node: .reference("common::uint64")), .init(name: "eof", optional: false, node: .reference("hub::hub-bool"))]),
         "hub-events-result": .record([.init(name: "next_offset", optional: false, node: .reference("common::uint64"))]),
         "hub-step-result": .record([.init(name: "receipt", optional: false, node: .reference("hub::hub-mutation-receipt")), .init(name: "step", optional: false, node: .reference("common::uint64"))]),
-        "hub-result": .union([.reference("hub::hub-enroll-result"), .reference("hub::hub-mutation-receipt"), .reference("hub::hub-status"), .reference("common::action-accept"), .reference("hub::hub-read-result"), .reference("hub::hub-events-result"), .reference("hub::hub-step-result"), .reference("hub::hub-empty"), .reference("hub::presence-state")]),
+        "hub-result": .union([.reference("hub::hub-enroll-result"), .reference("hub::hub-mutation-receipt"), .reference("hub::hub-status"), .reference("common::action-accept"), .reference("hub::hub-read-result"), .reference("hub::hub-events-result"), .reference("hub::hub-step-result"), .reference("hub::hub-empty"), .reference("hub::presence-state"), .reference("hub::hub-realtime-token-result")]),
         "hub-success-type": .literal(.text("reply")),
         "hub-success": .record([.init(name: "type", optional: false, node: .reference("hub::hub-success-type")), .init(name: "correlation_id", optional: false, node: .reference("common::correlation-id")), .init(name: "result", optional: false, node: .reference("hub::hub-result"))]),
         "hub-failure-type": .literal(.text("error")),
@@ -1224,6 +1240,12 @@ internal enum GeneratedSchema {
         case "hub::presence-get-params": typed = try HubPresenceGetParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::presence-set-params": typed = try HubPresenceSetParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::presence-request-params": typed = try HubPresenceRequestParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime-route": typed = try HubHubRealtimeRoute.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime-token-params": typed = try HubHubRealtimeTokenParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime-token-value": typed = try HubHubRealtimeTokenValue.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime-model": typed = try HubHubRealtimeModel.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime-url": typed = try HubHubRealtimeUrl.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime-token-result": typed = try HubHubRealtimeTokenResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::presence-held": typed = try HubPresenceHeld.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::presence-check-in-params": typed = try HubPresenceCheckInParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::hub-context": typed = try HubHubContext.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -1271,6 +1293,8 @@ internal enum GeneratedSchema {
         case "hub::presence-changed-request": typed = try HubPresenceChangedRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::presence-check_in-request-method": typed = try HubPresenceCheckInRequestMethod.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::presence-check_in-request": typed = try HubPresenceCheckInRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime_token-request-method": typed = try HubHubRealtimeTokenRequestMethod.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub::hub-realtime_token-request": typed = try HubHubRealtimeTokenRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::hub-request": typed = try HubHubRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::hub-enroll-result": typed = try HubHubEnrollResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub::hub-read-result": typed = try HubHubReadResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -1606,6 +1630,12 @@ internal enum GeneratedSchema {
         case "presence-get-params": typed = try PresenceGetParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "presence-set-params": typed = try PresenceSetParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "presence-request-params": typed = try PresenceRequestParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime-route": typed = try HubRealtimeRoute.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime-token-params": typed = try HubRealtimeTokenParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime-token-value": typed = try HubRealtimeTokenValue.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime-model": typed = try HubRealtimeModel.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime-url": typed = try HubRealtimeUrl.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime-token-result": typed = try HubRealtimeTokenResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "presence-held": typed = try PresenceHeld.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "presence-check-in-params": typed = try PresenceCheckInParams.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub-context": typed = try HubContext.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -1653,6 +1683,8 @@ internal enum GeneratedSchema {
         case "presence-changed-request": typed = try PresenceChangedRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "presence-check_in-request-method": typed = try PresenceCheckInRequestMethod.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "presence-check_in-request": typed = try PresenceCheckInRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime_token-request-method": typed = try HubRealtimeTokenRequestMethod.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "hub-realtime_token-request": typed = try HubRealtimeTokenRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub-request": typed = try HubRequest.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub-enroll-result": typed = try HubEnrollResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "hub-read-result": typed = try HubReadResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -5400,6 +5432,7 @@ public indirect enum HubHubMethod: CBORMessage, Sendable {
     case variant20(Swift.String)
     case variant21(Swift.String)
     case variant22(Swift.String)
+    case variant23(Swift.String)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.literal(.text("hub.enroll")), cborValue)) != nil {
@@ -5490,6 +5523,10 @@ public indirect enum HubHubMethod: CBORMessage, Sendable {
             self = .variant22(try Swift.String.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.literal(.text("hub.realtime_token")), cborValue)) != nil {
+            self = .variant23(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -5562,6 +5599,9 @@ public indirect enum HubHubMethod: CBORMessage, Sendable {
         case .variant22(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("presence.check_in")), value)
+        case .variant23(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("hub.realtime_token")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -6532,6 +6572,104 @@ public struct HubPresenceRequestParams: CBORMessage, Sendable {
         entries.append(.init("coglet", try self.`coglet`.cborValue(depth: depth + 1)))
         entries.append(.init("urgency", try self.`urgency`.cborValue(depth: depth + 1)))
         entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum HubHubRealtimeRoute: CBORMessage, Sendable {
+    public static let schemaRule = "hub::hub-realtime-route"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("openai_realtime")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("gemini_live")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("openai_realtime")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("gemini_live")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct HubHubRealtimeTokenParams: CBORMessage, Sendable {
+    public static let schemaRule = "hub::hub-realtime-token-params"
+    public var `route`: HubHubRealtimeRoute
+    public init(`route`: HubHubRealtimeRoute) {
+        self.`route` = `route`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`route` = try HubHubRealtimeRoute.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "route")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("route", try self.`route`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias HubHubRealtimeTokenValue = CBORValue
+
+public typealias HubHubRealtimeModel = CBORValue
+
+public typealias HubHubRealtimeUrl = CBORValue
+
+public struct HubHubRealtimeTokenResult: CBORMessage, Sendable {
+    public static let schemaRule = "hub::hub-realtime-token-result"
+    public var `route`: HubHubRealtimeRoute
+    public var `token`: HubHubRealtimeTokenValue
+    public var `expires_at`: CommonUint64
+    public var `model`: HubHubRealtimeModel
+    public var `url`: HubHubRealtimeUrl
+    public init(`route`: HubHubRealtimeRoute, `token`: HubHubRealtimeTokenValue, `expires_at`: CommonUint64, `model`: HubHubRealtimeModel, `url`: HubHubRealtimeUrl) {
+        self.`route` = `route`
+        self.`token` = `token`
+        self.`expires_at` = `expires_at`
+        self.`model` = `model`
+        self.`url` = `url`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`route` = try HubHubRealtimeRoute.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "route")), depth: depth + 1)
+        self.`token` = try HubHubRealtimeTokenValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "token")), depth: depth + 1)
+        self.`expires_at` = try CommonUint64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_at")), depth: depth + 1)
+        self.`model` = try HubHubRealtimeModel.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "model")), depth: depth + 1)
+        self.`url` = try HubHubRealtimeUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("route", try self.`route`.cborValue(depth: depth + 1)))
+        entries.append(.init("token", try self.`token`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_at", try self.`expires_at`.cborValue(depth: depth + 1)))
+        entries.append(.init("model", try self.`model`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -7552,6 +7690,46 @@ public struct HubPresenceCheckInRequest: CBORMessage, Sendable {
     }
 }
 
+public typealias HubHubRealtimeTokenRequestMethod = Swift.String
+
+public struct HubHubRealtimeTokenRequest: CBORMessage, Sendable {
+    public static let schemaRule = "hub::hub-realtime_token-request"
+    public var `method`: HubHubRealtimeTokenRequestMethod
+    public var `target`: HubHubNull
+    public var `correlation_id`: CommonCorrelationId
+    public var `timeout_ms`: HubHubTimeout
+    public var `params`: HubHubRealtimeTokenParams
+    public init(`method`: HubHubRealtimeTokenRequestMethod, `target`: HubHubNull, `correlation_id`: CommonCorrelationId, `timeout_ms`: HubHubTimeout, `params`: HubHubRealtimeTokenParams) {
+        self.`method` = `method`
+        self.`target` = `target`
+        self.`correlation_id` = `correlation_id`
+        self.`timeout_ms` = `timeout_ms`
+        self.`params` = `params`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`method` = try HubHubRealtimeTokenRequestMethod.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "method")), depth: depth + 1)
+        self.`target` = try HubHubNull.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target")), depth: depth + 1)
+        self.`correlation_id` = try CommonCorrelationId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "correlation_id")), depth: depth + 1)
+        self.`timeout_ms` = try HubHubTimeout.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "timeout_ms")), depth: depth + 1)
+        self.`params` = try HubHubRealtimeTokenParams.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "params")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("method", try self.`method`.cborValue(depth: depth + 1)))
+        entries.append(.init("target", try self.`target`.cborValue(depth: depth + 1)))
+        entries.append(.init("correlation_id", try self.`correlation_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("timeout_ms", try self.`timeout_ms`.cborValue(depth: depth + 1)))
+        entries.append(.init("params", try self.`params`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public indirect enum HubHubRequest: CBORMessage, Sendable {
     public static let schemaRule = "hub::hub-request"
     case variant1(HubHubEnrollRequest)
@@ -7576,6 +7754,7 @@ public indirect enum HubHubRequest: CBORMessage, Sendable {
     case variant20(HubPresenceRequestRequest)
     case variant21(HubPresenceChangedRequest)
     case variant22(HubPresenceCheckInRequest)
+    case variant23(HubHubRealtimeTokenRequest)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.reference("hub::hub-enroll-request"), cborValue)) != nil {
@@ -7666,6 +7845,10 @@ public indirect enum HubHubRequest: CBORMessage, Sendable {
             self = .variant22(try HubPresenceCheckInRequest.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.reference("hub::hub-realtime_token-request"), cborValue)) != nil {
+            self = .variant23(try HubHubRealtimeTokenRequest.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -7738,6 +7921,9 @@ public indirect enum HubHubRequest: CBORMessage, Sendable {
         case .variant22(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("hub::presence-check_in-request"), value)
+        case .variant23(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("hub::hub-realtime_token-request"), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -7871,6 +8057,7 @@ public indirect enum HubHubResult: CBORMessage, Sendable {
     case variant7(HubHubStepResult)
     case variant8(HubHubEmpty)
     case variant9(HubPresenceState)
+    case variant10(HubHubRealtimeTokenResult)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.reference("hub::hub-enroll-result"), cborValue)) != nil {
@@ -7909,6 +8096,10 @@ public indirect enum HubHubResult: CBORMessage, Sendable {
             self = .variant9(try HubPresenceState.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.reference("hub::hub-realtime-token-result"), cborValue)) != nil {
+            self = .variant10(try HubHubRealtimeTokenResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -7942,6 +8133,9 @@ public indirect enum HubHubResult: CBORMessage, Sendable {
         case .variant9(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("hub::presence-state"), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("hub::hub-realtime-token-result"), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -16618,6 +16812,7 @@ public indirect enum HubMethod: CBORMessage, Sendable {
     case variant20(Swift.String)
     case variant21(Swift.String)
     case variant22(Swift.String)
+    case variant23(Swift.String)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.literal(.text("hub.enroll")), cborValue)) != nil {
@@ -16708,6 +16903,10 @@ public indirect enum HubMethod: CBORMessage, Sendable {
             self = .variant22(try Swift.String.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.literal(.text("hub.realtime_token")), cborValue)) != nil {
+            self = .variant23(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -16780,6 +16979,9 @@ public indirect enum HubMethod: CBORMessage, Sendable {
         case .variant22(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("presence.check_in")), value)
+        case .variant23(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("hub.realtime_token")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -17750,6 +17952,104 @@ public struct PresenceRequestParams: CBORMessage, Sendable {
         entries.append(.init("coglet", try self.`coglet`.cborValue(depth: depth + 1)))
         entries.append(.init("urgency", try self.`urgency`.cborValue(depth: depth + 1)))
         entries.append(.init("reason", try self.`reason`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public indirect enum HubRealtimeRoute: CBORMessage, Sendable {
+    public static let schemaRule = "hub-realtime-route"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("openai_realtime")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("gemini_live")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("openai_realtime")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("gemini_live")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public struct HubRealtimeTokenParams: CBORMessage, Sendable {
+    public static let schemaRule = "hub-realtime-token-params"
+    public var `route`: HubHubRealtimeRoute
+    public init(`route`: HubHubRealtimeRoute) {
+        self.`route` = `route`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`route` = try HubHubRealtimeRoute.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "route")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("route", try self.`route`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
+public typealias HubRealtimeTokenValue = CBORValue
+
+public typealias HubRealtimeModel = CBORValue
+
+public typealias HubRealtimeUrl = CBORValue
+
+public struct HubRealtimeTokenResult: CBORMessage, Sendable {
+    public static let schemaRule = "hub-realtime-token-result"
+    public var `route`: HubHubRealtimeRoute
+    public var `token`: HubHubRealtimeTokenValue
+    public var `expires_at`: CommonUint64
+    public var `model`: HubHubRealtimeModel
+    public var `url`: HubHubRealtimeUrl
+    public init(`route`: HubHubRealtimeRoute, `token`: HubHubRealtimeTokenValue, `expires_at`: CommonUint64, `model`: HubHubRealtimeModel, `url`: HubHubRealtimeUrl) {
+        self.`route` = `route`
+        self.`token` = `token`
+        self.`expires_at` = `expires_at`
+        self.`model` = `model`
+        self.`url` = `url`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`route` = try HubHubRealtimeRoute.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "route")), depth: depth + 1)
+        self.`token` = try HubHubRealtimeTokenValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "token")), depth: depth + 1)
+        self.`expires_at` = try CommonUint64.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "expires_at")), depth: depth + 1)
+        self.`model` = try HubHubRealtimeModel.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "model")), depth: depth + 1)
+        self.`url` = try HubHubRealtimeUrl.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "url")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("route", try self.`route`.cborValue(depth: depth + 1)))
+        entries.append(.init("token", try self.`token`.cborValue(depth: depth + 1)))
+        entries.append(.init("expires_at", try self.`expires_at`.cborValue(depth: depth + 1)))
+        entries.append(.init("model", try self.`model`.cborValue(depth: depth + 1)))
+        entries.append(.init("url", try self.`url`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -18770,6 +19070,46 @@ public struct PresenceCheckInRequest: CBORMessage, Sendable {
     }
 }
 
+public typealias HubRealtimeTokenRequestMethod = Swift.String
+
+public struct HubRealtimeTokenRequest: CBORMessage, Sendable {
+    public static let schemaRule = "hub-realtime_token-request"
+    public var `method`: HubHubRealtimeTokenRequestMethod
+    public var `target`: HubHubNull
+    public var `correlation_id`: CommonCorrelationId
+    public var `timeout_ms`: HubHubTimeout
+    public var `params`: HubHubRealtimeTokenParams
+    public init(`method`: HubHubRealtimeTokenRequestMethod, `target`: HubHubNull, `correlation_id`: CommonCorrelationId, `timeout_ms`: HubHubTimeout, `params`: HubHubRealtimeTokenParams) {
+        self.`method` = `method`
+        self.`target` = `target`
+        self.`correlation_id` = `correlation_id`
+        self.`timeout_ms` = `timeout_ms`
+        self.`params` = `params`
+    }
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        try CBORCodec.validate(Self.schemaRule, cborValue)
+        let entries = try cborValue.requireMap()
+        self.`method` = try HubHubRealtimeTokenRequestMethod.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "method")), depth: depth + 1)
+        self.`target` = try HubHubNull.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target")), depth: depth + 1)
+        self.`correlation_id` = try CommonCorrelationId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "correlation_id")), depth: depth + 1)
+        self.`timeout_ms` = try HubHubTimeout.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "timeout_ms")), depth: depth + 1)
+        self.`params` = try HubHubRealtimeTokenParams.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "params")), depth: depth + 1)
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        var entries: [CBORMapEntry] = []
+        entries.append(.init("method", try self.`method`.cborValue(depth: depth + 1)))
+        entries.append(.init("target", try self.`target`.cborValue(depth: depth + 1)))
+        entries.append(.init("correlation_id", try self.`correlation_id`.cborValue(depth: depth + 1)))
+        entries.append(.init("timeout_ms", try self.`timeout_ms`.cborValue(depth: depth + 1)))
+        entries.append(.init("params", try self.`params`.cborValue(depth: depth + 1)))
+        let value = CBORValue.map(entries)
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public indirect enum HubRequest: CBORMessage, Sendable {
     public static let schemaRule = "hub-request"
     case variant1(HubHubEnrollRequest)
@@ -18794,6 +19134,7 @@ public indirect enum HubRequest: CBORMessage, Sendable {
     case variant20(HubPresenceRequestRequest)
     case variant21(HubPresenceChangedRequest)
     case variant22(HubPresenceCheckInRequest)
+    case variant23(HubHubRealtimeTokenRequest)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.reference("hub::hub-enroll-request"), cborValue)) != nil {
@@ -18884,6 +19225,10 @@ public indirect enum HubRequest: CBORMessage, Sendable {
             self = .variant22(try HubPresenceCheckInRequest.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.reference("hub::hub-realtime_token-request"), cborValue)) != nil {
+            self = .variant23(try HubHubRealtimeTokenRequest.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -18956,6 +19301,9 @@ public indirect enum HubRequest: CBORMessage, Sendable {
         case .variant22(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("hub::presence-check_in-request"), value)
+        case .variant23(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("hub::hub-realtime_token-request"), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -19089,6 +19437,7 @@ public indirect enum HubResult: CBORMessage, Sendable {
     case variant7(HubHubStepResult)
     case variant8(HubHubEmpty)
     case variant9(HubPresenceState)
+    case variant10(HubHubRealtimeTokenResult)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.reference("hub::hub-enroll-result"), cborValue)) != nil {
@@ -19127,6 +19476,10 @@ public indirect enum HubResult: CBORMessage, Sendable {
             self = .variant9(try HubPresenceState.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.reference("hub::hub-realtime-token-result"), cborValue)) != nil {
+            self = .variant10(try HubHubRealtimeTokenResult.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -19160,6 +19513,9 @@ public indirect enum HubResult: CBORMessage, Sendable {
         case .variant9(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("hub::presence-state"), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.reference("hub::hub-realtime-token-result"), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value

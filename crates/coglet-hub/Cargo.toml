@@ -18,6 +18,8 @@ coglet-proto = { path = "../coglet-proto" }
 # All live router validation uses the current generated contract.
 coglet-types-current = { package = "coglet-types", path = "../coglet-types" }
 coglet-engine = { path = "../coglet-engine" }
+# Host-only realtime token minting (ADR-0050); AwsSecretStore + RealtimeTokenMinter.
+coglet-llm = { path = "../coglet-llm" }
 coglet-transform = { path = "../coglet-transform" }
 ed25519-dalek = "2"
 wat = "=1.263.0"

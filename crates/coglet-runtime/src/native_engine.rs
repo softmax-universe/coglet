@@ -184,6 +184,10 @@ pub(super) fn engine_failure(error: coglet_engine::Error) -> Value {
 }
 
 #[cfg(test)]
+#[path = "native_expiry_tests.rs"]
+mod expiry;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     fn pin_fixture() -> (NativeEngine, Value, StepHost) {

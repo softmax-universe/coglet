@@ -81,6 +81,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1
+      # Cold Rust dependency compilation is not part of the replay deadline.
+      # Build the exact test target first; the replay below stays bounded at 5m.
+      - name: Build Face adapter production-runtime WAL replay
+        timeout-minutes: 15
+        run: cargo test --locked -p coglet-runtime --test face_mac_adapter --no-run
       - name: Face adapter production-runtime WAL replay (simulated media)
         timeout-minutes: 5
         env:
