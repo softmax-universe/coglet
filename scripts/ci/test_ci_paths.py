@@ -120,6 +120,75 @@ class PathClassificationTests(unittest.TestCase):
                 name,
             )
 
+    def test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main(self):
+        for prefix, name in (
+            ("wamr-platforms", "wamr-platforms.yml"),
+            ("swift", "swift.yml"),
+            ("surface-readiness", "surface-readiness.yml"),
+        ):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn(
+                f"group: {prefix}-${{{{ github.workflow }}}}-${{{{ github.event.pull_request.number || github.sha }}}}",
+                text,
+                name,
+            )
+            self.assertIn(
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                text,
+                name,
+            )
+            self.assertIn("'!**/*.md'", text, name)
+        for name in ("swift.yml", "surface-readiness.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertNotIn("'conformance/**'", text, name)
+            self.assertNotIn("'spec/**'", text, name)
+
+    def test_softmax_mac_ci_files_skip_unrelated_linux_suites(self):
+        mac_ci_files = [
+            ".github/workflows/softmax-mac.yml",
+            ".github/workflows/softmax-mac-release.yml",
+            "scripts/ci/softmax_mac_paths.py",
+            "scripts/ci/test_softmax_mac_paths.py",
+            "scripts/ci/softmax_mac_tree_hash.py",
+            "scripts/ci/test_softmax_mac_tree_hash.py",
+        ]
+        for suite in ci_paths.SUITES:
+            with self.subTest(suite=suite):
+                self.assertFalse(ci_paths.needs_suite(suite, mac_ci_files))
+
+    def test_surface_readiness_classifier_covers_every_pr_trigger_path(self):
+        workflow = (ROOT / ".github/workflows/surface-readiness.yml").read_text()
+        pr_section = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
+        patterns = [
+            line.strip().removeprefix("- ").strip("'")
+            for line in pr_section.splitlines()
+            if line.strip().startswith("- ")
+        ]
+        samples = [
+            p.replace("/**", "/sample.txt").replace("/*", "/sample.txt")
+            for p in patterns
+            if not p.startswith("!")
+        ]
+        shared = {
+            "conformance/harness.py",
+            "conformance/wire.py",
+            "conformance/loopback.py",
+            "conformance/tests/test_readiness.py",
+            ".github/workflows/surface-readiness.yml",
+        }
+        shared_prefixes = ("conformance/surface/", "spec/fixtures/surface/")
+        for sample in samples:
+            is_shared = sample in shared or sample.startswith(shared_prefixes)
+            swift = is_shared or sample.startswith("sdk/surface-swift/")
+            python = is_shared or sample.startswith("sdk/surface-python/")
+            rust = (
+                is_shared
+                or sample in ("conformance/impls.toml", "conformance/repeat_surface.py", "rust-toolchain.toml")
+                or sample.startswith(("sdk/surface-rust/", "crates/coglet-mock/", "crates/coglet-types/", ".cargo/"))
+            )
+            with self.subTest(sample=sample):
+                self.assertTrue(swift or python or rust, f"{sample} did not select any readiness job")
+
 
 if __name__ == "__main__":
     unittest.main()

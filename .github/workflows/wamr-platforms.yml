@@ -4,17 +4,17 @@ on:
     # Keep Cargo.lock on main pushes only so non-Apple crate dependency bumps
     # (e.g. coglet-llm, coglets/memory) don't jam the self-hosted Mac minis on PRs;
     # apple-check still type-checks the whole workspace for macOS on every PR.
-    paths: ['spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml']
+    paths: ['spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml', '!**/*.md']
   push:
     branches: [main]
-    paths: ['spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'Cargo.lock', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml']
+    paths: ['spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'Cargo.lock', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml', '!**/*.md']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
   # head on a PR cancels that PR's older run; pushes and dispatches never cancel.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: wamr-platforms-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Preserve the required context and fail closed on every bounded platform job.

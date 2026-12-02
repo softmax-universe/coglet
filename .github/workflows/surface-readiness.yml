@@ -6,17 +6,121 @@ on:
   pull_request:
     # Keep Cargo.lock on main pushes only so unrelated Rust dependency bumps
     # don't queue self-hosted Mac mini swift-startup-budget runs on PRs.
-    paths: ['conformance/**', 'sdk/surface-swift/**', 'sdk/surface-python/**', 'sdk/surface-rust/**', 'crates/coglet-mock/**', 'crates/coglet-types/**', 'spec/fixtures/surface/**', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/surface-readiness.yml']
+    paths:
+      - 'conformance/harness.py'
+      - 'conformance/wire.py'
+      - 'conformance/loopback.py'
+      - 'conformance/impls.toml'
+      - 'conformance/repeat_surface.py'
+      - 'conformance/surface/**'
+      - 'conformance/tests/test_readiness.py'
+      - 'sdk/surface-swift/**'
+      - 'sdk/surface-python/**'
+      - 'sdk/surface-rust/**'
+      - 'crates/coglet-mock/**'
+      - 'crates/coglet-types/**'
+      - 'spec/fixtures/surface/**'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/surface-readiness.yml'
+      - '!**/*.md'
   push:
     branches: [main]
-    paths: ['conformance/**', 'sdk/surface-swift/**', 'sdk/surface-python/**', 'sdk/surface-rust/**', 'crates/coglet-mock/**', 'crates/coglet-types/**', 'spec/fixtures/surface/**', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/surface-readiness.yml']
+    paths:
+      - 'conformance/harness.py'
+      - 'conformance/wire.py'
+      - 'conformance/loopback.py'
+      - 'conformance/impls.toml'
+      - 'conformance/repeat_surface.py'
+      - 'conformance/surface/**'
+      - 'conformance/tests/test_readiness.py'
+      - 'sdk/surface-swift/**'
+      - 'sdk/surface-python/**'
+      - 'sdk/surface-rust/**'
+      - 'crates/coglet-mock/**'
+      - 'crates/coglet-types/**'
+      - 'spec/fixtures/surface/**'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/surface-readiness.yml'
+      - '!**/*.md'
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
+  # head on a PR cancels that PR's older run; pushes, schedules, and dispatches never cancel.
+  group: surface-readiness-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    outputs:
+      swift: ${{ steps.filter.outputs.swift }}
+      python: ${{ steps.filter.outputs.python }}
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select language startup budgets on pull requests
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, subprocess
+          event = os.environ.get("EVENT_NAME", "")
+          base = os.environ.get("BASE_SHA", "")
+          head = os.environ.get("HEAD_SHA", "")
+          if event != "pull_request" or not base or not head:
+              print("swift=true\npython=true\nrust=true")
+              raise SystemExit(0)
+          res = subprocess.run(
+              ["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}"],
+              capture_output=True,
+          )
+          if res.returncode != 0:
+              print("swift=true\npython=true\nrust=true")
+              raise SystemExit(0)
+          paths = [
+              p for p in res.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+              if p and not p.endswith(".md")
+          ]
+          if not paths:
+              print("swift=false\npython=false\nrust=false")
+              raise SystemExit(0)
+          shared = {
+              "conformance/harness.py",
+              "conformance/wire.py",
+              "conformance/loopback.py",
+              "conformance/tests/test_readiness.py",
+              ".github/workflows/surface-readiness.yml",
+          }
+          shared_prefixes = ("conformance/surface/", "spec/fixtures/surface/")
+          is_shared = lambda p: p in shared or p.startswith(shared_prefixes)
+          swift = any(is_shared(p) or p.startswith("sdk/surface-swift/") for p in paths)
+          python = any(is_shared(p) or p.startswith("sdk/surface-python/") for p in paths)
+          rust = any(
+              is_shared(p)
+              or p in ("conformance/impls.toml", "conformance/repeat_surface.py", "rust-toolchain.toml")
+              or p.startswith(("sdk/surface-rust/", "crates/coglet-mock/", "crates/coglet-types/", ".cargo/"))
+              for p in paths
+          )
+          print(f"swift={str(swift).lower()}")
+          print(f"python={str(python).lower()}")
+          print(f"rust={str(rust).lower()}")
+          PY
   swift-startup-budget:
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: [self-hosted, macOS, coglet-mac]
     timeout-minutes: 10
     steps:
@@ -36,6 +140,8 @@ jobs:
           path: target/swift-readiness/
           if-no-files-found: error
   python-startup-budget:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     # Match the required Python job: this is Linux fixture qualification, not
     # an expansion of the SDK's macOS peer-credential/SQLite support.
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -54,6 +160,8 @@ jobs:
           path: target/python-readiness/
           if-no-files-found: error
   startup-budget:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
