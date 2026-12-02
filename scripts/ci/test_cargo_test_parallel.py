@@ -53,6 +53,19 @@ class ParallelRunnerTests(unittest.TestCase):
             self.assertTrue(ok_full)
             self.assertEqual(passed, 2)
 
+    def test_run_task_uses_final_summary_when_nested_test_output_appears(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fake_nested.py"
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "print('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out')\n"
+                "print('test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out')\n"
+            )
+            fake.chmod(0o755)
+            _, _, passed, ok, *_ = runner.run_task("native_operational", str(fake), None, 40)
+            self.assertTrue(ok)
+            self.assertEqual(passed, 40)
+
     def test_list_tests_excludes_ignored_tests(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "fake_list.py"

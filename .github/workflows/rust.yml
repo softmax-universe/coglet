@@ -298,6 +298,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo build --workspace --locked
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
+        env:
+          COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
         env:

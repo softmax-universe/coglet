@@ -104,8 +104,8 @@ def run_task(label, exe, selected_tests, expected_count, extra_libtest_args=(), 
         cmd = [exe, "--test-threads=1", *extra_libtest_args]
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
     elapsed = time.monotonic() - start
-    match = RESULT_RE.search(proc.stdout)
-    passed = int(match.group(1)) if match else -1
+    matches = RESULT_RE.findall(proc.stdout)
+    passed = int(matches[-1][0]) if matches else -1
     ok = proc.returncode == 0 and passed == expected_count
     return label, expected_count, passed, ok, elapsed, proc.returncode, proc.stdout, proc.stderr
 

@@ -120,7 +120,7 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         run: python3 codegen/cross_check.py
       - if: steps.paths.outputs.run == 'true'
-        run: python3 -m unittest discover -s spec/tests -v
+        run: python3 scripts/ci/run_unittest_parallel.py spec/tests
       - name: Build real engine conformance adapter
         if: steps.paths.outputs.run == 'true'
         run: cargo build --locked -p coglet-engine-wamr --example wamr-conformance
