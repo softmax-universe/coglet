@@ -16,6 +16,16 @@ Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are
   implementation details — document those in the PR description or code comments.
   When an ADR is genuinely needed, it may land in the same PR unless cross-repo
   coordination requires freezing the contract first.
+- **Normative spec precedence over older card bodies:** When an already-merged
+  normative spec or ADR on `main` supersedes an older card's transport, protocol
+  version, or security/resource mechanism **by tightening security/isolation or
+  aligning with the current supported protocol** (without adding spend,
+  weakening test/CI gates, or silently dropping user-facing deliverables),
+  follow the merged spec on `main` by default instead of blocking for human
+  sign-off, and document the spec alignment explicitly in the PR description and
+  card comment. Still stop and ask the owner if the conflict weakens security,
+  changes user-facing product scope, increases spend, or requires a new ADR/spec
+  change.
 - **Keep qualification ledgers out of code branches.** Record test runs,
   verification logs, and qualification evidence in PR comments or Kanban card
   attachments rather than adding trailing ledger commits that invalidate
