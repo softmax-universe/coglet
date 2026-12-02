@@ -164,6 +164,7 @@ struct CommandPaletteView: View {
             CommandPaletteView(commands: commands, dismiss: { [weak self] in self?.close() }, model: model)
         })
         panel.contentView = hosting
+        SoftmaxWindowExclusionRegistry.shared.register(panel)
         self.panel = panel; self.hosting = hosting
         panel.center(); NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
         onChange?()
@@ -171,6 +172,7 @@ struct CommandPaletteView: View {
     func close() { panel?.close(); onChange?() }
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSPanel, closing === panel else { return }
+        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
         previous?.makeKeyAndOrderFront(nil)
         previous = nil
         // willClose precedes committed visibility. Capture the ending instance,

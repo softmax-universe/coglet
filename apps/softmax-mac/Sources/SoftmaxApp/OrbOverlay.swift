@@ -69,6 +69,7 @@ final class OrbOverlay {
             if let screen = NSScreen.main {
                 panel.setFrameOrigin(CGPoint(x: screen.visibleFrame.maxX - 168, y: screen.visibleFrame.minY + 100))
             }
+            SoftmaxWindowExclusionRegistry.shared.register(panel)
             orb = panel
         }
         snap()
@@ -130,6 +131,7 @@ final class OrbOverlay {
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.contentView = NSHostingView(rootView: ConversationView(model: model))
             panel.center()
+            SoftmaxWindowExclusionRegistry.shared.register(panel)
             chat = panel
         }
         positionChat()
