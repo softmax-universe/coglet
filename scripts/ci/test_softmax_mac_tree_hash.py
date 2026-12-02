@@ -155,6 +155,11 @@ class TreeHashDeterminismTests(unittest.TestCase):
         self.assertTrue(th.is_tree_input("apps/softmax-mac/Package.resolved"))
         self.assertTrue(th.is_tree_input("Package.resolved"))
         self.assertTrue(th.is_tree_input("spec/tests/Gemfile.lock"))
+        self.assertTrue(th.is_tree_input("spec/tests/reference_cddl.py"))
+        self.assertTrue(th.is_tree_input("spec/tests/reference_cddl.rb"))
+        self.assertTrue(th.is_tree_input("docs/adr/0003-determinism-rules.md"))
+        self.assertTrue(th.is_tree_input("spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"))
+        self.assertTrue(th.is_tree_input("crates/coglet-runtime/examples/qualify_apple_guest.rs"))
         self.assertTrue(th.is_tree_input("codegen/swift.py"))
         self.assertFalse(th.is_tree_input("docs/adr/0031.md"))
         self.assertFalse(th.is_tree_input("crates/coglet-hub/src/lib.rs"))
@@ -361,6 +366,79 @@ class ReuseVerificationTests(unittest.TestCase):
                     api_base=srv.api_base,
                 )
                 self.assertFalse(ok, label)
+
+    def test_rejects_expired_self_run_missing_steps_oversized_and_scheme_downgrade(self):
+        # 1. Self-match on current_run_id is rejected.
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, run_id=1001)
+            ok, _ = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                current_run_id="1001",
+                api_base=srv.api_base,
+            )
+            self.assertFalse(ok)
+
+        # 2. Expired artifact is rejected.
+        art_name = th.artifact_name_for_hash(self.tree_hash)
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, run_id=1001)
+            srv.routes[f"/repos/{self.repo_slug}/actions/artifacts?name={art_name}&per_page=20"][1][
+                "artifacts"
+            ][0]["expired"] = True
+            ok, _ = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                api_base=srv.api_base,
+            )
+            self.assertFalse(ok)
+
+        # 3. Missing REQUIRED_MACOS_STEPS or ATTESTATION_STEP_NAME is rejected.
+        for missing_step in (th.REQUIRED_MACOS_STEPS[0], th.ATTESTATION_STEP_NAME):
+            with self.subTest(missing_step=missing_step), _MockGitHubServer() as srv:
+                self._register_valid_artifact_run(srv, run_id=1001)
+                jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
+                steps = srv.routes[jobs_route][1]["jobs"][0]["steps"]
+                srv.routes[jobs_route][1]["jobs"][0]["steps"] = [
+                    s for s in steps if s["name"] != missing_step
+                ]
+                ok, _ = th.check_reuse(
+                    repo_slug=self.repo_slug,
+                    tree_hash=self.tree_hash,
+                    token="ghs_secret",
+                    repo_dir=self.repo,
+                    api_base=srv.api_base,
+                )
+                self.assertFalse(ok)
+
+        # 4. Decompressed zip bomb (> MAX_ATTESTATION_BYTES despite tiny compressed size) is rejected.
+        huge_buf = io.BytesIO()
+        with zipfile.ZipFile(huge_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(th.ATTESTATION_FILENAME, "A" * (th.MAX_ATTESTATION_BYTES + 1024))
+        ok_bomb, reason = th._verify_attestation_zip(
+            huge_buf.getvalue(),
+            expected_tree_hash=self.tree_hash,
+            expected_run_id=1001,
+            require_xcframework=False,
+        )
+        self.assertFalse(ok_bomb)
+        self.assertIn("size cap", reason)
+
+        # 5. Same-host https -> http scheme downgrade strips Authorization header.
+        handler = th.StripCrossOriginAuthRedirectHandler()
+        orig_req = th.urllib.request.Request(
+            "https://api.example.test/download",
+            headers={"Authorization": "Bearer secret"},
+        )
+        redirected = handler.redirect_request(
+            orig_req, None, 302, "Found", {}, "http://api.example.test/download"
+        )
+        self.assertNotIn("Authorization", redirected.headers)
+        self.assertNotIn("Authorization", redirected.unredirected_hdrs)
 
     def test_xcframework_requirement_enforced(self):
         with _MockGitHubServer() as srv:

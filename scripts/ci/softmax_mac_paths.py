@@ -17,11 +17,16 @@ PREFIXES = (
 )
 FILES = {
     "crates/coglet-mock/examples/app_surface_peer.rs",
+    "crates/coglet-runtime/examples/qualify_apple_guest.rs",
     "crates/coglet-runtime/src/ffi.rs",
     "crates/coglet-runtime/src/surface.rs",
     "crates/coglet-runtime/src/lib.rs",
     "crates/coglet-runtime/Cargo.toml",
     "crates/coglet-runtime/cbindgen.toml",
+    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "docs/adr/0003-determinism-rules.md",
+    "spec/tests/reference_cddl.py",
+    "spec/tests/reference_cddl.rb",
     "scripts/build-runtime-xcframework.sh",
     "scripts/ci/softmax_mac_paths.py",
     "scripts/ci/test_softmax_mac_paths.py",

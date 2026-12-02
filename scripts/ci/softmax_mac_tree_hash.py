@@ -57,7 +57,6 @@ HEX_OID_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 # steps in addition to `softmax_mac_paths.py` (`is_mac_path`).
 EXTRA_TREE_PREFIXES = (
     "conformance/softmax_app_settings_safety/",
-    "conformance/softmax_app_views_focus/",
 )
 EXTRA_TREE_FILES = frozenset({
     "conformance/wire.py",
@@ -65,6 +64,11 @@ EXTRA_TREE_FILES = frozenset({
     "codegen/swift.py",
     "spec/tests/Gemfile",
     "spec/tests/Gemfile.lock",
+    "spec/tests/reference_cddl.py",
+    "spec/tests/reference_cddl.rb",
+    "docs/adr/0003-determinism-rules.md",
+    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "crates/coglet-runtime/examples/qualify_apple_guest.rs",
 })
 
 REQUIRED_MACOS_STEPS = (
@@ -187,9 +191,12 @@ class StripCrossOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is None:
             return None
-        orig_host = urllib.parse.urlsplit(req.full_url).netloc.lower()
-        new_host = urllib.parse.urlsplit(newurl).netloc.lower()
-        if orig_host != new_host:
+        orig = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        if (orig.scheme.lower(), orig.netloc.lower()) != (
+            new.scheme.lower(),
+            new.netloc.lower(),
+        ):
             redirected.headers.pop("Authorization", None)
             redirected.unredirected_hdrs.pop("Authorization", None)
         return redirected
@@ -306,7 +313,11 @@ def _verify_attestation_zip(
             info = zf.getinfo(ATTESTATION_FILENAME)
             if info.file_size > MAX_ATTESTATION_BYTES:
                 return False, "attestation.json exceeds size cap"
-            payload = json.loads(zf.read(ATTESTATION_FILENAME).decode("utf-8"))
+            with zf.open(ATTESTATION_FILENAME) as fp:
+                raw_member = fp.read(MAX_ATTESTATION_BYTES + 1)
+            if len(raw_member) > MAX_ATTESTATION_BYTES:
+                return False, "attestation.json decompressed bytes exceed size cap"
+            payload = json.loads(raw_member.decode("utf-8"))
     except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return False, f"invalid attestation archive: {exc}"
 
