@@ -1,0 +1,16 @@
+testCleanupReportsDisappearanceAndReapsOpenWaiter (test_normal_path_observer.NormalPathObserverTests) ... ok
+testEmptyOrInactiveRoutesAreNotVerification (test_normal_path_observer.NormalPathObserverTests) ... ok
+testExactPhysicalPairAccepted (test_normal_path_observer.NormalPathObserverTests) ... ok
+testExecutableAliasMatchesCanonicalPsPathAndExcludesOtherBundle (test_normal_path_observer.NormalPathObserverTests) ... ok
+testLookupFailureDoesNotSignalUnknownProcessesOrClaimCleanup (test_normal_path_observer.NormalPathObserverTests) ... ok
+testMissingExecutableFailsBeforeProcessLookup (test_normal_path_observer.NormalPathObserverTests) ... ok
+testOwnershipRequiresUniqueRunOutputNotJustExecutable (test_normal_path_observer.NormalPathObserverTests) ... ok
+testProcessInventoryFailurePropagatesRatherThanBecomingNoTargets (test_normal_path_observer.NormalPathObserverTests) ... ok
+testSamplingFailureStillCleansAndCollectsAfterState (test_normal_path_observer.NormalPathObserverTests) ... ok
+testTermResistantAppIsReportedStillRunning (test_normal_path_observer.NormalPathObserverTests) ... ok
+testWrongOrUnreadablePhysicalRoutesFailClosed (test_normal_path_observer.NormalPathObserverTests) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.004s
+
+OK

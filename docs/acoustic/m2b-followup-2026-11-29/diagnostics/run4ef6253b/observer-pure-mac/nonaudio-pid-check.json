@@ -1,0 +1,12 @@
+{
+  "owned_pid": 12491,
+  "receipt": {
+    "term_sent": [
+      12491
+    ],
+    "remaining_owned": [],
+    "errors": [],
+    "open_rc": -15
+  },
+  "source": "1479c07e0a0e6df71c1a433480f9554d80e98493"
+}
