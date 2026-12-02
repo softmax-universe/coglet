@@ -17,6 +17,9 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
     private let resources: URL
     private let helperRequirement: String?
     private let parentRequirement: String?
+    // Only the internal native-test initializer can isolate memory monitoring from
+    // the competing wall watchdog. Production has no environment/wire override.
+    private let testBuildBudgetNanoseconds: UInt64?
     private let lock = NSLock()
     private var active: Process?
 
@@ -24,12 +27,14 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
     public init(helper: URL, resources: URL, helperRequirement: String, parentRequirement: String) {
         self.helper = helper; self.resources = resources
         self.helperRequirement = helperRequirement; self.parentRequirement = parentRequirement
+        testBuildBudgetNanoseconds = nil
     }
 
     // Internal so the shipping application cannot select unsigned test mode via environment or wire.
-    init(unsignedTestHelper: URL, resources: URL) {
+    init(unsignedTestHelper: URL, resources: URL, testBuildBudgetNanoseconds: UInt64? = nil) {
         helper = unsignedTestHelper; self.resources = resources
         helperRequirement = nil; parentRequirement = nil
+        self.testBuildBudgetNanoseconds = testBuildBudgetNanoseconds
     }
 
     public static func bundled() throws -> OverlayWorkerSupervisor {
@@ -187,7 +192,7 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
                 throw failure
             }
             guardState.start = DispatchTime.now().uptimeNanoseconds
-            guardState.budget = kind == .sketch ? 50_000_000 : 500_000_000
+            guardState.budget = testBuildBudgetNanoseconds ?? (kind == .sketch ? 50_000_000 : 500_000_000)
             guardState.limit = footprintLimit
             guardState.lock.unlock()
             try OverlayWorkerProtocol.send(fd, data: request, cap: OverlayWorkerProtocol.maxRequest)

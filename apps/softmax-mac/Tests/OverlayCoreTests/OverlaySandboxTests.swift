@@ -59,9 +59,10 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
         return (try XCTUnwrap(executable, "SwiftPM must build the real helper"), root.appendingPathComponent("Resources/Overlay"))
     }
 
-    private func supervisor() throws -> OverlayWorkerSupervisor {
+    private func supervisor(testBuildBudgetNanoseconds: UInt64? = nil) throws -> OverlayWorkerSupervisor {
         let locations = try workerLocations()
-        return OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: locations.resources)
+        return OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: locations.resources,
+            testBuildBudgetNanoseconds: testBuildBudgetNanoseconds)
     }
 
     // Trusted native-test resource injection, not a production guest operation. The real
@@ -109,10 +110,13 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
     }
 
     func test256MBFigurePhysicalFootprintAndNextBuildRecovery() async throws {
+        // Isolate footprint enforcement from the competing wall deadline; the
+        // separate infinite-loop proof above uses the production 500 ms budget.
         let resources = try figureFaultResources("globalThis.hold = new Uint8Array(320*1024*1024); hold.fill(7); while (true) {}")
         defer { try? FileManager.default.removeItem(at: resources) }
         let locations = try workerLocations()
-        let worker = OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: resources)
+        let worker = OverlayWorkerSupervisor(unsignedTestHelper: locations.helper, resources: resources,
+            testBuildBudgetNanoseconds: 5_000_000_000)
         do { _ = try await worker.build(.figure, input: "[]"); XCTFail("figure footprint breach survived") }
         catch { XCTAssertEqual(error as? OverlayWorkerFailure, .resourceExhausted) }
         let recovered = try await worker.build(.sketch, input: "d.line(0,0,100,100);")
@@ -196,7 +200,10 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
     }
 
     func test64MBPhysicalFootprintKillsAllocationWithoutCrashingParent() async throws {
-        let worker = try supervisor()
+        // A correct production build may hit either limit first on a slow runner.
+        // Keep the real 64 MB process ceiling, but isolate this memory proof from
+        // the wall watchdog. The 50 ms default is independently proved above.
+        let worker = try supervisor(testBuildBudgetNanoseconds: 5_000_000_000)
         do {
             _ = try await worker.build(.sketch, input: "globalThis.hold = new Uint8Array(96*1024*1024); hold.fill(7); while(true) {}")
             XCTFail("physical footprint breach must be killed")
