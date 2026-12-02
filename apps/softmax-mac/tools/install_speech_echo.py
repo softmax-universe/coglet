@@ -58,7 +58,11 @@ def install(output, wal, trap=False, realtime_route=None):
     raw = (target / "wasm32-wasip1/release" / artifact).read_bytes()
     guest = output / "step.wasm"
     guest.write_bytes(raw)
-    run(["cargo", "run", "--quiet", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "qualify_apple_guest", "--", str(guest)], env=env)
+    qualify_bin = os.environ.get("COGLET_QUALIFY_APPLE_GUEST")
+    if qualify_bin:
+        run([qualify_bin, str(guest)])
+    else:
+        run(["cargo", "run", "--quiet", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "qualify_apple_guest", "--", str(guest)], env=env)
     wasm = guest.read_bytes()
     if not wasm.startswith(b"\0asm\x01\0\0\0"):
         raise ValueError("compiler output is not core Wasm")

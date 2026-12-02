@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 
-from softmax_mac_paths import FILES, needs_mac
+from softmax_mac_paths import FILES, XCFRAMEWORK_FILES, needs_mac, needs_xcframework
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -100,6 +100,19 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('needs: changes', workflow)
         self.assertIn("if: needs.changes.outputs.macos == 'true'", workflow)
         self.assertIn('set -euo pipefail', workflow)
+
+    def test_xcframework_selector_matches_only_ffi_boundary_inputs(self):
+        for path in sorted(XCFRAMEWORK_FILES) + [
+            'crates/coglet-runtime/include/coglet_runtime.h',
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(needs_xcframework([path]))
+        self.assertFalse(needs_xcframework([
+            'apps/softmax-mac/Sources/SoftmaxApp/App.swift',
+            'surfaces/face-mac/Sources/Face.swift',
+            'sdk/surface-swift/Sources/Surface.swift',
+            '.github/workflows/softmax-mac.yml',
+        ]))
 
 
 if __name__ == '__main__':

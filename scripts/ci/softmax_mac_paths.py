@@ -33,11 +33,31 @@ FILES = {
 }
 
 
+XCFRAMEWORK_PREFIXES = (
+    "crates/coglet-runtime/include/",
+)
+XCFRAMEWORK_FILES = {
+    "crates/coglet-runtime/src/ffi.rs",
+    "crates/coglet-runtime/src/lib.rs",
+    "crates/coglet-runtime/Cargo.toml",
+    "crates/coglet-runtime/cbindgen.toml",
+    "scripts/build-runtime-xcframework.sh",
+}
+
+
 def needs_mac(paths):
     return any(path in FILES or path.startswith(PREFIXES) for path in paths)
+
+
+def needs_xcframework(paths):
+    return any(
+        path in XCFRAMEWORK_FILES or path.startswith(XCFRAMEWORK_PREFIXES)
+        for path in paths
+    )
 
 
 if __name__ == "__main__":
     # NUL-delimited Git names preserve spaces/newlines and include deletions.
     paths = sys.stdin.buffer.read().decode("utf-8", errors="surrogateescape").split("\0")
-    print(str(needs_mac(paths)).lower())
+    selector = needs_xcframework if "--xcframework" in sys.argv[1:] else needs_mac
+    print(str(selector(paths)).lower())
