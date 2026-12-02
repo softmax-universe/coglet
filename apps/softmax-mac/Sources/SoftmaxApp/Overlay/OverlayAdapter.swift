@@ -1380,7 +1380,10 @@ public final class OverlayAdapter {
         workerSupervisor?.cancel()
         buildTickets.removeAll()
         buildKinds.removeAll()
-        for id in Array(proceduralItems.keys) { clearProceduralItem(id) }
+        // Drain actual resource owners too: Escape is fail-safe even during a partially
+        // installed item before its state summary has been committed.
+        let proceduralIDs = Set(proceduralItems.keys).union(sketches.keys).union(metalStages.ids)
+        for id in proceduralIDs { clearProceduralItem(id) }
         soundCueSketches.removeAll()
         interactiveStageDisplays.removeAll()
         pointerStage.clearAll()

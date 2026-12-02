@@ -197,6 +197,7 @@ public final class OverlayMetalStageStore {
     private var stages: [String: OverlayMetalStageView] = [:]
     public init() {}
     public var count: Int { stages.count }
+    public var ids: [String] { stages.keys.sorted() }
     public func stage(for id: String) -> OverlayMetalStageView? { stages[id] }
 
     @discardableResult

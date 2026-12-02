@@ -28,6 +28,10 @@ func runWorker() throws {
     guard let vm = JSVirtualMachine(), let context = JSContext(virtualMachine: vm) else {
         throw OverlayWorkerFailure.unavailable
     }
+    // Some system JSC builds install a diagnostic console. Do not expose even that
+    // ambient host object to the guest; the only native callbacks are __host below.
+    context.evaluateScript("Object.defineProperty(globalThis, 'console', {value: undefined, writable: false, configurable: false});")
+    guard context.exception == nil else { throw OverlayWorkerFailure.unavailable }
     let font = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
     // Force font tables/metrics to be resolved before file access is forbidden.
     _ = CTFontGetAscent(font)

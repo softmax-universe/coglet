@@ -158,6 +158,13 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
             guardState.lock.lock(); guardState.finished = true; guardState.fd = -1; guardState.lock.unlock()
             close(fd)
         }
+        // Darwin accept may inherit the listener's O_NONBLOCK. The authenticated framing
+        // reader is blocking; only accept polling is nonblocking. The watchdog shuts this
+        // descriptor down to interrupt a stalled peer.
+        let acceptedFlags = fcntl(fd, F_GETFL)
+        guard acceptedFlags >= 0, fcntl(fd, F_SETFL, acceptedFlags & ~O_NONBLOCK) == 0 else {
+            throw OverlayWorkerFailure.unavailable
+        }
         OverlayWorkerProtocol.configure(fd)
         guardState.lock.lock(); guardState.fd = fd; guardState.lock.unlock()
         do {
