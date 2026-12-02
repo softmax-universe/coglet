@@ -4,7 +4,7 @@ use crate::sha256_hex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -125,21 +125,25 @@ impl RawCiEvidence {
         }
         let prefix = format!("repos/{REPO}/actions/runs/{run_id}");
         let mut blobs = BTreeMap::new();
-        let mut get = |path: &str| -> Result<Value> {
-            let bytes = github(trust, path)?;
+        let mut get = |path: &str, operation: Acquisition| -> Result<Value> {
+            let bytes = github(trust, path, operation)?;
             let value =
                 serde_json::from_slice(&bytes).map_err(|_| QualificationError::Transport)?;
             blobs.insert(path.to_owned(), bytes);
             Ok(value)
         };
-        let run = get(&format!("{prefix}/attempts/{run_attempt}"))?;
+        let run = get(
+            &format!("{prefix}/attempts/{run_attempt}"),
+            Acquisition::Run,
+        )?;
         // Refuse foreign identities before downloading any large artifacts.
         verify_run(&run, trust, run_id, run_attempt)?;
         let mut jobs = Vec::new();
         for page in 1..=100 {
-            let value = get(&format!(
-                "{prefix}/attempts/{run_attempt}/jobs?per_page=100&page={page}"
-            ))?;
+            let value = get(
+                &format!("{prefix}/attempts/{run_attempt}/jobs?per_page=100&page={page}"),
+                Acquisition::Jobs,
+            )?;
             let rows = value["jobs"].as_array().ok_or(QualificationError::Jobs)?;
             jobs.extend(rows.iter().cloned());
             if jobs.len() as u64
@@ -155,7 +159,10 @@ impl RawCiEvidence {
         }
         let mut artifacts = Vec::new();
         for page in 1..=100 {
-            let value = get(&format!("{prefix}/artifacts?per_page=100&page={page}"))?;
+            let value = get(
+                &format!("{prefix}/artifacts?per_page=100&page={page}"),
+                Acquisition::Artifacts,
+            )?;
             let rows = value["artifacts"]
                 .as_array()
                 .ok_or(QualificationError::Artifact)?;
@@ -180,7 +187,11 @@ impl RawCiEvidence {
                 return Err(QualificationError::Artifact);
             }
             let id = rows[0]["id"].as_u64().ok_or(QualificationError::Artifact)?;
-            let bytes = github(trust, &format!("repos/{REPO}/actions/artifacts/{id}/zip"))?;
+            let bytes = github(
+                trust,
+                &format!("repos/{REPO}/actions/artifacts/{id}/zip"),
+                Acquisition::Archive,
+            )?;
             blobs.insert(format!("artifact/{name}.zip"), bytes);
         }
         Ok(Self {
@@ -192,7 +203,34 @@ impl RawCiEvidence {
     }
 }
 
-fn github(trust: &TrustRoot, path: &str) -> Result<Vec<u8>> {
+#[derive(Clone, Copy)]
+enum Acquisition {
+    Run,
+    Jobs,
+    Artifacts,
+    Archive,
+}
+impl Acquisition {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Jobs => "jobs",
+            Self::Artifacts => "artifacts",
+            Self::Archive => "archive",
+        }
+    }
+    fn failure(self, exit: &str) {
+        // Only fixed labels and numeric exit status. Never child output, paths,
+        // request arguments or credentials. Logging must not replace a refusal.
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "r3-ci acquisition operation={} exit={exit}",
+            self.label()
+        );
+    }
+}
+
+fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u8>> {
     let mut child = Command::new(&trust.github_client)
         .args([
             "api",
@@ -212,7 +250,10 @@ fn github(trust: &TrustRoot, path: &str) -> Result<Vec<u8>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| QualificationError::Transport)?;
+        .map_err(|_| {
+            operation.failure("spawn-failed");
+            QualificationError::Transport
+        })?;
     let mut bytes = Vec::new();
     let read = child
         .stdout
@@ -223,13 +264,18 @@ fn github(trust: &TrustRoot, path: &str) -> Result<Vec<u8>> {
     if read.is_err() || bytes.len() as u64 > MAX_BLOB {
         let _ = child.kill();
         let _ = child.wait();
+        operation.failure("read-limit");
         return Err(QualificationError::Limit);
     }
-    if !child
-        .wait()
-        .map_err(|_| QualificationError::Transport)?
-        .success()
-    {
+    let status = child.wait().map_err(|_| {
+        operation.failure("wait-failed");
+        QualificationError::Transport
+    })?;
+    if !status.success() {
+        match status.code() {
+            Some(code) => operation.failure(&code.to_string()),
+            None => operation.failure("no-exit-code"),
+        }
         return Err(QualificationError::Transport);
     }
     Ok(bytes)

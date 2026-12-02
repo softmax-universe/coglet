@@ -30,6 +30,7 @@ EXPECTED = {
         "production_transform_tool_native_proof",
     },
     "coglet_transform": {
+        "qualification::test_fixtures::tests::failed_live_client_is_diagnosed_without_secrets_or_retry",
         "qualification::test_fixtures::tests::ci_qualification_bridge_accepts_trusted_exact_run",
         "qualification::test_fixtures::tests::ci_qualification_rejects_fork_wrong_head_missing_or_skipped_job",
         "qualification::test_fixtures::tests::ci_qualification_rejects_wrong_artifact_digest_or_mode",

@@ -57,6 +57,7 @@ struct SoftmaxMenuView: View {
     var quit: () -> Void
     var presentation: MenuPresentation? = nil
     var searchCommands: () -> Void = {}
+    var dismissOverlay: (() -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             HStack { MenuTemplate(state: presentation ?? model.menuPresentation); Text((presentation ?? model.menuPresentation).label).fontWeight(.semibold) }
@@ -66,6 +67,11 @@ struct SoftmaxMenuView: View {
             if let name = model.hubConnection?.pairing?.name { Text(name) }
             Text(model.testing ? "Local runtime: not connected" : "Local runtime: \(model.runtime.state.rawValue)")
             if model.updates.updateAvailable || presentation == .update { Text("Update available · install from Updates") }
+            if model.overlayVisible, let dismissOverlay {
+                Divider()
+                Button("Dismiss Overlay") { dismiss(); dismissOverlay() }
+                    .keyboardShortcut(.escape, modifiers: [])
+            }
             Divider()
             CogletButton("Open Face", id: "menu.open_face", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); showFace() }
             CogletButton("Open Chat", id: "menu.open_chat", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); showChat(false) }
@@ -86,6 +92,6 @@ struct SoftmaxMenuView: View {
 
 extension ShellModel {
     var menuPresentation: MenuPresentation {
-        MenuPresentation.resolve(activity: state, hasError: message != nil || runtime.state == .error, hubConnected: hubConnection?.state == .connected, updateAvailable: updates.updateAvailable)
+        MenuPresentation.resolve(activity: state, hasError: attentionMessage != nil || runtime.state == .error, hubConnected: hubConnection?.state == .connected, updateAvailable: updates.updateAvailable)
     }
 }

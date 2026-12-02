@@ -3,11 +3,13 @@ import PackageDescription
 
 // Exercise the actual app source against a test-only Objective-C Speech boundary.
 // Keep these native framework tests out of portable Linux discovery.
-var nativeSpeechTests: [Target] = []
+var nativeMacTargets: [Target] = []
 #if os(macOS)
-nativeSpeechTests = [
+nativeMacTargets = [
     .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
-    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"])
+    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"]),
+    .target(name: "SoftmaxOverlay", path: "Sources/SoftmaxApp/Overlay"),
+    .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay"], path: "Tests/OverlayCoreTests")
 ]
 #endif
 
@@ -19,5 +21,5 @@ let package = Package(
     targets: [
         .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac")]),
         .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac")])
-    ] + nativeSpeechTests
+    ] + nativeMacTargets
 )

@@ -268,8 +268,8 @@ Detail: [Coglets and runtime](coglets-and-runtime.md#runtime).
 The router is a coglet that carries **messages and patches** between coglets,
 within its runtime and to the routers of other hubs. It is also **smart**: it is
 the cogent's **fast loop** and its **attention**. It answers what present
-coglets send, decides what to forward and where, checks memory, files tickets
-with a factory, applies the patches that come back, and sets presence.
+coglets send, decides what to forward and where, checks memory, forwards feature
+requests to its hub's optimizer, and sets presence.
 
 There are several router implementations, from a plain table of rules on a
 small device to a model-driven one on a hosted runtime; they provide the same
@@ -281,11 +281,11 @@ Router
   deliver(Message)
       To a coglet on this runtime, or to the router of the hub that has it.
   install(coglet, Runtime), patch(coglet, Patch)
-      Through the target coglet's manage port.
+      Through the target coglet's manage port (carried on behalf of the optimizer).
 
   -- thinks: the fast loop
   on feature.request, intent.report needs_help, presence.request, presence.check_in
-      Answer, forward, or file a ticket; apply the patch from its result.
+      Answer, check memory, or forward to the hub's optimizer.
 
   -- attends: presence (ADR-0036)
   presence.get, presence.set, presence.changed
@@ -296,9 +296,10 @@ Detail: [RouterCoglet](cognitive-architecture.md#routercoglet).
 ## Hub
 
 A **hub** is a **router** plus an **optimizer** that improves it. The optimizer
-watches how the router routes and decides, files tickets for improvements, and
-patches the router's policy (and, where it is granted, its own and other
-coglets').
+watches how the router routes and decides, handles feature requests that require
+new capabilities, **files tickets with the factory**, and **applies (or rolls
+back) the resulting patches** to the router's policy and any other coglets it is
+granted.
 
 Every runtime that joins a cogent runs a hub, and the hubs **peer**: their
 routers know each other and carry messages between their runtimes. A cogent is
@@ -389,8 +390,7 @@ Blender coglet does not yet know how.
 
 *The first two steps are the whole flow when the app coglet already knows
 what to do. The rest is how it learns. Face and the Blender coglet are present;
-the router, memory and factory are wherever they run. Who files the ticket
-is not settled; see the note below.*
+the router, optimizer, memory and factory are wherever they run.*
 
 1. The user holds push-to-talk and speaks. Face gets the voice event, the
    transcript and what is on screen, decides the request is for Blender (or
@@ -401,16 +401,16 @@ is not settled; see the note below.*
    explanation or a demonstration, and captures the answer and its context.
 4. Face sends a `FeatureRequest` to its hub's router.
 5. The router checks memory for whether the cogent already knows how, finds
-   nothing, and a ticket is filed with the factory, which works on it on its
-   own and reports back.
+   nothing, and hands the request to its hub's **optimizer**, which files a
+   ticket (`ticket.submit`) with the factory.
 6. The factory writes the new skill, tests it against a local Blender
-   simulator, and returns the patch in its ticket result.
-7. The router applies the patch to the Blender coglet: a merge into its
-   `policy` ref, which is how skills arrive. Face is told, and tells the user it
-   can now draw tori.
+   simulator, and returns the patch in its ticket result to the optimizer.
+7. The **optimizer** applies the patch to the Blender coglet (`patch` on its
+   manage port, carried by the router): a merge into its `policy` ref, which is
+   how skills arrive. The router sends a `FeatureUpdate` to Face, which tells
+   the user it can now draw tori.
 
-**Not settled: who files the ticket.** It could be the router, acting on the
-request as it arrives, or its hub's optimizer, acting on what it sees in the
-router's interactions. The same question applies to who applies the patch. The
-messages are the same either way (`ticket.submit` to the factory, `patch` on
-the manage port), so the other pieces can be built before this is decided.
+**Ownership (decided 2026-12-01):** The **optimizer** files tickets with the
+factory and applies (or rolls back) the resulting patches through the manage
+port. The **router** stays focused on real-time fast-loop routing, presence, and
+carrying messages and manage operations.

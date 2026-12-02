@@ -35,19 +35,34 @@ class ParallelQualification(unittest.TestCase):
         aggregate = jobs()['rust']
         shell = aggregate.split('        run: |\n', 1)[1]
         dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'rust-core', 'factory')
-        def run(values):
-            script = shell
+        legs = ('transform-native', 'transform-publication', 'transform-runtime-arm', 'rust-core', 'factory')
+        def run(values, run_rust='true'):
+            script = shell.replace('${{ needs.source.outputs.run-rust }}', run_rust)
             for dep in dependencies:
                 token = '${{ needs.' + dep + '.result }}'
-                self.assertEqual(script.count(token), 1)
+                self.assertGreaterEqual(script.count(token), 1)
                 script = script.replace(token, values.get(dep, 'success'))
             self.assertNotIn('${{', script)
             return subprocess.run(['bash', '-e', '-c', script], capture_output=True).returncode
-        self.assertEqual(run({}), 0)
+        # Selected Rust run: every leg must succeed, no skipped/failed/cancelled leg allowed.
+        self.assertEqual(run({}, 'true'), 0)
         for dep in dependencies:
             for result in ('failure', 'cancelled', 'skipped', ''):
-                with self.subTest(dependency=dep, result=result):
-                    self.assertNotEqual(run({dep: result}), 0)
+                with self.subTest(run_rust='true', dependency=dep, result=result):
+                    self.assertNotEqual(run({dep: result}, 'true'), 0)
+        # Non-Rust path skip: source must succeed and every leg must be skipped.
+        skipped_legs = {leg: 'skipped' for leg in legs}
+        self.assertEqual(run(skipped_legs, 'false'), 0)
+        self.assertNotEqual(run({**skipped_legs, 'source': 'failure'}, 'false'), 0)
+        for leg in legs:
+            for result in ('failure', 'cancelled', 'success', ''):
+                with self.subTest(run_rust='false', leg=leg, result=result):
+                    self.assertNotEqual(run({**skipped_legs, leg: result}, 'false'), 0)
+        # Missing or invalid run-rust output always fails closed.
+        for bad in ('', 'TRUE', 'unknown'):
+            with self.subTest(run_rust=bad):
+                self.assertNotEqual(run({}, bad), 0)
+                self.assertNotEqual(run(skipped_legs, bad), 0)
 
     def test_factory_entrypoint_once_and_core_coverage_retained(self):
         workflow = jobs()

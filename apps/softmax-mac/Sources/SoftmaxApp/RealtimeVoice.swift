@@ -132,12 +132,14 @@ import SoftmaxCore
                 let text = try await shell.recognizer.transcribe(utterance)
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
                 await shell.runtime.submitTranscript(text, generation: generation)
+                if shell.runtime.state == .error { shell.recordVoiceTurnFailed(shell.runtime.errorMessage ?? "Local runtime error") }
+                else { shell.recordVoiceTurnDelivered() }
                 shell.finishSpeechInput(operation: utterance.operationID)
             } catch {
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
                 shell.activeVoiceRoute = .text
                 shell.voiceRouteReason = "local_speech_unavailable"
-                shell.message = "Speech unavailable. Use typed input; no audio was uploaded by the local fallback."
+                shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
                 shell.finishSpeechInput(operation: utterance.operationID)
             }
             warm.turnEnded()
