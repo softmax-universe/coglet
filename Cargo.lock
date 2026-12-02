@@ -648,6 +648,7 @@ dependencies = [
 name = "coglet-llm"
 version = "0.1.0"
 dependencies = [
+ "coglet-proto",
  "coglet-runtime",
  "coglet-types",
  "hex",

@@ -1,8 +1,9 @@
 # M1b.2 slice C: composed retention selector
 
-This is a bounded synthetic component composition, not final native qualification
-of acceptance clauses 5 or 7. The original gateway-only integration test is
-unchanged. No dependency, lockfile, production API, wire, or deployment changes.
+This is a bounded synthetic composition, not final acceptance or a deployed
+service. The original gateway-only integration test is unchanged. The optional
+`coglet-llm/runtime-authority` feature supplies a normal-build trusted-local router
+embedding. No wire method, ABI grant name or runtime production dependency changes.
 
 ## Entry point and covered artifacts
 
@@ -89,13 +90,31 @@ SQLite sidecars while live, runtime WAL and daemon logs) and decoded committed
 output files are scanned using per-stream positive raw/hex probes. Step actions
 must remain empty. No Git repository exists in this runtime (ADR-0031).
 
-This is additional native/process component coverage, not production authority
-qualification: the parent `Link` still reads its fixture configuration, not current
-serialized `llm.complete` grants/generations. It does not prove host gateway
-embedding, rotating AWS values within one session, revoke-during-provider-I/O,
-reflected-success/AWS-failure native modes or natural `/logs` content controls.
-The stronger original acceptance remains open. The scripted selector's complete
-artifact-class controls and additional modes are not retroactively native proof.
+This native path now uses `coglet_llm::runtime_authority::RuntimeAuthority` over
+an independent connection to the actual daemon's Authority database, with the
+SAME local ABI operations policy and grant/delegation generation pins. Spending
+additionally requires current exact `hub.inbox` actor/ticket authority: this is
+not a new `llm.complete` proto grant. The normal-build `AuthorizedPool` permits
+only literal-loopback pool routes and rechecks after blocking AWS lookup, before
+send. `AuthorizedReceiver` rechecks before disclosure; the authenticated daemon
+still owns the final inbox authorization, durable admission and allocated line.
+No SQL or service lock is held over network waiting. A revoke after a send cannot
+cancel billing; terminal custody remains, but subsequent disclosure is denied.
+
+`native_pool_current_authority_fences_secret_wait_reply_and_restart` exercises
+positive authorization, foreign target, wrong ticket, stale grant/delegation pins,
+independent-connection revocation while secret return is explicitly blocked, and
+revocation while the pool holds a reply. The secret-wait case must make zero HTTP
+requests; the reply-wait case retains one definitive provider outcome but no inbox
+line or source-sequence allocation. A new checker and daemon process after restart
+cannot redispatch either case. Native retention also covers reflected success and
+AWS error/timeout; ambiguous cases retain reservation and produce no settled trace.
+
+This qualifies a trusted-local embedding over a receiver Authority file, NOT a
+remote router service or installed product rollout. Host provisioning must protect
+that file and pins, and supply an authenticated transport. Rotating AWS values
+within one native session and natural native `/logs` content controls remain
+separate gaps; scripted controls do not become native evidence.
 
 ## Remaining qualification gaps
 

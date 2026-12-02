@@ -1,7 +1,8 @@
-//! Native/process retention component: real cogletd + compiled product guest +
-//! dispatch-time fake AWS + loopback pool. The parent Link's authorization remains
-//! fixture configuration, NOT current runtime grant/generation qualification.
+//! Native/process retention: real cogletd + compiled product guest + dispatch-time
+//! fake AWS + loopback pool, fenced by the production current-Authority adapter.
 use super::*;
+#[path = "shadow_pool_authority.rs"]
+mod authority_tests;
 use coglet_llm::aws_secrets::AwsSecretStore;
 use std::os::unix::fs::PermissionsExt;
 
@@ -10,6 +11,9 @@ enum Mode {
     Success,
     Rejected,
     Timeout,
+    Reflected,
+    AwsError,
+    AwsTimeout,
 }
 
 fn inspect(label: &str, bytes: &[u8], canary: &str) {
@@ -49,6 +53,9 @@ struct Pool {
 }
 impl Pool {
     fn start(mode: Mode, canary: String) -> Self {
+        Self::with_hook(mode, canary, None)
+    }
+    fn with_hook(mode: Mode, canary: String, mut hook: Option<Box<dyn FnOnce() + Send>>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}/v1/complete", listener.local_addr().unwrap());
@@ -100,8 +107,13 @@ impl Pool {
                     }
                 }
                 h.fetch_add(1, Ordering::SeqCst);
+                if let Some(hook) = hook.take() {
+                    hook();
+                }
                 let (status,body) = match mode {
                     Mode::Success => (200, json!({"choices":[{"message":{"content":"{\"text\":\"Synthetic native answer\",\"expression\":\"neutral\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}).to_string()),
+                    Mode::Reflected => (200, json!({"choices":[{"message":{"content":canary},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}).to_string()),
+                    Mode::AwsError | Mode::AwsTimeout => panic!("AWS refusal cannot reach the pool"),
                     Mode::Rejected => (401, json!({"error":{"message":canary}}).to_string()),
                     Mode::Timeout => {
                         let _ = write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n{canary}");
@@ -138,9 +150,16 @@ async fn native_shadow_aws_pool_retention_success_error_timeout_restart() {
 }
 
 async fn exercise() {
-    for (index, mode) in [Mode::Success, Mode::Rejected, Mode::Timeout]
-        .into_iter()
-        .enumerate()
+    for (index, mode) in [
+        Mode::Success,
+        Mode::Rejected,
+        Mode::Timeout,
+        Mode::Reflected,
+        Mode::AwsError,
+        Mode::AwsTimeout,
+    ]
+    .into_iter()
+    .enumerate()
     {
         let mut shadow = Shadow::start(0xb1 + index as u8).await;
         let canary = format!("synthetic-native-canary-{}-{index}", shadow.coglet);
@@ -149,6 +168,18 @@ async fn exercise() {
         // Split synthetic bytes in argv, so the host-only fixture does not
         // plant a complete canary in the retained executable itself.
         std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; count=$3; shift 3\n[ \"$*\" = 'secretsmanager get-secret-value --secret-id fixture/native --version-stage AWSCURRENT --output json' ] || exit 8\n[ \"$AWS_MAX_ATTEMPTS\" = 1 ] || exit 9\nprintf . >> \"$count\"\nprintf '{\"SecretString\":\"%s%s\"}\\n' \"$left\" \"$right\"\n").unwrap();
+        if matches!(mode, Mode::AwsError | Mode::AwsTimeout) {
+            let tail = if matches!(mode, Mode::AwsError) {
+                "printf '%s%s' \"$left\" \"$right\" >&2; exit 1"
+            } else {
+                "printf '{'; exec sleep 5"
+            };
+            std::fs::write(
+                &exe,
+                format!("#!/bin/sh\nleft=$1; right=$2; count=$3\nprintf . >> \"$count\"\n{tail}\n"),
+            )
+            .unwrap();
+        }
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
         let count_path = shadow.root.join("aws-count");
         let split = canary.len() / 2;
@@ -164,21 +195,24 @@ async fn exercise() {
         )
         .unwrap();
         let mut provider = tokio::task::block_in_place(|| {
-            let p = HttpProvider::new(
-                HttpConfig {
-                    api: Api::OpenAi,
-                    endpoint: pool.endpoint.clone(),
-                    model: "fixture-pool".into(),
-                    secret_name: "host/pool".into(),
-                    max_output_tokens: 64,
-                    max_prompt_bytes: 4096,
-                    input_micro_per_token: 1,
-                    output_micro_per_token: 2,
-                    timeout: Duration::from_millis(150),
-                },
-                store,
-            )
-            .unwrap();
+            let p = shadow
+                .llm_authority()
+                .pool(
+                    HttpConfig {
+                        api: Api::OpenAi,
+                        endpoint: pool.endpoint.clone(),
+                        model: "fixture-pool".into(),
+                        secret_name: "host/pool".into(),
+                        max_output_tokens: 64,
+                        max_prompt_bytes: 4096,
+                        input_micro_per_token: 1,
+                        output_micro_per_token: 2,
+                        timeout: Duration::from_millis(150),
+                    },
+                    store,
+                    "subscription-pool-only".into(),
+                )
+                .unwrap();
             Blocking {
                 ceiling: p.required_ceiling(),
                 inner: Some(Box::new(p)),
@@ -229,20 +263,24 @@ async fn exercise() {
         };
         let ids;
         {
-            let mut link = Link {
+            let authority = shadow.llm_authority();
+            let mut link = authority.receiver(Link {
                 shadow: &mut shadow,
                 handle: tokio::runtime::Handle::current(),
                 restart_before_confirmation: true,
-            };
+            });
             ids = gateway.bind_step(&target, &record, &mut link).unwrap();
             assert_eq!(ids.len(), 1);
             let report = gateway.pump(now_ms(), &mut link, &mut provider).unwrap();
             match mode {
-                Mode::Timeout => assert_eq!(report.uncertain, ids, "{report:?}"),
+                Mode::Timeout | Mode::Reflected => assert_eq!(report.uncertain, ids, "{report:?}"),
                 _ => assert_eq!(report.confirmed, ids, "{report:?}"),
             }
         }
-        assert_eq!(pool.hits.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            pool.hits.load(Ordering::SeqCst),
+            usize::from(!matches!(mode, Mode::AwsError | Mode::AwsTimeout))
+        );
         assert_eq!(std::fs::read(&count_path).unwrap(), b".");
         for (_, raw) in record["output_files"].as_object().unwrap() {
             inspect(
@@ -295,7 +333,10 @@ async fn exercise() {
             let report = gateway.pump(now_ms(), &mut link, &mut provider).unwrap();
             assert!(report.dispatched.is_empty(), "restart must not redispatch");
         }
-        assert_eq!(pool.hits.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            pool.hits.load(Ordering::SeqCst),
+            usize::from(!matches!(mode, Mode::AwsError | Mode::AwsTimeout))
+        );
         assert_eq!(std::fs::read(&count_path).unwrap(), b".");
         // Independent replay below has no provider or gateway available.
         drop(gateway);
@@ -304,7 +345,7 @@ async fn exercise() {
         scan(&shadow.root, &canary, &mut scanned);
         // Only settled replies can produce a settled archive. Timeout retains
         // the outstanding request; do not invent a terminal trace for it.
-        if !matches!(mode, Mode::Timeout) {
+        if !matches!(mode, Mode::Timeout | Mode::Reflected) {
             let final_step = shadow.step().await;
             let trace = replay::final_trace(&shadow, final_step).await;
             let imported = coglet_runtime::Runtime::import_trace(&trace).unwrap();
@@ -355,7 +396,7 @@ async fn exercise() {
         }
         scan(&shadow.root, &canary, &mut scanned);
         eprintln!(
-            "native retention {mode:?}: {scanned} raw retained streams + decoded output, positive raw/hex probes, zero canary/actions; fixture authority only"
+            "native retention {mode:?}: {scanned} raw retained streams + decoded output, positive raw/hex probes, zero canary/actions; current local receiver Authority"
         );
     }
 }
