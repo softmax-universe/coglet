@@ -4,7 +4,17 @@ import Foundation
 public enum OverlayThreeError: Error, Equatable {
     case invalidGeometry(String)
     case resourceExhausted
+    case deadlineExceeded
     case metalUnavailable
+
+    public var wireCode: String {
+        switch self {
+        case .invalidGeometry: return "invalid_argument"
+        case .resourceExhausted: return "resource_exhausted"
+        case .deadlineExceeded: return "deadline_exceeded"
+        case .metalUnavailable: return "unavailable"
+        }
+    }
 }
 
 public struct OverlayThreePart: Codable, Equatable, Sendable {
@@ -42,6 +52,21 @@ public enum OverlayThreeKernel {
 
     public static func decode(_ data: Data) throws -> OverlayThreeScene {
         guard data.count <= maximumWireBytes else { throw OverlayThreeError.resourceExhausted }
+        // Error replies are deliberately tiny. Do not materialize a second [String: Any]
+        // copy of large geometry arrays just to inspect an optional error envelope.
+        if data.starts(with: Data("{\"error\":".utf8)) {
+            guard data.count <= 1024 else { throw OverlayThreeError.resourceExhausted }
+            struct Reply: Decodable {
+                struct Failure: Decodable { let code: String }
+                let error: Failure
+            }
+            let code = try JSONDecoder().decode(Reply.self, from: data).error.code
+            switch code {
+            case "resource_exhausted": throw OverlayThreeError.resourceExhausted
+            case "deadline_exceeded": throw OverlayThreeError.deadlineExceeded
+            default: throw OverlayThreeError.invalidGeometry("worker rejected geometry")
+            }
+        }
         let scene = try JSONDecoder().decode(OverlayThreeScene.self, from: data)
         try validate(scene)
         return scene

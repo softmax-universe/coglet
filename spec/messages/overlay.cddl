@@ -23,7 +23,8 @@ overlay-highlight = {id: overlay-id, display_id: overlay-display-id, rect_milli:
 overlay-card-action = {action_id: overlay-id, label: overlay-label}
 overlay-card = {id: overlay-id, display_id: overlay-display-id, x_milli: overlay-milli, y_milli: overlay-milli, title: overlay-label, markdown: tstr .size (1..8192), pinnable: bool, ? actions: [0*4 overlay-card-action]}
 overlay-sketch = {id: overlay-id, display_id: overlay-display-id, bounds_milli: overlay-rect-milli, format: "marks_v1" / "script_v1", source: tstr .size (1..32768), ? pace_stream: overlay-stream, ? say_index: overlay-say-index, sound_cues: bool}
-overlay-figure-part = {part_id: overlay-id, kind: tstr .size (1..64), recipe_json: tstr .size (1..8192)}
+overlay-figure-kind = "box" / "sphere" / "cylinder" / "cone" / "torus" / "extrude" / "lathe" / "tube" / "grid" / "axes" / "label"
+overlay-figure-part = {part_id: overlay-id, kind: overlay-figure-kind, params: [0*32 overlay-param]}
 overlay-figure = {id: overlay-id, display_id: overlay-display-id, bounds_milli: overlay-rect-milli, ? title: overlay-label, parts: [1*32 overlay-figure-part], interactive: bool, ? pace_stream: overlay-stream, ? say_index: overlay-say-index}
 overlay-parts-result = {id: overlay-id, part_ids: [0*2048 overlay-id]}
 ; Closed replacement for an open parameter map: bounded named integer/text/bool/null values.
