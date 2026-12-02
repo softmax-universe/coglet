@@ -1,30 +1,72 @@
 //! Independently reopened durable-state oracle. Expected maps are produced by the
 //! Python generator (`generate_router2_manage_cases.py`); no wire reply and no
 //! in-process runtime accessor is trusted. Read-only: no migration or repair.
-use coglet_runtime::DurableStore;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub fn verify(wal: &Path, expected: &Value) -> Result<(), Error> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let store = loop {
-        match DurableStore::open(wal) {
-            Ok(store) => break store,
-            Err(error)
-                if error.starts_with("WAL already owned:")
-                    && std::time::Instant::now() < deadline =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(error) => return Err(error.into()),
+    // Read the ORIGINAL bytes, never production recovery (which truncates tails).
+    let raw = std::fs::read(wal)?;
+    let state = read_wal(&raw)?;
+    check(&state, expected)
+}
+
+fn read_wal(mut raw: &[u8]) -> Result<Value, Error> {
+    let mut previous = Value::Null;
+    let mut state = None;
+    while !raw.is_empty() {
+        if raw.len() < 4 {
+            return Err("partial WAL header".into());
         }
-    };
-    let state = store.state().ok_or("missing committed WAL state")?;
-    if let Ok(path) = std::env::var("COGLET_MANAGE_DUMP") {
-        std::fs::write(path, serde_json::to_vec_pretty(state)?)?;
+        let n = u32::from_be_bytes(raw[..4].try_into()?) as usize;
+        raw = &raw[4..];
+        if n == 0 || n > raw.len() {
+            return Err("partial/empty WAL transaction".into());
+        }
+        let decoded = coglet_types::decode_profile(&raw[..n])?;
+        raw = &raw[n..];
+        let coglet_types::Value::Map(mut entries) = decoded else {
+            return Err("WAL is not a map".into());
+        };
+        let at = entries
+            .iter()
+            .position(|(k, _)| k.as_text() == Some("hash"))
+            .ok_or("missing WAL checksum")?;
+        let hash = entries.remove(at).1;
+        let expected_hash = hex::encode(Sha256::digest(coglet_types::encode_profile(
+            &coglet_types::Value::Map(entries.clone()),
+        )?));
+        if hash.as_text() != Some(expected_hash.as_str()) {
+            return Err("WAL checksum mismatch".into());
+        }
+        let transaction: Value = coglet_types::Value::Map(entries).deserialized()?;
+        if transaction["previous"] != previous {
+            return Err("WAL chain mismatch".into());
+        }
+        previous = json!(expected_hash);
+        state = Some(transaction.get("state").ok_or("missing WAL state")?.clone());
     }
-    check(state, expected)
+    state.ok_or_else(|| "empty WAL".into())
+}
+
+/// Bound denial contents independently of subset reply matching in the harness.
+/// A private read/status value in error.message or extra fields cannot pass.
+pub fn check_denial(reply: &Value) -> Result<(), Error> {
+    if reply["type"] != "error" {
+        return Ok(());
+    }
+    let code = reply["error"]["code"].as_str().ok_or("error code")?;
+    if !matches!(code, "permission_denied" | "conflict") {
+        return Err("unexpected manage denial code".into());
+    }
+    let expected = json!({"type":"error", "correlation_id":reply["correlation_id"],
+        "error":{"code":code,"message":code,"retryable":false}});
+    if reply != &expected {
+        return Err(format!("non-canonical or disclosing denial: {reply}").into());
+    }
+    Ok(())
 }
 
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, Error> {
@@ -37,6 +79,19 @@ fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, Er
 /// logs), the receipt ledger, the audit trail and staged boundary changes must
 /// match, so both an unexpected effect and a missing effect are rejected.
 pub fn check(state: &Value, expected: &Value) -> Result<(), Error> {
+    if state["runtime"]["files"] != expected["base_files"] {
+        return Err("committed base files differ (staged overlay cannot hide corruption)".into());
+    }
+    if state["staged_boundary"].is_object()
+        != expected["has_staged_boundary"]
+            .as_bool()
+            .ok_or("expected staged boundary")?
+    {
+        return Err("unexpected/missing staged boundary".into());
+    }
+    if state["receiver"] != expected["receiver"] {
+        return Err(format!("full receiver custody differs: {}", state["receiver"]).into());
+    }
     let runtime = state
         .pointer("/staged_boundary/runtime")
         .unwrap_or(&state["runtime"]);
@@ -116,19 +171,13 @@ mod tests {
 
     /// Build a WAL-shaped state from an expectation (the generator's own maps).
     fn state_of(expected: &Value) -> Value {
-        let ops: Map<String, Value> = expected["operations"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(id, op)| {
-                (
-                    id.clone(),
-                    json!({"receipt":op["receipt"],"scope":op["scope"],"request":{"params":op["params"]}}),
-                )
-            })
-            .collect();
-        json!({"runtime":{"files":expected["files"]},"staged_boundary":{"runtime":{"files":expected["files"]},"changes":expected["changes"]},
-            "receiver":{"operations":ops,"pending":[],"audit":expected["audit"]}})
+        let staged = if expected["has_staged_boundary"] == true {
+            json!({"runtime":{"files":expected["files"]},"changes":expected["changes"]})
+        } else {
+            Value::Null
+        };
+        json!({"runtime":{"files":expected["base_files"]},"staged_boundary":staged,
+            "receiver":expected["receiver"]})
     }
 
     #[test]
@@ -166,6 +215,18 @@ mod tests {
                 .clone()
         };
         let mutants: Vec<Box<dyn Fn(&mut Value)>> = vec![
+            Box::new(|s| s["runtime"]["files"]["/data/test.txt"] = json!("00")),
+            Box::new(|s| s["receiver"]["messages"]["unexpected"] = json!("leaked")),
+            Box::new(|s| s["receiver"]["active_step"] = json!("01")),
+            Box::new(|s| s["receiver"]["retired_wakes"] = json!(["leaked"])),
+            Box::new(move |s| {
+                let id = first(s);
+                s["receiver"]["operations"][id.as_str()]["request"]["target"] = json!("other");
+            }),
+            Box::new(move |s| {
+                let id = first(s);
+                s["receiver"]["operations"][id.as_str()]["intent"] = json!("00".repeat(32));
+            }),
             Box::new(|s| s["staged_boundary"]["runtime"]["files"]["/data/test.txt"] = json!("00")),
             Box::new(|s| s["staged_boundary"]["runtime"]["files"]["/data/extra"] = json!("00")),
             Box::new(|s| {
@@ -193,6 +254,55 @@ mod tests {
             mutate(&mut state);
             assert!(check(&state, &want).is_err(), "mutant {index} accepted");
         }
+    }
+
+    #[test]
+    fn strict_reader_refuses_partial_corrupt_and_reordered_wal_without_repair() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = dir.path().join("evidence.wal");
+        let want = case("manage-read-scoped-allowed");
+        let state = state_of(&want);
+        {
+            let mut store = coglet_runtime::DurableStore::open(&wal).unwrap();
+            store.commit(&state, None).unwrap();
+            store.commit(&state, None).unwrap();
+        }
+        let raw = std::fs::read(&wal).unwrap();
+        assert_eq!(read_wal(&raw).unwrap(), state);
+        verify(&wal, &want).unwrap();
+        assert_eq!(std::fs::read(&wal).unwrap(), raw);
+        let split = 4 + u32::from_be_bytes(raw[..4].try_into().unwrap()) as usize;
+        for mutant in [
+            [raw.as_slice(), &[0]].concat(),
+            raw[..raw.len() - 1].to_vec(),
+            [&raw[split..], &raw[..split]].concat(),
+            {
+                let mut bytes = raw.clone();
+                *bytes.last_mut().unwrap() ^= 1;
+                bytes
+            },
+        ] {
+            std::fs::write(&wal, &mutant).unwrap();
+            assert!(verify(&wal, &want).is_err());
+            assert_eq!(
+                std::fs::read(&wal).unwrap(),
+                mutant,
+                "oracle repaired original evidence"
+            );
+        }
+    }
+
+    #[test]
+    fn denial_oracle_rejects_message_and_extra_field_disclosures() {
+        let good = json!({"type":"error","correlation_id":"01".repeat(16),
+            "error":{"code":"permission_denied","message":"permission_denied","retryable":false}});
+        check_denial(&good).unwrap();
+        let mut leak = good.clone();
+        leak["error"]["message"] = json!("original private bytes");
+        assert!(check_denial(&leak).is_err());
+        let mut leak = good;
+        leak["result"] = json!({"text":"original"});
+        assert!(check_denial(&leak).is_err());
     }
 
     #[test]

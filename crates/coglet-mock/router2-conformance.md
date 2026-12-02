@@ -159,9 +159,14 @@ disagrees. Fixed identities and hub-write-path limits (`/data/[a-zA-Z0-9_./-]`)
 come from the schema; `manage.write` carries actor/ticket in params, never context.
 
 After each case the original handler is retired and `router2_manage_oracle.rs`
-independently reopens the WAL (`DurableStore`, read-only) and requires the exact
-Python-expected files (code, data, logs), receipt ledger, scope, audit rows and
-staged changes. Denial cases (foreign/ended/missing ticket, read-not-write, stale
+reads the original WAL bytes without opening production recovery or any writable
+file handle. Its strict framed-CBOR checksum/chain reader rejects partial tails
+without repairing them. It requires exact Python-expected base AND staged files
+(code, data, logs), the full receiver (original request and independent CBOR intent
+digest, scope, receipt, audit, all empty side ledgers) and staged changes. Denial
+frames must be the exact bounded error object; private bytes in `error.message`
+or unexpected result fields cannot hide behind the harness's subset matcher.
+Denial cases (foreign/ended/missing ticket, read-not-write, stale
 hash, path limits) expect the **unchanged baseline**, so an effect, a leaked
 operation row or a corrupted committed file is rejected. The applied cases expect
 exactly one applied receipt/audit/change; retry returns the same receipt and a

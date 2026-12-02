@@ -273,6 +273,7 @@ async fn main() -> Result<(), Error> {
             let (_, recv) = active.as_mut().ok_or("read without request")?;
             let reply =
                 tokio::time::timeout(Duration::from_secs(8), wire::read_frame(recv)).await??;
+            oracle::check_denial(&reply)?;
             if !matches!(reply["type"].as_str(), Some("reply" | "error")) {
                 return Err(format!("non-terminal frame on unary manage op: {reply}").into());
             }

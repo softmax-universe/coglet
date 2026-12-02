@@ -211,7 +211,19 @@ def generate():
          match({'correlation_id': cid(67), 'type': 'reply', 'result.text': NOTE_TEXT, 'result.snapshot_hash': h1}),
          send(write_req), applied_match], applied)
 
-    for name, (body, _) in cases.items():
+    for name, (body, want) in cases.items():
+        want['base_files'] = hexed(s0)
+        want['has_staged_boundary'] = bool(want['changes'])
+        operations = {}
+        for op_id, op in want['operations'].items():
+            req = next(step['send'] for step in body['steps']
+                       if step.get('send', {}).get('correlation_id') == op_id)
+            intent = {k: req.get(k) for k in ('method', 'target', 'params', 'context')}
+            saved_scope = {k: v for k, v in op['scope'].items() if v is not None}
+            operations[op_id] = dict(request=req, intent=hashlib.sha256(wire.encode(intent)).hexdigest(),
+                                     scope=saved_scope, receipt=op['receipt'], response=None)
+        want['receiver'] = dict(active_step=None, retired_wakes=[], cancellations={}, rejected_actions={},
+                                operations=operations, pending=[], messages={}, audit=want['audit'])
         dump(ROOT / 'conformance/hub2' / f'{name}.json', body)
     dump(ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json', dict(
         target=TARGET, actor=ACTOR, foreign_actor=FOREIGN, code_revision=h_code,
