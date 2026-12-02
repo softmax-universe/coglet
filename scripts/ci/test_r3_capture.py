@@ -43,6 +43,12 @@ def seal(p, arch):
 
 
 def fake_runtime(p, publication, arch):
+    # Production r3_runtime.rs persists these siblings even on success. These
+    # synthetic parser controls are deliberately outside the sealed inventory.
+    diagnostics = p.with_name(p.name + "-diagnostics")
+    diagnostics.mkdir()
+    for step in range(3):
+        (diagnostics / f"step-{step}.json").write_text(json.dumps(dict(synthetic=True, step=step)))
     p.mkdir()
     for name in check.RUNTIME_FILES:
         (p / name).write_text("synthetic parser control only")
@@ -223,6 +229,46 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue((root / "aggregate-complete.json").exists())
             for _, env in calls:
                 self.assertNotIn("GH_TOKEN", env); self.assertNotIn("GITHUB_TOKEN", env)
+
+    def test_success_diagnostics_both_arches_stay_outside_twenty_pairs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "capture"; self.run_capture(root)
+            calls = self.run_capture(root, "aarch64")
+            self.assertEqual(sum(argv[-2] == "--aggregate" for argv, _ in calls), 20)
+            for sample in capture.sample_dirs(root):
+                for arch in ("x86_64", "aarch64"):
+                    diagnostic = sample / f"r3-runtime-{arch}-diagnostics"
+                    self.assertEqual({p.name for p in diagnostic.iterdir()}, {f"step-{s}.json" for s in range(3)})
+                    manifest = json.loads((sample / f"r3-runtime-{arch}/manifest.json").read_text())
+                    self.assertFalse(any("diagnostics" in name for name in manifest["files"]))
+                self.assertEqual({p.name for p in (root / "pairs" / sample.name).iterdir()}, {"x86_64", "aarch64"})
+            self.assertTrue((root / "aggregate-complete.json").exists())
+
+    def test_diagnostics_optional_but_not_authority_or_arbitrary_siblings(self):
+        import shutil
+        for mode in ("absent", "file", "symlink", "broken-symlink", "nested-symlink", "foreign-arch", "extra", "missing-runtime", "missing-seal", "tampered-records", "bad-report", "bad-binding", "missing-publication"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                root = Path(d) / "capture"; self.run_capture(root)
+                sample = root / "samples/20"
+                diagnostic = sample / "r3-runtime-x86_64-diagnostics"
+                if mode in {"absent", "file", "symlink", "broken-symlink"}:
+                    shutil.rmtree(diagnostic)
+                if mode == "file": diagnostic.write_text("not a directory")
+                elif mode == "symlink": diagnostic.symlink_to(sample / "publication", target_is_directory=True)
+                elif mode == "broken-symlink": diagnostic.symlink_to(sample / "nonexistent", target_is_directory=True)
+                elif mode == "nested-symlink": (diagnostic / "nested").symlink_to(sample / "publication", target_is_directory=True)
+                elif mode == "foreign-arch": (sample / "r3-runtime-aarch64-diagnostics").mkdir()
+                elif mode == "extra": (sample / "arbitrary-diagnostics").mkdir()
+                elif mode == "missing-runtime": shutil.rmtree(sample / "r3-runtime-x86_64")
+                elif mode == "missing-seal": (sample / "r3-runtime-x86_64/manifest.json").unlink()
+                elif mode == "tampered-records": (sample / "r3-runtime-x86_64/records.json").write_text("tampered")
+                elif mode == "bad-report": self.bad_report(root)
+                elif mode == "bad-binding": self.wrong_binding(root)
+                elif mode == "missing-publication": shutil.rmtree(sample / "publication")
+                if mode == "absent": capture.verify_samples(root, ["x86_64"], ID)
+                else:
+                    with self.assertRaises((AssertionError, FileNotFoundError)):
+                        capture.verify_samples(root, ["x86_64"], ID)
 
     def test_arm_refuses_missing_x86_bytes_and_aggregate_failure_no_success(self):
         with tempfile.TemporaryDirectory() as d:

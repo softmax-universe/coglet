@@ -99,7 +99,13 @@ def verify_samples(root, arches, source):
     """Independently authenticate bytes and sample bindings, not completion flags."""
     publications = set()
     for sample in sample_dirs(root):
-        assert {p.name for p in sample.iterdir()} == {"publication", *(f"r3-runtime-{arch}" for arch in arches)}
+        required = {"publication", *(f"r3-runtime-{arch}" for arch in arches)}
+        diagnostics = {f"r3-runtime-{arch}-diagnostics" for arch in arches}
+        actual = {p.name for p in sample.iterdir()}
+        assert required <= actual <= required | diagnostics
+        # The original runtime persists optional diagnostic siblings even on
+        # success. They authorize nothing and never enter seals or pair roots.
+        assert all((sample / name).is_dir() for name in actual & diagnostics)
         publication = sample / "publication"
         m = check.verify_manifest(publication, check.publication_files(publication), *source)
         assert m["arch"] == "x86_64"
