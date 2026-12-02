@@ -51,14 +51,54 @@ unknown original hosted cause. All previous tests remain in the exact inventory.
 
 ## Policy and outstanding gates
 
-The same-tree failure/pass meets AGENTS.md 21–23 and docs/ci-quarantine.md 38–43.
-No external-acquisition exemption exists. The Coglet Orchestrator must disposition
-the mandated owner/quarantine PR and stability obligations while preserving the
-mandatory authenticated `check_r3.py` positive: zero skips, no quarantine, no
-retries. This diagnostic patch does not settle or silently exempt that conflict.
-Shared CI coordination was requested from the active PR #288 owner:
-https://github.com/softmax-universe/coglet/pull/288#issuecomment-7324460914
-No workflow or quarantine-policy change is included here.
+The same-tree failure/pass meets the general quarantine trigger in AGENTS.md and
+`docs/ci-quarantine.md`. The Coglet Orchestrator explicitly dispositioned this
+mandatory security/publication gate outside quarantine, while retaining this
+owner and the incident OPEN:
+https://github.com/softmax-universe/coglet/pull/289#issuecomment-7328909349
+That disposition authorized diagnostics landing, not root-cause resolution or
+Stage2 qualification. Mandatory zero skips, no quarantine and no retries remain.
+
+### Opt-in recurrence capture
+
+Following the owner's approved finite capture design, `stability` has an opt-in
+`workflow_dispatch` input `r3_acquisition`. It is mutually exclusive with
+`native_simulator`; neither scheduled nor push-triggered stability invokes it.
+The `repeats` input does not affect this mode. Its fixed 20 samples each run the
+complete, unfiltered existing `check_r3.py --publication` inventory (including
+all protected-file, wrong-head and foreign-issuer negatives and authenticated
+acquisition of both pinned native artifacts), then the original x86 runtime.
+The arm job independently validates downloaded samples, executes every native
+arm runtime, and invokes the original pair aggregator for every sample. Current
+publication/runtime names are imported from `check_r3.py`, not duplicated.
+Required `rust.yml` remains the sole native component qualification authority;
+component tests are neither removed nor needlessly repeated twenty times.
+
+`scripts/ci/r3_capture.py` requires the actual event SHA/run/attempt and a clean
+exact checkout. Each invocation uses a fresh directory and original seals.
+Publication tokens never reach runtime or aggregation children. Duplicate
+publication digests, missing/extra files or samples, skipped reports, wrong
+identities, and cross-wired runtime/publication bytes fail closed. Informational
+fsynced ledgers are not qualification authority. The first failure ends capture
+without retry; prior successes and partial failure bytes are retained, with no
+aggregate-complete marker after a failure. No failed result is turned green.
+
+Run the deterministic harness controls with
+`python3 scripts/ci/test_r3_capture.py -v`. They are labelled synthetic parser
+controls, not live acquisition proof. The opt-in jobs run them as prerequisites;
+required jobs are unchanged and do not silently claim to exercise the new tests.
+Evidence is uploaded even on failure, named by exact SHA/attempt, retained for
+seven days; archive it off-host before expiration or rerunning. Twenty samples
+retain roughly 1.5 GB of publication evidence plus runtimes. Existing runners
+and stability's serial concurrency group are reused, so a long capture can delay
+ordinary stability. Only the first sample has a cold build: warm sequential
+samples do not reproduce the original concurrent merge-queue conditions.
+
+Twenty clean samples are bounded recurrence evidence, NOT proof of historical
+root cause, NOT an automatic deflaking/closure threshold, and NOT Stage2PASS.
+Any recurrence remains a failed run requiring diagnosis; historical cause stays
+UNKNOWN unless actual evidence identifies it. Source/run/result ledgers belong
+in PR comments or card attachments, not trailing qualification commits.
 
 Still required: establish an honest underlying cause or retain explicit
 uncertainty, implement/test any actual deterministic fix, obtain the orchestrator
