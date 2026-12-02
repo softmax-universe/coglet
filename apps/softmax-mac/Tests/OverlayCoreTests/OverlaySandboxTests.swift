@@ -101,5 +101,10 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
         let rejection = try await worker.build(.figure, input: invalid)
         let json = try JSONSerialization.jsonObject(with: rejection) as? [String: [String: String]]
         XCTAssertEqual(json?["error"]?["code"], "resource_exhausted")
+        let vertexOverflow = #"[{"part_id":"oversized","kind":"sphere","params":[{"name":"segments","value":512},{"name":"rings","value":512}]}]"#
+        let vertexRejection = try await worker.build(.figure, input: vertexOverflow)
+        XCTAssertThrowsError(try OverlayThreeKernel.decode(vertexRejection)) { error in
+            XCTAssertEqual(error as? OverlayThreeError, .resourceExhausted)
+        }
     }
 }

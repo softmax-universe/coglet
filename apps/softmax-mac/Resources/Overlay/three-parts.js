@@ -7,6 +7,8 @@
 var OverlayThree = (() => {
   'use strict';
   const T = OverlayThreeCore;
+  function failure(message) { const e = new Error(message); e.code = message.split(':')[0]; return e; }
+  function vertexBudget(count) { if (count > 120000) throw failure('resource_exhausted: vertices'); }
   const kinds = ['box','sphere','cylinder','cone','torus','extrude','lathe','tube','grid','axes','label'];
   const common = ['x','y','z'];
   const names = {
@@ -17,28 +19,32 @@ var OverlayThree = (() => {
     grid:['size','divisions'], axes:['size'], label:['text','width','height']
   };
   function closed(o, keys) {
-    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some(k => !keys.includes(k))) throw Error('invalid_argument: closed object');
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some(k => !keys.includes(k))) throw failure('invalid_argument: closed object');
   }
   function build(parts) {
-    if (!Array.isArray(parts) || parts.length < 1 || parts.length > 32) throw Error('resource_exhausted: parts');
+    if (!Array.isArray(parts) || parts.length < 1 || parts.length > 32) throw failure('resource_exhausted: parts');
     const ids = new Set();
     return {parts:parts.map(part => {
       closed(part,['part_id','kind','params']);
       const {part_id:id,kind,params} = part;
-      if (typeof id !== 'string' || id.length < 1 || id.length > 64 || ids.has(id) || !kinds.includes(kind)) throw Error('invalid_argument: part');
+      if (typeof id !== 'string' || id.length < 1 || id.length > 64 || ids.has(id) || !kinds.includes(kind)) throw failure('invalid_argument: part');
       ids.add(id);
-      if (!Array.isArray(params) || params.length > 32) throw Error('invalid_argument: params');
+      if (!Array.isArray(params) || params.length > 32) throw failure('invalid_argument: params');
       const p = Object.create(null);
       for (const entry of params) {
         closed(entry,['name','value']);
         const {name,value} = entry;
-        if (!common.concat(names[kind]).includes(name) || Object.hasOwn(p,name)) throw Error('invalid_argument: param name');
-        if (!(value === null || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 256) || (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647))) throw Error('invalid_argument: param value');
+        if (!common.concat(names[kind]).includes(name) || Object.hasOwn(p,name)) throw failure('invalid_argument: param name');
+        if (!(value === null || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 256) || (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647))) throw failure('invalid_argument: param value');
         p[name] = value;
       }
-      function n(k,d,lo,hi) { const v = Object.hasOwn(p,k) ? p[k] : d; if (!Number.isInteger(v) || v < lo || v > hi) throw Error('invalid_argument: '+k); return v; }
+      function n(k,d,lo,hi) { const v = Object.hasOwn(p,k) ? p[k] : d; if (!Number.isInteger(v) || v < lo || v > hi) throw failure('invalid_argument: '+k); return v; }
       const dim = (k,d=1000) => n(k,d,1,1000000)/1000;
-      const seg = (k,d=32) => n(k,d,3,128);
+      const seg = (k,d=32) => { const v=n(k,d,3,2147483647); vertexBudget(v); return v; };
+      if (['sphere','torus','tube'].includes(kind)) vertexBudget((seg('segments')+1)*(seg('rings',16)+1));
+      if (kind==='cylinder') vertexBudget(6*seg('segments')+4);
+      if (kind==='cone') vertexBudget(4*seg('segments')+3);
+      if (kind==='lathe') vertexBudget(4*(seg('segments')+1));
       let g, primitive='triangles', label;
       switch (kind) {
         case 'box': g=new T.BoxGeometry(dim('width'),dim('height'),dim('depth'));break;
@@ -48,17 +54,17 @@ var OverlayThree = (() => {
         case 'torus':g=new T.TorusGeometry(dim('radius'),dim('tube',250),seg('rings',16),seg('segments'));break;
         case 'extrude': {
           const w=dim('width'),h=dim('height'),s=new T.Shape();s.moveTo(-w/2,-h/2);s.lineTo(w/2,-h/2);s.lineTo(w/2,h/2);s.lineTo(-w/2,h/2);s.closePath();
-          if (Object.hasOwn(p,'bevel') && typeof p.bevel !== 'boolean') throw Error('invalid_argument: bevel');
+          if (Object.hasOwn(p,'bevel') && typeof p.bevel !== 'boolean') throw failure('invalid_argument: bevel');
           g=new T.ExtrudeGeometry(s,{depth:dim('depth'),bevelEnabled:p.bevel===true,bevelThickness:0.05,bevelSize:0.05,bevelSegments:2,steps:1});break;
         }
         case 'lathe': {const r=dim('radius'),h=dim('height');g=new T.LatheGeometry([new T.Vector2(0,-h/2),new T.Vector2(r,-h/2),new T.Vector2(r,h/2),new T.Vector2(0,h/2)],seg('segments'));break;}
         case 'tube': {
           const points=[0,1,2].map(i=>new T.Vector3(n('x'+i,(i-1)*1000,-1000000,1000000)/1000,n('y'+i,i===1?1000:0,-1000000,1000000)/1000,n('z'+i,0,-1000000,1000000)/1000));
-          if (points[0].distanceTo(points[1])===0 || points[1].distanceTo(points[2])===0) throw Error('invalid_argument: coincident tube points');
+          if (points[0].distanceTo(points[1])===0 || points[1].distanceTo(points[2])===0) throw failure('invalid_argument: coincident tube points');
           g=new T.TubeGeometry(new T.CatmullRomCurve3(points),seg('segments'),dim('radius',100),seg('rings',8),false);break;
         }
         case 'label':
-          label=Object.hasOwn(p,'text')?p.text:'Label';if(typeof label!=='string'||label.length<1)throw Error('invalid_argument: text');
+          label=Object.hasOwn(p,'text')?p.text:'Label';if(typeof label!=='string'||label.length<1)throw failure('invalid_argument: text');
           g=new T.PlaneGeometry(dim('width'),dim('height',250));break;
         case 'grid': case 'axes': {
           primitive='lines';const size=dim('size'),a=[],normal=[],uv=[],index=[];
@@ -73,9 +79,9 @@ var OverlayThree = (() => {
         g.translate(n('x',0,-1000000,1000000)/1000,n('y',0,-1000000,1000000)/1000,n('z',0,-1000000,1000000)/1000);
         const positions=Array.from(g.attributes.position.array),normals=Array.from(g.attributes.normal.array),uvs=Array.from(g.attributes.uv.array);
         const vertices=positions.length/3;
-        if(vertices>120000)throw Error('resource_exhausted: vertices');
+        if(vertices>120000)throw failure('resource_exhausted: vertices');
         const indices=g.index?Array.from(g.index.array):Array.from({length:vertices},(_,i)=>i);
-        if(!positions.concat(normals,uvs).every(Number.isFinite))throw Error('invalid_argument: nonfinite geometry');
+        if(!positions.concat(normals,uvs).every(Number.isFinite))throw failure('invalid_argument: nonfinite geometry');
         return {part_id:id,primitive,vertex_count:vertices,index_count:indices.length,positions,normals,uvs,indices,...(label===undefined?{}:{label})};
       } finally {g.dispose();}
     })};
