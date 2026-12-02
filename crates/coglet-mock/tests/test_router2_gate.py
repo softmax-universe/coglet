@@ -41,8 +41,10 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 66)
-        self.assertEqual(len(pending), 17)
+        self.assertEqual(len(active), 69)
+        self.assertEqual(len(pending), 14)
+        for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
+            self.assertNotIn(migrated, pending)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -273,10 +275,70 @@ class Router2GateTests(unittest.TestCase):
         for name in ("git-push-activate", "signed-patch-build-provenance-replay", "queued-revocation-and-crash-atomicity"):
             self.assertIn(name, pending)
 
+    def test_native_lifecycle_cases_reproduce_with_independent_counter_expectations(self):
+        import importlib.util
+        from unittest.mock import patch
+        path = ROOT / "crates/coglet-runtime/tools/generate_router2_native_cases.py"
+        spec = importlib.util.spec_from_file_location("router2_native_inputs", path)
+        assert spec is not None and spec.loader is not None
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        with tempfile.TemporaryDirectory(prefix="router2-native-reproduce-") as directory:
+            destination = Path(directory)
+            with patch.object(generator, "ROOT", destination):
+                generator.generate()
+            generated = sorted(destination.rglob("*.json"))
+            self.assertEqual(len(generated), 3)
+            for item in generated:
+                relative = item.relative_to(destination)
+                self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
+        allowed = {"hub.start", "hub.stop", "hub.status", "manage.pause", "manage.step", "manage.read"}
+        for name in generator.CASES:
+            body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            sends = [s["send"] for s in body["steps"] if "send" in s]
+            self.assertLessEqual({s["method"] for s in sends}, allowed, name)
+            for request in sends:
+                self.assertIn("actor", request["context"], name)
+                self.assertNotIn("debug", request["method"], name)
+            # Wasm-dependent hashes/ids must not be baked into committed wire cases.
+            self.assertNotIn("snapshot_hash", json.dumps(body), name)
+            self.assertNotIn("live_tree", json.dumps(body), name)
+        wasm = b"\0asm\x01\0\0\0"
+        other = wasm + b"\0\x01"
+        pause = generator.expected("native-pause-single-step", wasm)
+        guard = generator.expected("native-single-step-requires-pause", wasm)
+        life = generator.expected("native-lifecycle-start-stop", wasm)
+        self.assertEqual((pause["steps"], guard["steps"], life["steps"]), (2, 1, 0))
+        self.assertNotEqual(pause["code_revision"], generator.expected("native-pause-single-step", other)["code_revision"])
+        # Counter semantics: one wake event per step, ordered compact log bytes, strictly chained audit.
+        self.assertEqual(bytes.fromhex(pause["files"]["/data/count"]), b"2")
+        self.assertEqual(bytes.fromhex(pause["files"]["/logs/events.jsonl"]).decode(),
+                         '{"fields":{},"level":"info","message":"count=1"}\n{"fields":{},"level":"info","message":"count=2"}\n')
+        self.assertEqual([r["event"]["seq"] for r in pause["records"]], [0, 1])
+        self.assertEqual(len({r["seed"] for r in pause["records"]}), 2)
+        self.assertEqual(len(pause["receiver"]["audit"]), 6)  # pause + two steps, each queued then applied
+        self.assertEqual(pause["receiver"]["audit"][2]["after_hash"], pause["receiver"]["audit"][3]["before_hash"])
+        self.assertEqual(pause["receiver"]["audit"][-1]["after_hash"], pause["snapshot_hash"])
+        self.assertTrue(pause["managed"]["running"] and pause["managed"]["paused"])
+        # The unpaused step is a pure rejection: one pause/step pair, no ledger row for the conflict.
+        self.assertEqual(len(guard["conflicts"]), 1)
+        self.assertNotIn(guard["conflicts"][0], guard["receiver"]["operations"])
+        self.assertEqual(len(guard["receiver"]["operations"]), 2)
+        self.assertEqual(bytes.fromhex(guard["files"]["/data/count"]), b"1")
+        self.assertEqual(life["records"], [])
+        self.assertNotIn("/data/count", life["files"])
+        self.assertEqual(life["files"], life["install_files"])
+        self.assertFalse(life["managed"]["running"])
+        self.assertEqual(sorted(o["scope"]["method"] for o in life["managed"]["operations"].values()), ["hub.start", "hub.stop"])
+        self.assertEqual(life["managed"]["recovery"]["scope"]["method"], "hub.start")
+        for state in (pause, guard, life):
+            self.assertEqual(state["receiver"]["pending"], [])
+            self.assertEqual(state["managed"]["operations"].keys() & state["receiver"]["operations"].keys(), set())
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-")):
+            if name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

@@ -88,6 +88,10 @@ name = "router2_manage_peer"
 required-features = ["device"]
 
 [[example]]
+name = "router2_native_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
 name = "manage_preinstall_peer"
 required-features = ["device"]
 

@@ -66,6 +66,14 @@ def main():
     env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
     if not args.no_build:
         subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "-p", "coglet-runtime", "--features", "coglet-mock/test-controls", "--example", "router2_conformance_peer", "--example", "router2_patch_peer", "--example", "router2_tail_peer", "--example", "router2_manage_peer", "--example", "router2_refusal_peer", "--example", "router2_installed_peer"], cwd=ROOT, env=env, check=True)
+        # Build and R3-qualify the real counter unless an external artifact is supplied.
+        if "COGLET_COUNTER_WASM" not in env:
+            subprocess.run(["bash", "sdk/guest-rust/build-guests.sh"], cwd=ROOT, env=env, check=True)
+        # Native WAMR needs an explicit feature, independent of device-only peers.
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer"], cwd=ROOT, env=env, check=True)
+    counter = Path(os.environ.get("COGLET_COUNTER_WASM", ROOT / "target/guests/wasm32-wasip1/release/coglet_counter.wasm"))
+    if not counter.is_file():
+        raise SystemExit(f"qualified coglet-counter wasm missing ({counter}); run sdk/guest-rust/build-guests.sh or set COGLET_COUNTER_WASM")
     subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
     count = verify_report(args.junit, expected)
     print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)

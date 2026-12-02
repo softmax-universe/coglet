@@ -218,14 +218,16 @@
       "requirement": "Actual receiver on both encrypted router backends; independent original-WAL complete receipt/intent/message/audit/staged bytes and exactly one queued wake; handler+authority+WAL reopen for dedup. Not daemon crash or native guest proof."
     },
     "lifecycle-start-stop": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "native-lifecycle-start-stop",
+      "method": "hub.* / manage.*",
+      "requirement": "Actual hub.start/manage.pause/manage.step (or hub.stop) through both encrypted router backends into DeviceHandler with the qualified coglet-counter in native WAMR; independent original-WAL oracle for /data/count, /logs stream, committed journal steps and lifecycle/receiver receipts. Raw trusted-local sender seam: not Kernel sender policy."
     },
     "pause-single-step": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "native-pause-single-step",
+      "method": "hub.* / manage.*",
+      "requirement": "Actual hub.start/manage.pause/manage.step (or hub.stop) through both encrypted router backends into DeviceHandler with the qualified coglet-counter in native WAMR; independent original-WAL oracle for /data/count, /logs stream, committed journal steps and lifecycle/receiver receipts. Raw trusted-local sender seam: not Kernel sender policy."
     },
     "publish-rewrite-failure-no-promotion": {
       "status": "pending",
@@ -278,8 +280,10 @@
       "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
     },
     "single-step-requires-pause": {
-      "status": "pending",
-      "reason": "Supplemental manage-step-requires-pause observes running/unpaused conflict and unchanged original WAL. Native paused-step positive control is still required before migration is qualified."
+      "status": "implemented",
+      "replacement": "native-single-step-requires-pause",
+      "method": "hub.* / manage.*",
+      "requirement": "Actual hub.start/manage.pause/manage.step (or hub.stop) through both encrypted router backends into DeviceHandler with the qualified coglet-counter in native WAMR; independent original-WAL oracle for /data/count, /logs stream, committed journal steps and lifecycle/receiver receipts. Raw trusted-local sender seam: not Kernel sender policy."
     },
     "start-before-enroll": {
       "status": "implemented",
