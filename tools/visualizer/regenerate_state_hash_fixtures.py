@@ -58,9 +58,13 @@ def capture_proof(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bin-dir', type=Path, required=True)
-    parser.add_argument('--pilot', type=Path, required=True)
+    parser.add_argument('--pilot', type=Path)
+    parser.add_argument('--cli-only', action='store_true', help='recapture only the synthetic CLI trace')
     opts = parser.parse_args()
-    binaries, pilot = opts.bin_dir.resolve(), opts.pilot.resolve()
+    if not opts.cli_only and opts.pilot is None:
+        parser.error('--pilot is required unless --cli-only is set')
+    binaries = opts.bin_dir.resolve()
+    pilot = opts.pilot.resolve() if opts.pilot else None
     revision = run('git', 'rev-parse', 'HEAD').decode().strip()
     # Only fixture outputs may be dirty: provenance names the executed source.
     for path in ('crates', 'sdk', 'sim', 'coglets', 'tools/visualizer/native/src', 'Cargo.lock'):
@@ -99,6 +103,9 @@ def main():
             full_trace_sha256=sha(raw), records_only_sha256=sha((FIXTURES / 'native-cli-wamr-trace.json').read_bytes()),
             final_hash=trace['final_hash'], omitted_from_tree=['initial_files', 'blobs', '/code'],
             note='Synthetic test guest; projection copies observed hashes and /data verbatim.'))
+        if opts.cli_only:
+            print('Recaptured CLI fixture with real WAMR execution and independent replay.')
+            return
         wrapper = tmp / 'proof-wrapper'
         import shlex
         wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(Path(__file__).resolve()), 'capture-proof']) + ' "$@"\n')
@@ -107,6 +114,8 @@ def main():
         os.environ['COGLET_FIXTURE_BIN'] = str(binaries)
         sys.path[:0] = [str(ROOT / 'sim'), str(ROOT / 'sdk/surface-python')]
         from coglet_sim.evaluation import NativeTools, evaluate
+        if pilot is None:
+            raise RuntimeError('Gridbot capture requires --pilot')
         report = evaluate(tmp, NativeTools(binaries / 'cogletd', wrapper), pilot.read_bytes(), world='gridbot', seed=42, max_steps=16)
         assert report['passed'], report
         raw = (tmp / 'trace.json').read_bytes()

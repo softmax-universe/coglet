@@ -2,8 +2,8 @@
 
 > **Superseded in part (2026-11-25).** [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)
 > drops the per-coglet Git repository and Git sync: a coglet is plain files that
-> accept signed patches, and its manager tails its logs. The debug methods, debug
-> stream and debug agent below are now the **manage port** (`manage.*`). Current
+> accept signed patches, and its manager tails its logs. The management
+> methods, stream and agent below are the **manage port** (`manage.*`). Current
 > design: [`docs/cogent-design/`](../cogent-design/README.md).
 
 Design notes from the November 2026 discussion with David. Mindister is the in-progress implementation; caos is inspiration and the eventual substrate.
@@ -20,8 +20,8 @@ First test: a **Face** coglet on the Mac (hold to talk, it talks back) and a **M
 
 - iroh for everything. Coglets dial out to the router, so this works from inside the game and behind NAT.
 - Identity is the iroh node key. The router keeps an allowlist of enrolled coglet node IDs.
-- **One protocol, one ALPN.** Each operation (control, git sync, log tail, debug) opens its own QUIC stream on the same connection, so there is one handshake, one auth path and one versioned schema.
-- Permissions are granted **per method**, not per protocol. Debug-read and debug-write are separate grants.
+- **One protocol, one ALPN.** Each operation (control, git sync, log tail, manage) opens its own QUIC stream on the same connection, so there is one handshake, one auth path and one versioned schema.
+- Permissions are granted **per method**, not per protocol. Manage-read and manage-write are separate grants.
 - Registration carries a manifest of the capabilities the adapter granted. The router configures itself from it, for example where speech-to-text runs.
 
 ## Coglet repo and git control plane
@@ -39,7 +39,7 @@ Branches:
 - `refs/published/main`: the coglet's signed published state (already in Mindister).
 - `refs/heads/logs`: logs only, so log commits never conflict with router code pushes.
 
-Logs are JSONL appends under `/logs`, rotated by time or size and **batch committed** (about every 30 s or on rotation). Never commit per step. Fine-grained real-time logs go over the debug stream instead.
+Logs are JSONL appends under `/logs`, rotated by time or size and **batch committed** (about every 30 s or on rotation). Never commit per step. Fine-grained real-time logs go over the manage stream instead.
 
 Private state in `/data` is never synced through git.
 
@@ -51,7 +51,7 @@ One Rust binary, the same on the Mac and next to the game, and language agnostic
 
 Each tick:
 
-1. Apply queued router debug writes.
+1. Apply queued router manage writes.
 2. If `refs/heads/hub` moved, verify it and fast-forward. New code takes effect only here.
 3. Take one pinned snapshot of the adapter's devices.
 4. Instantiate `bin/step.wasm` **fresh** and call `step`.
@@ -165,7 +165,7 @@ Ticket fields:
 | Target | Coglet repo and base commit |
 | Goal | The request in plain words plus acceptance criteria written by the fast loop |
 | Context | References to a world snapshot slice, recent transcript and relevant traces |
-| Capabilities | What the work may touch (source and prompts, manifest) and debug grants (read, write) |
+| Capabilities | What the work may touch (source and prompts, manifest) and manage grants (read, write) |
 | Gate | Required checks: replay tests, headless game fork run, human approval |
 | Budget | Time and spend caps |
 
@@ -191,8 +191,8 @@ Per-coglet policy is a file the kernel reads: required gates, whether human appr
 ### Debugging and steering
 
 - Factory workers and the user debug coglets, always **through the router**, never by connecting directly. The router already holds the connection and enforces grants.
-- A debug session is a capability on a ticket: debug read (tail logs, read `/data`, inspect step inputs and outputs, pause, single-step) or debug write.
-- **Debug writes are allowed on live games**: the router uses them to steer a coglet through complicated situations, not just to fix bugs.
+- A manage session is scoped to a ticket with separate per-method grants: read, write, tail logs, pause and single-step.
+- **Manage writes are allowed on live games**: the router uses them to steer a coglet through complicated situations, not just to fix bugs.
 - Writes land only between steps, and every one goes to the audit log, so traces separate coglet decisions from router intervention (important for training data).
 - The router opens the streams for the ticket and closes them when the ticket ends.
 
@@ -264,12 +264,12 @@ Two specs everything plugs into, then the pieces built on them. Any new adapter 
 
 ### On each device
 
-3. **Coglet runtime.** Rust sidecar hosting many coglets: engine interface (WAMR first), event router (subscriptions, batching, timers), copy-on-write filesystem per coglet, policy and budgets, replay journal (events in, actions out), git sync, router link, debug agent (reads and writes applied between steps).
+3. **Coglet runtime.** Rust sidecar hosting many coglets: engine interface (WAMR first), event router (subscriptions, batching, timers), copy-on-write filesystem per coglet, policy and budgets, replay journal (events in, actions out), router link, manage agent (reads and writes applied between steps).
 4. **Adapters.** Native apps built on the SDK: Mac, iOS, Linux and Echo Dot (shared Go library), EO1, Mindustry. Peripherals such as EchoEar and the Z04 badge are capabilities of a host adapter.
 
 ### Router
 
-5. **Router protocol.** One iroh protocol, a stream per operation: enroll, coglet lifecycle, git, events up and actions down, debug, inbox append, health. Per-method grants.
+5. **Router protocol.** One iroh protocol, a stream per operation: enroll, coglet lifecycle, manage (patch, tail log, read, write, pause, step), events up and actions down, inbox append, health. Per-method grants.
 6. **Kernel.** Fixed: identity and enrollment, coglet registry, routing, promotion (propose, promote, rollback, status), policy files, probation, action arbitration, audit log.
 7. **LLM gateway.** Serves the LLM import: model routing, spend ledger, recorded responses for replay.
 8. **Fast loop coglet.** Conversation, routing, filing tickets.
@@ -286,10 +286,10 @@ Two specs everything plugs into, then the pieces built on them. Any new adapter 
 
 One Mac app with two modes.
 
-- **Live:** connects to the real router as a back-channel client. Shows the router, adapters around it, coglets inside each adapter, and links colored by health and latency, with events animating along them.
+- **Live:** connects to the real router as a manage client. Shows the router, adapters around it, coglets inside each adapter, and links colored by health and latency, with events animating along them.
 - **Simulated:** router, runtimes and mock adapters all run on the Mac, fed by recorded traces (a game session, a voice conversation). Supports fault injection: drop a link, kill a runtime.
 - Clicking a coglet shows its live commit, probation state, `/data`, logs and a steppable journal. Factory tickets appear on the coglet they target.
-- Build the live view first; it needs only the router's status and debug streams.
+- Build the live view first; it needs only the router's status and manage streams.
 
 ### Mocks and contract tests
 
@@ -365,7 +365,7 @@ Inspiration now, substrate later. Matching ideas: git trees as values, content-a
 3. **Build the runtime**: WAMR interpreter behind the swappable engine interface, event-driven steps, copy-on-write memory filesystem, git sync, iroh client. The plan's repo layout supersedes this historical Mindister sketch.
 4. **Define the plain core-Wasm ABI** for events, devices, intents, logs and LLM, replacing the earlier component/WIT sketch. Map the adapter protocol to its host functions.
 5. **Collapse the three ALPNs** (`enroll/0`, `appendage/0`, `git/1`) into one protocol with a stream per operation. Enrollment and git become methods, with per-method grants.
-6. **Add debug methods**: data read and write, log tail, step inspect, pause and single-step, with queued writes and an audit log.
+6. **Add manage methods**: data read and write, log tail, step inspect, pause and single-step, with queued writes and an audit log.
 7. **Git**: keep the signed `refs/published/main` and `refs/heads/hub`, add `refs/heads/logs`, and remove the legacy `refs/heads/main` fetch fallback.
 8. **Router build step**: compile `src/` to `bin/step.wasm` and commit it before pushing.
 9. **Face**: express speech-to-text and text-to-speech as capabilities in the manifest so the router can pick their location by config.

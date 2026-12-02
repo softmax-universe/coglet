@@ -1282,7 +1282,7 @@ between them.</p>
 </tr>
 <tr>
 <td><code>spec/hub-protocol.md</code></td>
-<td>ADR-0031 already replaces <code>hub.git.push</code> and the SHA-1 bundles with <code>manage.patch</code> over plain files. Under this design code and state move as fetch and push of SHA-256 refs over a git ALPN, with partial push for <code>data/</code>; <code>manage.patch</code> becomes a push to <code>…/policy</code>, and <code>install</code> and <code>start</code> become ref moves. Each runtime exposes its own repositories; peered routers sync refs, namespaced by runtime.</td>
+<td>ADR-0031 already replaces the Git push method and the SHA-1 bundles with <code>manage.patch</code> over plain files. Under this design code and state move as fetch and push of SHA-256 refs over a git ALPN, with partial push for <code>data/</code>; <code>manage.patch</code> becomes a push to <code>…/policy</code>, and <code>install</code> and <code>start</code> become ref moves. Each runtime exposes its own repositories; peered routers sync refs, namespaced by runtime.</td>
 </tr>
 <tr>
 <td><code>spec/promotion.md</code>, <code>spec/policy.md</code></td>

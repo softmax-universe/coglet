@@ -76,7 +76,7 @@ fn fetch_logs_snapshot_is_crate_owned_and_self_consistent() {
     );
     // The frozen positive case must request exactly the ref this input serves.
     let case: Value = serde_json::from_str(&read(
-        &repo_root().join("conformance/hub/fetch-scoped-allowed.json"),
+        &repo_root().join("archive/hub0/conformance/fetch-scoped-allowed.json"),
     ))
     .unwrap();
     let requested = case["steps"]
@@ -91,7 +91,11 @@ fn fetch_logs_snapshot_is_crate_owned_and_self_consistent() {
 #[test]
 fn every_frozen_receiver_case_input_exists_and_parses() {
     let cases = runner_cases();
-    assert_eq!(cases.len(), 21, "current alias receiver subset is 21 cases");
+    assert_eq!(
+        cases.len(),
+        21,
+        "current manage receiver subset is 21 cases"
+    );
     let archived = quoted_block(
         &read(&crate_dir().join("run_receiver_conformance.py")),
         "ARCHIVED_GIT_CASES = (",
@@ -101,7 +105,7 @@ fn every_frozen_receiver_case_input_exists_and_parses() {
     for case in &archived {
         assert!(!cases.contains(case));
         let value: Value = serde_json::from_str(&read(
-            &repo_root().join(format!("conformance/hub/{case}.json")),
+            &repo_root().join(format!("archive/hub0/conformance/{case}.json")),
         ))
         .unwrap();
         assert_eq!(
