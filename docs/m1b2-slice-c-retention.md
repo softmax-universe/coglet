@@ -72,6 +72,31 @@ private workspace:
 - sibling `composed-restored.log`, `gates-test.log`, `clippy.log`,
   `runtime-clippy.log`, and `runtime-lib.log`.
 
+## Native process component
+
+`native_shadow_aws_pool_retention_success_error_timeout_restart` in
+`tests/support/shadow_aws_retention.rs` composes the actual `cogletd` child,
+reviewed compiled Baby Bear guest, fake AWS executable and real loopback HTTP
+pool in success, HTTP rejection and body-timeout modes. The fake pool verifies
+that the canary appears in the authorization header, never the request body.
+The driver uses the explicit `subscription-pool-only` fixture route. Gateway
+and SIGKILL daemon restart preserve the original binding and do not repeat the
+provider call or AWS lookup. Settled replies exercise the native trace publisher;
+its decoded blobs are scanned, imported and independently replayed with a fresh
+NativeEngine after the gateway/provider/pool are dropped. Timeout stays uncertain
+and does not manufacture a terminal trace. All retained child files (including
+SQLite sidecars while live, runtime WAL and daemon logs) and decoded committed
+output files are scanned using per-stream positive raw/hex probes. Step actions
+must remain empty. No Git repository exists in this runtime (ADR-0031).
+
+This is additional native/process component coverage, not production authority
+qualification: the parent `Link` still reads its fixture configuration, not current
+serialized `llm.complete` grants/generations. It does not prove host gateway
+embedding, rotating AWS values within one session, revoke-during-provider-I/O,
+reflected-success/AWS-failure native modes or natural `/logs` content controls.
+The stronger original acceptance remains open. The scripted selector's complete
+artifact-class controls and additional modes are not retroactively native proof.
+
 ## Remaining qualification gaps
 
 - Engine execution is scripted, not a compiled guest or actual `cogletd` child.

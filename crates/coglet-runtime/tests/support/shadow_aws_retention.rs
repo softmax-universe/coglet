@@ -132,99 +132,230 @@ impl Drop for Pool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn native_shadow_aws_pool_retention_success_error_timeout_restart() {
-    tokio::time::timeout(Duration::from_secs(900), async {
-        for (index,mode) in [Mode::Success, Mode::Rejected, Mode::Timeout].into_iter().enumerate() {
-            let mut shadow = Shadow::start(0xb1 + index as u8).await;
-            let canary = format!("synthetic-native-canary-{}-{index}", shadow.coglet);
-            let pool = Pool::start(mode, canary.clone());
-            let exe = shadow.root.join("fixture-aws");
-            // Split synthetic bytes in argv, so the host-only fixture does not
-            // plant a complete canary in the retained executable itself.
-            std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; count=$3; shift 3\n[ \"$*\" = 'secretsmanager get-secret-value --secret-id fixture/native --version-stage AWSCURRENT --output json' ] || exit 8\n[ \"$AWS_MAX_ATTEMPTS\" = 1 ] || exit 9\nprintf . >> \"$count\"\nprintf '{\"SecretString\":\"%s%s\"}\\n' \"$left\" \"$right\"\n").unwrap();
-            std::fs::set_permissions(&exe,std::fs::Permissions::from_mode(0o700)).unwrap();
-            let count_path = shadow.root.join("aws-count");
-            let split = canary.len()/2;
-            let store = AwsSecretStore::with_executable(
-                BTreeMap::from([("host/pool".into(),"fixture/native".into())]),
-                Duration::from_secs(2), exe.into_os_string(),
-                vec![canary[..split].into(),canary[split..].into(),count_path.clone().into_os_string()],
-            ).unwrap();
-            let mut provider = tokio::task::block_in_place(|| {
-                let p = HttpProvider::new(HttpConfig {
-                    api:Api::OpenAi,endpoint:pool.endpoint.clone(),model:"fixture-pool".into(),secret_name:"host/pool".into(),
-                    max_output_tokens:64,max_prompt_bytes:4096,input_micro_per_token:1,output_micro_per_token:2,
-                    timeout:Duration::from_millis(150),
-                }, store).unwrap();
-                Blocking { ceiling:p.required_ceiling(), inner:Some(Box::new(p)) }
-            });
-            let gateway_path = shadow.root.join("gateway.db");
-            let mut gateway = Gateway::open(&gateway_path,BTreeMap::from([("small".into(),Route {provider:"subscription-pool-only".into(),ceiling:provider.required_ceiling()})])).unwrap();
-            gateway.set_budget(&shadow.coglet,100_000).unwrap();
-            shadow.deliver(turn_message(&shadow.router,1,turn(DEVICE,DEVICE,UTTERANCE,"[probe] synthetic native retention"))).await;
-            let step = shadow.step().await;
-            let record = shadow.record(step).await;
-            assert_eq!(record["status"],"committed"); assert_eq!(record["actions"],json!([]));
-            let coglet = shadow.coglet.clone(); let router = shadow.router.clone();
-            let trace = shadow.config["targets"][&coglet]["native_schedule"]["trace_id"].as_str().unwrap().to_owned();
-            let target = StepTarget {coglet:&coglet,router:&router,target:DEVICE,trace:&trace,step,seq_floor:1000};
-            let ids;
-            {
-                let mut link = Link {shadow:&mut shadow,handle:tokio::runtime::Handle::current(),restart_before_confirmation:true};
-                ids = gateway.bind_step(&target,&record,&mut link).unwrap();
-                assert_eq!(ids.len(),1);
-                let report = gateway.pump(now_ms(),&mut link,&mut provider).unwrap();
-                match mode {
-                    Mode::Timeout => assert_eq!(report.uncertain,ids,"{report:?}"),
-                    _ => assert_eq!(report.confirmed,ids,"{report:?}"),
-                }
+    tokio::time::timeout(Duration::from_secs(900), exercise())
+        .await
+        .expect("native retention exceeded explicit bound");
+}
+
+async fn exercise() {
+    for (index, mode) in [Mode::Success, Mode::Rejected, Mode::Timeout]
+        .into_iter()
+        .enumerate()
+    {
+        let mut shadow = Shadow::start(0xb1 + index as u8).await;
+        let canary = format!("synthetic-native-canary-{}-{index}", shadow.coglet);
+        let pool = Pool::start(mode, canary.clone());
+        let exe = shadow.root.join("fixture-aws");
+        // Split synthetic bytes in argv, so the host-only fixture does not
+        // plant a complete canary in the retained executable itself.
+        std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; count=$3; shift 3\n[ \"$*\" = 'secretsmanager get-secret-value --secret-id fixture/native --version-stage AWSCURRENT --output json' ] || exit 8\n[ \"$AWS_MAX_ATTEMPTS\" = 1 ] || exit 9\nprintf . >> \"$count\"\nprintf '{\"SecretString\":\"%s%s\"}\\n' \"$left\" \"$right\"\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let count_path = shadow.root.join("aws-count");
+        let split = canary.len() / 2;
+        let store = AwsSecretStore::with_executable(
+            BTreeMap::from([("host/pool".into(), "fixture/native".into())]),
+            Duration::from_secs(2),
+            exe.into_os_string(),
+            vec![
+                canary[..split].into(),
+                canary[split..].into(),
+                count_path.clone().into_os_string(),
+            ],
+        )
+        .unwrap();
+        let mut provider = tokio::task::block_in_place(|| {
+            let p = HttpProvider::new(
+                HttpConfig {
+                    api: Api::OpenAi,
+                    endpoint: pool.endpoint.clone(),
+                    model: "fixture-pool".into(),
+                    secret_name: "host/pool".into(),
+                    max_output_tokens: 64,
+                    max_prompt_bytes: 4096,
+                    input_micro_per_token: 1,
+                    output_micro_per_token: 2,
+                    timeout: Duration::from_millis(150),
+                },
+                store,
+            )
+            .unwrap();
+            Blocking {
+                ceiling: p.required_ceiling(),
+                inner: Some(Box::new(p)),
             }
-            assert_eq!(pool.hits.load(Ordering::SeqCst),1);
-            assert_eq!(std::fs::read(&count_path).unwrap(),b".");
-            for (_,raw) in record["output_files"].as_object().unwrap() { inspect("decoded native output",&hex::decode(raw.as_str().unwrap()).unwrap(),&canary); }
-            let mut scanned=0; scan(&shadow.root,&canary,&mut scanned); assert!(scanned>5);
-            drop(gateway);
-            shadow.restart().await;
-            let mut gateway = Gateway::open(&gateway_path,BTreeMap::from([("small".into(),Route {provider:"subscription-pool-only".into(),ceiling:provider.required_ceiling()})])).unwrap();
-            {
-                let mut link = Link {shadow:&mut shadow,handle:tokio::runtime::Handle::current(),restart_before_confirmation:false};
-                gateway.bind_step(&target,&record,&mut link).unwrap();
-                let report=gateway.pump(now_ms(),&mut link,&mut provider).unwrap();
-                assert!(report.dispatched.is_empty(),"restart must not redispatch");
+        });
+        let gateway_path = shadow.root.join("gateway.db");
+        let mut gateway = Gateway::open(
+            &gateway_path,
+            BTreeMap::from([(
+                "small".into(),
+                Route {
+                    provider: "subscription-pool-only".into(),
+                    ceiling: provider.required_ceiling(),
+                },
+            )]),
+        )
+        .unwrap();
+        gateway.set_budget(&shadow.coglet, 100_000).unwrap();
+        shadow
+            .deliver(turn_message(
+                &shadow.router,
+                1,
+                turn(
+                    DEVICE,
+                    DEVICE,
+                    UTTERANCE,
+                    "[probe] synthetic native retention",
+                ),
+            ))
+            .await;
+        let step = shadow.step().await;
+        let record = shadow.record(step).await;
+        assert_eq!(record["status"], "committed");
+        assert_eq!(record["actions"], json!([]));
+        let coglet = shadow.coglet.clone();
+        let router = shadow.router.clone();
+        let trace = shadow.config["targets"][&coglet]["native_schedule"]["trace_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let target = StepTarget {
+            coglet: &coglet,
+            router: &router,
+            target: DEVICE,
+            trace: &trace,
+            step,
+            seq_floor: 1000,
+        };
+        let ids;
+        {
+            let mut link = Link {
+                shadow: &mut shadow,
+                handle: tokio::runtime::Handle::current(),
+                restart_before_confirmation: true,
+            };
+            ids = gateway.bind_step(&target, &record, &mut link).unwrap();
+            assert_eq!(ids.len(), 1);
+            let report = gateway.pump(now_ms(), &mut link, &mut provider).unwrap();
+            match mode {
+                Mode::Timeout => assert_eq!(report.uncertain, ids, "{report:?}"),
+                _ => assert_eq!(report.confirmed, ids, "{report:?}"),
             }
-            assert_eq!(pool.hits.load(Ordering::SeqCst),1);
-            assert_eq!(std::fs::read(&count_path).unwrap(),b".");
-            // Independent replay below has no provider or gateway available.
-            drop(gateway);
-            drop(provider);
-            drop(pool);
-            scan(&shadow.root,&canary,&mut scanned);
-            // Only settled replies can produce a settled archive. Timeout retains
-            // the outstanding request; do not invent a terminal trace for it.
-            if !matches!(mode, Mode::Timeout) {
-                let final_step = shadow.step().await;
-                let trace = replay::final_trace(&shadow,final_step).await;
-                let imported = coglet_runtime::Runtime::import_trace(&trace).unwrap();
-                assert_eq!(imported.archive_state().unwrap()["pending_actions"],json!([]));
-                for (digest,raw) in trace["blobs"].as_object().unwrap() {
-                    inspect(digest,&hex::decode(raw.as_str().unwrap()).unwrap(),&canary);
-                }
-                let records = trace["records"].as_array().unwrap();
-                assert_eq!(records.len(),2);
-                for record in records { assert_eq!(record["actions"],json!([])); }
-                let setup = replay::initial_setup(&trace);
-                shadow.child.kill_and_wait();
-                let mut runtime = coglet_runtime::Runtime::from_fixture(&setup).unwrap();
-                let mut engine = coglet_runtime::NativeEngine::new(fast_loop_wasm().to_vec(),&setup["manifest"]["budgets"],33_554_432,262_144).unwrap();
-                let hashes = runtime.replay(records,&mut engine).unwrap();
-                assert_eq!(hashes.len(),2);
-                assert_eq!(hashes.last().unwrap(),trace["final_hash"].as_str().unwrap());
-                for (record,hash) in records.iter().zip(hashes) {
-                    let files = serde_json::from_value(record["output_files"].clone()).unwrap();
-                    assert_eq!(coglet_runtime::Snapshot::new(files).unwrap().tree_hash().unwrap(),hash);
-                }
-            } else { shadow.child.kill_and_wait(); }
-            scan(&shadow.root,&canary,&mut scanned);
-            eprintln!("native retention {mode:?}: {scanned} raw retained streams + decoded output, positive raw/hex probes, zero canary/actions; fixture authority only");
         }
-    }).await.expect("native retention exceeded explicit bound");
+        assert_eq!(pool.hits.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read(&count_path).unwrap(), b".");
+        for (_, raw) in record["output_files"].as_object().unwrap() {
+            inspect(
+                "decoded native output",
+                &hex::decode(raw.as_str().unwrap()).unwrap(),
+                &canary,
+            );
+        }
+        for required in [
+            "gateway.db",
+            "gateway.db-wal",
+            "gateway.db-shm",
+            "child.log",
+        ] {
+            assert!(
+                shadow.root.join(required).is_file(),
+                "native scan must cover {required}"
+            );
+        }
+        assert!(
+            std::fs::read_dir(shadow.root.join("wal"))
+                .unwrap()
+                .next()
+                .is_some(),
+            "runtime WAL coverage"
+        );
+        let mut scanned = 0;
+        scan(&shadow.root, &canary, &mut scanned);
+        assert!(scanned > 5);
+        drop(gateway);
+        shadow.restart().await;
+        let mut gateway = Gateway::open(
+            &gateway_path,
+            BTreeMap::from([(
+                "small".into(),
+                Route {
+                    provider: "subscription-pool-only".into(),
+                    ceiling: provider.required_ceiling(),
+                },
+            )]),
+        )
+        .unwrap();
+        {
+            let mut link = Link {
+                shadow: &mut shadow,
+                handle: tokio::runtime::Handle::current(),
+                restart_before_confirmation: false,
+            };
+            gateway.bind_step(&target, &record, &mut link).unwrap();
+            let report = gateway.pump(now_ms(), &mut link, &mut provider).unwrap();
+            assert!(report.dispatched.is_empty(), "restart must not redispatch");
+        }
+        assert_eq!(pool.hits.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read(&count_path).unwrap(), b".");
+        // Independent replay below has no provider or gateway available.
+        drop(gateway);
+        drop(provider);
+        drop(pool);
+        scan(&shadow.root, &canary, &mut scanned);
+        // Only settled replies can produce a settled archive. Timeout retains
+        // the outstanding request; do not invent a terminal trace for it.
+        if !matches!(mode, Mode::Timeout) {
+            let final_step = shadow.step().await;
+            let trace = replay::final_trace(&shadow, final_step).await;
+            let imported = coglet_runtime::Runtime::import_trace(&trace).unwrap();
+            assert_eq!(
+                imported.archive_state().unwrap()["pending_actions"],
+                json!([])
+            );
+            for (digest, raw) in trace["blobs"].as_object().unwrap() {
+                inspect(
+                    digest,
+                    &hex::decode(raw.as_str().unwrap()).unwrap(),
+                    &canary,
+                );
+            }
+            let records = trace["records"].as_array().unwrap();
+            assert_eq!(records.len(), 2);
+            for record in records {
+                assert_eq!(record["actions"], json!([]));
+            }
+            let setup = replay::initial_setup(&trace);
+            shadow.child.kill_and_wait();
+            let mut runtime = coglet_runtime::Runtime::from_fixture(&setup).unwrap();
+            let mut engine = coglet_runtime::NativeEngine::new(
+                fast_loop_wasm().to_vec(),
+                &setup["manifest"]["budgets"],
+                33_554_432,
+                262_144,
+            )
+            .unwrap();
+            let hashes = runtime.replay(records, &mut engine).unwrap();
+            assert_eq!(hashes.len(), 2);
+            assert_eq!(
+                hashes.last().unwrap(),
+                trace["final_hash"].as_str().unwrap()
+            );
+            for (record, hash) in records.iter().zip(hashes) {
+                let files = serde_json::from_value(record["output_files"].clone()).unwrap();
+                assert_eq!(
+                    coglet_runtime::Snapshot::new(files)
+                        .unwrap()
+                        .tree_hash()
+                        .unwrap(),
+                    hash
+                );
+            }
+        } else {
+            shadow.child.kill_and_wait();
+        }
+        scan(&shadow.root, &canary, &mut scanned);
+        eprintln!(
+            "native retention {mode:?}: {scanned} raw retained streams + decoded output, positive raw/hex probes, zero canary/actions; fixture authority only"
+        );
+    }
 }
