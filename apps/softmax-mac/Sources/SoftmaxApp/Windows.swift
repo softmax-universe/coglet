@@ -198,6 +198,12 @@ struct SettingsView: View {
                             CogletButton("Refresh Permissions", id: "settings.privacy.refresh_permissions",
                                 registry: model.appControls, window: "settings", route: "privacy",
                                 failure: model.appControlFailure) { model.refreshPermissions() }
+                            // Hidden under --ui-testing/--design-snapshots so committed native
+                            // snapshots stay byte-stable; native Browser settings need a Mac run.
+                            if !model.testing {
+                                Divider()
+                                BrowserSettingsView(service: model.browserService)
+                            }
                         }
                     }
                     if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }

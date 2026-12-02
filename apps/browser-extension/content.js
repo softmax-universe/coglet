@@ -1,0 +1,188 @@
+// Host-owned fixed code, injected only in Chromium's ISOLATED world.
+// No eval, Function, page-script injection, or guest-authored selectors/code.
+(() => {
+  if (globalThis.SoftmaxDOM) return;
+  let refs = new Map(), reverse = new WeakMap(), seq = null, count = 0, stopped = false, generation = 0;
+  const prepared = new Map();
+  function effectState(el) {
+    const form = el?.form || el?.closest('form');
+    // This stays inside the isolated world: no form payload or raw HTML crosses the bridge.
+    return JSON.stringify({url: location.href, target: el ? [el.localName, name(el), el.getAttribute('href'), el.getAttribute('type'), el.getAttribute('formaction')] : null,
+      form: form ? [form.action, form.method, form.target, [...form.elements].filter(e => !secure(e)).map(e => [e.name, e.value, e.checked, e.disabled])] : null});
+  }
+  const sensitiveWords = /\b(send|post|publish|submit|buy|pay|purchase|checkout|place order|book|transfer|delete|remove|archive|authorize|grant|sign in)\b/i;
+  const secureSelector = 'input[type="password"],input[type="file"],[autocomplete="current-password"],[autocomplete="new-password"],[autocomplete="one-time-code"],[autocomplete^="cc-"],[autocomplete*="webauthn"],[data-passkey],[role="dialog"]';
+  function fail(code = 'permission_denied') { const e = new Error(code); e.code = code; throw e; }
+  function secure(el) {
+    if (!el) return false;
+    const ac = (el.getAttribute?.('autocomplete') || '').toLowerCase().split(/\s+/);
+    return el.matches?.(secureSelector) || ac.some(t => ['current-password','new-password','one-time-code','webauthn'].includes(t) || t.startsWith('cc-')) ||
+      /password|passkey|one.time.code|verification.code|security.code|two.factor|2fa|otp/i.test(
+        [el.id, el.getAttribute?.('name'), el.getAttribute?.('aria-label')].filter(Boolean).join(' ')) ||
+      !!el.closest?.('[data-passkey],[role="dialog"], [autocomplete="one-time-code"]');
+  }
+  function name(el) { return (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.getAttribute('alt') || '').trim().slice(0, 256); }
+  function interactive(el) { return el.matches('a,button,input,select,textarea,[role="button"],[role="link"],[contenteditable="true"]'); }
+  function control(el) { return el?.closest('a,button,input,select,textarea,form,[role="button"],[role="link"],[contenteditable="true"]') || el; }
+  function protectedTarget(el) {
+    for (let cur = el; cur; cur = cur.parentElement) if (secure(cur)) return true;
+    return false;
+  }
+  function barrier(el, sensitiveOrigin, commit) {
+    if (!el || !el.isConnected || protectedTarget(el)) fail();
+    const target = control(el);
+    if (target.localName === 'iframe' || el.closest('iframe')) fail();
+    if (!commit && (sensitiveOrigin && interactive(target) ||
+      target.localName === 'form' || target.matches('button:not([type]),button[type="submit"],input[type="submit"],input[type="image"]') ||
+      sensitiveWords.test(name(target)))) fail();
+    return target;
+  }
+  function ref(el) {
+    if (!reverse.has(el)) { const r = `e${++count}`; reverse.set(el, r); refs.set(r, el); }
+    return reverse.get(el);
+  }
+  function resolve(r) { const el = refs.get(r); if (!el?.isConnected) fail('conflict'); return el; }
+  function reset(n) {
+    if (seq !== n) { seq = n; refs = new Map(); reverse = new WeakMap(); count = 0; }
+  }
+  function bounded(text, bytes) {
+    const enc = new TextEncoder(), buffer = enc.encode(text);
+    if (buffer.length <= bytes) return {text, truncated: false};
+    let out = new TextDecoder('utf-8', {fatal: false}).decode(buffer.slice(0, bytes));
+    if (out.endsWith('\ufffd')) out = out.slice(0, -1);
+    return {text: out, truncated: true};
+  }
+  function safeText(root) {
+    const clone = root.cloneNode(true);
+    clone.querySelectorAll('script,style,noscript,iframe,input,textarea,select,[contenteditable],'+secureSelector).forEach(e => e.remove());
+    // Never extract credential-like nodes under an alternate spelling or type.
+    clone.querySelectorAll('*').forEach(e => { if (secure(e)) e.remove(); });
+    return clone;
+  }
+  async function execute(m) {
+    if (m.op === 'stop') { stopped = true; generation++; refs.clear(); prepared.clear(); return {}; }
+    if (m.op === 'resume') { stopped = false; return {}; }
+    if (stopped) fail('cancelled');
+    const admittedGeneration = generation;
+    if (m.op === 'snapshot') {
+      reset(m.nav_seq);
+      const max = m.max_nodes || 128, nodes = [];
+      // All node labels derive from redacted clones, never parent innerText over an OTP prompt.
+      const candidates = document.querySelectorAll('a,button,input,select,textarea,h1,h2,h3,p,[role],[contenteditable="true"]');
+      let matched = 0;
+      for (const el of candidates) {
+        const redacted = protectedTarget(el);
+        const clean = redacted ? null : safeText(el);
+        const label = redacted ? '[redacted]' : name(clean);
+        if (m.query && !label.toLowerCase().includes(m.query.toLowerCase())) continue;
+        matched++;
+        if (nodes.length >= max) continue;
+        const role = (el.getAttribute('role') || ({a:'link',button:'button',input:'textbox',textarea:'textbox',select:'combobox'}[el.localName]) || el.localName).slice(0,64);
+        const node = {ref: ref(el), role, name: label, interactive: interactive(el), disabled: !!el.disabled};
+        if (!redacted && el.matches('input,textarea,select')) node.value = String(el.value || '').slice(0, 1024);
+        nodes.push(node);
+      }
+      return {nodes, truncated: matched > max};
+    }
+    if (m.op === 'extract') {
+      reset(m.nav_seq);
+      const root = safeText(document.body);
+      let text;
+      if (m.mode === 'links') text = [...root.querySelectorAll('a[href]')].flatMap(a => {
+        try { const u = new URL(a.getAttribute('href'), location.href); if (!['http:','https:'].includes(u.protocol)) return [];
+          u.username=''; u.password=''; u.search=''; u.hash=''; return [`${name(a)}\t${u.href}`]; } catch { return []; }
+      }).join('\n');
+      else if (m.mode === 'tables') text = [...root.querySelectorAll('tr')].map(tr => [...tr.querySelectorAll('th,td')].map(c => c.textContent.trim()).join('\t')).join('\n');
+      else text = (root.querySelector('article,main') || root).textContent.trim();
+      return bounded(text, m.max_bytes);
+    }
+    if (m.op === 'screenshot_check') {
+      // Fail closed rather than ever returning credential or cross-frame pixels.
+      if ([...document.querySelectorAll('input,textarea,[role="dialog"],iframe')].some(e =>
+        (secure(e) || e.localName === 'iframe') && e.getClientRects().length)) fail();
+      return {};
+    }
+    if (seq !== m.nav_seq) fail('conflict');
+    const step = m.step;
+    if (!step || typeof step.kind !== 'string') fail('invalid_argument');
+    const commit = m.op === 'commit' || m.op === 'prepare';
+    let el;
+    if (step.ref) el = resolve(step.ref);
+    if (step.kind === 'press_key') el = document.activeElement;
+    if (['click_at','drag_at'].includes(step.kind)) {
+      const point = (x,y) => {
+        if (![x,y].every(n => Number.isInteger(n) && n >= 0 && n <= 10000)) fail('invalid_argument');
+        const px = Math.min(innerWidth - 1, x * innerWidth / 10000), py = Math.min(innerHeight - 1, y * innerHeight / 10000);
+        const hits = document.elementsFromPoint(px,py);
+        if (hits.some(e => e.localName === 'iframe' || protectedTarget(e))) fail();
+        return {el: hits[0], x:px, y:py};
+      };
+      const start = point(step.x_milli, step.y_milli); el = start.el;
+      if (step.kind === 'drag_at') barrier(point(step.to_x_milli,step.to_y_milli).el, m.sensitive_origin, commit);
+    }
+    if (['dismiss_banner', 'accept_dialog', 'upload'].includes(step.kind)) fail('unsupported');
+    if (el) barrier(el, m.sensitive_origin, commit);
+    if (step.kind === 'press_key' && /^(Enter|Return| |Space)$/i.test(step.key) &&
+      (el?.closest('form') || interactive(el))) { if (!commit) fail(); }
+    const form = el?.form || el?.closest('form');
+    const destination = form ? ` → ${new URL(form.action, location.href).origin} (${form.method.toUpperCase()})` : '';
+    const description = el ? `${el.localName}: ${name(safeText(el))}${destination}`.slice(0,256) : step.kind;
+    if (m.op === 'prepare') {
+      const token = crypto.randomUUID();
+      prepared.clear();
+      prepared.set(token, {el, state: effectState(el), generation, step: JSON.stringify(step)});
+      return {target: description, token};
+    }
+    if (m.op === 'commit') {
+      const p = prepared.get(m.resolved?.token); prepared.delete(m.resolved?.token);
+      if (!p || p.el !== el || p.state !== effectState(el) || p.generation !== generation || p.step !== JSON.stringify(step)) fail('conflict');
+    }
+    // Submit interception is active for the entire non-sensitive dispatch, including microtasks.
+    let submitted = false;
+    const guard = e => { submitted = true; e.preventDefault(); e.stopImmediatePropagation(); };
+    if (!commit) document.addEventListener('submit', guard, true);
+    try {
+      switch (step.kind) {
+        case 'click': case 'click_at': el.click(); break;
+        case 'hover': el.dispatchEvent(new MouseEvent('mouseover', {bubbles:true})); break;
+        case 'check': if (!el.matches('input[type="checkbox"],input[type="radio"]')) fail('invalid_argument'); el.click(); break;
+        case 'type':
+          if (!el.matches('input,textarea') || typeof step.text !== 'string' || step.text.length > 4096) fail('invalid_argument');
+          Object.getOwnPropertyDescriptor(el.localName === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,'value').set.call(el, step.text);
+          el.dispatchEvent(new Event('input', {bubbles:true})); break;
+        case 'select':
+          if (!el.matches('select') || ![...el.options].some(o => o.value === step.option)) fail('invalid_argument');
+          el.value = step.option; el.dispatchEvent(new Event('change', {bubbles:true})); break;
+        case 'scroll':
+          if (!Number.isInteger(step.dy_px) || Math.abs(step.dy_px)>100000) fail('invalid_argument');
+          (el || window).scrollBy(0, step.dy_px); break;
+        case 'press_key':
+          if (!['Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Return','Space',' '].includes(step.key)) fail('invalid_argument');
+          el.dispatchEvent(new KeyboardEvent('keydown', {key:step.key, bubbles:true}));
+          el.dispatchEvent(new KeyboardEvent('keyup', {key:step.key, bubbles:true})); break;
+        case 'wait_for': {
+          if (!Number.isInteger(step.timeout_ms) || step.timeout_ms<0 || step.timeout_ms>10000) fail('invalid_argument');
+          const deadline = Date.now() + step.timeout_ms;
+          while (!safeText(document.body).textContent.includes(step.text)) {
+            if (stopped || admittedGeneration !== generation) fail('cancelled');
+            if (Date.now() >= deadline) fail('deadline_exceeded');
+            await new Promise(r => setTimeout(r, 25));
+          }
+          break;
+        }
+        case 'submit':
+          if (!commit) fail();
+          (el.localName === 'form' ? el : el.closest('form'))?.requestSubmit(); break;
+        case 'drag_at': fail('unsupported'); // Do not pretend synthetic drag reliably controls canvas apps.
+        default: fail('invalid_argument');
+      }
+      await new Promise(r => setTimeout(r, 0));
+      if (stopped || admittedGeneration !== generation) fail('cancelled'); if (submitted) fail();
+      return {};
+    } finally { if (!commit) document.removeEventListener('submit', guard, true); }
+  }
+  globalThis.SoftmaxDOM = async m => {
+    try { return {result: await execute(m)}; }
+    catch (e) { return {error: {code: e.code || 'internal', message: e.code || 'DOM operation failed'}}; }
+  };
+})();

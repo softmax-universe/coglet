@@ -40,6 +40,8 @@ targets:
         excludes:
           - Screen/**
       - path: Sources/SoftmaxApp/Screen
+      # S4a: the Kit is compiled into the app module; the same sources build SoftmaxBrowserHost.
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
@@ -57,6 +59,12 @@ targets:
         product: CogletSurface
       - package: CogletSurfaceSDK
         product: CogletTypes
+      - target: SoftmaxBrowserHost
+        embed: true
+        codeSign: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     postBuildScripts:
       - name: Bundle universal hub transport
         script: bash "$SRCROOT/scripts/build-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
@@ -82,6 +90,41 @@ targets:
       configs:
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: '$(inherited) AppSurfaceWireProof.swift AppSurfaceWireProofCredentials.swift CatalogSignOutFixture.swift'
+  SoftmaxBrowserHost:
+    # Chromium spawns this native messaging helper (Contents/Helpers/SoftmaxBrowserHost).
+    # Signed inside-out with identifier com.softmax.browser-host (sign-dev.sh / release.py).
+    type: tool
+    platform: macOS
+    sources:
+      - path: BrowserHost/Sources/SoftmaxBrowserHost
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
+    settings:
+      base:
+        PRODUCT_NAME: SoftmaxBrowserHost
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.browser-host
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: YES
+      configs:
+        Release:
+          ARCHS: arm64 x86_64
+          ONLY_ACTIVE_ARCH: NO
+  BrowserBridgeProtocolTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
+      - path: Sources/SoftmaxApp/Browser
+      - path: Sources/SoftmaxApp/Screen
+      - path: Tests/BrowserBridgeProtocolTests
+    dependencies:
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.browser-tests
+        GENERATE_INFOPLIST_FILE: YES
   SoftmaxCoreTests:
     type: bundle.unit-test
     platform: macOS
@@ -128,11 +171,13 @@ schemes:
         SoftmaxApp: all
         SoftmaxCoreTests: [test]
         ScreenCaptureExclusionTests: [test]
+        BrowserBridgeProtocolTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
         - SoftmaxCoreTests
         - ScreenCaptureExclusionTests
+        - BrowserBridgeProtocolTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:

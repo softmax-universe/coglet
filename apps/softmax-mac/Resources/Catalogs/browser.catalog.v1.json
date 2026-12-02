@@ -29,14 +29,6 @@
       "resources": [],
       "single_owner": true
     },
-    "browser.eval": {
-      "direction": "action",
-      "entry": "browser.control",
-      "input": "https://softmax.com/schemas/browser/v1#browser-eval",
-      "output": "https://softmax.com/schemas/browser/v1#browser-eval-result",
-      "resources": [],
-      "single_owner": true
-    },
     "browser.extract": {
       "direction": "action",
       "entry": "browser.control",
@@ -241,23 +233,6 @@
             ],
             "op": "intersection"
           }
-        },
-        {
-          "name": "confirm_mode",
-          "optional": false,
-          "type": {
-            "items": [
-              {
-                "op": "literal",
-                "value": "person"
-              },
-              {
-                "op": "literal",
-                "value": "preapproved"
-              }
-            ],
-            "op": "union"
-          }
         }
       ],
       "op": "record"
@@ -293,76 +268,6 @@
     },
     "browser-empty": {
       "fields": [],
-      "op": "record"
-    },
-    "browser-eval": {
-      "fields": [
-        {
-          "name": "tab_id",
-          "optional": false,
-          "type": {
-            "name": "browser-tab-id",
-            "op": "ref"
-          }
-        },
-        {
-          "name": "script",
-          "optional": false,
-          "type": {
-            "items": [
-              {
-                "name": "tstr",
-                "op": "primitive"
-              },
-              {
-                "max": 8192,
-                "min": 1,
-                "op": "size"
-              }
-            ],
-            "op": "intersection"
-          }
-        },
-        {
-          "name": "read_only",
-          "optional": false,
-          "type": {
-            "op": "literal",
-            "value": true
-          }
-        }
-      ],
-      "op": "record"
-    },
-    "browser-eval-result": {
-      "fields": [
-        {
-          "name": "tab_id",
-          "optional": false,
-          "type": {
-            "name": "browser-tab-id",
-            "op": "ref"
-          }
-        },
-        {
-          "name": "json",
-          "optional": false,
-          "type": {
-            "items": [
-              {
-                "name": "tstr",
-                "op": "primitive"
-              },
-              {
-                "max": 32768,
-                "min": 0,
-                "op": "size"
-              }
-            ],
-            "op": "intersection"
-          }
-        }
-      ],
       "op": "record"
     },
     "browser-extract-args": {
@@ -1416,8 +1321,6 @@
     "https://softmax.com/schemas/browser/v1#browser-commit": "browser-commit",
     "https://softmax.com/schemas/browser/v1#browser-commit-result": "browser-commit-result",
     "https://softmax.com/schemas/browser/v1#browser-empty": "browser-empty",
-    "https://softmax.com/schemas/browser/v1#browser-eval": "browser-eval",
-    "https://softmax.com/schemas/browser/v1#browser-eval-result": "browser-eval-result",
     "https://softmax.com/schemas/browser/v1#browser-extract-args": "browser-extract-args",
     "https://softmax.com/schemas/browser/v1#browser-extract-result": "browser-extract-result",
     "https://softmax.com/schemas/browser/v1#browser-keep": "browser-keep",

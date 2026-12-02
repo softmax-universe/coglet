@@ -24,6 +24,24 @@ nativeMacTargets = [
             .product(name: "CogletTypes", package: "surface-swift")
         ]
     ),
+    // S4a browser bridge. Kit = framing, trust, private socket, host relay (shared by the
+    // bundled SoftmaxBrowserHost helper and the app); SoftmaxBrowser = app-side adapter.
+    .target(name: "SoftmaxBrowserKit", path: "BrowserHost/Sources/SoftmaxBrowserKit"),
+    .executableTarget(name: "SoftmaxBrowserHost", dependencies: ["SoftmaxBrowserKit"], path: "BrowserHost/Sources/SoftmaxBrowserHost"),
+    .target(
+        name: "SoftmaxBrowser",
+        dependencies: [
+            "SoftmaxBrowserKit",
+            "SoftmaxScreen",
+            .product(name: "CogletTypes", package: "surface-swift")
+        ],
+        path: "Sources/SoftmaxApp/Browser"
+    ),
+    .testTarget(
+        name: "BrowserBridgeProtocolTests",
+        dependencies: ["SoftmaxBrowser", "SoftmaxBrowserKit", "SoftmaxScreen", .product(name: "CogletTypes", package: "surface-swift")],
+        path: "Tests/BrowserBridgeProtocolTests"
+    ),
     .target(name: "SoftmaxOverlay", path: "Sources/SoftmaxApp/Overlay"),
     .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay"], path: "Tests/OverlayCoreTests")
 ]

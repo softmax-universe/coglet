@@ -430,6 +430,19 @@ final class ShellModel: ObservableObject {
         overlayAdapterStorage?.shutdown()
         overlayVisible = false
     }
+    // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
+    // person opts a browser in under Settings > Privacy (or already had at launch).
+    private var browserServiceStorage: BrowserBridgeService?
+    var browserService: BrowserBridgeService {
+        if let existing = browserServiceStorage { return existing }
+        let service = BrowserBridgeService()
+        browserServiceStorage = service
+        return service
+    }
+    func startBrowserBridgeIfEnabled() { if !testing { browserService.resumeIfEnabled() } }
+    /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
+    func killBrowserIfInitialized() { browserServiceStorage?.kill() }
+    func shutdownBrowserIfInitialized() { browserServiceStorage?.shutdown() }
     private let orbPreferences = OrbPreferences()
     private var updateSubscription: AnyCancellable?
 
@@ -526,6 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installAppSurface()
+        model.startBrowserBridgeIfEnabled()
         #if DEBUG
         startCatalogProbe()
         #endif
@@ -629,7 +643,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// therefore decided by the OLD (terminating) build; requalify on a Sparkle upgrade.
     private lazy var runtimeTermination = RuntimeTerminationCoordinator(
         host: model.runtime,
-        quiesce: { [weak self] in self?.model.ptt.shutdown() },
+        quiesce: { [weak self] in self?.model.ptt.shutdown(); self?.model.killBrowserIfInitialized() },
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
@@ -643,6 +657,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
         model.hubConnection?.stop()
         model.shutdownOverlayIfInitialized()
+        model.shutdownBrowserIfInitialized()
         face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {

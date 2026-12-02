@@ -30,12 +30,6 @@
           "$ref": "#/$defs/browser-batch-result"
         },
         {
-          "$ref": "#/$defs/browser-eval"
-        },
-        {
-          "$ref": "#/$defs/browser-eval-result"
-        },
-        {
           "$ref": "#/$defs/browser-screenshot"
         },
         {
@@ -132,16 +126,6 @@
     "browser-commit": {
       "additionalProperties": false,
       "properties": {
-        "confirm_mode": {
-          "anyOf": [
-            {
-              "const": "person"
-            },
-            {
-              "const": "preapproved"
-            }
-          ]
-        },
         "nav_seq": {
           "$ref": "#/$defs/browser-nav-seq"
         },
@@ -168,8 +152,7 @@
         "tab_id",
         "nav_seq",
         "step",
-        "summary",
-        "confirm_mode"
+        "summary"
       ],
       "type": "object"
     },
@@ -197,60 +180,6 @@
       "additionalProperties": false,
       "properties": {},
       "required": [],
-      "type": "object"
-    },
-    "browser-eval": {
-      "additionalProperties": false,
-      "properties": {
-        "read_only": {
-          "const": true
-        },
-        "script": {
-          "allOf": [
-            {
-              "type": "string"
-            },
-            {
-              "maxLength": 8192,
-              "minLength": 1,
-              "type": "string"
-            }
-          ]
-        },
-        "tab_id": {
-          "$ref": "#/$defs/browser-tab-id"
-        }
-      },
-      "required": [
-        "tab_id",
-        "script",
-        "read_only"
-      ],
-      "type": "object"
-    },
-    "browser-eval-result": {
-      "additionalProperties": false,
-      "properties": {
-        "json": {
-          "allOf": [
-            {
-              "type": "string"
-            },
-            {
-              "maxLength": 32768,
-              "minLength": 0,
-              "type": "string"
-            }
-          ]
-        },
-        "tab_id": {
-          "$ref": "#/$defs/browser-tab-id"
-        }
-      },
-      "required": [
-        "tab_id",
-        "json"
-      ],
       "type": "object"
     },
     "browser-extract-args": {

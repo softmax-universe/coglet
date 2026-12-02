@@ -1,0 +1,102 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {JSDOM} from 'jsdom';
+import {BrowserBridge, allowedURL} from '../bridge.js';
+const context = {task_id: 'task-a', task_label: 'Research', allowed_origins: ['https://example.com'], blocked_origins: [], sensitive_origins: []};
+function fake() {
+  const tabs = new Map([[1, {id:1,url:'https://example.com',title:'User',active:true,windowId:1,index:0,groupId:-1}]]);
+  const removed = [], groups = []; let next = 2;
+  const api = {tabs: {
+    get: async id => { assert.ok(tabs.has(id)); return tabs.get(id); },
+    query: async () => [tabs.get(1)],
+    create: async a => { const t = {...a,id:next++,title:'Task',groupId:-1}; tabs.set(t.id,t); return t; },
+    update: async (id,a) => { Object.assign(tabs.get(id),a); return tabs.get(id); },
+    remove: async id => { removed.push(id); tabs.delete(id); },
+    group: async a => { groups.push(a); for (const id of a.tabIds) tabs.get(id).groupId = a.groupId || 8; return a.groupId || 8; },
+    ungroup: async ids => { for (const id of ids) tabs.get(id).groupId=-1; }
+  }, tabGroups: {update: async () => {}}};
+  const sent = [];
+  const dom = async (_id,m) => m.op==='snapshot' ? {nodes:[],truncated:false} : m.op==='prepare' ? {target:'button: Send'} : {};
+  return {bridge:new BrowserBridge(api,m=>sent.push(m),dom),tabs,removed,groups,sent};
+}
+async function open(f) { return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},context,f.bridge.epoch); }
+test('BrowserBridgeProtocolTests: task group beside user tab; scratch cleanup never closes user', async () => {
+  const f=fake(); const t=await open(f);
+  assert.equal(f.tabs.get(t.tab_id).index,1); assert.equal(f.groups.length,1);
+  await f.bridge.dispatch('task.end',{},context,0);
+  assert.deepEqual(f.removed,[t.tab_id]); assert.ok(f.tabs.has(1));
+});
+for (const why of ['result','waiting']) test(`BrowserBridgeProtocolTests: retained ${why} tab stays open`, async () => {
+  const f=fake(), t=await open(f);
+  await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why},context,0);
+  await f.bridge.dispatch('task.end',{},context,0); assert.deepEqual(f.removed,[]);
+});
+test('BrowserBridgeProtocolTests: join user tab restores original group and refuses close', async () => {
+  const f=fake(); f.tabs.get(1).groupId=22;
+  await f.bridge.dispatch('task.join_active',{},context,0);
+  await assert.rejects(f.bridge.dispatch('browser.close',{tab_id:1},context,0),{code:'permission_denied'});
+  await f.bridge.dispatch('task.end',{},context,0);
+  assert.equal(f.tabs.get(1).groupId,22); assert.deepEqual(f.removed,[]);
+});
+test('BrowserBridgeProtocolTests: 20 step cap and stale nav_seq conflict', async () => {
+  const f=fake(), t=await open(f), step={kind:'scroll',dy_px:10};
+  await assert.rejects(f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:Array(21).fill(step)},context,0),{code:'invalid_argument'});
+  const r=await f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:Array(20).fill(step)},context,0);
+  assert.equal(r.completed,20);
+  await f.bridge.navigated(t.tab_id,'https://example.com/new');
+  await assert.rejects(f.bridge.dispatch('browser.batch',{tab_id:t.tab_id,nav_seq:0,steps:[step]},context,0),{code:'conflict'});
+});
+for (const url of ['chrome://settings','chrome-extension://abc/','file:///tmp/a','javascript:alert(1)','data:text/plain,no','https://bank.example','https://user:secret@example.com'])
+  test(`BrowserBridgeProtocolTests: refuse ${url.split(':')[0]} or blocked origin`, () => assert.throws(()=>allowedURL(url,context),{code:'permission_denied'}));
+test('BrowserBridgeProtocolTests: explicit origin deny wins', () => assert.throws(()=>allowedURL('https://example.com',{...context,blocked_origins:['https://example.com']}),{code:'permission_denied'}));
+test('BrowserBridgeProtocolTests: native consent nonce mandatory, bound, one-shot', async () => {
+  const f=fake(), t=await open(f), a={tab_id:t.tab_id,nav_seq:0,step:{kind:'click',ref:'e1'},summary:'Send'};
+  await assert.rejects(f.bridge.dispatch('browser.commit',a,context,0),{code:'permission_denied'});
+  const p=await f.bridge.dispatch('browser.prepare_commit',a,context,0);
+  await f.bridge.dispatch('browser.commit',{...a,authorization_nonce:p.nonce},context,0);
+  await assert.rejects(f.bridge.dispatch('browser.commit',{...a,authorization_nonce:p.nonce},context,0),{code:'permission_denied'});
+});
+test('BrowserBridgeProtocolTests: toolbar Kill cancels pending action immediately', async () => {
+  const f=fake(), t=await open(f); let release;
+  f.bridge.dom=async ()=>new Promise(r=>{release=r;});
+  const running=f.bridge.run({id:'pending',operation:'browser.snapshot',args:{tab_id:t.tab_id,max_nodes:32},context});
+  await new Promise(r=>setTimeout(r,0));
+  const stopped=f.bridge.stop();
+  await running; assert.equal(f.sent.find(m=>m.id==='pending').error.code,'cancelled');
+  assert.ok(f.sent.some(m=>m.type==='kill'));
+  assert.ok(f.sent.some(m=>m.operation==='browser.stopped'));
+  release?.({nodes:[],truncated:false}); // stop's DOM revocation may itself be outstanding
+  void stopped;
+});
+const content=await readFile(new URL('../content.js',import.meta.url),'utf8');
+async function documentFixture(html) {
+  const d=new JSDOM(html,{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  d.window.TextEncoder=TextEncoder; d.window.TextDecoder=TextDecoder;
+  d.window.eval(content);
+  const run=m=>d.window.SoftmaxDOM(m);
+  const snap=(await run({op:'snapshot',nav_seq:0,max_nodes:128})).result;
+  return {d,run,snap};
+}
+test('BrowserBridgeProtocolTests: unconditional password, OTP, payment and passkey redaction', async () => {
+  const f=await documentFixture('<p>Public</p><input type="password" value="PASSWORD"><input autocomplete="section-x one-time-code" value="OTP"><input autocomplete="cc-number" value="CARD"><input autocomplete="username webauthn" value="PASSKEY">');
+  const wire=JSON.stringify(f.snap); for (const s of ['PASSWORD','OTP','CARD','PASSKEY']) assert.ok(!wire.includes(s));
+  for (const n of f.snap.nodes.filter(n=>n.name==='[redacted]')) {
+    const r=await f.run({op:'step',nav_seq:0,step:{kind:'type',ref:n.ref,text:'x'}});
+    assert.equal(r.error.code,'permission_denied');
+  }
+  f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: batch refuses implicit submit and irreversible named controls', async () => {
+  const f=await documentFixture('<button>Send</button><form><button>Continue</button></form><input type="file">');
+  for (const node of f.snap.nodes) {
+    const r=await f.run({op:'step',nav_seq:0,step:{kind:'click',ref:node.ref}});
+    assert.equal(r.error.code,'permission_denied');
+  }
+  f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: fixed extractors omit credential fields', async () => {
+  const f=await documentFixture('<main><p>public text</p><input type="password" value="secret"><textarea>private draft</textarea></main>');
+  const r=await f.run({op:'extract',nav_seq:0,mode:'article',max_bytes:1024});
+  assert.ok(r.result.text.includes('public text')); assert.ok(!r.result.text.includes('private draft')); assert.ok(!r.result.text.includes('secret')); f.d.window.close();
+});

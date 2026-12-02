@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Softmax Browser Companion",
+  "version": "0.1.0",
+  "description": "Visible, task-grouped browser control with Softmax native consent.",
+  "minimum_chrome_version": "120",
+  "permissions": ["nativeMessaging", "tabs", "tabGroups", "scripting", "activeTab", "storage", "webNavigation"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "action": {"default_title": "Stop Softmax browser control"},
+  "options_page": "options.html",
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'"}
+}

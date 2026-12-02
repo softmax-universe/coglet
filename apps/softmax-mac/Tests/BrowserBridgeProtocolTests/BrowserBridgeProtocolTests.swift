@@ -1,0 +1,496 @@
+import XCTest
+import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+import CogletTypes
+#if canImport(SoftmaxBrowserKit)
+import SoftmaxBrowserKit
+#endif
+#if canImport(SoftmaxBrowser)
+import SoftmaxBrowser
+#endif
+#if canImport(SoftmaxScreen)
+import SoftmaxScreen
+#endif
+
+// Logic tests for the S4a native half. They use injected code-signing verifiers: they prove the
+// policy/ordering/fail-closed behaviour, NOT real Security.framework validation of a signed
+// Softmax.app / Chromium (that needs a signed release build and is a documented release gate).
+
+private struct FakeVerifier: CodeSigningVerifier {
+    var team: String? = "ABCDE12345"
+    var accept: @Sendable (CodeRequirement) -> Bool = { _ in true }
+    func selfTeamID() -> String? { team }
+    func verify(peer: PeerIdentity, requirement: CodeRequirement) throws {
+        guard accept(requirement) else { throw BrowserBridgeError.permissionDenied("fake reject") }
+    }
+}
+
+private let fixtureTrust = BrowserTrust(entries: [
+    BrowserTrustEntry(kind: .chrome, displayName: "Fixture Chrome", bundleID: "com.example.Browser", teamID: "ZZZZZ99999",
+                      extensionID: String(repeating: "a", count: 32), supportDirectory: "Fixture/Chrome"),
+    BrowserTrustEntry(kind: .brave, displayName: "Unpinned", bundleID: "com.example.Brave", teamID: "ZZZZZ99999",
+                      extensionID: nil, supportDirectory: "Fixture/Brave")
+])
+
+private func tempDirectory() throws -> URL {
+    let base = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("sbb-\(UUID().uuidString.prefix(8))", isDirectory: true)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    return base
+}
+
+private func obj(_ fields: [String: BrowserJSON]) -> BrowserJSON { .object(fields) }
+
+final class BrowserBridgeProtocolTests: XCTestCase {
+    // MARK: Operation allowlist / schema
+
+    func testEvalAndInternalOperationsAreUnreachableForGuests() {
+        for op in ["browser.eval", "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.nope"] {
+            XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: op, args: obj([:])), op) {
+                XCTAssertEqual($0 as? BrowserBridgeError, .unsupported("operation is not available"))
+            }
+        }
+        XCTAssertFalse(BrowserOperationPolicy.outboundOperations.contains("browser.eval"))
+    }
+
+    func testCommitRejectsConfirmModeAndGuestAuthorization() throws {
+        let step = obj(["kind": .string("submit"), "ref": .string("e1")])
+        let good: [String: BrowserJSON] = ["tab_id": .int(1), "nav_seq": .int(2), "step": step, "summary": .string("Place order")]
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.commit", args: obj(good)))
+        for extra in ["confirm_mode", "authorization_nonce", "nonce", "preapproved"] {
+            var args = good; args[extra] = .string("preapproved")
+            XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.commit", args: obj(args)), extra)
+        }
+    }
+
+    func testBatchRefusesSensitiveKindsAndUnknownKindsAndTooManySteps() {
+        func batch(_ steps: [BrowserJSON]) -> BrowserJSON {
+            obj(["tab_id": .int(1), "nav_seq": .int(1), "steps": .array(steps)])
+        }
+        for kind in ["submit", "accept_dialog", "upload", "eval", "navigate"] {
+            let step = obj(["kind": .string(kind), "ref": .string("e1"), "path": .string("/tmp/x")])
+            XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([step])), kind)
+        }
+        let click = obj(["kind": .string("click"), "ref": .string("e1")])
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([click])))
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch(Array(repeating: click, count: 21))))
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([])))
+        let outOfRange = obj(["kind": .string("click_at"), "x_milli": .int(10_001), "y_milli": .int(0)])
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([outOfRange])))
+    }
+
+    func testOpenRejectsNonHTTPAndCredentialedURLs() {
+        for url in ["chrome://settings", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "https://user:pw@example.com/"] {
+            XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.open", args: obj(["url": .string(url)])), url)
+        }
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateGuest(operation: "browser.open", args: obj(["url": .string("https://example.com/a")])))
+        XCTAssertEqual(BrowserOrigin.canonical(url: "HTTPS://Example.COM:443/x?y=1"), "https://example.com")
+        XCTAssertEqual(BrowserOrigin.canonical(url: "http://example.com:8080/"), "http://example.com:8080")
+    }
+
+    func testJSONRejectsFloatsAndOversize() {
+        XCTAssertThrowsError(try BrowserJSON.parse(Data(#"{"a":1.5}"#.utf8), maxBytes: 1_000))
+        XCTAssertThrowsError(try BrowserJSON.parse(Data(#"{"a":1}"#.utf8), maxBytes: 3))
+        XCTAssertEqual(try BrowserJSON.parse(Data(#"{"a":true,"b":7}"#.utf8), maxBytes: 100), obj(["a": .bool(true), "b": .int(7)]))
+    }
+
+    // MARK: Envelope / framing
+
+    func testRequestEnvelopeShapeAndInboundGrammar() throws {
+        let id = String(repeating: "ab", count: 16)
+        let ctx = BrowserTaskContext(taskID: "t1", taskLabel: "Label", allowedOrigins: ["https://example.com"])
+        let data = try BrowserEnvelope.encodeRequest(id: id, operation: "browser.tabs", args: obj([:]), context: ctx)
+        let parsed = try BrowserJSON.parse(data, maxBytes: 4_096)
+        XCTAssertEqual(parsed["id"]?.stringValue, id)
+        XCTAssertEqual(parsed["operation"]?.stringValue, "browser.tabs")
+        XCTAssertEqual(parsed["context"]?["task_id"]?.stringValue, "t1")
+        XCTAssertThrowsError(try BrowserEnvelope.encodeRequest(id: id, operation: "browser.eval", args: obj([:]), context: ctx))
+
+        // The extension may answer, send frames/events/kill — never originate a request.
+        XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(Data(#"{"id":"\#(id)","operation":"browser.tabs","args":{}}"#.utf8)))
+        XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(Data(#"{"type":"event","operation":"browser.commit","payload":{}}"#.utf8)))
+        XCTAssertEqual(try BrowserEnvelope.decodeInbound(Data(#"{"type":"kill","reason":"user_toolbar_stop"}"#.utf8)), .kill(reason: "user_toolbar_stop"))
+        XCTAssertEqual(try BrowserEnvelope.decodeInbound(Data(#"{"id":"\#(id)","error":{"code":"bogus","message":"x"}}"#.utf8)),
+                       .failure(id: id, error: .internalError("x")))
+        XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(Data(#"{"type":"event","operation":"browser.stopped","payload":{"reason":"other"}}"#.utf8)))
+    }
+
+    func testNativeAndSocketFramingRoundTrip() throws {
+        let payload = Data("{\"a\":1}".utf8)
+        let native = try BrowserFraming.encodeNative(payload)
+        XCTAssertEqual(BrowserFraming.decodeNativeLength(native.prefix(4)), payload.count)
+        let socket = try BrowserFraming.encodeSocket(payload)
+        XCTAssertEqual(BrowserFraming.decodeSocketLength(socket.prefix(4)), payload.count)
+        XCTAssertEqual(Array(socket.prefix(4)), [0, 0, 0, 7])
+        XCTAssertThrowsError(try BrowserFraming.encodeNative(Data(count: BrowserLimits.maxToBrowserMessageBytes + 1)))
+    }
+
+    // MARK: Trust / fail closed
+
+    func testReleaseTrustTableFailsClosedUntilRealIdentitiesAreConfigured() throws {
+        for entry in BrowserTrust.release.entries {
+            // Either fully configured with well-formed real values, or unavailable. Never half-configured.
+            if entry.unavailableReason == nil {
+                XCTAssertTrue(BrowserTrust.isValidExtensionID(entry.extensionID ?? ""))
+                XCTAssertTrue(BrowserTrust.isValidTeamID(entry.teamID ?? ""))
+            }
+        }
+        let installer = BrowserManifestInstaller(applicationSupport: try tempDirectory(), hostExecutable: URL(fileURLWithPath: "/Applications/Softmax.app/Contents/Helpers/SoftmaxBrowserHost"))
+        let unconfigured = BrowserTrust.release.entries.filter { $0.unavailableReason != nil }
+        for entry in unconfigured { XCTAssertThrowsError(try installer.install(entry)) }
+    }
+
+    func testManifestListsOnlyThePinnedOriginAndRefusesUnpinned() throws {
+        let root = try tempDirectory()
+        let installer = BrowserManifestInstaller(applicationSupport: root, hostExecutable: URL(fileURLWithPath: "/Applications/Softmax.app/Contents/Helpers/SoftmaxBrowserHost"))
+        let chrome = fixtureTrust.entry(for: .chrome)!
+        try installer.install(chrome)
+        let json = try BrowserJSON.parse(Data(contentsOf: installer.manifestURL(for: chrome)), maxBytes: 4_096)
+        XCTAssertEqual(json["allowed_origins"], .array([.string("chrome-extension://\(String(repeating: "a", count: 32))/")]))
+        XCTAssertEqual(json["type"]?.stringValue, "stdio")
+        XCTAssertThrowsError(try installer.install(fixtureTrust.entry(for: .brave)!))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installer.manifestURL(for: fixtureTrust.entry(for: .brave)!).path))
+        installer.remove(chrome)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installer.manifestURL(for: chrome).path))
+    }
+
+    func testCodeRequirementRejectsInjection() {
+        XCTAssertThrowsError(try CodeRequirement(identifier: "a\" or true or \"", teamID: "ABCDE12345"))
+        XCTAssertThrowsError(try CodeRequirement(identifier: "com.softmax.app", teamID: "abc"))
+        XCTAssertNoThrow(try CodeRequirement(identifier: "com.softmax.app", teamID: "ABCDE12345"))
+    }
+
+    // MARK: Run directory / token
+
+    func testRunDirectoryIs0700TokenIs0600AndLooseTokenIsRejected() throws {
+        let dir = BrowserRunDirectory(url: try tempDirectory().appendingPathComponent("run", isDirectory: true))
+        try dir.prepare()
+        var info = stat(); XCTAssertEqual(stat(dir.url.path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o7777, 0o700)
+        let token = try BrowserRunDirectory.newToken()
+        try dir.writeToken(token)
+        XCTAssertEqual(stat(dir.tokenURL.path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o7777, 0o600)
+        XCTAssertEqual(try dir.readToken(), token)
+        chmod(dir.tokenURL.path, 0o644)
+        XCTAssertThrowsError(try dir.readToken())
+        chmod(dir.url.path, 0o755)
+        try dir.prepare()
+        XCTAssertEqual(stat(dir.url.path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o7777, 0o700)
+        XCTAssertTrue(BrowserRunDirectory.tokensEqual(token, token))
+        XCTAssertFalse(BrowserRunDirectory.tokensEqual(token, String(token.reversed())))
+    }
+
+    // MARK: Socket authentication
+
+    private func startServer(verifier: FakeVerifier = FakeVerifier(), enabled: Set<BrowserKind> = [.chrome],
+                             onHost: @escaping @Sendable (AuthenticatedBrowserHost) -> Void = { _ in }) throws
+        -> (BrowserSocketServer, BrowserRunDirectory, String) {
+        let dir = BrowserRunDirectory(url: try tempDirectory().appendingPathComponent("r", isDirectory: true))
+        let token = try BrowserRunDirectory.newToken()
+        let server = BrowserSocketServer(
+            configuration: BrowserServerConfiguration(runDirectory: dir, token: token, trust: fixtureTrust, verifier: verifier,
+                                                      enabledBrowsers: { enabled }),
+            onHost: onHost)
+        try server.start()
+        return (server, dir, token)
+    }
+
+    func testSocketIsUnixOnlyAnd0600AndHandshakeAcceptsGoodHost() throws {
+        let accepted = expectation(description: "host accepted")
+        let (server, dir, _) = try startServer(onHost: { host in
+            XCTAssertEqual(host.browser, .chrome); accepted.fulfill()
+        })
+        defer { server.stop() }
+        var info = stat(); XCTAssertEqual(lstat(dir.socketURL.path, &info), 0)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFSOCK)
+        XCTAssertEqual(info.st_mode & 0o7777, 0o600)
+        let chrome = fixtureTrust.entry(for: .chrome)!
+        let connection = try BrowserSocketClient.connect(
+            runDirectory: dir,
+            hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: chrome.extensionOrigin!) },
+            verifier: FakeVerifier())
+        var address = sockaddr_storage(); var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(connection.fd, $0, &length) } }
+        XCTAssertEqual(Int32(address.ss_family), AF_UNIX)
+        wait(for: [accepted], timeout: 5)
+        connection.close()
+        server.stop()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.tokenURL.path))
+    }
+
+    func testServerRejectsWrongSignatureWrongTokenDisabledBrowserAndWrongOrigin() throws {
+        let rejected = expectation(description: "no host accepted"); rejected.isInverted = true
+        let chrome = fixtureTrust.entry(for: .chrome)!
+        func attempt(server verifier: FakeVerifier, enabled: Set<BrowserKind>, hello: (String) -> BrowserHello, clientVerifier: FakeVerifier = FakeVerifier()) throws {
+            let (server, dir, _) = try startServer(verifier: verifier, enabled: enabled, onHost: { _ in rejected.fulfill() })
+            defer { server.stop() }
+            do {
+                let c = try BrowserSocketClient.connect(runDirectory: dir, hello: { hello($0) }, verifier: clientVerifier)
+                c.close(); XCTFail("handshake should have been refused")
+            } catch {}
+        }
+        try attempt(server: FakeVerifier(accept: { _ in false }), enabled: [.chrome],
+                    hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: chrome.extensionOrigin!) })
+        try attempt(server: FakeVerifier(), enabled: [.chrome],
+                    hello: { _ in BrowserHello(token: String(repeating: "0", count: 64), browser: .chrome, extensionOrigin: chrome.extensionOrigin!) })
+        try attempt(server: FakeVerifier(), enabled: [],
+                    hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: chrome.extensionOrigin!) })
+        try attempt(server: FakeVerifier(), enabled: [.chrome],
+                    hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: "chrome-extension://\(String(repeating: "b", count: 32))/") })
+        try attempt(server: FakeVerifier(), enabled: [.brave, .chrome],
+                    hello: { BrowserHello(token: $0, browser: .brave, extensionOrigin: "chrome-extension://\(String(repeating: "a", count: 32))/") })
+        // The host also refuses an impostor server before it sends the token.
+        try attempt(server: FakeVerifier(), enabled: [.chrome],
+                    hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: chrome.extensionOrigin!) },
+                    clientVerifier: FakeVerifier(accept: { _ in false }))
+        wait(for: [rejected], timeout: 0.5)
+    }
+
+    func testUnsignedServerNeverStarts() throws {
+        let dir = BrowserRunDirectory(url: try tempDirectory().appendingPathComponent("r", isDirectory: true))
+        let server = BrowserSocketServer(
+            configuration: BrowserServerConfiguration(runDirectory: dir, token: try BrowserRunDirectory.newToken(), trust: fixtureTrust,
+                                                      verifier: FakeVerifier(team: nil), enabledBrowsers: { [.chrome] }),
+            onHost: { _ in })
+        XCTAssertThrowsError(try server.start())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.socketURL.path))
+    }
+
+    func testHostRefusesUntrustedParentAndWrongExtensionBeforeConnecting() throws {
+        let dir = BrowserRunDirectory(url: try tempDirectory().appendingPathComponent("r", isDirectory: true))
+        let chrome = fixtureTrust.entry(for: .chrome)!
+        func run(_ args: [String], verifier: FakeVerifier) -> BrowserHostMain.ExitCode {
+            BrowserHostMain.run(arguments: args, parentPID: getppid(), trust: fixtureTrust, verifier: verifier, runDirectory: dir,
+                                nativeIn: -1, nativeOut: -1, log: { _ in })
+        }
+        XCTAssertEqual(run(["h"], verifier: FakeVerifier()), .usage)
+        XCTAssertEqual(run(["h", chrome.extensionOrigin!], verifier: FakeVerifier(accept: { _ in false })), .untrustedParent)
+        XCTAssertEqual(run(["h", "chrome-extension://\(String(repeating: "c", count: 32))/"], verifier: FakeVerifier()), .wrongExtension)
+        XCTAssertEqual(run(["h", chrome.extensionOrigin!], verifier: FakeVerifier()), .appUnavailable)   // no server => no token sent
+    }
+
+    // MARK: Adapter: two-phase commit, mandatory consent, Kill, screenshots
+
+    private final class Scripted: BrowserBridgeTransport, @unchecked Sendable {
+        let lock = NSLock()
+        var sent: [BrowserJSON] = []
+        var reply: (@Sendable (BrowserJSON) -> [Data])?
+        var adapterBox: AdapterBox?
+        func send(_ data: Data) throws {
+            let json = try BrowserJSON.parse(data, maxBytes: 1_000_000)
+            lock.lock(); sent.append(json); lock.unlock()
+            let messages = reply?(json) ?? []
+            guard let box = adapterBox else { return }
+            Task { for message in messages { await box.deliver(message) } }
+        }
+        func close() {}
+        var operations: [String] { lock.lock(); defer { lock.unlock() }; return sent.compactMap { $0["operation"]?.stringValue } }
+    }
+    private actor AdapterBox {
+        var adapter: BrowserBridgeAdapter?; var generation: UInt64 = 0
+        func set(_ a: BrowserBridgeAdapter, _ g: UInt64) { adapter = a; generation = g }
+        func deliver(_ data: Data) async { await adapter?.receive(data, generation: generation) }
+    }
+    private struct Consent: BrowserConsentPresenting {
+        let answer: Bool
+        let delayNs: UInt64
+        let onRequest: @Sendable (BrowserConsentRequest) -> Void
+        func requestConsent(_ request: BrowserConsentRequest) async -> Bool {
+            onRequest(request); try? await Task.sleep(nanoseconds: delayNs); return answer
+        }
+        func cancelAll() async {}
+    }
+
+
+    private func makeAdapter(consent: Bool, delayNs: UInt64 = 0, allowed: [String] = ["https://shop.example"],
+                             requests: LockedBox<[BrowserConsentRequest]> = .init([]),
+                             script: @escaping @Sendable (BrowserJSON, (BrowserJSON) -> Data) -> [Data]) async -> (BrowserBridgeAdapter, Scripted) {
+        let adapter = BrowserBridgeAdapter(
+            policy: { BrowserPolicySnapshot(allowedOrigins: allowed, uploadRoots: ["/tmp/sbb-upload-root"]) },
+            consent: Consent(answer: consent, delayNs: delayNs, onRequest: { r in requests.mutate { $0.append(r) } }),
+            requestTimeoutNs: 2_000_000_000)
+        let transport = Scripted(); let box = AdapterBox()
+        transport.adapterBox = box
+        transport.reply = { request in
+            let id = request["id"]?.stringValue
+            return script(request, { replyData(id, $0) })
+        }
+        let generation = await adapter.attach(transport)
+        await box.set(adapter, generation)
+        return (adapter, transport)
+    }
+
+    func testCommitPreparesThenConsentsThenCommitsWithHostNonce() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, transport) = await makeAdapter(consent: true, requests: requests) { request, ok in
+            switch request["operation"]?.stringValue {
+            case "browser.prepare_commit": return [ok(preparedJSON())]
+            case "browser.commit":
+                XCTAssertEqual(request["args"]?["authorization_nonce"]?.stringValue, "nonce-0123456789abcdef")
+                return [ok(obj(["tab_id": .int(7), "nav_seq": .int(4), "url": .string("https://shop.example/done"), "extra": .string("dropped")]))]
+            default: return []
+            }
+        }
+        let result = try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1", taskLabel: "Checkout")
+        XCTAssertEqual(transport.operations, ["browser.prepare_commit", "browser.commit"])
+        XCTAssertEqual(result, obj(["tab_id": .int(7), "nav_seq": .int(4), "url": .string("https://shop.example/done")]))
+        XCTAssertEqual(requests.value.count, 1)
+        XCTAssertEqual(requests.value.first?.origin, "https://shop.example")
+        XCTAssertEqual(requests.value.first?.action, "submit form")
+    }
+
+    func testDeclinedConsentNeverSendsCommit() async throws {
+        let (adapter, transport) = await makeAdapter(consent: false) { request, ok in
+            request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON())] : []
+        }
+        await expectCode("permission_denied") { _ = try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1") }
+        XCTAssertEqual(transport.operations, ["browser.prepare_commit"])
+    }
+
+    func testStaleNavSeqOrDisallowedOriginNeverReachesConsent() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (stale, _) = await makeAdapter(consent: true, requests: requests) { request, ok in
+            request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON(nav: 99))] : []
+        }
+        await expectCode("conflict") { _ = try await stale.perform("browser.commit", args: commitArgs, cogletID: "c1") }
+        let (denied, _) = await makeAdapter(consent: true, allowed: ["https://other.example"], requests: requests) { request, ok in
+            request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON())] : []
+        }
+        await expectCode("permission_denied") { _ = try await denied.perform("browser.commit", args: commitArgs, cogletID: "c1") }
+        XCTAssertTrue(requests.value.isEmpty)
+    }
+
+    func testKillDuringConsentCancelsAndNeverCommits() async throws {
+        let (adapter, transport) = await makeAdapter(consent: true, delayNs: 500_000_000) { request, ok in
+            request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON())] : []
+        }
+        async let outcome: Result<BrowserJSON, Error> = {
+            do { return .success(try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1")) }
+            catch { return .failure(error) }
+        }()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        await adapter.kill(reason: "runtime_kill")
+        let finished = await outcome
+        switch finished {
+        case .failure(let error): XCTAssertEqual(error as? BrowserBridgeError, .cancelled)
+        case .success: XCTFail("commit survived Kill")
+        }
+        XCTAssertFalse(transport.operations.contains("browser.commit"))
+        XCTAssertTrue(transport.sent.contains { $0["type"]?.stringValue == "kill" })
+    }
+
+    func testToolbarStopCancelsInFlightRequestsAndEmitsEvent() async throws {
+        let events = LockedBox<[String]>([])
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot(allowedOrigins: ["https://shop.example"]) },
+                                           consent: Consent(answer: true, delayNs: 0, onRequest: { _ in }),
+                                           requestTimeoutNs: 5_000_000_000,
+                                           eventHandler: { op, _ in events.mutate { $0.append(op) } })
+        let transport = Scripted()
+        let generation = await adapter.attach(transport)
+        async let outcome: Result<BrowserJSON, Error> = {
+            do { return .success(try await adapter.perform("browser.tabs", args: obj([:]), cogletID: "c1")) }
+            catch { return .failure(error) }
+        }()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        await adapter.receive(Data(#"{"type":"kill","reason":"user_toolbar_stop"}"#.utf8), generation: generation)
+        let finished = await outcome
+        switch finished {
+        case .failure(let error): XCTAssertEqual(error as? BrowserBridgeError, .cancelled)
+        case .success: XCTFail("not cancelled")
+        }
+        XCTAssertEqual(events.value, ["browser.stopped"])
+    }
+
+    func testGuestEvalAndUnlistedOriginAreRefusedByTheAdapter() async throws {
+        let (adapter, transport) = await makeAdapter(consent: true) { _, _ in [] }
+        await expectCode("unsupported") { _ = try await adapter.perform("browser.eval", args: obj(["tab_id": .int(1), "script": .string("1"), "read_only": .bool(true)]), cogletID: "c") }
+        await expectCode("permission_denied") { _ = try await adapter.perform("browser.open", args: obj(["url": .string("https://evil.example/")]), cogletID: "c") }
+        XCTAssertTrue(transport.operations.isEmpty)
+    }
+
+    func testScreenshotPixelsStayInPrivateCacheAndResultCarriesOnlyAHandle() async throws {
+        let png = try Self.makePNG(width: 8, height: 6)
+        let dataURL = "data:image/png;base64," + png.base64EncodedString()
+        let (adapter, _) = await makeAdapter(consent: true) { request, ok in
+            guard request["operation"]?.stringValue == "browser.screenshot", let id = request["id"]?.stringValue else { return [] }
+            let frame = try! obj(["type": .string("frame"), "id": .string(id), "data_url": .string(dataURL)]).serialized()
+            return [frame, ok(obj([:]))]
+        }
+        let result = try await adapter.perform("browser.screenshot", args: obj(["tab_id": .int(1), "save_artifact": .bool(false)]), cogletID: "c1")
+        XCTAssertEqual(Set(result.objectValue!.keys), ["frame_id", "sha256", "mime", "width_px", "height_px", "expires_ms"])
+        XCTAssertEqual(result["width_px"], .int(8)); XCTAssertEqual(result["mime"]?.stringValue, "image/png")
+        XCTAssertNil(try? result.serialized().range(of: Data("base64".utf8)))
+        let frame = try await adapter.dereferenceFrame(frameID: result["frame_id"]!.stringValue!, ownerID: "c1")
+        XCTAssertEqual(frame.data, png)
+        await XCTAssertThrowsErrorAsync(try await adapter.dereferenceFrame(frameID: result["frame_id"]!.stringValue!, ownerID: "other"))
+        await adapter.kill(reason: "runtime_kill")
+        await XCTAssertThrowsErrorAsync(try await adapter.dereferenceFrame(frameID: result["frame_id"]!.stringValue!, ownerID: "c1"))
+    }
+
+    func testScreenshotDecoderRejectsMismatchedOrOversizedData() {
+        XCTAssertThrowsError(try BrowserScreenshotDecoder.decode(dataURL: "data:text/html;base64,AAAA"))
+        XCTAssertThrowsError(try BrowserScreenshotDecoder.decode(dataURL: "data:image/jpeg;base64," + Data(repeating: 0x89, count: 64).base64EncodedString()))
+    }
+
+    func testUploadPathsAreConfinedToAuthorizedRoots() async throws {
+        let (adapter, _) = await makeAdapter(consent: true) { _, _ in [] }
+        let upload = obj(["tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Upload"),
+                          "step": obj(["kind": .string("upload"), "ref": .string("e1"), "path": .string("/etc/passwd")])])
+        await expectCode("permission_denied") { _ = try await adapter.perform("browser.commit", args: upload, cogletID: "c1") }
+    }
+
+    // MARK: helpers
+
+    static func makePNG(width: Int, height: Int) throws -> Data {
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = ctx.makeImage() else { throw BrowserBridgeError.internalError("png") }
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { throw BrowserBridgeError.internalError("png") }
+        return out as Data
+    }
+}
+
+private let commitArgs: BrowserJSON = obj([
+    "tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Buy it"),
+    "step": obj(["kind": .string("submit"), "ref": .string("e9")])
+])
+
+private func preparedJSON(nav: Int64 = 3) -> BrowserJSON {
+    obj(["origin": .string("https://shop.example"), "target": .string("button “Pay now”"), "action": .string("submit form"),
+         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": .int(nav)])
+}
+
+private func replyData(_ id: String?, _ result: BrowserJSON) -> Data {
+    // swiftlint:disable:next force_try
+    try! obj(["id": .string(id ?? ""), "result": result]).serialized()
+}
+
+private func expectCode(_ code: String, file: StaticString = #filePath, line: UInt = #line,
+                        _ body: () async throws -> Void) async {
+    do {
+        try await body()
+        XCTFail("expected \(code)", file: file, line: line)
+    } catch {
+        XCTAssertEqual((error as? BrowserBridgeError)?.code, code, file: file, line: line)
+    }
+}
+
+final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value { lock.withLock { stored } }
+    func mutate(_ body: (inout Value) -> Void) { lock.withLock { body(&stored) } }
+}
+
+private func XCTAssertThrowsErrorAsync<T>(_ expression: @autoclosure () async throws -> T, file: StaticString = #filePath, line: UInt = #line) async {
+    do { _ = try await expression(); XCTFail("expected error", file: file, line: line) } catch {}
+}
