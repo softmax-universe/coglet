@@ -89,6 +89,12 @@ func runWorker() throws {
     (deny file*)
     (deny process-fork)
     (deny process-exec)
+    (deny signal (target others))
+    (deny mach-lookup)
+    (deny iokit-open)
+    (deny ipc-posix-shm*)
+    (deny sysctl-write)
+    (deny user-preference-write)
     """
     var message: UnsafeMutablePointer<CChar>?
     let status = profile.withCString { overlaySandboxInit($0, 0, &message) }
@@ -128,11 +134,46 @@ func runWorker() throws {
     try OverlayWorkerProtocol.send(fd, data: bytes, cap: object["kind"] == "sketch" ? 1_048_576 : OverlayWorkerProtocol.maxResponse)
 }
 
+@_silgen_name("bootstrap_look_up")
+private func overlayBootstrapLookup(_ bootstrap: mach_port_t, _ name: UnsafePointer<CChar>,
+                                    _ service: UnsafeMutablePointer<mach_port_t>) -> kern_return_t
+
 private func verifySandboxDenials() throws {
     func denied(_ result: Int32, _ savedErrno: Int32) throws {
         guard result == -1, savedErrno == EPERM || savedErrno == EACCES else {
             throw OverlayWorkerFailure.permissionDenied
         }
+    }
+    // Signal 0 performs authorization only: never send a real signal to the app.
+    let signalResult = kill(getppid(), 0)
+    try denied(signalResult, errno)
+    var bootstrap: mach_port_t = 0
+    guard task_get_bootstrap_port(mach_task_self_, &bootstrap) == KERN_SUCCESS else {
+        throw OverlayWorkerFailure.permissionDenied
+    }
+    defer { mach_port_deallocate(mach_task_self_, bootstrap) }
+    for name in ["com.apple.pasteboard.1", "com.apple.coreservices.launchservicesd"] {
+        var service: mach_port_t = 0
+        let lookup = name.withCString { overlayBootstrapLookup(bootstrap, $0, &service) }
+        if service != 0 { mach_port_deallocate(mach_task_self_, service) }
+        guard lookup != KERN_SUCCESS else { throw OverlayWorkerFailure.permissionDenied }
+    }
+    let udp = socket(AF_INET, SOCK_DGRAM, 0)
+    if udp < 0 { try denied(udp, errno) }
+    else {
+        defer { close(udp) }
+        var target = sockaddr_in()
+        target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        target.sin_family = sa_family_t(AF_INET)
+        target.sin_port = UInt16(9).bigEndian
+        target.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var byte: UInt8 = 0
+        let sent = withUnsafePointer(to: &target) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                sendto(udp, &byte, 1, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        try denied(Int32(sent), errno)
     }
     for flags in [O_RDONLY, O_WRONLY] {
         let opened = open("/dev/null", flags)

@@ -25,7 +25,20 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
     private var pipeline: MTLRenderPipelineState?
     private var depth: MTLDepthStencilState?
     private var lastCommand: MTLCommandBuffer?
-    private var labels: [(CATextLayer, SIMD3<Float>)] = []
+    private struct Label {
+        let layer: CATextLayer
+        let partID: String
+        let position: SIMD3<Float>
+        var translation: SIMD3<Float> = .zero
+        var scale: Float = 1
+        var visible = true
+    }
+    private var labels: [Label] = []
+    private var geometry: [OverlayThreePart] = []
+    // Internal fault injection and diagnostics for native transaction regression tests.
+    var rejectNextUpload = false
+    var renderedGeometry: [OverlayThreePart] { geometry }
+    var renderedLabelLayers: [CATextLayer] { labels.map(\.layer) }
     private var yaw: Float = 0.45
     private var pitch: Float = -0.25
     private var zoom: Float = 3
@@ -74,14 +87,16 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
     public func replaceScene(_ scene: OverlayThreeScene, frame: CGRect? = nil, interactive: Bool? = nil) throws {
         guard !isCleared, let gpu = device else { throw OverlayThreeError.metalUnavailable }
         try OverlayThreeKernel.validate(scene)
+        if rejectNextUpload { rejectNextUpload = false; throw OverlayThreeError.resourceExhausted }
         let built = try Self.makeMeshes(scene: scene, gpu: gpu)
         lastCommand?.waitUntilCompleted()
         lastCommand = nil
-        for (label, _) in labels { label.removeFromSuperlayer() }
+        for label in labels { label.layer.removeFromSuperlayer() }
         labels.removeAll()
+        geometry = scene.parts
         meshes = built.meshes
         labels = built.labels
-        for (label, _) in labels { layer?.addSublayer(label) }
+        for label in labels { layer?.addSublayer(label.layer) }
         if let frame { self.frame = frame }
         if let interactive { self.interactive = interactive }
         needsDisplay = true
@@ -92,12 +107,9 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
     public func apply(_ parts: [OverlayFigurePartState]) throws {
         guard !isCleared, device != nil else { throw OverlayThreeError.metalUnavailable }
         let visible = parts.filter(\.visible)
-        let needsRebuild = visible.contains { part in
-            guard let mesh = meshes.first(where: { $0.partID == part.partID }) else { return true }
-            return mesh.count != part.geometry.index_count
-        }
+        let needsRebuild = geometry != parts.map(\.geometry)
         if needsRebuild {
-            try replaceScene(OverlayThreeScene(parts: visible.map(\.geometry)))
+            try replaceScene(OverlayThreeScene(parts: parts.map(\.geometry)))
         }
         let visibleIDs = Set(visible.map(\.partID))
         var next = meshes
@@ -111,6 +123,21 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
             next[index].scale = part.scale
         }
         meshes = next
+        for index in labels.indices {
+            guard let part = parts.first(where: { $0.partID == labels[index].partID }) else {
+                labels[index].visible = false
+                labels[index].layer.isHidden = true
+                continue
+            }
+            labels[index].visible = part.visible
+            labels[index].layer.isHidden = !part.visible
+            let rgb = part.tone.metalRGB
+            labels[index].layer.foregroundColor = NSColor(srgbRed: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1).cgColor
+            labels[index].layer.fontSize = 13 * CGFloat(part.scale)
+            labels[index].layer.shadowOpacity = part.highlighted ? 0.8 : 0
+            labels[index].translation = part.translation
+            labels[index].scale = part.scale
+        }
         needsDisplay = true
     }
 
@@ -122,7 +149,8 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
         lastCommand?.waitUntilCompleted()
         lastCommand = nil
         meshes.removeAll()
-        for (label, _) in labels { label.removeFromSuperlayer() }
+        geometry.removeAll()
+        for label in labels { label.layer.removeFromSuperlayer() }
         labels.removeAll()
         pipeline = nil; depth = nil; queue = nil
         releaseDrawables()
@@ -169,12 +197,14 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
         command.commit()
         lastCommand = command
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        for (label, v) in labels {
+        for item in labels {
+            let label = item.layer
+            let v = item.position * item.scale + item.translation
             let x = cos(yaw)*v.x + sin(yaw)*v.z
             let z = -sin(yaw)*v.x + cos(yaw)*v.z
             let y = cos(pitch)*v.y - sin(pitch)*z
             let distance = zoom - (sin(pitch)*v.y + cos(pitch)*z)
-            label.isHidden = distance <= 0.1
+            label.isHidden = !item.visible || distance <= 0.1
             let px = (x * 1.8 / camera.w / distance + 1) * Float(bounds.width) / 2
             let py = (y * 1.8 / distance + 1) * Float(bounds.height) / 2
             label.frame = CGRect(x: CGFloat(px)-100, y: CGFloat(py), width: 200, height: 22)
@@ -183,13 +213,15 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
     }
 
     private func upload(_ scene: OverlayThreeScene, gpu: MTLDevice) throws {
+        if rejectNextUpload { rejectNextUpload = false; throw OverlayThreeError.resourceExhausted }
         let built = try Self.makeMeshes(scene: scene, gpu: gpu)
+        geometry = scene.parts
         meshes = built.meshes
         labels = built.labels
-        for (label, _) in labels { layer?.addSublayer(label) }
+        for label in labels { layer?.addSublayer(label.layer) }
     }
 
-    private static func makeMeshes(scene: OverlayThreeScene, gpu: MTLDevice) throws -> (meshes: [Mesh], labels: [(CATextLayer, SIMD3<Float>)]) {
+    private static func makeMeshes(scene: OverlayThreeScene, gpu: MTLDevice) throws -> (meshes: [Mesh], labels: [Label]) {
         var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var high = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
         for part in scene.parts {
@@ -208,7 +240,7 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
             return result
         }
         var meshes: [Mesh] = []
-        var labels: [(CATextLayer, SIMD3<Float>)] = []
+        var labels: [Label] = []
         for part in scene.parts {
             var positions = part.positions
             for i in stride(from: 0, to: positions.count, by: 3) {
@@ -235,7 +267,7 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
                 label.foregroundColor = NSColor.white.cgColor
                 label.alignmentMode = .center
                 label.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-                labels.append((label, (SIMD3(part.positions[0], part.positions[1], part.positions[2]) - center) / scale))
+                labels.append(Label(layer: label, partID: part.part_id, position: (SIMD3(part.positions[0], part.positions[1], part.positions[2]) - center) / scale))
             }
         }
         return (meshes, labels)

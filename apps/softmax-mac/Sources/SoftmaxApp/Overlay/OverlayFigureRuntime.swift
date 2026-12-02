@@ -332,13 +332,15 @@ public final class OverlayFigureRuntime {
     }
 
     public func attach(_ stage: OverlayMetalStageView) throws {
-        self.stage = stage
         try stage.apply(model.parts)
+        self.stage = stage
     }
 
     public func apply(_ edit: OverlayFigureEdit) throws -> OverlaySketchEditResult {
-        let result = try model.apply(edit)
-        try stage?.apply(model.parts)
+        var candidate = model
+        let result = try candidate.apply(edit)
+        try stage?.apply(candidate.parts)
+        model = candidate
         return result
     }
 

@@ -1335,6 +1335,9 @@ public final class OverlayAdapter {
     }
 
     func cleanupPreviousKindIfChanged(id: String, newKind: OverlayItemKind) {
+        // Synchronous replacements win over suspended helper builds, including when
+        // this ID has no previously installed item. Procedural installs own their ticket.
+        if newKind != .sketch && newKind != .figure { buildTickets[id] = nil }
         guard let previous = liveItemKinds[id], previous != newKind else { return }
         switch previous {
         case .point, .highlight:
