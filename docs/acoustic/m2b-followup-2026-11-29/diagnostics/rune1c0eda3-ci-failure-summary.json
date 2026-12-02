@@ -1,0 +1,38 @@
+{
+  "run": "https://github.com/softmax-universe/coglet/actions/runs/46806119277",
+  "head": "2cb0ee9203ffdcd84493c1599ddc9d2011e43d94",
+  "complete_swift_log_sha256": "90f34c57142b21ae5bf61ab8ffb0535208cdbe1559d8aa8e459e2c60871da40a",
+  "errors": [
+    {
+      "location": "/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/surfaces/face-mac/Tests/FaceMacTests/FaceRuntimeWorkerTests.swift:732:",
+      "test": "testBoundedMailboxRetriesIdenticalBytesAndConfinesWholeLifecycleOffMain",
+      "actual_count": 28,
+      "expected_count": 128,
+      "actual_is_expected_prefix": true,
+      "assertion": "equality"
+    },
+    {
+      "location": "/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/surfaces/face-mac/Tests/FaceMacTests/FaceRuntimeWorkerTests.swift:139:",
+      "test": "testReadReplyPromotionRespectsMailboxCountLimitAndReclaimsCapacity",
+      "assertion": "drain_watchdog"
+    },
+    {
+      "location": "/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/surfaces/face-mac/Tests/FaceMacTests/FaceRuntimeWorkerTests.swift:475:",
+      "test": "testReadReplyPromotionRespectsMailboxCountLimitAndReclaimsCapacity",
+      "actual_count": 27,
+      "expected_count": 128,
+      "actual_is_expected_prefix": true,
+      "assertion": "equality"
+    },
+    {
+      "location": "/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/surfaces/face-mac/Tests/FaceMacTests/FaceRuntimeWorkerTests.swift:139:",
+      "test": "testReadReplyPromotionRespectsMailboxCountLimitAndReclaimsCapacity",
+      "assertion": "drain_watchdog"
+    },
+    {
+      "location": "/Users/daveey/actions-runner-coglet-a/_work/coglet/coglet/surfaces/face-mac/Tests/FaceMacTests/FaceRuntimeWorkerTests.swift:477:",
+      "test": "testReadReplyPromotionRespectsMailboxCountLimitAndReclaimsCapacity",
+      "assertion": "equality"
+    }
+  ]
+}

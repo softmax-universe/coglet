@@ -314,3 +314,18 @@ are retained under `diagnostics/run3cfe8ab9/`; see the confirmation-status
 document. An opt-in soundless-only private exact-pair experiment is staged, not
 hardware-qualified or a production/AEC fix. Routing and frozen acoustic
 acceptance remain withheld. No threshold, detector or fixture was changed.
+
+**Bounded exact-pair result (2026-12-02, run `e1c0eda3`).** The subsequently
+owner-signed `2cb0ee92` candidate passed strict original identity, all 37 raw/signed
+file-backed sections and fresh microphone status 3. Exactly two SOUNDLESS cycles
+retained owned aggregate devices through start, and independent exact-PID
+observation recorded 32/32 active-output samples on physical LG 79 with USB 94
+input (38 total samples). Post-exit inventory, defaults and volume 35 were unchanged;
+per-cycle disappearance was not observed. No playback or frozen proof was run.
+See `diagnostics/exact-pair-summary.py` and `diagnostics/exact-pair-normal-path.md`
+in the follow-up evidence directory. A bounded normal-path route correction and
+native worker-drain correction are now candidates, requiring real native receipts,
+a NEW owner-signed binary and normal-path hardware verification. They are NOT
+AEC parity or acoustic acceptance. Both complete FAILED seed-203 attempts and
+all frozen thresholds remain unchanged; confirmation and merge clearance remain
+withheld.

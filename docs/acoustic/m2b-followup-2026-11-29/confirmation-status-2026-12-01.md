@@ -1,6 +1,27 @@
 # Seed-203 confirmation status: FAILED, not merge clearance
 
-## Latest bounded route localization (2026-12-02, run 3cfe8ab9)
+## Latest signed exact-pair result and normal-path candidate (2026-12-02, run e1c0eda3)
+
+The original-signer `2cb0ee92` bundle passed strict leaf+identifier and all 37
+file-backed section checks; fresh app microphone status was 3. TWO soundless
+exact-pair cycles now show actual physical USB 94 input / LG 79 output in ALL
+32 active-output samples (38 samples total). Both retained their private aggregate
+through start; measured frames 40,800 and 38,400, no starvation or setter recovery.
+Post-exit inventory/defaults unchanged, volume 35 before/after. This is NOT
+per-cycle destruction proof, playback/AEC qualification or seed-203 acceptance.
+Reproduce retained evidence with `diagnostics/exact-pair-summary.py`.
+
+`diagnostics/exact-pair-normal-path.md` describes the new bounded normal-path
+candidate, native worker throttling diagnosis, named regressions and remaining
+signing/hardware gates. The normal route correction is AEC-off, default-input,
+explicit-output and distinct input-only/output-only endpoints ONLY. Other explicit
+routes fail closed if their AU device is not retained; default/no-UID AEC behavior
+is unchanged. Native full tests now pass (96 FaceMac XCTest, 2 CaptureProgress,
+43 Swift Testing), and release build rc0. The NEW binary still needs a new owner
+signature and normal-path hardware validation. All old FAILED proof
+attempts and frozen limits remain unchanged. No merge clearance.
+
+## Prior bounded route localization (2026-12-02, run 3cfe8ab9)
 
 The new original-signer `3805e4a3` bundle was verified against all 37 raw
 file-backed Mach-O sections and fresh app microphone status 3. Exactly two
