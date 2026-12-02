@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "id": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-  "subscriptions": ["speech.start", "speech.partial", "speech.end", "speech.barge_in", "speech.tool_call", "speech.work_intent", "speech.work_done", "action.outcome"],
+  "subscriptions": ["speech.start", "speech.partial", "speech.end", "speech.barge_in", "action.outcome"],
   "required_capabilities": ["speech.speak_chunk"],
   "exclusive_outputs": ["audio.mic", "audio.speaker"],
   "budgets": {

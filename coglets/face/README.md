@@ -72,6 +72,15 @@ pages), matching `manifest.json`. This is an independent Cargo workspace.
 
 ## S1 work availability and authority
 
+`manifest.json` is the local speech-control profile used by the reusable Face
+adapter and its C-ABI qualification. It deliberately does not subscribe to cloud
+`speech.tool_call` or `speech.work_*` events: a subscription requires an advertised,
+granted adapter operation, and an unsupported subscription prevents all guest
+execution. The Softmax Realtime installer (`apps/softmax-mac/tools/install_speech_echo.py
+--realtime-route ...`) explicitly provisions its session/work operations and
+subscriptions instead. Neither profile installs an application consumer. Tool
+handlers below remain fail-closed when an explicitly provisioned host delivers them.
+
 `do`, `ask` and `remember` are **unavailable**, including dotted `face.*`
 aliases. Their argument schemas are validated, but parsing and speech staging
 are not application admission. A well-formed `speech.tool_call` receives

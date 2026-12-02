@@ -20,7 +20,7 @@ jobs:
   # Preserve the required context and fail closed on every bounded platform job.
   apple:
     if: always()
-    needs: [apple-runtime, apple-factory, apple-release-smoke, ios-runtime, armv7-qemu]
+    needs: [apple-runtime, apple-build, apple-factory, apple-release-smoke, ios-runtime, armv7-qemu]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
@@ -69,6 +69,22 @@ jobs:
           rustup target add wasm32-unknown-unknown
           CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo rustc --locked --manifest-path coglets/echo/Cargo.toml --lib --release --target wasm32-unknown-unknown -- -C strip=symbols -C link-arg=--max-memory=16777216
           cargo run --quiet --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
+  # Compile/link qualification is independent of executing the arm64 suites.
+  # The combined job exhausted 25m during x86 compilation (46911223867),
+  # leaving the iOS link probe unreached. Preserve both commands and the cap.
+  apple-build:
+    runs-on: [self-hosted, macOS, coglet-mac]
+    timeout-minutes: 25
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert native arm64 host and install cross targets
+        run: |
+          test "$(uname -m)" = arm64
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios x86_64-apple-darwin
       - name: Cross-build x86_64 Darwin (not an execution claim)
         run: cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin
       - name: iOS interpreter archive and SDK link probe (not a device run)
