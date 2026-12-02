@@ -175,7 +175,9 @@ refs/heads/logs         <span class="c"># batch-committed logs</span></pre>
       <tr><td><code>manage.patch</code> / <code>manage.tail_log</code></td><td>signed whole-file patches to <code>/code</code>; build-then-commit; stream <code>/logs</code></td><td>per coglet</td></tr>
       <tr><td><code>events</code> / <code>actions</code></td><td>surface events up, routed actions down (world acts via the hub motor)</td><td>per coglet</td></tr>
       <tr><td><code>inbox.append</code></td><td>append to <code>/data/inbox.jsonl</code> between steps</td><td>hub</td></tr>
-      <tr><td><code>manage.read</code></td><td>tail logs, read <code>/data</code>, inspect a step's inputs/outputs, pause, single-step</td><td>per ticket</td></tr>
+      <tr><td><code>manage.read</code></td><td>read granted <code>/data</code> paths from a committed snapshot</td><td>per ticket</td></tr>
+      <tr><td><code>manage.tail_log</code></td><td>tail <code>/logs</code> from a durable byte offset</td><td>separate method grant</td></tr>
+      <tr><td><code>manage.pause</code> / <code>manage.step</code></td><td>pause / single-step a paused coglet</td><td>separate per-method grants</td></tr>
       <tr><td><code>manage.write</code></td><td>queued writes to <code>/data</code>, applied between steps, audited</td><td>per ticket, separate</td></tr>
       <tr><td><code>health</code></td><td>signals for probation and rollback</td><td>hub</td></tr>
     </tbody>

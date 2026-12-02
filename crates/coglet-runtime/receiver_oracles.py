@@ -162,7 +162,7 @@ def validate(d):
                 "single-step-requires-pause"}:
         no_effect(d)
         for request, reply in obs:
-            if case == "read-grant-is-not-write" and request["method"] == "debug.read":
+            if case == "read-grant-is-not-write" and canonical_method(request["method"]) == "manage.read":
                 require(reply["type"] == "reply" and reply["result"]["text"] == "original",
                         "read-only authority control failed")
                 continue
