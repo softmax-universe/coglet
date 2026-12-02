@@ -1,0 +1,63 @@
+Building for production...
+[Computing dependencies]
+[Using on-disk description]
+[6 / 22] CAudioRing
+[6 / 26]
+[9 / 28] CogletTypes
+[9 / 28] FaceAudioKit
+[12 / 31] CogletTypes
+[14 / 31] CAudioRing
+[18 / 29]
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift:7846:13: [1;33mwarning: [1;39minitialization of immutable value 'entries' was never used; consider replacing with assignment to '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m7844 |[0;0m         try CBORCodec.checkDepth(depth)
+ [0;36m7845 |[0;0m         try CBORCodec.validate(Self.schemaRule, cborValue)
+ [0;36m7846 |[0;0m         let entries = try cborValue.requireMap()
+      [0;36m|[0;0m             `- [1;33mwarning: [1;39minitialization of immutable value 'entries' was never used; consider replacing with assignment to '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m7847 |[0;0m     }
+ [0;36m7848 |[0;0m     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift:7850:13: [1;33mwarning: [1;39mvariable 'entries' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+ [0;36m7848 |[0;0m     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+ [0;36m7849 |[0;0m         try CBORCodec.checkDepth(depth)
+ [0;36m7850 |[0;0m         var entries: [CBORMapEntry] = []
+      [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'entries' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+ [0;36m7851 |[0;0m         let value = CBORValue.map(entries)
+ [0;36m7852 |[0;0m         try CBORCodec.validate(Self.schemaRule, value)
+
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift:15992:13: [1;33mwarning: [1;39minitialization of immutable value 'entries' was never used; consider replacing with assignment to '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+[0;36m15990 |[0;0m         try CBORCodec.checkDepth(depth)
+[0;36m15991 |[0;0m         try CBORCodec.validate(Self.schemaRule, cborValue)
+[0;36m15992 |[0;0m         let entries = try cborValue.requireMap()
+      [0;36m|[0;0m             `- [1;33mwarning: [1;39minitialization of immutable value 'entries' was never used; consider replacing with assignment to '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+[0;36m15993 |[0;0m     }
+[0;36m15994 |[0;0m     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift:15996:13: [1;33mwarning: [1;39mvariable 'entries' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m15994 |[0;0m     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+[0;36m15995 |[0;0m         try CBORCodec.checkDepth(depth)
+[0;36m15996 |[0;0m         var entries: [CBORMapEntry] = []
+      [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'entries' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m15997 |[0;0m         let value = CBORValue.map(entries)
+[0;36m15998 |[0;0m         try CBORCodec.validate(Self.schemaRule, value)
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[20 / 30] CogletTypes
+[23 / 32] CogletSurface
+[25 / 33] CogletSurface
+[28 / 35] FaceMac
+[30 / 36] FaceMac
+[35 / 38] face-acoustic-product
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/surfaces/face-mac/Sources/FaceAcoustic/FaceAcoustic.swift:532:13: [1;33mwarning: [1;39mvariable 'recvErr' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m530 |[0;0m         var finalDeliver: UInt64 = 0
+[0;36m531 |[0;0m         let item = hex32(), stream = hex32()
+[0;36m532 |[0;0m         var recvErr: String?
+    [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'recvErr' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m533 |[0;0m         for step in steps {
+[0;36m534 |[0;0m             let input = step["input"] as! String, at = (step["at_ms"] as! Int) + ((step["at_ms"] as! Int) >= startAt ? shift : 0)
+
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[36 / 39] face-acoustic-product
+[38 / 39] face-acoustic-product
+[39 / 39] face-acoustic-product
+Build complete! (282.42 sec)

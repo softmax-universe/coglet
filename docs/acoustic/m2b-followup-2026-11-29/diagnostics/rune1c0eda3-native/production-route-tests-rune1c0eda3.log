@@ -1,0 +1,481 @@
+Building for debugging...
+[Computing dependencies]
+[Using on-disk description]
+[1 / 3]
+[2 / 4] FaceAudioKit
+[3 / 9]
+[6 / 9] FaceAudioKit
+[7 / 9] FaceAudioKit
+[15 / 17] FaceMac
+[17 / 19] FaceMac
+[24 / 24] FaceMac
+[25 / 27] face-acoustic-product
+[27 / 29] face-acoustic-product
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/surfaces/face-mac/Sources/FaceAcoustic/FaceAcoustic.swift:532:13: [1;33mwarning: [1;39mvariable 'recvErr' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m530 |[0;0m         var finalDeliver: UInt64 = 0
+[0;36m531 |[0;0m         let item = hex32(), stream = hex32()
+[0;36m532 |[0;0m         var recvErr: String?
+    [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'recvErr' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m533 |[0;0m         for step in steps {
+[0;36m534 |[0;0m             let input = step["input"] as! String, at = (step["at_ms"] as! Int) + ((step["at_ms"] as! Int) >= startAt ? shift : 0)
+
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[29 / 29] face-acoustic-product
+[34 / 58] FaceMacTests-product
+[35 / 58] FaceMacEmbeddingExample
+[36 / 60] face-mac-product
+[36 / 73] FaceMacEmbeddingExample
+[38 / 75] FaceMacEmbeddingExample
+[40 / 75] FaceAcoustic
+[42 / 78] face-mac-product
+[43 / 80] FaceAcoustic
+[43 / 80] face-mac-product
+[44 / 80] FaceAcoustic
+[47 / 80] face-mac-product
+[52 / 81] FaceMacTests-product
+[53 / 81] FaceMacTests-product
+[55 / 81] FaceMacTests-product
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/surfaces/face-mac/Tests/FaceMacTests/FaceEmbeddedTests.swift:52:28: [1;33mwarning: [1;39m'FaceEmbeddedLink' is deprecated: Use FaceEmbeddedRuntimeLink for scheduled production runtimes[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration\DeprecatedDeclaration]8;;\]
+[0;36m50 |[0;0m             Thread.current.threadDictionary["face-abi-fixture"] = fixture
+[0;36m51 |[0;0m             defer { Thread.current.threadDictionary.removeObject(forKey: "face-abi-fixture") }
+[0;36m52 |[0;0m             let link = try FaceEmbeddedLink(abi: .init(open: openABI, send: sendABI, recv: recvABI, close: closeABI))
+   [0;36m|[0;0m                            `- [1;33mwarning: [1;39m'FaceEmbeddedLink' is deprecated: Use FaceEmbeddedRuntimeLink for scheduled production runtimes[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration\DeprecatedDeclaration]8;;\]
+[0;36m53 |[0;0m             let owner = "coglet:" + String(repeating: "a", count: 64), io = TestDuplex(), recognition = TestRecognition()
+[0;36m54 |[0;0m             let host = try FaceSurfaceHost(identity: "surface:" + String(repeating: "b", count: 64), owner: owner,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[56 / 81] FaceMacTests-product
+[57 / 81] FaceMacTests-product
+[58 / 81] FaceMacTests-product
+[59 / 81] FaceMacTests-product
+[60 / 81] FaceMacTests-product
+[62 / 81] FaceMacEmbeddingExample
+[65 / 87] FaceAudioKitTests-product
+[67 / 86] FaceAudioKitTests-product
+[73 / 92] FaceMacTests-product
+[75 / 91] FaceAudioKitTests-product
+[80 / 92] face-acoustic-product
+[83 / 93] face-acoustic-product
+/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/repo/surfaces/face-mac/Sources/FaceAcoustic/FaceAcoustic.swift:532:13: [1;33mwarning: [1;39mvariable 'recvErr' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m530 |[0;0m         var finalDeliver: UInt64 = 0
+[0;36m531 |[0;0m         let item = hex32(), stream = hex32()
+[0;36m532 |[0;0m         var recvErr: String?
+    [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'recvErr' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m533 |[0;0m         for step in steps {
+[0;36m534 |[0;0m             let input = step["input"] as! String, at = (step["at_ms"] as! Int) + ((step["at_ms"] as! Int) >= startAt ? shift : 0)
+
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[84 / 93] FaceAcoustic
+[86 / 91] FaceAcousticTests-product
+[88 / 93] FaceAcousticTests-product
+[91 / 94] FaceAcousticTests-product
+[93 / 94] FaceAcousticTests-product
+[96 / 96] face-mac-product
+Build complete! (33.67 sec)
+Test Suite 'All tests' started at 2026-12-02 09:31:05.217.
+Test Suite 'FaceMacTests.xctest' started at 2026-12-02 09:31:05.222.
+Test Suite 'FaceCaptureTests' started at 2026-12-02 09:31:05.222.
+Test Case '-[FaceMacTests.FaceCaptureTests testCaptureAndFinalizationDeadlinesAndAsyncFailureCloseExactlyOnce]' started.
+Test Case '-[FaceMacTests.FaceCaptureTests testCaptureAndFinalizationDeadlinesAndAsyncFailureCloseExactlyOnce]' passed (0.007 seconds).
+Test Case '-[FaceMacTests.FaceCaptureTests testConfiguredRoutesAndSeparateRemoteConsentAreRequiredWithoutFallback]' started.
+Test Case '-[FaceMacTests.FaceCaptureTests testConfiguredRoutesAndSeparateRemoteConsentAreRequiredWithoutFallback]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceCaptureTests testRecognitionNormalizesFinalAndFencesOldGenerationAfterReactivation]' started.
+Test Case '-[FaceMacTests.FaceCaptureTests testRecognitionNormalizesFinalAndFencesOldGenerationAfterReactivation]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceCaptureTests testReplacementClosesOldUtteranceBeforeStartingNewOneAndTimeoutClosesFinal]' started.
+Test Case '-[FaceMacTests.FaceCaptureTests testReplacementClosesOldUtteranceBeforeStartingNewOneAndTimeoutClosesFinal]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceCaptureTests testSynchronousFinalAndFailureRetireReturnedHandleAndCannotPublishTwice]' started.
+Test Case '-[FaceMacTests.FaceCaptureTests testSynchronousFinalAndFailureRetireReturnedHandleAndCannotPublishTwice]' passed (0.001 seconds).
+Test Suite 'FaceCaptureTests' passed at 2026-12-02 09:31:05.233.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.010 (0.012) seconds
+Test Suite 'FaceEmbeddedTests' started at 2026-12-02 09:31:05.233.
+Test Case '-[FaceMacTests.FaceEmbeddedTests testEmbeddedABIWrapperDrivesRealFaceHostWithWouldBlockAndNativeOffSwitch]' started.
+Test Case '-[FaceMacTests.FaceEmbeddedTests testEmbeddedABIWrapperDrivesRealFaceHostWithWouldBlockAndNativeOffSwitch]' passed (0.016 seconds).
+Test Suite 'FaceEmbeddedTests' passed at 2026-12-02 09:31:05.250.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
+Test Suite 'FaceHeardHistoryTests' started at 2026-12-02 09:31:05.250.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testCapacityRefusesWithoutEvictionAndSurvivesReopen]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testCapacityRefusesWithoutEvictionAndSurvivesReopen]' passed (24.581 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testConservativePrefixAndQueuedZero]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testConservativePrefixAndQueuedZero]' passed (0.002 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testCorruptStoreIsFatalWithoutFallback]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testCorruptStoreIsFatalWithoutFallback]' passed (0.002 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testDuplicatePlaybackDoesNotRewriteAlreadyDurableSnapshot]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testDuplicatePlaybackDoesNotRewriteAlreadyDurableSnapshot]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testDurableReopenKeepsPrefixAndPristineStoreIsEmpty]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testDurableReopenKeepsPrefixAndPristineStoreIsEmpty]' passed (0.003 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testFailedSaveLatchesUnavailable]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testFailedSaveLatchesUnavailable]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testFrozenStopNeverAdvances]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testFrozenStopNeverAdvances]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testNilStoreIsInMemory]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testNilStoreIsInMemory]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testOwnerEpochAndUnknown]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testOwnerEpochAndUnknown]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testRevokeAllPersistsAndFailureLatches]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testRevokeAllPersistsAndFailureLatches]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testSpanLimitsMatchSpeechObservations]' started.
+Test Case '-[FaceMacTests.FaceHeardHistoryTests testSpanLimitsMatchSpeechObservations]' passed (0.001 seconds).
+Test Suite 'FaceHeardHistoryTests' passed at 2026-12-02 09:31:29.843.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 24.592 (24.593) seconds
+Test Suite 'FaceHistoryIntegrationTests' started at 2026-12-02 09:31:29.843.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testAppendSaveFailureThrowsBeforeEnqueueAndStaysLatchedAcrossActivation]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testAppendSaveFailureThrowsBeforeEnqueueAndStaysLatchedAcrossActivation]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHeardRejectsAdditionalFieldsRatherThanReturningHistory]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHeardRejectsAdditionalFieldsRatherThanReturningHistory]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHistoryIsPersistedBeforeSynthesisAndPositionEmitter]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHistoryIsPersistedBeforeSynthesisAndPositionEmitter]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHostAdvertisesHistoryOnlyWithSeparateStoreAndPurgesOldEpoch]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHostAdvertisesHistoryOnlyWithSeparateStoreAndPurgesOldEpoch]' passed (0.010 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHostHistoryInitializationFailureOccursAfterNativeSafetyStop]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHostHistoryInitializationFailureOccursAfterNativeSafetyStop]' passed (0.002 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHostRejectsSharedLedgerWithoutOverwritingIt]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testHostRejectsSharedLedgerWithoutOverwritingIt]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testRevokeSaveFailurePreventsReactivationEvenAfterStoreRecovers]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testRevokeSaveFailurePreventsReactivationEvenAfterStoreRecovers]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testRevokeStopsNativeAndRendererBeforeEverySaveAndDeletesPrivateRecords]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testRevokeStopsNativeAndRendererBeforeEverySaveAndDeletesPrivateRecords]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testSpeechStopSaveFailureCannotReturnSuccessOrObservation]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testSpeechStopSaveFailureCannotReturnSuccessOrObservation]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testUnknownHeardIsNotFoundAndSpeechStopRetainsDurablePrefix]' started.
+Test Case '-[FaceMacTests.FaceHistoryIntegrationTests testUnknownHeardIsNotFoundAndSpeechStopRetainsDurablePrefix]' passed (0.001 seconds).
+Test Suite 'FaceHistoryIntegrationTests' passed at 2026-12-02 09:31:29.861.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.017 (0.018) seconds
+Test Suite 'FaceHistorySaveAuthorityTests' started at 2026-12-02 09:31:29.861.
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testAlignmentSaveCannotStartOrEnqueueAudioAfterDeadlineOrGrantExpiry]' started.
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testAlignmentSaveCannotStartOrEnqueueAudioAfterDeadlineOrGrantExpiry]' passed (0.033 seconds).
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testDirectBackendWithoutHostKeepsCompatibility]' started.
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testDirectBackendWithoutHostKeepsCompatibility]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testPlaybackSaveCannotSynthesizeQueuedNextChunkAfterDeadlineOrGrantExpiry]' started.
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testPlaybackSaveCannotSynthesizeQueuedNextChunkAfterDeadlineOrGrantExpiry]' passed (0.083 seconds).
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testRegistrationSaveCannotStartSynthesisAfterDeadlineOrGrantExpiry]' started.
+Test Case '-[FaceMacTests.FaceHistorySaveAuthorityTests testRegistrationSaveCannotStartSynthesisAfterDeadlineOrGrantExpiry]' passed (0.042 seconds).
+Test Suite 'FaceHistorySaveAuthorityTests' passed at 2026-12-02 09:31:30.019.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.158 (0.159) seconds
+Test Suite 'FaceHostLifetimeTests' started at 2026-12-02 09:31:30.019.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' started.
+Test Suite 'Selected tests' started at 2026-12-02 09:31:30.257.
+Test Suite 'FaceMacTests.xctest' started at 2026-12-02 09:31:30.259.
+Test Suite 'FaceHostLifetimeTests' started at 2026-12-02 09:31:30.259.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' started.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' passed (0.199 seconds).
+Test Suite 'FaceHostLifetimeTests' passed at 2026-12-02 09:31:30.459.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.199 (0.200) seconds
+Test Suite 'FaceMacTests.xctest' passed at 2026-12-02 09:31:30.459.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.199 (0.200) seconds
+Test Suite 'Selected tests' passed at 2026-12-02 09:31:30.459.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.199 (0.202) seconds
+Test Suite 'Selected tests' started at 2026-12-02 09:31:31.130.
+Test Suite 'FaceMacTests.xctest' started at 2026-12-02 09:31:31.132.
+Test Suite 'FaceHostLifetimeTests' started at 2026-12-02 09:31:31.132.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' started.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' passed (0.256 seconds).
+Test Suite 'FaceHostLifetimeTests' passed at 2026-12-02 09:31:31.388.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.256 (0.256) seconds
+Test Suite 'FaceMacTests.xctest' passed at 2026-12-02 09:31:31.388.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.256 (0.256) seconds
+Test Suite 'Selected tests' passed at 2026-12-02 09:31:31.388.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.256 (0.258) seconds
+Test Suite 'Selected tests' started at 2026-12-02 09:31:31.597.
+Test Suite 'FaceMacTests.xctest' started at 2026-12-02 09:31:31.600.
+Test Suite 'FaceHostLifetimeTests' started at 2026-12-02 09:31:31.600.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' started.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' passed (0.537 seconds).
+Test Suite 'FaceHostLifetimeTests' passed at 2026-12-02 09:31:32.138.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.537 (0.538) seconds
+Test Suite 'FaceMacTests.xctest' passed at 2026-12-02 09:31:32.138.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.537 (0.538) seconds
+Test Suite 'Selected tests' passed at 2026-12-02 09:31:32.138.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.537 (0.541) seconds
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testOffMainActorHostReleaseStopsNativeAndClosesTransport]' passed (2.244 seconds).
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testRetiredHostDestructionCannotStopSuccessorNativeCustody]' started.
+Test Case '-[FaceMacTests.FaceHostLifetimeTests testRetiredHostDestructionCannotStopSuccessorNativeCustody]' passed (0.212 seconds).
+Test Suite 'FaceHostLifetimeTests' passed at 2026-12-02 09:31:32.476.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 2.456 (2.457) seconds
+Test Suite 'FaceHostTests' started at 2026-12-02 09:31:32.476.
+Test Case '-[FaceMacTests.FaceHostTests testActionExpiryCancelsLaterQueueWithoutStartingAudio]' started.
+Test Case '-[FaceMacTests.FaceHostTests testActionExpiryCancelsLaterQueueWithoutStartingAudio]' passed (0.018 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testAdmissionResamplesAfterDurableSaveBeforeSynthesis]' started.
+Test Case '-[FaceMacTests.FaceHostTests testAdmissionResamplesAfterDurableSaveBeforeSynthesis]' passed (0.017 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testAttachedControlLinkRetriesIdenticalHelloAndDisconnectsNativeOnTransportFailure]' started.
+Test Case '-[FaceMacTests.FaceHostTests testAttachedControlLinkRetriesIdenticalHelloAndDisconnectsNativeOnTransportFailure]' passed (0.007 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testCaptureGraphFailureDisconnectsEvenWithNoPlaybackItems]' started.
+Test Case '-[FaceMacTests.FaceHostTests testCaptureGraphFailureDisconnectsEvenWithNoPlaybackItems]' passed (0.005 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testGrantFenceDropsBlockedPrivateTransportBacklogAndStopsNative]' started.
+Test Case '-[FaceMacTests.FaceHostTests testGrantFenceDropsBlockedPrivateTransportBacklogAndStopsNative]' passed (0.007 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testHostCapturePublishesWireFinalAndRevocationFencesLateTranscript]' started.
+Test Case '-[FaceMacTests.FaceHostTests testHostCapturePublishesWireFinalAndRevocationFencesLateTranscript]' passed (0.008 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testHostRequiresLocalConsentAndCommonDuplexLeaseBeforeStartingGraph]' started.
+Test Case '-[FaceMacTests.FaceHostTests testHostRequiresLocalConsentAndCommonDuplexLeaseBeforeStartingGraph]' passed (0.006 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testLateFinalBeforeTimerCannotPublishPrivateTranscript]' started.
+Test Case '-[FaceMacTests.FaceHostTests testLateFinalBeforeTimerCannotPublishPrivateTranscript]' passed (0.005 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testNativeVoiceActivityStartsAndEndsCaptureAndOldHookCannotRebind]' started.
+Test Case '-[FaceMacTests.FaceHostTests testNativeVoiceActivityStartsAndEndsCaptureAndOldHookCannotRebind]' passed (0.007 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testOffSwitchNotifiesWritableAttachedPeerAfterNativeStop]' started.
+Test Case '-[FaceMacTests.FaceHostTests testOffSwitchNotifiesWritableAttachedPeerAfterNativeStop]' passed (0.005 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testRestartDoesNotTurnRejectedSpeechIntoAStreamTombstone]' started.
+Test Case '-[FaceMacTests.FaceHostTests testRestartDoesNotTurnRejectedSpeechIntoAStreamTombstone]' passed (0.011 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testRestartRetainsAdmittedStreamTombstoneWithoutReplayingAudio]' started.
+Test Case '-[FaceMacTests.FaceHostTests testRestartRetainsAdmittedStreamTombstoneWithoutReplayingAudio]' passed (0.013 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testSameEpochReactivationCannotReleaseBlockedObservationBacklog]' started.
+Test Case '-[FaceMacTests.FaceHostTests testSameEpochReactivationCannotReleaseBlockedObservationBacklog]' passed (0.007 seconds).
+Test Case '-[FaceMacTests.FaceHostTests testVoiceActivityUsesCapturedMediaPositionNotHostElapsedTime]' started.
+Test Case '-[FaceMacTests.FaceHostTests testVoiceActivityUsesCapturedMediaPositionNotHostElapsedTime]' passed (0.005 seconds).
+Test Suite 'FaceHostTests' passed at 2026-12-02 09:31:32.599.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.121 (0.123) seconds
+Test Suite 'FaceRuntimeWorkerTests' started at 2026-12-02 09:31:32.600.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testBoundedMailboxRetriesIdenticalBytesAndConfinesWholeLifecycleOffMain]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testBoundedMailboxRetriesIdenticalBytesAndConfinesWholeLifecycleOffMain]' passed (0.711 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCancellationDuringConfigureDoesNotStartGuest]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCancellationDuringConfigureDoesNotStartGuest]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCancelledStartupReleasesCustodyBeforeSuccessor]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCancelledStartupReleasesCustodyBeforeSuccessor]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCloseDropsPromotedReplyAndQueuedEventsWithoutRetryingHead]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCloseDropsPromotedReplyAndQueuedEventsWithoutRetryingHead]' passed (0.412 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCloseNeverWaitsForGuestAndOldCloseCannotStopSuccessor]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testCloseNeverWaitsForGuestAndOldCloseCannotStopSuccessor]' passed (0.207 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testDiagnosticNeverCopiesArbitraryErrorText]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testDiagnosticNeverCopiesArbitraryErrorText]' passed (0.003 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedConfigureRequiresStopAttestation]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedConfigureRequiresStopAttestation]' passed (0.300 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStartStillRequiresStopAttestation]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStartStillRequiresStopAttestation]' passed (0.005 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStopRetainsCustody]' started.
+Test Suite 'Selected tests' started at 2026-12-02 09:31:34.400.
+Test Suite 'FaceMacTests.xctest' started at 2026-12-02 09:31:34.402.
+Test Suite 'FaceRuntimeWorkerTests' started at 2026-12-02 09:31:34.402.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStopRetainsCustody]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStopRetainsCustody]' passed (0.003 seconds).
+Test Suite 'FaceRuntimeWorkerTests' passed at 2026-12-02 09:31:34.405.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'FaceMacTests.xctest' passed at 2026-12-02 09:31:34.405.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'Selected tests' passed at 2026-12-02 09:31:34.405.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.005) seconds
+Test Suite 'Selected tests' started at 2026-12-02 09:31:34.643.
+Test Suite 'FaceMacTests.xctest' started at 2026-12-02 09:31:34.644.
+Test Suite 'FaceRuntimeWorkerTests' started at 2026-12-02 09:31:34.644.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStopRetainsCustody]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStopRetainsCustody]' passed (0.003 seconds).
+Test Suite 'FaceRuntimeWorkerTests' passed at 2026-12-02 09:31:34.648.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'FaceMacTests.xctest' passed at 2026-12-02 09:31:34.648.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'Selected tests' passed at 2026-12-02 09:31:34.648.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.005) seconds
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFailedStopRetainsCustody]' passed (0.474 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFullInboundMailboxPreservesPinnedSendAndResumesWithoutDroppingFrames]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testFullInboundMailboxPreservesPinnedSendAndResumesWithoutDroppingFrames]' passed (0.334 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testInboundBurstYieldsToQueuedSendAfterExactlySixteenFrames]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testInboundBurstYieldsToQueuedSendAfterExactlySixteenFrames]' passed (0.288 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testInboundSaturationBackpressuresWithoutDroppingFrames]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testInboundSaturationBackpressuresWithoutDroppingFrames]' passed (0.301 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testNativeOffSwitchReturnsWhileGuestBlocked]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testNativeOffSwitchReturnsWhileGuestBlocked]' passed (0.205 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testOnePumpDrainsBoundedOutboundBurstWithoutInboundAndYieldsOnWouldBlock]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testOnePumpDrainsBoundedOutboundBurstWithoutInboundAndYieldsOnWouldBlock]' passed (0.033 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testOpenFailureStopsRuntimeBeforeSuccessor]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testOpenFailureStopsRuntimeBeforeSuccessor]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testPendingInboundReadDeliveredBeforeQueuedSendCanExpireIt]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testPendingInboundReadDeliveredBeforeQueuedSendCanExpireIt]' passed (0.422 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testPumpFailureRetainsSanitizedPhaseAndAvailableStatus]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testPumpFailureRetainsSanitizedPhaseAndAvailableStatus]' passed (1.055 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyCannotDisplaceConcurrentInFlightEvent]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyCannotDisplaceConcurrentInFlightEvent]' passed (0.267 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyCannotDisplaceWouldBlockedEventBetweenAttempts]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyCannotDisplaceWouldBlockedEventBetweenAttempts]' passed (0.391 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyDelayPairAvoidsTwoEarlierEventCommits]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyDelayPairAvoidsTwoEarlierEventCommits]' passed (0.660 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyPromotionRespectsByteLimitAndReclaimsExactBytes]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyPromotionRespectsByteLimitAndReclaimsExactBytes]' passed (0.988 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyPromotionRespectsMailboxCountLimitAndReclaimsCapacity]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyPromotionRespectsMailboxCountLimitAndReclaimsCapacity]' passed (1.007 seconds).
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyStopsAtNonEventBarriersAndPreviousReplies]' started.
+Test Case '-[FaceMacTests.FaceRuntimeWorkerTests testReadReplyStopsAtNonEventBarriersAndPreviousReplies]' passed (0.990 seconds).
+Test Suite 'FaceRuntimeWorkerTests' passed at 2026-12-02 09:31:41.657.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 9.053 (9.057) seconds
+Test Suite 'FaceSocketTests' started at 2026-12-02 09:31:41.657.
+Test Case '-[FaceMacTests.FaceSocketTests testRealAuthenticatedSocketDrivesFaceCaptureAndFragmentedFramesThenFatalDisconnect]' started.
+Test Case '-[FaceMacTests.FaceSocketTests testRealAuthenticatedSocketDrivesFaceCaptureAndFragmentedFramesThenFatalDisconnect]' passed (0.052 seconds).
+Test Suite 'FaceSocketTests' passed at 2026-12-02 09:31:41.709.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.052 (0.052) seconds
+Test Suite 'FaceSurfaceTests' started at 2026-12-02 09:31:41.709.
+Test Case '-[FaceMacTests.FaceSurfaceTests testBargeInFlushesBeforeEventsCancelsQueueAndFencesLateSynthesis]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testBargeInFlushesBeforeEventsCancelsQueueAndFencesLateSynthesis]' passed (0.002 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testDeadlineStopsQueuedAudioAndFreezesHeardBeforeLateCallback]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testDeadlineStopsQueuedAudioAndFreezesHeardBeforeLateCallback]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testDuckAppliesBeforeEventsRetainsQueueAndExtendsHeardOnlyByRendering]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testDuckAppliesBeforeEventsRetainsQueueAndExtendsHeardOnlyByRendering]' passed (0.003 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testDuckGainFailureStopsWithoutFalseReflexAndUnsupportedIORefuses]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testDuckGainFailureStopsWithoutFalseReflexAndUnsupportedIORefuses]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testDuplicateSynthesisCompletionCannotReplacePlayingMedia]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testDuplicateSynthesisCompletionCannotReplacePlayingMedia]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testExpressionReplacementAndNativeExpiry]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testExpressionReplacementAndNativeExpiry]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testExpressionWireActionAndStateReadUseNativeExpiry]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testExpressionWireActionAndStateReadUseNativeExpiry]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testIdleBackchannelIsRenderedAndItsItemIsWireActionID]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testIdleBackchannelIsRenderedAndItsItemIsWireActionID]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testInvalidStopProjectionCannotReturnStaleHeardEvidence]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testInvalidStopProjectionCannotReturnStaleHeardEvidence]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testSpeechConfigReadIsConfiguredSnapshotWithoutFallback]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testSpeechConfigReadIsConfiguredSnapshotWithoutFallback]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testStopIsIdempotentAndRetainsFinalHeard]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testStopIsIdempotentAndRetainsFinalHeard]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testSuccessRequiresRenderedAudioAndHeardUsesOnlyAlignedPrefix]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testSuccessRequiresRenderedAudioAndHeardUsesOnlyAlignedPrefix]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testSynchronousSynthesisFailureCancelsReturnedHandleBeforeNewWork]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testSynchronousSynthesisFailureCancelsReturnedHandleBeforeNewWork]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.FaceSurfaceTests testUnfinalizedStreamClosesAtSixtySecondsWithoutAnotherChunk]' started.
+Test Case '-[FaceMacTests.FaceSurfaceTests testUnfinalizedStreamClosesAtSixtySecondsWithoutAnotherChunk]' passed (0.299 seconds).
+Test Suite 'FaceSurfaceTests' passed at 2026-12-02 09:31:42.026.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.314 (0.317) seconds
+Test Suite 'LocalSpeechTests' started at 2026-12-02 09:31:42.026.
+Test Case '-[FaceMacTests.LocalSpeechTests testCanonicalPCMQuantizationAndNonfiniteFailClosed]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testCanonicalPCMQuantizationAndNonfiniteFailClosed]' passed (0.003 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testConversionBoundAndFormatChangesFailClosed]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testConversionBoundAndFormatChangesFailClosed]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testFinalRecognitionDeliveryFailureNotifiesOnceAndRetires]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testFinalRecognitionDeliveryFailureNotifiesOnceAndRetires]' passed (0.115 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testNativeCollectorCancellationAndMalformedAudio]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testNativeCollectorCancellationAndMalformedAudio]' passed (0.001 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testNativePlanarAndInterleavedStereoConversion]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testNativePlanarAndInterleavedStereoConversion]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testReentrantCancellationKeepsInnermostSynthesis]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testReentrantCancellationKeepsInnermostSynthesis]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testReplacementAndTerminalCustodyAreSingleUse]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testReplacementAndTerminalCustodyAreSingleUse]' passed (0.000 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testResamplingKeepsPhaseAcrossCallbackBoundaries]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testResamplingKeepsPhaseAcrossCallbackBoundaries]' passed (0.020 seconds).
+Test Case '-[FaceMacTests.LocalSpeechTests testWriteCallbackHopsFromBackgroundToMainActor]' started.
+Test Case '-[FaceMacTests.LocalSpeechTests testWriteCallbackHopsFromBackgroundToMainActor]' passed (0.001 seconds).
+Test Suite 'LocalSpeechTests' passed at 2026-12-02 09:31:42.167.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.140 (0.141) seconds
+Test Suite 'NativeDuplexTests' started at 2026-12-02 09:31:42.167.
+Test Case '-[FaceMacTests.NativeDuplexTests testAdapterUsesOneSharedGraphAndExactRenderedFrameCounter]' started.
+Test Case '-[FaceMacTests.NativeDuplexTests testAdapterUsesOneSharedGraphAndExactRenderedFrameCounter]' passed (0.009 seconds).
+Test Case '-[FaceMacTests.NativeDuplexTests testExplicitDuckGainSurvivesCapturePollsAndCountsActualFrames]' started.
+Test Case '-[FaceMacTests.NativeDuplexTests testExplicitDuckGainSurvivesCapturePollsAndCountsActualFrames]' passed (0.006 seconds).
+Test Suite 'NativeDuplexTests' passed at 2026-12-02 09:31:42.183.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.015 (0.016) seconds
+Test Suite 'FaceMacTests.xctest' passed at 2026-12-02 09:31:42.183.
+	 Executed 96 tests, with 0 failures (0 unexpected) in 36.946 (36.961) seconds
+Test Suite 'All tests' passed at 2026-12-02 09:31:42.183.
+	 Executed 96 tests, with 0 failures (0 unexpected) in 36.946 (36.966) seconds
+Test Suite 'All tests' started at 2026-12-02 09:31:42.516.
+Test Suite 'All tests' passed at 2026-12-02 09:31:42.517.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-02 09:31:42.788.
+Test Suite 'FaceAcousticTests.xctest' started at 2026-12-02 09:31:42.791.
+Test Suite 'CaptureProgressTests' started at 2026-12-02 09:31:42.791.
+Test Case '-[FaceAcousticTests.CaptureProgressTests testDrainSummaryAndBeginRunResetDoNotRetainPriorSamples]' started.
+Test Case '-[FaceAcousticTests.CaptureProgressTests testDrainSummaryAndBeginRunResetDoNotRetainPriorSamples]' passed (0.003 seconds).
+Test Case '-[FaceAcousticTests.CaptureProgressTests testStarvationIsVisibleDespiteHealthyLifecycleAcrossReusedKit]' started.
+Test Case '-[FaceAcousticTests.CaptureProgressTests testStarvationIsVisibleDespiteHealthyLifecycleAcrossReusedKit]' passed (0.017 seconds).
+Test Suite 'CaptureProgressTests' passed at 2026-12-02 09:31:42.812.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.020 (0.021) seconds
+Test Suite 'FaceAcousticTests.xctest' passed at 2026-12-02 09:31:42.812.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.020 (0.021) seconds
+Test Suite 'All tests' passed at 2026-12-02 09:31:42.812.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.020 (0.024) seconds
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite DiagnosticDuplexRouteTests started.
+◇ Test defaultInputValidationRejectsChangedUnknownAndMalformedRoute() started.
+◇ Test targetDisappearanceFailsClosed() started.
+◇ Suite RouteStageTraceTests started.
+◇ Test deviceSetterFailurePreservesStatusAndInspectsActualRoute() started.
+◇ Test conversionDiscreteCaptureDoesNotMixAuxiliaryChannelsIntoMicrophone() started.
+◇ Test concurrentSPSC() started.
+◇ Test overlappingFlushPreservesNewUtterance() started.
+◇ Test diagnosticReadFailureOrMalformedValueCannotMaskSetterFailure() started.
+◇ Test deviceSetterSuccessDoesNotReadDiagnosticOrRetry() started.
+◇ Test playbackGenerationFlushAndPosition() started.
+◇ Test productionCallbacksRunOffMainActor() started.
+◇ Test exactUIDTranslationDoesNotEnumerateUnrelatedDevices() started.
+◇ Test wrongDirectionFailsClosed() started.
+◇ Test energyHangover() started.
+◇ Test illegalOperationOnInputIsNotAcceptedEvenWhenRouteMatches() started.
+◇ Test failedTranslationIsNotRetriedOrDefaulted() started.
+◇ Test conversionDiscreteThreeChannelCapturePreservesMicrophone() started.
+◇ Test productionMultichannelCaptureCallbackPreservesMicrophoneOffMainActor() started.
+◇ Test malformedTranslationFailsClosed() started.
+◇ Test configurationRebuildIgnoresStaleGraphAndFailsClosed() started.
+◇ Test defaultInputValidationPreservesReadErrorWithoutRetry() started.
+◇ Test missingUIDFailsClosedWithoutStreamQuery() started.
+◇ Test captureConversionAndProductionTapPreserveInteriorAcrossPartitions() started.
+◇ Test defaultInputValidationReadsWithoutSelectingDevice() started.
+◇ Test conversion48kStereoTo24kMonoPCM16() started.
+◇ Test validatesExactMembershipAndRejectsMissingExtraWrongOrReorderedUIDs() started.
+◇ Test exactPairDescriptionIsPrivateAndNonStacked() started.
+◇ Test successfulOwnerDestroysOnlyItsOwnDeviceOnRelease() started.
+◇ Test defaultAECAndExplicitInputModesDoNotReadOrCreateAggregate() started.
+◇ Test validationFailureDestroysItOnceAndDoesNotReturnRoute() started.
+◇ Test optInIsSoundlessOnlyAndRejectsAECOrExplicitInput() started.
+◇ Test missingCreatedIDFailsWithoutDestroyingUnknown() started.
+◇ Test createFailureWithAllocatedIDDestroysItOnce() started.
+◇ Test rejectsUnknownSameDeviceAndAmbiguousDirections() started.
+◇ Test retentionGuardIsLazyForNilAndAcceptsOnlyExactValidReadback() started.
+◇ Test failedMalformedAndUnknownReadsDoNotInventADevice() started.
+◇ Test validReadPreservesDeviceStatusAndSize() started.
+◇ Test disabledTraceDoesNotAccessUnitSuppliers() started.
+◇ Test eventJSONDistinguishesAbsentUnitAndFailedRead() started.
+◇ Test normalModeRejectsAmbiguousPairBeforeCreatingAggregate() started.
+✔ Test overlappingFlushPreservesNewUtterance() passed after 0.005 seconds.
+✔ Test deviceSetterSuccessDoesNotReadDiagnosticOrRetry() passed after 0.005 seconds.
+✔ Test playbackGenerationFlushAndPosition() passed after 0.005 seconds.
+✔ Test exactUIDTranslationDoesNotEnumerateUnrelatedDevices() passed after 0.004 seconds.
+✔ Test diagnosticReadFailureOrMalformedValueCannotMaskSetterFailure() passed after 0.005 seconds.
+✔ Test illegalOperationOnInputIsNotAcceptedEvenWhenRouteMatches() passed after 0.004 seconds.
+✔ Test defaultInputValidationRejectsChangedUnknownAndMalformedRoute() passed after 0.006 seconds.
+✔ Test deviceSetterFailurePreservesStatusAndInspectsActualRoute() passed after 0.005 seconds.
+✔ Test failedTranslationIsNotRetriedOrDefaulted() passed after 0.004 seconds.
+✔ Test wrongDirectionFailsClosed() passed after 0.007 seconds.
+✔ Test targetDisappearanceFailsClosed() passed after 0.006 seconds.
+✔ Test defaultInputValidationPreservesReadErrorWithoutRetry() passed after 0.005 seconds.
+◇ Test ringWrapOverflowAndDiscard() started.
+✔ Test missingUIDFailsClosedWithoutStreamQuery() passed after 0.006 seconds.
+✔ Test defaultInputValidationReadsWithoutSelectingDevice() passed after 0.006 seconds.
+✔ Test energyHangover() passed after 0.007 seconds.
+✔ Test exactPairDescriptionIsPrivateAndNonStacked() passed after 0.003 seconds.
+✔ Test validatesExactMembershipAndRejectsMissingExtraWrongOrReorderedUIDs() passed after 0.003 seconds.
+✔ Test defaultAECAndExplicitInputModesDoNotReadOrCreateAggregate() passed after 0.003 seconds.
+✔ Test successfulOwnerDestroysOnlyItsOwnDeviceOnRelease() passed after 0.003 seconds.
+✔ Test missingCreatedIDFailsWithoutDestroyingUnknown() passed after 0.003 seconds.
+✔ Test malformedTranslationFailsClosed() passed after 0.007 seconds.
+✔ Test createFailureWithAllocatedIDDestroysItOnce() passed after 0.003 seconds.
+✔ Test rejectsUnknownSameDeviceAndAmbiguousDirections() passed after 0.003 seconds.
+✔ Test failedMalformedAndUnknownReadsDoNotInventADevice() passed after 0.003 seconds.
+✔ Test validReadPreservesDeviceStatusAndSize() passed after 0.003 seconds.
+✔ Test disabledTraceDoesNotAccessUnitSuppliers() passed after 0.003 seconds.
+✔ Test retentionGuardIsLazyForNilAndAcceptsOnlyExactValidReadback() passed after 0.003 seconds.
+✔ Test normalModeRejectsAmbiguousPairBeforeCreatingAggregate() passed after 0.003 seconds.
+✔ Test ringWrapOverflowAndDiscard() passed after 0.008 seconds.
+✔ Test eventJSONDistinguishesAbsentUnitAndFailedRead() passed after 0.003 seconds.
+✔ Suite RouteStageTraceTests passed after 0.008 seconds.
+◇ Test illegalOperationWithVerifiedRequestedRouteIsAcceptedAndRecorded() started.
+✔ Test illegalOperationWithVerifiedRequestedRouteIsAcceptedAndRecorded() passed after 0.001 seconds.
+✔ Test validationFailureDestroysItOnceAndDoesNotReturnRoute() passed after 0.004 seconds.
+✔ Test optInIsSoundlessOnlyAndRejectsAECOrExplicitInput() passed after 0.004 seconds.
+◇ Test normalAECOFFDefaultInputExplicitOutputUsesExactPairWithoutEnvironmentFlag() started.
+✔ Test normalAECOFFDefaultInputExplicitOutputUsesExactPairWithoutEnvironmentFlag() passed after 0.006 seconds.
+✔ Suite DiagnosticDuplexRouteTests passed after 0.011 seconds.
+◇ Test otherSetterStatusIsNotAcceptedEvenWhenRouteMatches() started.
+✔ Test otherSetterStatusIsNotAcceptedEvenWhenRouteMatches() passed after 0.001 seconds.
+✔ Test conversionDiscreteThreeChannelCapturePreservesMicrophone() passed after 0.020 seconds.
+✔ Test conversion48kStereoTo24kMonoPCM16() passed after 0.020 seconds.
+✔ Test conversionDiscreteCaptureDoesNotMixAuxiliaryChannelsIntoMicrophone() passed after 0.023 seconds.
+✔ Test configurationRebuildIgnoresStaleGraphAndFailsClosed() passed after 0.061 seconds.
+✔ Test productionCallbacksRunOffMainActor() passed after 0.062 seconds.
+✔ Test productionMultichannelCaptureCallbackPreservesMicrophoneOffMainActor() passed after 0.062 seconds.
+✔ Test concurrentSPSC() passed after 0.244 seconds.
+✔ Test captureConversionAndProductionTapPreserveInteriorAcrossPartitions() passed after 7.967 seconds.
+✔ Test run with 43 tests in 2 suites passed after 7.967 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.

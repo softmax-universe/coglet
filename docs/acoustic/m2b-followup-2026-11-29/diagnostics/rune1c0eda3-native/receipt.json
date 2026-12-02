@@ -1,0 +1,19 @@
+{
+  "source": "0e5ab531229fc50c5e69f7da0b0f46b6c97e2fee",
+  "raw_release_sha256": "411cad5ac80756de88d4b581644db8f56d56e1d2c4693f4539b0b3f34c1caf0c",
+  "full_tests_rc": 0,
+  "release_build_rc": 0,
+  "face_mac_xctests": 96,
+  "capture_progress_xctests": 2,
+  "swift_testing": 43,
+  "hardware_qualified": false,
+  "signing_executed": false,
+  "manifest": {
+    "production-route-rune1c0eda3.sh": "45270142dd15a715ec820e8b5f143e9e4ed6fbbbb782a9833ae067d467df03fc",
+    "production-route-build-rune1c0eda3.log": "0cd2dc432f3d240deeb6fdb5221a2bd5eaa66bcc26401db01909d0286003c156",
+    "production-route-build-rune1c0eda3.rc": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "production-route-tests-rune1c0eda3.rc": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "production-route-tests-rune1c0eda3.log": "4a229282e8b553f6a62168cda4bc7eaed16d961d32db95866a2d7c099f4fa1e8",
+    "sign-production-route-0e5ab531.sh": "306d954e17bd5fff7888ac0cdd3fa2bb00e2ed241dc23400b07d736df15418a6"
+  }
+}
