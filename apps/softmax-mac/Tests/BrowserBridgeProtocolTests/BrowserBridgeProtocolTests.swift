@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import AppKit
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
@@ -416,6 +417,41 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         case .success: XCTFail("not cancelled")
         }
         XCTAssertEqual(events.value, ["browser.stopped"])
+    }
+
+    @MainActor
+    func testToolbarKillDismissesRealNativeConsentAndNeverDispatchesCommit() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot(allowedOrigins: ["https://shop.example"]) },
+                                           consent: presenter, requestTimeoutNs: 2_000_000_000)
+        let transport = Scripted(), box = AdapterBox()
+        transport.adapterBox = box
+        transport.reply = { request in
+            guard request["operation"]?.stringValue == "browser.prepare_commit" else { return [] }
+            return [replyData(request["id"]?.stringValue, preparedJSON())]
+        }
+        let generation = await adapter.attach(transport)
+        await box.set(adapter, generation)
+        let result = Task { () -> Result<BrowserJSON, Swift.Error> in
+            do { return .success(try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1")) }
+            catch { return .failure(error) }
+        }
+        defer { result.cancel() }
+        var shown = false
+        for _ in 0..<100 {
+            shown = NSApp.windows.contains { $0.identifier?.rawValue == "softmax.browser.consent" && $0.isVisible }
+            if shown { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(shown, "real native confirmation must be pending before toolbar Kill")
+        await adapter.receive(Data(#"{"type":"kill","reason":"user_toolbar_stop"}"#.utf8), generation: generation)
+        switch await result.value {
+        case .failure(let error): XCTAssertEqual(error as? BrowserBridgeError, .cancelled)
+        case .success: XCTFail("toolbar Kill survived native consent")
+        }
+        XCTAssertFalse(transport.operations.contains("browser.commit"))
+        XCTAssertFalse(NSApp.windows.contains { $0.identifier?.rawValue == "softmax.browser.consent" && $0.isVisible })
     }
 
     func testGuestEvalAndUnlistedOriginAreRefusedByTheAdapter() async throws {

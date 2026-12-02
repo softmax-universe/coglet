@@ -51,6 +51,7 @@ final class NativeBrowserConsentTests: XCTestCase {
         let presenter = NativeBrowserConsentPresenter()
         let request = request()
         let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
         _ = try await waitForCard() // MainActor keeps running while consent is pending.
         await presenter.cancelAll()
         let approved = await result.value
@@ -64,6 +65,7 @@ final class NativeBrowserConsentTests: XCTestCase {
         let presenter = NativeBrowserConsentPresenter()
         let request = request()
         let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
         let window = try await waitForCard()
         func buttons(_ view: NSView) -> [NSButton] {
             (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
@@ -85,6 +87,7 @@ final class NativeBrowserConsentTests: XCTestCase {
         let presenter = NativeBrowserConsentPresenter()
         let request = request()
         let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
         result.cancel()
         let approved = await result.value
         XCTAssertFalse(approved)
