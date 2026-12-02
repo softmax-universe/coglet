@@ -97,6 +97,6 @@ Build: `cargo build --locked --release -p coglet-runtime --features native-engin
 `cogletd --router-service /etc/cogletd/router.json` (systemd unit, preflight).
 Backup: `cogletd-backup.sh` -> `coglet backup` + `coglet verify-backup`.
 Trace receipt: per-target `trace_archive` dir in router.json targets
-(`manage.rs::publish_trace_receipt`); after a settled
+(`manage_control.rs::publish_trace_receipt`); after a settled
 committed step cogletd writes `<sha256>.trace.json` (0600, atomic rename,
 republished on restart/retry, never rewritten); import via `Runtime::import_trace`.
