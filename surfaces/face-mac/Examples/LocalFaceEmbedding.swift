@@ -36,7 +36,7 @@ import CogletSurface
     // Route synthesis returns canonical24kMonoInt16 PCM to the existing backend.
     // Only NativeFaceDuplex plays it. Its actual render counter drives position,
     // message outcomes and heard history. Unknown word alignment stays empty.
-    // The configured local adapter/router is not a new wire protocol. Back channel
+    // The configured local adapter/router is not a new wire protocol. Backchannel
     // acknowledgements use the existing speech.backchannel admission path.
 }
 #endif
