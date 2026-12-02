@@ -30,12 +30,12 @@ final class FaceHost: ObservableObject {
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
         driver.onChange = { [weak self] in self?.revision &+= 1 }
         speech.onChange = { [weak self] in
-            guard let self, speech.active else { return }
-            driver.setState(.speaking(level: speech.level))
+            guard let self, self.speech.active else { return }
+            self.driver.setState(.speaking(level: self.speech.level))
         }
         playback.onFinish = { [weak self] in
             guard let self else { return }
-            driver.setState(.idle)
+            self.driver.setState(.idle)
         }
         // Preserve RuntimeSpeechPlayback's receipt owner on the shared sink.
         let runtimeResult = playback.onResult

@@ -61,9 +61,9 @@ import SoftmaxCore
         session.onFence = { [weak shell] incarnation in shell?.fenceRealtimeGeneration(incarnation) }
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, enabled else { return }
+                guard let self, self.enabled, let shell = self.shell else { return }
                 shell.faceHost.observedPlayback.sample(); shell.faceHost.speech.tick()
-                session.tick(); warm.tick()
+                self.session.tick(); self.warm.tick()
             }
         }
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
@@ -78,9 +78,9 @@ import SoftmaxCore
         monitor.pathUpdateHandler = { [weak self] path in
             let reachable = path.status == .satisfied
             Task { @MainActor in
-                guard let self, enabled else { return }
-                session.manager.networkReachable = reachable
-                if !reachable { self.shell?.ptt.cancel(); warm.networkLost() }
+                guard let self, self.enabled else { return }
+                self.session.manager.networkReachable = reachable
+                if !reachable { self.shell?.ptt.cancel(); self.warm.networkLost() }
             }
         }
         monitor.start(queue: DispatchQueue(label: "softmax.voice.network"))

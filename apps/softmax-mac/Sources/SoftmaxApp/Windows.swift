@@ -1,5 +1,6 @@
 import SwiftUI
 import ServiceManagement
+import SoftmaxCore
 import SoftmaxAppSurface
 
 enum SettingsTab: String, CaseIterable, Identifiable {
