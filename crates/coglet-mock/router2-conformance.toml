@@ -1,0 +1,125 @@
+[[implementations]]
+name = "router2-reference"
+suites = ["hub2"]
+peer_roles = ["device", "hub"]
+transport = "stdio"
+command = ["target/debug/examples/router2_conformance_peer"]
+ready_line = "COGLET_ROUTER_READY"
+finish_on_eof = true
+
+[implementations.fixtures."hub2.enroll-reconnect".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.health-minimal".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.enroll-unsupported-version".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.enroll-one-use".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.enroll-expired".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.enroll-window-closed".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.enroll-wrong-node".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.start-before-enroll".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-batch-dedup".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-coglet-forged-event".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-empty-probe".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-foreign-coglet".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-gap".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-offset-conflict".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-retry-a-after-b".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-runtime-wake".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-source-gap".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.event-source-repeat".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[[implementations]]
+name = "router2-mock"
+suites = ["hub2"]
+peer_roles = ["device", "hub"]
+transport = "stdio"
+command = ["target/debug/examples/router2_conformance_peer"]
+ready_line = "COGLET_ROUTER_READY"
+finish_on_eof = true
+
+[implementations.fixtures."hub2.enroll-reconnect".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.health-minimal".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.enroll-unsupported-version".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.enroll-one-use".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.enroll-expired".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.enroll-window-closed".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.enroll-wrong-node".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.start-before-enroll".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-batch-dedup".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-coglet-forged-event".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-empty-probe".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-foreign-coglet".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-gap".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-offset-conflict".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-retry-a-after-b".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-runtime-wake".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-source-gap".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.event-source-repeat".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"

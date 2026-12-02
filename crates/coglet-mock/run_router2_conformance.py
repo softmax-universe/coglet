@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Router 2.0 integration gate. Partial progress is INCOMPLETE, never success."""
+from pathlib import Path
+import argparse
+import json
+import os
+import subprocess
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+BACKENDS = ("router2-reference", "router2-mock")
+
+
+def verify_report(report, expected):
+    """Require the exact backend/case product, including duplicate detection."""
+    cases = ET.parse(report).findall(".//testcase")
+    wanted = {(backend + ".hub2", name) for backend in BACKENDS for name in expected}
+    found = [(c.get("classname"), c.get("name")) for c in cases]
+    if len(found) != len(wanted) or set(found) != wanted:
+        raise ValueError(f"incomplete/duplicate router2 report: wanted {sorted(wanted)}, got {found}")
+    if any(c.find(tag) is not None for c in cases for tag in ("skipped", "failure", "error")):
+        raise ValueError("router2 cases failed or skipped; no qualification")
+    return len(cases)
+
+
+def inventory():
+    data = json.loads((HERE / "router2-coverage.json").read_text())
+    entries = data["legacy_cases"]
+    legacy = {p.stem for p in (ROOT / "conformance/hub").glob("*.json")}
+    if set(entries) != legacy or len(entries) != 60:
+        raise ValueError("legacy acceptance inventory drift")
+    if data["protocol"] != "2.0":
+        raise ValueError("router2 gate requires protocol 2.0")
+    active = {name for name, row in entries.items() if row["status"] == "implemented"}
+    actual = {p.stem for p in (ROOT / "conformance/hub2").glob("*.json")}
+    if active != actual:
+        raise ValueError("implemented case inventory does not match the actual hub2 suite")
+    pending = [name for name, row in entries.items() if row["status"] != "implemented"]
+    pending += data["additional_pending"]
+    return sorted(active), sorted(pending)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-build", action="store_true", help="reuse a previously built peer")
+    parser.add_argument("--junit", type=Path, default=ROOT / "target/router2-conformance.xml")
+    args = parser.parse_args()
+    expected, pending = inventory()
+    env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
+    if not args.no_build:
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "--features", "test-controls", "--example", "router2_conformance_peer"], cwd=ROOT, env=env, check=True)
+    subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
+    count = verify_report(args.junit, expected)
+    print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)
+    if pending:
+        print(f"INCOMPLETE: {len(pending)} legacy migrations/additional acceptance groups remain: " + ", ".join(pending), flush=True)
+        return 2
+    print("Router 2.0 full acceptance passed on both backends.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

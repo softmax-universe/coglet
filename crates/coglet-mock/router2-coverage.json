@@ -1,0 +1,314 @@
+{
+  "protocol": "2.0",
+  "legacy_cases": {
+    "action-expired": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "cross-owner-receipt": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "debug-inbox-protected": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "debug-traversal": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "enroll-expired": {
+      "status": "implemented",
+      "replacement": "enroll-expired",
+      "method": "hub.enroll"
+    },
+    "enroll-one-use": {
+      "status": "implemented",
+      "replacement": "enroll-one-use",
+      "method": "hub.enroll"
+    },
+    "enroll-reconnect": {
+      "status": "implemented",
+      "replacement": "enroll-reconnect",
+      "method": "hub.enroll"
+    },
+    "enroll-unsupported-version": {
+      "status": "implemented",
+      "replacement": "enroll-unsupported-version",
+      "method": "hub.enroll"
+    },
+    "enroll-window-closed": {
+      "status": "implemented",
+      "replacement": "enroll-window-closed",
+      "method": "hub.enroll"
+    },
+    "enroll-wrong-node": {
+      "status": "implemented",
+      "replacement": "enroll-wrong-node",
+      "method": "hub.enroll"
+    },
+    "event-batch-dedup": {
+      "status": "implemented",
+      "replacement": "event-batch-dedup",
+      "method": "hub.events"
+    },
+    "event-coglet-forged-event": {
+      "status": "implemented",
+      "replacement": "event-coglet-forged-event",
+      "method": "hub.events"
+    },
+    "event-empty-probe": {
+      "status": "implemented",
+      "replacement": "event-empty-probe",
+      "method": "hub.events"
+    },
+    "event-foreign-coglet": {
+      "status": "implemented",
+      "replacement": "event-foreign-coglet",
+      "method": "hub.events"
+    },
+    "event-gap": {
+      "status": "implemented",
+      "replacement": "event-gap",
+      "method": "hub.events"
+    },
+    "event-offset-conflict": {
+      "status": "implemented",
+      "replacement": "event-offset-conflict",
+      "method": "hub.events"
+    },
+    "event-retry-a-after-b": {
+      "status": "implemented",
+      "replacement": "event-retry-a-after-b",
+      "method": "hub.events"
+    },
+    "event-runtime-wake": {
+      "status": "implemented",
+      "replacement": "event-runtime-wake",
+      "method": "hub.events"
+    },
+    "event-source-gap": {
+      "status": "implemented",
+      "replacement": "event-source-gap",
+      "method": "hub.events"
+    },
+    "event-source-repeat": {
+      "status": "implemented",
+      "replacement": "event-source-repeat",
+      "method": "hub.events"
+    },
+    "fetch-actor-isolation": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+    },
+    "fetch-ended-ticket": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+    },
+    "fetch-logs-catch-up": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+    },
+    "fetch-logs-equal-conflict": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+    },
+    "fetch-logs-identical": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+    },
+    "fetch-logs-older": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+    },
+    "fetch-missing-ticket": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+    },
+    "fetch-published-catch-up": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+    },
+    "fetch-published-equal-conflict": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+    },
+    "fetch-published-identical": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+    },
+    "fetch-published-older": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "replace removed Git publication observation with signed revision/CAS/recovery proof; not Git fetch or negotiation fallback"
+    },
+    "fetch-scoped-allowed": {
+      "status": "pending",
+      "method": "manage.tail_log",
+      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+    },
+    "git-bundle-hash-mismatch": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+    },
+    "git-invalid-signature": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+    },
+    "git-offset-gap": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+    },
+    "git-push-activate": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+    },
+    "health-minimal": {
+      "status": "implemented",
+      "replacement": "health-minimal",
+      "method": "hub.health"
+    },
+    "inbox-boundary-queued": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "inbox-conflicting-id": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "inbox-durable-dedup": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "lifecycle-start-stop": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "pause-single-step": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "publish-rewrite-failure-no-promotion": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
+    },
+    "publish-rewrite-record-and-replay": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
+    },
+    "publish-rewrite-substitution-rejected": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
+    },
+    "queue-backpressure": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "read-actor-isolation": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "read-ended-ticket": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "read-grant-is-not-write": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "read-missing-ticket": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "read-scoped-allowed": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "single-step-requires-pause": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "start-before-enroll": {
+      "status": "implemented",
+      "replacement": "start-before-enroll",
+      "method": "hub.start"
+    },
+    "start-missing-capability": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "status-actor-isolation": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "status-ended-ticket": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "status-missing-ticket": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "status-scoped-allowed": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "unknown-receipt": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    },
+    "write-stale-snapshot": {
+      "status": "pending",
+      "method": "manage.* / hub.*",
+      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+    }
+  },
+  "additional_pending": [
+    "all-method-positive-relay-and-exact-grants",
+    "original-actor-ticket-receipt-reopen",
+    "queued-revocation-and-crash-atomicity",
+    "saturated-stream-control-fairness",
+    "tail-credit-and-restart",
+    "signed-patch-build-provenance-replay",
+    "removed-method-and-version-refusal"
+  ]
+}

@@ -66,7 +66,9 @@ impl MockHub {
             let mut tasks = JoinSet::new();
             loop {
                 tokio::select! {
-                    Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
+                    Some(result) = tasks.join_next(), if !tasks.is_empty() => {
+                        if let Err(error) = result { panic!("mock router connection task: {error}"); }
+                    },
                     incoming = server.accept() => {
                         let Some(incoming) = incoming else { break };
                         if tasks.len() >= 128 { drop(incoming); continue; }
@@ -92,7 +94,11 @@ impl MockHub {
                     }
                 }
             }
-            while tasks.join_next().await.is_some() {}
+            while let Some(result) = tasks.join_next().await {
+                if let Err(error) = result {
+                    panic!("mock router connection teardown: {error}");
+                }
+            }
         });
         Ok(Self {
             endpoint,
@@ -147,15 +153,60 @@ impl MockHub {
         Ok(self.kernel.invite(device, ttl, grants).await?)
     }
 
-    pub async fn shutdown(mut self) {
+    /// Checked lifecycle boundary for qualification callers. A listener panic,
+    /// cancelled task or incomplete teardown cannot be reported as clean exit.
+    pub async fn shutdown_checked(mut self) -> Result<()> {
         self.endpoint.close().await;
-        // Borrowing retains the handle for Drop's abort on a teardown timeout.
-        let _ = tokio::time::timeout(Duration::from_secs(12), &mut self.serving).await;
+        join_serving(&mut self.serving, Duration::from_secs(12)).await
     }
+
+    pub async fn shutdown(self) {
+        let _ = self.shutdown_checked().await;
+    }
+}
+
+async fn join_serving(task: &mut JoinHandle<()>, bound: Duration) -> Result<()> {
+    // Borrowing retains the handle for Drop's abort on a teardown timeout.
+    tokio::time::timeout(bound, task).await??;
+    Ok(())
 }
 
 impl Drop for MockHub {
     fn drop(&mut self) {
         self.serving.abort();
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn checked_join_rejects_panicked_cancelled_and_stalled_listener() {
+        let mut clean = tokio::spawn(async {});
+        join_serving(&mut clean, Duration::from_secs(1))
+            .await
+            .unwrap();
+        let mut panicked = tokio::spawn(async { panic!("listener negative control") });
+        assert!(
+            join_serving(&mut panicked, Duration::from_secs(1))
+                .await
+                .is_err()
+        );
+        let mut cancelled = tokio::spawn(std::future::pending::<()>());
+        cancelled.abort();
+        assert!(
+            join_serving(&mut cancelled, Duration::from_secs(1))
+                .await
+                .is_err()
+        );
+        let mut stalled = tokio::spawn(std::future::pending::<()>());
+        assert!(
+            join_serving(&mut stalled, Duration::from_millis(1))
+                .await
+                .is_err()
+        );
+        stalled.abort();
+        let _ = stalled.await;
     }
 }
