@@ -1,7 +1,6 @@
 use super::*;
 use coglet_runtime::{NativeEngine, Runtime, RuntimeService, digest};
-#[path = "native_expiry.rs"]
-mod expiry;
+
 #[path = "native_ready.rs"]
 mod ready;
 #[cfg(target_os = "macos")]
@@ -42,9 +41,6 @@ pub fn with_wasm(mut setup: Value, wasm: &[u8]) -> Value {
     setup
 }
 fn program(abort: bool) -> Vec<u8> {
-    program_delay(abort, false)
-}
-fn program_delay(abort: bool, delay: bool) -> Vec<u8> {
     let actions = setup()["initial_actions"].as_array().unwrap().clone();
     let mut data = String::new();
     let mut calls = String::new();
@@ -57,9 +53,7 @@ fn program_delay(abort: bool, delay: bool) -> Vec<u8> {
             raw.len()
         ));
     }
-    if delay {
-        data.push_str("(func (export \"_initialize\") (local $n i32) i32.const 100000000 local.set $n (loop $again local.get $n i32.const 1 i32.sub local.tee $n br_if $again))");
-    }
+
     wat::parse_str(format!("(module (import \"coglet_v0\" \"emit\" (func $emit (param i32 i32) (result i32)))
         (memory (export \"memory\") 1 2) {data}
         (func (export \"abi_alloc\") (param i32) (result i32) i32.const 8192)
