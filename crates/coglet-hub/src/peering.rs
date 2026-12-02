@@ -883,6 +883,19 @@ impl Store {
         if cbor_bytes.len() > MAX_FRAME {
             return Err(Error::Full);
         }
+        let (outbound_rows, outbound_bytes): (i64, i64) = tx.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(cbor_bytes)), 0) FROM peering_outbound",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if usize::try_from(outbound_rows).unwrap_or(usize::MAX) >= DEFAULT_MAX_RECEIPT_TOMBSTONES
+            || usize::try_from(outbound_bytes)
+                .unwrap_or(usize::MAX)
+                .saturating_add(cbor_bytes.len())
+                > DEFAULT_MAX_INBOX_BYTES
+        {
+            return Err(Error::Full);
+        }
         tx.execute(
             "INSERT INTO peering_outbound(sender, origin, correlation_id, intent_digest, request_json, cbor_bytes)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1240,13 +1253,26 @@ impl Store {
             params![route.household, route.receiver, route.sender],
             |r| r.get(0),
         )?;
+        let route_active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM peering_routes
+             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
+            params![
+                route.household,
+                route.sender,
+                route.receiver,
+                route.origin,
+                route.target,
+                route.capability
+            ],
+            |r| r.get(0),
+        )?;
         let origin_active: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM peering_origin_bindings
              WHERE sender=?1 AND origin=?2 AND actor=?3 AND ticket=?4 AND active=1)",
             params![route.sender, route.origin, actor, ticket.unwrap_or("")],
             |r| r.get(0),
         )?;
-        if !link_active || !origin_active {
+        if !link_active || !route_active || !origin_active {
             return Err(Error::Denied);
         }
         check_four_layer_intersection(&tx, &route.capability, kill_gen)?;

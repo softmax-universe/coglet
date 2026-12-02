@@ -422,7 +422,7 @@ fn enqueue_presence_changed(
     {
         let mut stmt = tx.prepare(
             "SELECT s.actor, s.device FROM presence_subscribers s
-             JOIN presence_grants g ON g.cogent=s.cogent AND g.actor=s.actor AND g.permission='presence.changed'
+             JOIN presence_grants g ON g.cogent=s.cogent AND g.actor=s.actor AND g.permission='presence.changed' AND g.ticket=''
              WHERE s.cogent=?1",
         )?;
         let rows = stmt.query_map([&state.cogent], |r| {

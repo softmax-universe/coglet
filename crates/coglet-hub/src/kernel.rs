@@ -578,6 +578,7 @@ impl Kernel {
             s.authority.configure_local(|_| -> Result<()> {
                 let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 Authority::revoke_peer_in(&tx, peer)?;
+                tx.execute("DELETE FROM presence_peer_grants WHERE peer=?1", params![peer.to_string()])?;
                 crate::operator::private::attach_purge_authority_in(&tx, &peer.to_string(), None, None)?;
                 audit(&tx, json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"applied"}))?;
                 tx.commit()?;

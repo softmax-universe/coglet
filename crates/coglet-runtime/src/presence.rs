@@ -8,9 +8,10 @@
 use crate::{Result, cbor, digest, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const MAX_DEDUP_IDS: usize = 4096;
+const MAX_BUFFERED_NOTIFICATIONS: usize = 256;
 const MAX_REASON_BYTES: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +50,7 @@ pub struct PresenceTracker {
     hosted_coglets: BTreeSet<String>,
     snapshot: Option<PresenceSnapshot>,
     seen_notifications: BTreeMap<String, String>,
+    seen_order: VecDeque<String>,
     check_ins: Vec<DeliveredCheckIn>,
     forwarded_requests: Vec<ForwardedPresenceRequest>,
 }
@@ -60,6 +62,7 @@ impl PresenceTracker {
             hosted_coglets: hosted_coglets.into_iter().collect(),
             snapshot: None,
             seen_notifications: BTreeMap::new(),
+            seen_order: VecDeque::new(),
             check_ins: Vec::new(),
             forwarded_requests: Vec::new(),
         }
@@ -77,8 +80,16 @@ impl PresenceTracker {
         &self.check_ins
     }
 
+    pub fn drain_check_ins(&mut self) -> Vec<DeliveredCheckIn> {
+        std::mem::take(&mut self.check_ins)
+    }
+
     pub fn forwarded_requests(&self) -> &[ForwardedPresenceRequest] {
         &self.forwarded_requests
+    }
+
+    pub fn drain_forwarded_requests(&mut self) -> Vec<ForwardedPresenceRequest> {
+        std::mem::take(&mut self.forwarded_requests)
     }
 
     fn check_router_and_dedup(&mut self, sender_hub: &str, request: &Value) -> Result<bool> {
@@ -103,9 +114,14 @@ impl PresenceTracker {
                 Err("conflict".into())
             };
         }
-        if self.seen_notifications.len() >= MAX_DEDUP_IDS {
-            return Err("resource_exhausted".into());
+        while self.seen_notifications.len() >= MAX_DEDUP_IDS {
+            if let Some(oldest) = self.seen_order.pop_front() {
+                self.seen_notifications.remove(&oldest);
+            } else {
+                break;
+            }
         }
+        self.seen_order.push_back(corr.clone());
         self.seen_notifications.insert(corr, req_digest);
         Ok(false)
     }
@@ -157,6 +173,9 @@ impl PresenceTracker {
             return Ok(json!({}));
         }
         let params = &request["params"];
+        if self.check_ins.len() >= MAX_BUFFERED_NOTIFICATIONS {
+            self.check_ins.remove(0);
+        }
         self.check_ins.push(DeliveredCheckIn {
             correlation_id: request["correlation_id"].as_str().unwrap().to_owned(),
             cogent: params["cogent"].as_str().unwrap().to_owned(),
@@ -182,6 +201,9 @@ impl PresenceTracker {
             return Ok(json!({}));
         }
         let params = &request["params"];
+        if self.forwarded_requests.len() >= MAX_BUFFERED_NOTIFICATIONS {
+            self.forwarded_requests.remove(0);
+        }
         self.forwarded_requests.push(ForwardedPresenceRequest {
             correlation_id: request["correlation_id"].as_str().unwrap().to_owned(),
             cogent: params["cogent"].as_str().unwrap().to_owned(),
