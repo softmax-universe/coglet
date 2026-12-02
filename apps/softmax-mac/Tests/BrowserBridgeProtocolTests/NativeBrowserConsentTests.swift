@@ -82,6 +82,20 @@ final class NativeBrowserConsentTests: XCTestCase {
     }
 
     @MainActor
+    func testClosingNativeCardDeclinesWithoutLeavingAWindow() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let request = request()
+        let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
+        let window = try await waitForCard()
+        window.performClose(nil)
+        let approved = await result.value
+        XCTAssertFalse(approved)
+        XCTAssertNil(visibleCard())
+    }
+
+    @MainActor
     func testAlreadyCancelledRequestCannotLeaveALateCard() async {
         _ = NSApplication.shared
         let presenter = NativeBrowserConsentPresenter()
