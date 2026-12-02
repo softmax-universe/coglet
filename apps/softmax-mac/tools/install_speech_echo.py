@@ -41,7 +41,7 @@ def install(output, wal, trap=False):
         raise ValueError("refusing to replace existing runtime configuration or WAL")
     output.mkdir(parents=True, exist_ok=True)
     output.chmod(0o700)
-    target = ROOT / "target" / ("speech-echo-trap" if trap else "speech-echo")
+    target = ROOT / "target" / "speech-echo"
     manifest = ROOT / "coglets/speech-echo/Cargo.toml"
     command = ["cargo", "rustc", "--manifest-path", str(manifest), "--target", "wasm32-wasip1",
                "--release", "--lib", "--locked"]
@@ -53,7 +53,11 @@ def install(output, wal, trap=False):
     raw = (target / "wasm32-wasip1/release/coglet_speech_echo.wasm").read_bytes()
     guest = output / "step.wasm"
     guest.write_bytes(raw)
-    run(["cargo", "run", "--quiet", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "qualify_apple_guest", "--", str(guest)])
+    qualify_bin = os.environ.get("COGLET_QUALIFY_APPLE_GUEST")
+    if qualify_bin:
+        run([qualify_bin, str(guest)])
+    else:
+        run(["cargo", "run", "--quiet", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "qualify_apple_guest", "--", str(guest)])
     wasm = guest.read_bytes()
     if not wasm.startswith(b"\0asm\x01\0\0\0"):
         raise ValueError("compiler output is not core Wasm")

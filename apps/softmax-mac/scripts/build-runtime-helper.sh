@@ -15,7 +15,7 @@ if [[ "${COGLET_HELPER_HOST_ONLY:-}" == "1" ]]; then
 fi
 for target in "${targets[@]}"; do
   cargo build --locked --release --manifest-path "$root/Cargo.toml" -p coglet-runtime \
-    --bin cogletd --features native-engine --target "$target" -j 2
+    --bin cogletd --features native-engine --target "$target"
 done
 mkdir -p "$(dirname "$destination")"
 # A failed build/merge never replaces an existing bundled helper.
