@@ -1,9 +1,14 @@
 # Coglets and unforged: staged integration
 
-Status: proposed. Owner: David. Date: 2026-11-24.
+Status: **superseded / dropped (2026-12-01, David)** — Stage 1 proof test archived; Stages 2–4 cancelled; Stage 0 ([ADR-0035](../adr/0035-state-hash-git-tree-id.md) SHA-256 Git tree state hash) is implemented and retained standalone. See [docs/plan.md](../plan.md).
 
-This page decides how much of [Coglets on unforged](unforged.md) to adopt now.
-Part of the [cogent design](README.md).
+> **2026-12-01 Decision:** Coglet no longer uses Unforged.
+>
+> - **Kept:** [ADR-0035](../adr/0035-state-hash-git-tree-id.md) (SHA-256 Git tree state hash), [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md) (plain filesystem `/code`, `/data`, `/logs` + signed `manage.patch`), `cogletd` + WAMR on devices, and `coglet-hub` (SQLite + `coglet-fs` SHA-256 CAS + iroh QUIC) for router storage.
+> - **Dropped:** Unforged Stage 2 (`t_01a21c4b5645783f`), Stage 3 Unforged router storage ([ADR-0042](../adr/0042-router-on-unforged.md), withdrawn), Stage 4 Unforged `/net` mounts, and Baby Bear M7 Unforged cutover (`t_01a2218bc911bf01`).
+> - **Replacement for hosted cold path:** Replays, forks, and factory gates target **CAOS directly** via a dedicated, network-free Coglet/WAMR CAOS worker (avoiding the 4-layer Unforged wrapper, `CaosDriverRunner`/`fd 3` bypasses, SHA-256↔SHA-1 translation overhead, and SQLite+reftable dual-store reconciliation).
+>
+> The original staged plan below is retained for historical context only.
 
 ## Decision
 

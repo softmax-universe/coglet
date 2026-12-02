@@ -121,7 +121,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <nav>
   <div class="brand">Cogent</div>
   <div class="sub">Generated from README.md. Do not edit.</div>
-  <div class="pages"><a href="index.html" class="here">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged</a><a href="unforged-staging.html">Staged integration</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on unforged</a></div>
+  <div class="pages"><a href="index.html" class="here">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged (dropped)</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
   <input id="filter" type="search" placeholder="Filter types and APIs" aria-label="Filter">
   <ul>
   <li class="h2"><a href="#adapter">Adapter</a></li><li class="h2"><a href="#coglet">Coglet</a></li><li class="h3"><a href="#kinds-of-coglet">Kinds of coglet</a></li><li class="h2"><a href="#runtime">Runtime</a></li><li class="h2"><a href="#router">Router</a></li><li class="h2"><a href="#hub">Hub</a></li><li class="h2"><a href="#face">Face</a></li><li class="h2"><a href="#cogent_1">Cogent</a></li><li class="h3"><a href="#presence">Presence</a></li><li class="h2"><a href="#a-request-end-to-end">A request, end to end</a></li>
@@ -132,22 +132,25 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <p><img alt="The Softmax logo as the router in the middle, joining teal devices (a robot dog with a purple face, a monitor running Blender, a laptop and a phone), two purple factories and two databases. An optimizer has orange pipes: one to the router, one into a database and one to a factory. The pipes to the laptop and the monitor glow and the two devices have a halo: that is where the cogent is present. The rest run on their own." src="images/cogent.png" /></p>
 <p>A <strong>cogent</strong> is one logical agent. It has an <strong>identity</strong>, a <strong>name</strong> and an
 <strong>owner</strong>, and it runs as a <strong>collection of coglets</strong> spread over many runtimes.
-Each runtime exposes <strong>unforged repositories</strong>; each coglet is a <strong>user</strong> in one,
-and <strong>adapters</strong> are mounted into it like devices. Every runtime runs a <strong>hub</strong>,
-a smart <strong>router</strong> plus an <strong>optimizer</strong> that improves it, and the hubs peer to
-hold the cogent together. There is no centre: memory, factories and databases
-are coglets just like Face or the Blender coglet. The cogent is <strong>present</strong> on a
-few of them at a time, the ones it is paying attention to, and the rest run on
-their own. This is the design, split into pieces so they can be built in
-parallel.</p>
+Each runtime hosts coglets on plain content-addressed filesystems (<code>/code</code>,
+<code>/data</code>, <code>/logs</code>, <a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a> +
+<a href="../adr/0035-state-hash-git-tree-id.md">ADR-0035</a>), exposes <strong>adapters</strong> as
+capability boundaries, and runs a <strong>hub</strong> — a smart <strong>router</strong> plus an
+<strong>optimizer</strong> that improves it — whose routers peer to hold the cogent together.
+Hosted cold-path execution (replays, forks, factory gates) targets <strong>CAOS
+directly</strong> without an Unforged layer (<a href="../plan.md">docs/plan.md</a>). There is no
+centre: memory, factories and databases are coglets just like Face or the
+Blender coglet. The cogent is <strong>present</strong> on a few of them at a time, the ones
+it is paying attention to, and the rest run on their own. This is the design,
+split into pieces so they can be built in parallel.</p>
 <p>Pages: <a href="coglets-and-runtime.html">Coglets and runtime</a> ·
 <a href="app-integration.html">App integration</a> ·
 <a href="softmax-app.html">The Softmax app</a> ·
 <a href="cognitive-architecture.html">Cognitive architecture</a> ·
-<a href="unforged.html">Coglets on unforged</a> ·
-<a href="unforged-staging.html">Staged integration</a> ·
 <a href="secrets.html">Secrets and adapters</a> ·
-<a href="llms.html">LLMs on unforged</a></p>
+<a href="llms.html">LLMs on coglets</a> ·
+<a href="unforged.html">Coglets on unforged (dropped)</a> ·
+<a href="unforged-staging.html">Unforged staging (superseded)</a></p>
 <figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="1040" height="762" viewBox="0 0 1040 762" role="img" aria-label="A cogent has no centre: every runtime it uses, on a laptop, a robot, a phone, in the Softmax Universe and on a Softmax-hosted runtime, runs a hub (a router and an optimizer), and the hubs&#x27; routers peer. Devices run Face and the coglets for their apps; the hosted runtime runs the factory, memory and a database. The cogent is present on Face and Blender on the laptop; the rest run on their own.">
 <style>
 .dg-bg{fill:#fffdf8;stroke:#e2dccd}
@@ -518,11 +521,11 @@ which adapters exist, and each one is granted separately.</p>
 </tr>
 </tbody>
 </table></div>
-<p><strong>Mounted like a device.</strong> Inside a runtime, an adapter is mounted into the
-repository under <code>/net/&lt;adapter&gt;/</code>. A coglet granted it sees its catalog there:
-listing reads the tools it offers, writing a call stages an action, and the
-outcome comes back in the next input. Secrets stay in the adapter. Detail:
-<a href="secrets.html#adapters-as-mounts">Secrets and adapters</a>.</p>
+<p><strong>Capability-granted boundary.</strong> Inside a runtime, an adapter is exposed
+through the runtime's adapter protocol and capability grants. A coglet granted
+it sees the tools and events it offers, stages actions at step commit, and
+receives each outcome in a subsequent input. Secrets stay in the adapter.
+Detail: <a href="secrets.html#adapters-as-mounts">Secrets and adapters</a>.</p>
 <p>Detail: <a href="app-integration.html#adapter">App integration</a>.</p>
 <h2 id="coglet">Coglet<a class="headerlink" href="#coglet" title="Permanent link">#</a></h2>
 <p>A coglet is a <strong>policy</strong>, a <strong>memory</strong>, an <strong>event loop</strong> and <strong>capabilities</strong>.
@@ -538,14 +541,16 @@ prompts</strong> and <strong>skills</strong>, or any mix of them. A patch can ch
 in any language its runtime supports.</p>
 <p>A coglet can use several adapters at once, and several coglets can use the same
 one. On a robot, both the face and the controller use the camera.</p>
-<p><strong>A user in a repository.</strong> A coglet lives in an unforged repository as a
-<strong>user</strong>: it has its own key and signs what it changes, its own namespace of
-refs (<code>refs/users/&lt;coglet&gt;/…</code>), and its own grants. It sees its own tree as its
-filesystem, <code>/code</code>, <code>/data</code> and <code>/logs</code>, and nothing of other users' trees
-unless granted. Each step it takes is a commit; each patch it receives is a
-merge. <strong>Skills arrive by patch</strong>: a new skill is a commit on the coglet's
-<code>policy</code> ref, merged in between steps. Detail:
-<a href="unforged.html">Coglets on unforged</a>.</p>
+<p><strong>Isolated identity and filesystem.</strong> Each coglet has its own identity key,
+grants, and private virtual filesystem (<code>/code</code>, <code>/data</code>, <code>/logs</code>), with state
+hashed as a SHA-256 Git tree ID (<a href="../adr/0035-state-hash-git-tree-id.md">ADR-0035</a>)
+and updated between steps via signed <code>manage.patch</code> files
+(<a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a>). It sees nothing
+of other coglets' files unless explicitly granted. <strong>Skills arrive by patch</strong>: a
+new skill is a signed patch applied to <code>/code/skills/</code> between steps. (The
+earlier proposal to store coglets as Unforged Git refs was dropped on
+2026-12-01; see <a href="../plan.md">docs/plan.md</a> and historical
+<a href="unforged.html">Coglets on unforged</a>.)</p>
 <figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" role="img" aria-label="A coglet in the middle, with the apps it uses through adapters on the left, the capabilities its runtime provides below, and its manager on the right, sending patches and receiving logs.">
 <style>
 .dg-bg{fill:#fffdf8;stroke:#e2dccd}
@@ -746,16 +751,17 @@ for another.</p>
 </tbody>
 </table></div>
 <h2 id="runtime">Runtime<a class="headerlink" href="#runtime" title="Permanent link">#</a></h2>
-<p>A runtime supports running a set of coglets. It exposes one or more
-<strong>unforged repositories</strong>, runs coglets in them as users, and manages
-<strong>routing events</strong>, <strong>executing the coglet code</strong>, and <strong>providing and managing
-capabilities</strong>.</p>
+<p>A runtime supports running a set of coglets. It hosts each coglet's isolated
+filesystem and journal (<code>coglet-fs</code> + durable WAL on devices; <code>coglet-hub</code>
+SQLite + SHA-256 CAS on routers; direct <strong>CAOS</strong> workers for hosted cold-path
+replays, forks, and factory gates), and manages <strong>routing events</strong>, <strong>executing
+the coglet code</strong>, and <strong>providing and managing capabilities</strong>.</p>
 <p><strong>What it does.</strong> It loads each coglet and runs its event loop. It <strong>delivers events</strong> to the coglets that subscribed to them, and <strong>carries
 what a coglet asks for</strong> to the right place: an adapter, another coglet, a
 model. It also serves each
-coglet's manage port, so the coglet's own code never has to. It mounts each
-adapter it connects to into its repositories, and it can be connected to
-several adapters at once.</p>
+coglet's manage port, so the coglet's own code never has to. It registers each
+adapter it connects to for the coglets granted to use it, and it can be
+connected to several adapters at once.</p>
 <p><strong>Any app can host a runtime</strong>, by embedding it or by running <code>cogletd</code> beside
 it: a game, Blender, a browser, a phone app, or the <a href="softmax-app.html">Softmax app</a>,
 which is one host among many. A runtime can also run on a server or on Softmax
@@ -900,9 +906,10 @@ infrastructure.</p>
 <text x="590.0" y="164" text-anchor="middle" class="dg-m dg-halo">via their routers</text>
 </svg>
 </figure>
-<p><em>Two runtimes whose routers peer. Each exposes an unforged repository; every
-coglet in it is a user, and the adapters it connects to are mounted into it. Each coglet has the colour of the engine it runs on, and
-the arrows down show which of the runtime's capabilities it uses.</em></p>
+<p><em>Two runtimes whose routers peer. Each hosts its coglets' isolated filesystems
+and connects adapters for granted coglets. Each coglet has the colour of the
+engine it runs on, and the arrows down show which of the runtime's capabilities
+it uses.</em></p>
 <p><strong>Execution engines.</strong> A runtime may have several execution engines, one for
 each language a policy's code can be written in: for example BASIC, WASM,
 JavaScript, Java and Python. Engines are pluggable, so two runtimes need not
@@ -921,14 +928,12 @@ over the network.
 Either way the coglets see the same thing.</p>
 <p><strong>Interfaces.</strong></p>
 <div class="codehilite idl"><pre><span class="nc">Runtime</span>
-  <span class="nf">repositories</span>() -&gt; <span class="ty">[Repo]</span>
-      <span class="sd">The unforged repositories it exposes.</span>
-  <span class="nf">run</span>(<span class="ty">coglet, Repo</span>)
-      <span class="sd">Add a coglet as a user of the repository and run its event loop.</span>
+  <span class="nf">run</span>(<span class="ty">coglet</span>)
+      <span class="sd">Load a coglet with its isolated filesystem and run its event loop.</span>
   <span class="nf">stop</span>(<span class="ty">coglet</span>)
   <span class="nf">connect</span>(<span class="ty">adapter</span>)
-      <span class="sd">Open a link to an adapter, learn its capabilities and grants, and mount it</span>
-      <span class="sd">under /net/&lt;adapter&gt;/.</span>
+      <span class="sd">Open a link to an adapter, learn its capabilities and grants, and expose</span>
+      <span class="sd">it to granted coglets.</span>
   <span class="nf">join</span>(<span class="ty">cogent</span>)
       <span class="sd">Start this runtime&#x27;s hub and peer it with the cogent&#x27;s other hubs.</span></pre></div>
 <p><strong>Messages.</strong></p>
@@ -1198,9 +1203,9 @@ the router, optimizer, memory and factory are wherever they run.</em></p>
 <li>The factory writes the new skill, tests it against a local Blender
    simulator, and returns the patch in its ticket result to the optimizer.</li>
 <li>The <strong>optimizer</strong> applies the patch to the Blender coglet (<code>patch</code> on its
-   manage port, carried by the router): a merge into its <code>policy</code> ref, which is
-   how skills arrive. The router sends a <code>FeatureUpdate</code> to Face, which tells
-   the user it can now draw tori.</li>
+   manage port, carried by the router): a signed <code>manage.patch</code> applied to
+   <code>/code/skills/</code> between steps, which is how skills arrive. The router sends a
+   <code>FeatureUpdate</code> to Face, which tells the user it can now draw tori.</li>
 </ol>
 <p><strong>Ownership (decided 2026-12-01):</strong> The <strong>optimizer</strong> files tickets with the
 factory and applies (or rolls back) the resulting patches through the manage

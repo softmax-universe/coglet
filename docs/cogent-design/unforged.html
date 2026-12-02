@@ -121,7 +121,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <nav>
   <div class="brand">Coglets on unforged</div>
   <div class="sub">Generated from unforged.md. Do not edit.</div>
-  <div class="pages"><a href="index.html">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html" class="here">Coglets on unforged</a><a href="unforged-staging.html">Staged integration</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on unforged</a></div>
+  <div class="pages"><a href="index.html">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html" class="here">Coglets on unforged (dropped)</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
   <input id="filter" type="search" placeholder="Filter types and APIs" aria-label="Filter">
   <ul>
   <li class="h2"><a href="#the-idea">The idea</a></li><li class="h2"><a href="#a-coglet-is-a-ref">A coglet is a ref</a></li><li class="h2"><a href="#a-step-is-a-merge">A step is a merge</a></li><li class="h2"><a href="#two-runners">Two runners</a></li><li class="h2"><a href="#what-stays-in-the-runtime">What stays in the runtime</a></li><li class="h2"><a href="#replays-forks-and-gates">Replays, forks and gates</a></li><li class="h2"><a href="#patches-are-merges">Patches are merges</a></li><li class="h2"><a href="#adapters-secrets-and-models">Adapters, secrets and models</a></li><li class="h2"><a href="#the-router-is-an-unforged-repository">The router is an unforged repository</a></li><li class="h2"><a href="#signatures">Signatures</a></li><li class="h2"><a href="#what-it-costs">What it costs</a></li><li class="h2"><a href="#spec-changes">Spec changes</a></li><li class="h2"><a href="#open-questions">Open questions</a></li><li class="h2"><a href="#first-test">First test</a></li>
@@ -129,15 +129,21 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 </nav>
 <main>
 <h1 id="coglets-on-unforged">Coglets on unforged<a class="headerlink" href="#coglets-on-unforged" title="Permanent link">#</a></h1>
-<p>How coglets are stored, stepped, patched and shipped if the cogent's
-storage and execution layer is <a href="https://github.com/softmax-universe/unforged">unforged</a>:
+<blockquote>
+<p><strong>Status: Superseded / Dropped (2026-12-01, David).</strong> Coglet no longer uses
+Unforged for storage, router state, or hosted cold-path execution — see
+<a href="../plan.md">docs/plan.md</a> and <a href="unforged-staging.html">Staged integration</a>.
+<a href="../adr/0035-state-hash-git-tree-id.md">ADR-0035</a> (SHA-256 Git tree state
+hash) and <a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a>
+(plain-filesystem patches) remain the active runtime contract; <code>coglet-hub</code>
+owns router storage; hosted replays, forks, and factory gates target <strong>CAOS
+directly</strong> without Unforged in the middle. Retained below for historical
+reference only.</p>
+</blockquote>
+<p>How coglets would have been stored, stepped, patched and shipped if the cogent's
+storage and execution layer were <a href="https://github.com/softmax-universe/unforged">unforged</a>:
 a coglet is a git ref, a step is a commit, a patch is a merge, and the
 router is an unforged repository. Part of the <a href="index.html">cogent design</a>.</p>
-<p>Status: <code>proposed</code>. Nothing here is frozen. Adoption is staged: only the
-state-hash change is planned now; see
-<a href="unforged-staging.html">Coglets and unforged: staged integration</a>. Where this page and the specs
-disagree, this page describes the intended change; the
-<a href="#spec-changes">spec changes</a> section lists what each spec would need.</p>
 <p>This design runs against one decision already on main:
 <a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a> keeps Git out of
 coglets (§2–§5): a coglet holds plain files, a patch is a set of whole files
