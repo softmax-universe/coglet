@@ -312,7 +312,8 @@ class WorkflowBinding(unittest.TestCase):
             "transform-native": "source",
             "transform-publication": "source",
             "transform-runtime-arm": "source, transform-publication",
-            "rust-core": "source, transform-native, transform-publication, transform-runtime-arm",
+            "r3-aggregate": "source, transform-native, transform-publication, transform-runtime-arm",
+            "rust-core": "source",
             "factory": "source",
         }
         for name, dependencies in needs.items():
@@ -325,8 +326,10 @@ class WorkflowBinding(unittest.TestCase):
         self.assertEqual(len(re.findall(r"(?m)^\s+if:", native)), 1)
         self.assertEqual(re.findall(r"^            arch: (\w+)$", native, re.M), ["x86_64", "aarch64"])
         self.assertIn("check.py --native-leg", native)
-        aggregate = jobs["rust-core"]
+        aggregate = jobs["r3-aggregate"]
         self.assertIn("    if: always() && needs.source.outputs.run-rust == 'true'", aggregate)
+        self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", jobs["rust-core"])
+        self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", jobs["factory"])
         self.assertIn("test '${{ needs.source.result }}' = 'success'", aggregate)
         self.assertIn("test '${{ needs.transform-native.result }}' = 'success'", aggregate)
         for name in ("transform-publication", "transform-runtime-arm"):
@@ -390,7 +393,7 @@ class WorkflowBinding(unittest.TestCase):
         expected = {
             "transform-publication": ["check_r3.py --publication", "check_r3.py --runtime", "name: r3-publication-", "name: r3-runtime-x86_64-"],
             "transform-runtime-arm": ["name: r3-publication-", "check_r3.py --runtime", "name: r3-runtime-aarch64-"],
-            "rust-core": ["pattern: r3-runtime-*", "check_r3.py --aggregate"],
+            "r3-aggregate": ["pattern: r3-runtime-*", "check_r3.py --aggregate"],
         }
         for name, needles in expected.items():
             found = gated(name)
@@ -408,13 +411,14 @@ class WorkflowBinding(unittest.TestCase):
             self.assertNotIn("if:", first)
             self.assertEqual(len([s for s in steps(name) if s.startswith("uses: actions/checkout@v4")]), 1)
         # Native pair, profile, publication/ARM jobs and strict success checks are not R3-gated.
-        for step in steps("rust-core"):
-            if "transform-native" in step or "profile-required" in step or "needs.source.result" in step:
-                self.assertNotIn("r3-required", step)
+        for job_name in ("r3-aggregate", "rust-core"):
+            for step in steps(job_name):
+                if "transform-native" in step or "profile-required" in step or "needs.source.result" in step:
+                    self.assertNotIn("r3-required", step)
         self.assertNotIn("r3-required", jobs["rust"])
-        for name in ("transform-native", "factory"):
+        for name in ("transform-native", "rust-core", "factory"):
             self.assertNotIn("r3-required", jobs[name])
-        for name in ("source", "transform-native", "transform-publication", "transform-runtime-arm", "rust-core", "factory"):
+        for name in ("source", "transform-native", "transform-publication", "transform-runtime-arm", "r3-aggregate", "rust-core", "factory"):
             self.assertIn(f"test '${{{{ needs.{name}.result }}}}' = 'success'", jobs["rust"])
 
 

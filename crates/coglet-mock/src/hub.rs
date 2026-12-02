@@ -42,9 +42,16 @@ impl MockHub {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     ) -> Result<Self> {
         let state = tempfile::tempdir()?;
+        // Test-only QUIC idle timeout: keep live peers alive with 500ms pings,
+        // while retiring SIGKILL'd peers in ~3s instead of the 30s QUIC default.
+        let transport = iroh::endpoint::QuicTransportConfig::builder()
+            .max_idle_timeout(Some(Duration::from_secs(3).try_into()?))
+            .keep_alive_interval(Duration::from_millis(500))
+            .build();
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .alpns(vec![ALPN.to_vec()])
+            .transport_config(transport)
             .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
             .bind()
             .await?;
