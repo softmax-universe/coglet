@@ -391,7 +391,7 @@ fn replay_trace(trace: &Value, replay: &Replay) -> Result<usize> {
             .as_str()
             .context("manifest blob")?,
     )?;
-    let manifest: Value = coglet_types_current::decode("manifest", &raw)
+    let manifest: Value = coglet_types::decode("manifest", &raw)
         .map_err(|e| anyhow!("manifest: {e}"))?
         .deserialized()?;
     let mut setup = json!({"manifest": manifest});

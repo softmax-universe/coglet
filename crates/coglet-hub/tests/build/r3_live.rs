@@ -22,7 +22,7 @@ fn profile(f: &Fixture, config: R3Config) -> (Target, Profile) {
     .output;
     (
         Target {
-            repository: f.dir.path().into(),
+            source_root: f.dir.path().into(),
             coglet: format!("coglet:{}", iroh::SecretKey::from_bytes(&[7; 32]).public()),
             device: iroh::SecretKey::from_bytes(&[9; 32]).public().to_string(),
         },
@@ -66,16 +66,13 @@ fn protected_r3_configuration_publishes_from_real_ci() {
         serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
-    git(f.dir.path(), &["add", "manifest.json"]);
-    git(
-        f.dir.path(),
-        &["commit", "-m", "protected R3 publication proof"],
-    );
-    f.request.source_commit = git(f.dir.path(), &["rev-parse", "HEAD"]);
+    f.request.source_tree = source_tree(f.dir.path());
     f.request.profile_id = "r3-live-reviewed".into();
     let secret = iroh::SecretKey::generate();
     let issuer = ed25519_dalek::SigningKey::from_bytes(&secret.to_bytes());
-    let secret_path = f.dir.path().join("issuer.secret");
+    // Trusted runner configuration and probes must never enter the source tree.
+    let protected = tempfile::tempdir().unwrap();
+    let secret_path = protected.path().join("issuer.secret");
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -98,8 +95,8 @@ fn protected_r3_configuration_publishes_from_real_ci() {
     };
     // Each file negative fails even with no usable CI client: path checks precede
     // acquisition, and no request can inject a trusted key/executable.
-    let marker = f.dir.path().join("unexpected-client-call");
-    let client_probe = f.dir.path().join("client-probe");
+    let marker = protected.path().join("unexpected-client-call");
+    let client_probe = protected.path().join("client-probe");
     fs::write(
         &client_probe,
         format!("#!/bin/sh\n: > '{}'\nexit 1\n", marker.display()),
@@ -116,7 +113,7 @@ fn protected_r3_configuration_publishes_from_real_ci() {
     ] {
         let mut bad = config.clone();
         bad.trust.github_client = client_probe.clone();
-        let probe = f.dir.path().join(format!("bad-{case}"));
+        let probe = protected.path().join(format!("bad-{case}"));
         match case {
             "relative" => bad.issuer_secret_file = "issuer.secret".into(),
             "symlink" => {
@@ -213,9 +210,12 @@ fn protected_r3_configuration_publishes_from_real_ci() {
     setup["inputs"]["grants"] = json!([]);
     setup["initial_files"] =
         json!({"/data/payload.bin":hex::encode(0xfff8_0000_0000_0042u64.to_le_bytes())});
-    for name in git(archive.path(), &["ls-tree", "-r", "--name-only", "HEAD"]).lines() {
-        setup["initial_files"][format!("/code/{name}")] =
-            json!(hex::encode(fs::read(archive.path().join(name)).unwrap()));
+    for (name, bytes) in candidate_files(&s, &artifact).unwrap() {
+        assert_eq!(
+            fs::read(archive.path().join(&name)).unwrap(),
+            hex::decode(&bytes).unwrap()
+        );
+        setup["initial_files"][format!("/code/{name}")] = json!(bytes);
     }
     fs::write(
         out.join("runtime-setup.json"),
@@ -227,7 +227,7 @@ fn protected_r3_configuration_publishes_from_real_ci() {
         serde_json::to_vec(&artifact).unwrap(),
     )
     .unwrap();
-    fs::write(out.join("publication.bundle"), &artifact.bundle).unwrap();
+    fs::write(out.join("publication.patch"), &artifact.patch).unwrap();
     fs::write(out.join("step.wasm"), output).unwrap();
     // A foreign issuer still cannot authorize this opt-in. This calls the same
     // production entry path, not the synthetic helper used by component tests.

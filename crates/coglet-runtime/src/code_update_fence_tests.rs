@@ -9,10 +9,7 @@ fn pin_wasm(setup: &mut Value, wasm: &[u8]) {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
-        .unwrap()
-        .deserialized()
-        .unwrap();
+    let mut provenance = crate::profile_codec::decode_build_record(&raw).unwrap();
     provenance["rewritten_sha256"] = json!(digest(wasm));
     setup["initial_files"]["/code/build/provenance.cbor"] =
         json!(hex::encode(cbor(&provenance).unwrap()));
@@ -227,4 +224,112 @@ fn installed_code_replaces_real_native_engine_and_terminalizes_unqualified_modul
     let record = service.run_next(&inputs, &mut engine).unwrap().unwrap();
     assert_eq!(record["journal"]["code_hash"], digest(&replacement));
     assert!(record["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+}
+
+#[cfg(feature = "native-engine")]
+#[test]
+fn signed_patch_replaces_native_engine_preserves_wasi_private_state_and_reopens() {
+    let root = TempDir::new().unwrap();
+    let setup = data_writer_setup(setup());
+    let mut service = service(&root, &setup);
+    let schedule = native_engine::NativeSchedule {
+        trace_id: setup["inputs"]["trace_id"].as_str().unwrap().into(),
+        seed: 0,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+    };
+    service.enable_native(schedule.clone()).unwrap();
+    service.managed_start().unwrap();
+    let (config, mut engine) = service.native.take().unwrap();
+    service
+        .enqueue(setup["inputs"]["events"][0].clone())
+        .unwrap();
+    let initial = service
+        .run_next(&setup["inputs"], &mut engine)
+        .unwrap()
+        .unwrap();
+    assert!(initial["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+    service.native = Some((config, engine));
+    assert_eq!(
+        service.state.runtime.files.files()["/data/private"],
+        hex::encode("keep me")
+    );
+    let (mut files, base, _) = service.managed_patch_basis().unwrap();
+    let replacement=wat::parse_str(r#"(module (memory (export "memory") 1 2) (func (export "abi_alloc") (param i32) (result i32) i32.const 0) (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) nop i32.const 0))"#).unwrap();
+    files.insert("bin/step.wasm".into(), hex::encode(&replacement));
+    let raw = hex::decode(&files["build/provenance.cbor"]).unwrap();
+    let mut provenance = crate::profile_codec::decode_build_record(&raw).unwrap();
+    provenance["version"] = json!("2.0");
+    provenance.as_object_mut().unwrap().remove("source_commit");
+    provenance["source_tree"] = json!("a".repeat(64));
+    provenance["original_sha256"] = json!(digest(&replacement));
+    provenance["rewritten_sha256"] = json!(digest(&replacement));
+    files.insert(
+        "build/provenance.cbor".into(),
+        hex::encode(coglet_proto::wire::encode(&provenance).unwrap()),
+    );
+    let key = iroh::SecretKey::from_bytes(&[37; 32]);
+    let router = key.public().to_string();
+    let changes: Vec<_> = files
+        .iter()
+        .map(|(p, b)| json!({"path":p,"bytes":b}))
+        .collect();
+    let tree = coglet_proto::manage_patch::code_tree_hash(&files).unwrap();
+    let mut patch = json!({"base":base,"revision":tree,"generation":1,"files":changes,"signature":"00".repeat(64)});
+    let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+        .unwrap()
+        .preimage(&router, setup["manifest"]["id"].as_str().unwrap())
+        .unwrap();
+    patch["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+    let absolute: BTreeMap<_, _> = files
+        .iter()
+        .map(|(p, b)| (format!("/code/{p}"), b.clone()))
+        .collect();
+    let revision = CodeRevision::from_patch(
+        json!({"manifest":setup["manifest"],"initial_files":absolute}),
+        patch,
+        router,
+        "1".repeat(32),
+        "a".repeat(64),
+        ReceiptScope {
+            actor: "patch-owner".into(),
+            ticket: None,
+            method: "manage.patch".into(),
+        },
+    );
+    let receipt = service
+        .complete_code_revision(&revision, &|| Ok(0))
+        .unwrap();
+    assert_eq!(receipt["state"], "applied");
+    let (config, mut replacement_engine) = service.native.take().unwrap();
+    let mut inputs = setup["inputs"].clone();
+    inputs["trace_id"] = json!(config.trace_id);
+    inputs["budgets"] = setup["manifest"]["budgets"].clone();
+    let mut event = inputs["events"][0].clone();
+    event["seq"] = json!(event["seq"].as_u64().unwrap() + 1);
+    service.enqueue(event).unwrap();
+    let result = service
+        .run_next(&inputs, &mut replacement_engine)
+        .unwrap()
+        .unwrap();
+    assert_eq!(result["journal"]["code_hash"], digest(&replacement));
+    assert!(result["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+    assert_eq!(
+        service.state.runtime.files.files()["/data/private"],
+        hex::encode("keep me")
+    );
+    drop(replacement_engine);
+    drop(service);
+    let mut reopened = RuntimeService::open(&root.path().join("state.wal"), &setup, 8).unwrap();
+    assert_eq!(reopened.managed_patch_basis().unwrap().1, tree);
+    assert_eq!(
+        reopened.state.runtime.files.files()["/data/private"],
+        hex::encode("keep me")
+    );
+    assert_eq!(
+        reopened
+            .complete_code_revision(&revision, &|| panic!("confirmed cut replayed"))
+            .unwrap(),
+        receipt
+    );
 }

@@ -244,10 +244,17 @@ then carries its skills as scripts.
 | App | Adapter is | Verbs it might offer | A coglet that might drive it |
 |---|---|---|---|
 | Blender | an add-on | `run_script`, or `add_object`, `transform`, `render` | `BlenderCoglet` |
-| Chrome | an extension | `navigate`, `click`, `type`, `run_script` | `BrowserCoglet` |
+| Chrome / Chromium | a signed MV3 extension + Native Messaging host (`SoftmaxBrowserHost`) over `0600` UDS | `browser.open`, `browser.snapshot`, `browser.extract`, `browser.batch`, `browser.commit` (task tab groups, host-enforced sensitive barrier, toolbar kill switch) | `BrowserCoglet` |
+| SaaS & local tools | a generic MCP / Composio bridge (`SoftmaxMCPHost`) over `0600` UDS | `mcp.catalog`, `mcp.call`, `mcp.write_call` (vault-leased secrets, host-pinned tool manifest, mandatory person write confirmation) | `AppCoglet` / domain coglets |
+| Unadapted Mac apps | `macos.automation` / `macos.step` fallback | allowlist-only `macos.script` (Shortcuts / pinned AppleScript templates), then individually user-confirmed `macos.step` with instant `Escape` kill switch | `AppCoglet` / `Face` |
 | Minecraft | a client mod | `move`, `place`, `break`, `craft` | `MinecraftCoglet` |
 | Mindustry | a game mod | `move`, `mine`, `build`, `research` | `MindustryCoglet` |
 | A phone app | built into the app | whatever the developer exposes | one or more |
+
+Concrete contracts for the signed-in Chromium bridge, MCP/Composio adapter,
+and supervised macOS fallback hierarchy live in
+[spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/browser-mcp-macos.md)
+and [ADR-0049](../adr/0049-softmax-mac-companion-adapters.md).
 
 The verbs in this table are examples, not a catalog. An app can also offer more
 than one adapter, for example one for a player and one for a game master.

@@ -1,0 +1,41 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+error[E0061]: this method takes 5 arguments but 4 arguments were supplied
+   --> crates/coglet-runtime/tests/support/preinstall_cancel.rs:46:31
+    |
+ 46 |             let foreign = env.request_with(
+    |                               ^^^^^^^^^^^^
+ 47 |                 "hub.cancel",
+ 48 |                 json!({"operation_id":candidate}),
+    |                 --------------------------------- argument #2 of type `std::string::String` is missing
+    |
+note: expected `Option<String>`, found `Option<&str>`
+   --> crates/coglet-runtime/tests/support/preinstall_cancel.rs:50:17
+    |
+ 50 |                 Some(OTHER_TICKET),
+    |                 ^^^^^^^^^^^^^^^^^^
+    = note: expected enum `Option<std::string::String>`
+               found enum `Option<&str>`
+note: method defined here
+   --> crates/coglet-runtime/tests/device_lifecycle.rs:397:8
+    |
+397 |     fn request_with(
+    |        ^^^^^^^^^^^^
+...
+400 |         id: String,
+    |         ----------
+...
+403 |         ticket: Option<String>,
+    |         ----------------------
+help: provide the argument
+    |
+ 46 ~             let foreign = env.request_with(
+ 47 +                 "hub.cancel",
+ 48 +                 /* String */,
+ 49 +                 json!({"operation_id":candidate}),
+ 50 +                 &env.actor.clone(),
+ 51 +                 /* Option<String> */,
+ 52 ~             );
+    |
+
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `coglet-runtime` (test "device_lifecycle") due to 1 previous error

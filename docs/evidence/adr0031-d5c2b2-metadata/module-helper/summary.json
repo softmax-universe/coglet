@@ -1,0 +1,14 @@
+{
+  "git_version": "git version 2.43.0",
+  "unique_cases": 13594,
+  "groups": {
+    "report": 21,
+    "header-key-value": 4719,
+    "url": 161,
+    "all-bytes": 2301,
+    "mutation": 6392
+  },
+  "mismatches": 0,
+  "seconds": 87.83155609799724,
+  "results": "/home/ubuntu/.hermes/cache/scratch/subagent-sa-0-3dc542d9-wg30f6gr/results.jsonl"
+}

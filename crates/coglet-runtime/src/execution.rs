@@ -27,6 +27,14 @@ type StagedBoundaryInputs = (
 mod clock;
 
 #[cfg(test)]
+#[path = "log_stream_tests.rs"]
+mod log_stream_tests;
+
+#[cfg(test)]
+#[path = "log_stream_forgery_tests.rs"]
+mod log_stream_forgery_tests;
+
+#[cfg(test)]
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(feature = "native-engine")]
@@ -135,7 +143,9 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
             None,
         )?;
         self.entered = Some(inputs.clone());
-        self.engine.execute(inputs, host)
+        let mut report = self.engine.execute(inputs, host)?;
+        log_capacity_gate(self.store, host, &mut report);
+        Ok(report)
     }
     fn database_observation(&mut self, committed: bool) -> Result<Option<DatabaseObservation>> {
         self.engine.database_observation(committed)
@@ -145,6 +155,27 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
 pub struct EngineReport {
     pub usage: Value,
     pub failure: Option<Value>,
+}
+
+/// Fail closed BEFORE commit when the retained log stream cannot accept this
+/// attempt's appends: the attempt becomes an ordinary recorded abort (output
+/// equals input, no log entries visible) instead of an ambiguous WAL failure.
+pub(crate) fn log_capacity_gate(
+    store: &DurableStore,
+    host: &mut StepHost,
+    report: &mut EngineReport,
+) {
+    let files_hex: usize = host.files.files().values().map(String::len).sum();
+    if report.failure.is_none()
+        && store
+            .log_headroom_check(&host.log_stream, files_hex)
+            .is_err()
+    {
+        host.log_stream.clear();
+        report.failure = Some(json!({"kind":"host_bytes","error":{
+            "code":"resource_exhausted","message":"log stream capacity exhausted",
+            "retryable":false}}));
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -201,7 +232,7 @@ pub struct RuntimeService {
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
     #[cfg(feature = "device")]
-    debug_executing: bool,
+    manage_executing: bool,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
@@ -220,6 +251,26 @@ impl RuntimeService {
 
     pub(crate) fn phase_sink(&self) -> Option<crate::phase_evidence::Sink> {
         self.store.phase_sink()
+    }
+
+    /// Next logical `/logs` stream byte offset (committed highwater). Offsets
+    /// are per coglet, durable, and never reassigned across restart.
+    pub fn log_highwater(&self) -> u64 {
+        self.store.log_highwater()
+    }
+    /// Every `/logs` path represented anywhere in the retained stream. A tail
+    /// grant must cover all of these or refuse the whole tail.
+    pub fn log_paths(&self) -> std::collections::BTreeSet<String> {
+        self.store.log_paths().clone()
+    }
+    /// Committed stream bytes `[from_offset, min(from_offset+max_len, highwater))`.
+    /// `from_offset` above highwater is `invalid_argument`; equal returns empty.
+    /// The offset arithmetic is overflow-checked; no uncommitted byte is visible.
+    pub fn read_log(&self, from_offset: u64, max_len: usize) -> Result<Vec<u8>> {
+        from_offset
+            .checked_add(max_len as u64)
+            .ok_or("invalid_argument: log offset overflow")?;
+        Ok(self.store.log_read(from_offset, max_len)?.to_vec())
     }
     pub(crate) fn enable_phase_sink(&mut self) {
         self.store.enable_phase_sink();
@@ -241,7 +292,9 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let historical = legacy_version(&saved["runtime"]["manifest"]["version"]);
         historical_scope(historical, || {
-            Self::restore_inner(store, configured, saved, catalog, configured_reads)
+            hash_upgrade::recovering_manage_scope(|| {
+                Self::restore_inner(store, configured, saved, catalog, configured_reads)
+            })
         })
     }
 
@@ -331,6 +384,16 @@ impl RuntimeService {
                 != serde_json::to_value(&staged.runtime).map_err(|e| e.to_string())?
             {
                 return Err("recovered staged boundary state mismatch".into());
+            }
+        }
+        // This is a new mutable staging projection, not a historical journal
+        // rewrite. Preserve request/scope/intent and original WAL frames; only
+        // future records emit canonical method spelling for acknowledged bytes.
+        if let Some(staged) = &mut state.staged_boundary {
+            for change in &mut staged.changes {
+                if change["method"] == "debug.write" {
+                    change["method"] = json!("manage.write");
+                }
             }
         }
         Self::validate_source_reservations(&state, configured, store.records())?;
@@ -521,7 +584,7 @@ impl RuntimeService {
             #[cfg(feature = "native-engine")]
             detached_execution: false,
             #[cfg(feature = "device")]
-            debug_executing: false,
+            manage_executing: false,
             #[cfg(test)]
             test_clock_sample: None,
             state,
@@ -610,7 +673,7 @@ impl RuntimeService {
             }
             #[cfg(feature = "device")]
             if self.receiver_pending_len() != 0 {
-                return Err("back-channel boundary pending".into());
+                return Err("manage boundary pending".into());
             }
         }
         if self.state.runtime.unresolved_attempt.is_some() {
@@ -733,12 +796,20 @@ impl RuntimeService {
         }
         let result = result?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
-        self.store.commit(
+        let logs = Self::take_step_logs(&mut next.runtime)?;
+        self.store.commit_with_logs(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
             Some(&result["journal"]),
+            &logs,
         )?;
         self.state = next;
         Ok(Some(result))
+    }
+
+    /// The committed step's ordered appends, taken out of the runtime so they
+    /// are handed to exactly one commit as explicit custody.
+    pub(crate) fn take_step_logs(runtime: &mut Runtime) -> Result<crate::log_stream::Delta> {
+        crate::log_stream::Delta::from_appends(&std::mem::take(&mut runtime.step_logs))
     }
 
     /// Atomically retain timer wake and shared source sequence before execution.
@@ -946,6 +1017,10 @@ pub struct Runtime {
     next_source_seq: u64,
     sealed: bool,
     trace_id: Option<Value>,
+    /// Ordered `/logs` appends of the most recent committed step; handed to the
+    /// WAL with that step's record. Never serialized into state frames.
+    #[serde(skip)]
+    pub(crate) step_logs: Vec<crate::LogAppend>,
 }
 impl Runtime {
     pub fn from_fixture(setup: &Value) -> Result<Self> {
@@ -980,9 +1055,7 @@ impl Runtime {
                 .ok_or("missing build provenance")?,
         )
         .map_err(|e| e.to_string())?;
-        let provenance: Value = coglet_types::decode("hub-build-record", &provenance)?
-            .deserialized()
-            .map_err(|e| e.to_string())?;
+        let provenance = crate::profile_codec::decode_build_record(&provenance)?;
         if provenance["rewritten_sha256"] != digest(&code) {
             return Err("provenance code mismatch".into());
         }
@@ -1089,6 +1162,7 @@ impl Runtime {
             next_source_seq: 0,
             sealed: false,
             trace_id: None,
+            step_logs: Vec::new(),
         };
         if let Some(revision) = db_revision {
             runtime.initial_setup["initial_db_revision"] = json!(revision);
@@ -1104,6 +1178,7 @@ impl Runtime {
     /// Compute an attempted step. No dispatch occurs here. Integration with the
     /// durable store must commit returned state + record before external effects.
     pub fn step(&mut self, inputs: &Value, engine: &mut impl Engine) -> Result<Value> {
+        self.step_logs.clear();
         if legacy_version(&self.manifest["version"]) && !hash_upgrade::historical() {
             return Err("historical runtime requires hash upgrade before guest execution".into());
         }
@@ -1382,6 +1457,7 @@ impl Runtime {
         self.files = output;
         self.inbox_wakes = inbox_wakes;
         if committed {
+            self.step_logs = std::mem::take(&mut host.log_stream);
             self.ledger = host.ledger;
             for request in host.llm_requests {
                 pending_llm.insert(request["id"].as_str().unwrap().into(), request);

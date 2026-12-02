@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash ../../scripts/build-runtime-xcframework.sh
+# Contents/Helpers/cogletd is built by the project post-build phase
+# (scripts/build-runtime-helper.sh) and signed inside-out by sign-dev.sh.
 xcodegen generate
 xcodebuild -project Softmax.xcodeproj -scheme Softmax -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build build CODE_SIGNING_ALLOWED=NO

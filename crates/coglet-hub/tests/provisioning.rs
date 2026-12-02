@@ -68,7 +68,7 @@ async fn ticket_end_is_durable_exact_scope_and_cancels_unattempted_actions() {
         )
         .await
         .unwrap();
-    let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+    let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     let ctx = RequestContext {
         peer: device,
         local: hub,

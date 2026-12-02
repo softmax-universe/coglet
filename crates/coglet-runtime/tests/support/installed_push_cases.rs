@@ -1,42 +1,82 @@
-//! Installed-update cases using the production router receiver and real bundles.
+//! Installed-update cases using the production router receiver and signed patches.
 use super::*;
 #[cfg(not(feature = "native-engine"))]
 use coglet_runtime::MockEngine;
 use coglet_runtime::{Engine, EngineReport, StepHost};
 
 fn options() -> Options {
-    let mut options = Options::receipts();
-    options.delegation_methods.push("hub.git.push");
-    options
+    Options::receipts()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_push_drains_more_than_one_recovery_batch() {
     timed!(async {
+        use patch_receipt_custody as custody;
         let mut env = Env::new(0x88, options()).await.unwrap();
         let (initial, _) = pushed_and_installed(&mut env).await;
-        let barrier = InitialBoundaryBarrier::install(&mut env).await;
-        let bundle = env.bundle(2, Some(&initial.tip), &[]);
-        // Revalidating 131 real bundles is intentionally larger than a normal
-        // request. Keep its wire deadline within the supported 300s limit and
-        // the enclosing 120s test bound; do not alter production timeouts.
-        let (id, pushing) = begin_push_with_timeout(&mut env, &bundle, 110_000);
-        barrier.wait().await;
-        // Test-local recovery backlog: every row retains a genuine verified
-        // bundle and original intent; distinct IDs must get their own terminal
-        // disposition, never vanish behind the first query's LIMIT 128.
-        let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
+        let patch = env.bundle(2, Some(&initial.tip), &[("revision", b"batch winner")]);
+        custody::hold_completion(&env);
+        let request = custody::request(&mut env, &patch);
+        let id = request["correlation_id"].as_str().unwrap().to_owned();
+        let reply = custody::send(&env, &request, &patch).await;
+        assert_eq!(error_code(&reply), "unavailable");
+        assert_eq!(custody::sql_receipt(&env, &id)["state"], "queued");
+        let original = custody::original(&env, &request, &patch);
+        let terminal = result_of(&receipt_of(&mut env, &id).await);
+        assert_eq!(terminal["state"], "applied");
+        let wal = env.retire_handler().await;
+        let (before, cuts) = custody::cuts(&wal);
+        assert_eq!(cuts.len(), 1);
+        assert_eq!(cuts[0]["operation_id"], id);
+        // Explicit test-local persisted backlog, NOT 130 claimed wire
+        // admissions. Each retained request has a distinct original ID and a
+        // real signed patch. The winning installed CAS makes retries under
+        // other IDs fail, not borrow its original applied receipt.
+        let db = custody::db(&env);
+        let mut backlog = Vec::new();
         for n in 0..130 {
             let child = correlation(500_000 + n);
-            db.execute("INSERT INTO proto_git_operations SELECT peer,?1,target,digest,json_set(receipt,'$.operation_id',?1),audit_id FROM proto_git_operations WHERE operation_id=?2", rusqlite::params![child,id]).unwrap();
-            db.execute("INSERT INTO proto_git_intents SELECT peer,?1,target,json_set(request,'$.correlation_id',?1) FROM proto_git_intents WHERE operation_id=?2", rusqlite::params![child,id]).unwrap();
+            db.execute("INSERT INTO proto_patch_operations SELECT peer,?1,target,digest,json_set(request,'$.correlation_id',?1),patch,grant_generation,delegation_generation,device,json_set(receipt,'$.operation_id',?1) FROM proto_patch_operations WHERE operation_id=?2", rusqlite::params![child,id]).unwrap();
+            let mut child_request = request.clone();
+            child_request["correlation_id"] = json!(child);
+            let child_original = custody::original(&env, &child_request, &patch);
+            backlog.push((child_request, child_original));
         }
-        barrier.release();
-        assert_eq!(pushing.await.unwrap()["result"]["state"], "applied");
-        let queued: i64 = db.query_row("SELECT count(*) FROM proto_git_operations WHERE json_extract(receipt,'$.state')='queued'", [], |r| r.get(0)).unwrap();
-        assert_eq!(queued, 0);
-        let failed: i64 = db.query_row("SELECT count(*) FROM proto_git_operations WHERE json_extract(receipt,'$.state')='failed'", [], |r| r.get(0)).unwrap();
-        assert_eq!(failed, 130);
+        assert_eq!(db.query_row("SELECT count(*) FROM proto_patch_operations WHERE json_extract(receipt,'$.state')='queued'", [], |r|r.get::<_,i64>(0)).unwrap(), 131);
+        custody::release_completion(&env);
+        env.reopen_handler(true).await;
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while db.query_row("SELECT count(*) FROM proto_patch_operations WHERE json_extract(receipt,'$.state')='queued'", [], |r|r.get::<_,i64>(0)).unwrap() != 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("autonomous recovery drains beyond LIMIT 128");
+        assert_eq!(custody::sql_receipt(&env, &id), terminal);
+        assert_eq!(custody::original(&env, &request, &patch), original);
+        custody::audit(&env, &request, &patch, &terminal);
+        for (child_request, child_original) in &backlog {
+            let child = child_request["correlation_id"].as_str().unwrap();
+            let receipt = custody::sql_receipt(&env, child);
+            assert_eq!(receipt["state"], "failed");
+            assert_eq!(receipt["error"]["code"], "conflict");
+            assert_eq!(receipt["operation_id"], child);
+            assert_eq!(result_of(&receipt_of(&mut env, child).await), receipt);
+            assert_eq!(
+                custody::original(&env, child_request, &patch),
+                *child_original
+            );
+            custody::audit(&env, child_request, &patch, &receipt);
+        }
+        let wal = env.retire_handler().await;
+        let (after, after_cuts) = custody::cuts(&wal);
+        assert_eq!(after_cuts, cuts, "failed backlog adds no installed cut");
+        assert_eq!(after["completed_segments"], before["completed_segments"]);
+        env.reopen_handler(true).await;
+        assert_eq!(
+            env.simple("hub.status").await["result"]["live_tree"],
+            patch.tip
+        );
+        assert_eq!(env.simple("hub.status").await["result"]["generation"], 2);
+        assert_eq!(db.query_row("SELECT count(*) FROM proto_patch_operations WHERE json_extract(receipt,'$.state')='failed'", [], |r|r.get::<_,i64>(0)).unwrap(), 130);
     });
 }
 
@@ -188,14 +228,30 @@ async fn installed_push_stale_authority_fails_closed() {
         for mode in 0..3u8 {
             let mut env = Env::new(0x82 + mode, options()).await.unwrap();
             let (initial, _) = pushed_and_installed(&mut env).await;
-            let barrier = InitialBoundaryBarrier::install(&mut env).await;
+            use patch_receipt_custody as custody;
             let bundle = env.bundle(2, Some(&initial.tip), &[("revision", b"refused")]);
-            let (id, push) = begin_push(&mut env, &bundle);
-            barrier.wait().await;
-            assert_eq!(
-                result_of(&receipt_of(&mut env, &id).await)["state"],
-                "queued"
+            let request = custody::request(&mut env, &bundle);
+            let id = request["correlation_id"].as_str().unwrap();
+            let attempts = custody::interrupt_installed_completion(&mut env, id).await;
+            let interrupted = env
+                .session
+                .patch(request.clone(), &mut bundle.bytes.as_slice())
+                .await;
+            assert!(
+                interrupted.is_err(),
+                "panic before terminal reply resets stream"
             );
+            assert!(
+                attempts.load(Ordering::SeqCst) > 0,
+                "post-admission gate executed"
+            );
+            assert_eq!(custody::sql_receipt(&env, id)["state"], "queued");
+            let original = custody::original(&env, &request, &bundle);
+            let wal = env.retire_handler().await;
+            let (before, cuts) = custody::cuts(&wal);
+            assert!(cuts.is_empty(), "no applied replacement before revocation");
+            assert!(before["managed"]["operations"].get(id).is_none());
+            assert_eq!(before["managed"]["live_commit"], initial.tip);
             let authority = Authority::open(env.root.join("authority.sqlite")).unwrap();
             match mode {
                 0 => env.clock.store(DELEGATION_EXPIRES, Ordering::SeqCst),
@@ -223,38 +279,35 @@ async fn installed_push_stale_authority_fails_closed() {
                         .unwrap();
                 }
             }
-            barrier.release();
-            assert_eq!(push.await.unwrap()["result"]["state"], "failed");
-            // Local authorized audit oracle: revocation also correctly denies
-            // remote hub.receipt, so never bypass its disclosure checks.
-            let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
-            let raw: String = db
-                .query_row(
-                    "SELECT receipt FROM proto_git_operations WHERE operation_id=?1",
-                    [&id],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            let receipt: Value = serde_json::from_str(&raw).unwrap();
+            env.reopen_handler(true).await;
+            // Read locally: invalidated authority also denies remote disclosure.
+            let receipt = custody::wait_terminal_sql(&env, id).await;
             assert_eq!(receipt["state"], "failed", "mode {mode}: {receipt}");
             assert_eq!(receipt["operation_id"], id);
             assert_eq!(receipt["error"]["code"], "permission_denied");
-            let service = env
-                .handler
-                .as_ref()
-                .unwrap()
-                .share_service(&env.coglet)
-                .unwrap();
+            assert_eq!(custody::original(&env, &request, &bundle), original);
+            let audit = custody::audit(&env, &request, &bundle, &receipt);
+            let wal = env.retire_handler().await;
+            let (after, cuts) = custody::cuts(&wal);
             assert_eq!(
-                service.lock().unwrap().managed_status()["live_commit"],
-                initial.tip
+                after["managed"]["code_pending"], false,
+                "terminal refusal clears admission fence"
             );
+            assert!(cuts.is_empty(), "refused patch never cut code");
+            assert_eq!(after["managed"]["live_commit"], initial.tip);
+            assert_eq!(after["managed"]["operations"][id]["receipt"], receipt);
+            assert_eq!(after["completed_segments"], before["completed_segments"]);
+            env.reopen_handler(true).await;
+            assert_eq!(custody::sql_receipt(&env, id), receipt);
+            assert_eq!(custody::audit(&env, &request, &bundle, &receipt), audit);
+            assert_eq!(custody::original(&env, &request, &bundle), original);
             assert!(
-                db.execute(
-                    "UPDATE proto_git_operations SET receipt=receipt WHERE operation_id=?1",
-                    [&id]
-                )
-                .is_err(),
+                custody::db(&env)
+                    .execute(
+                        "UPDATE proto_patch_operations SET receipt=receipt WHERE operation_id=?1",
+                        [id],
+                    )
+                    .is_err(),
                 "terminal completion immutable"
             );
         }

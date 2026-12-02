@@ -50,7 +50,7 @@ impl Handler for DurableStatus {
             // socket waiter; production's durable saga must provide this seam.
             tokio::spawn(async move {
                 release.notified().await;
-                let response = store.lock().unwrap().operator_finish(peer.uid, &request, None, |_| Ok(json!({"state":"running","live_commit":null,"step":1,"pending":0,"error":null}))).unwrap();
+                let response = store.lock().unwrap().operator_finish(peer.uid, &request, None, |_| Ok(json!({"state":"running","live_tree":null,"generation":null,"step":1,"pending":0,"error":null}))).unwrap();
                 sender.send_replace(response);
                 finished.notify_one();
             });

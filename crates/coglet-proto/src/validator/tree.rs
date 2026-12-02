@@ -14,12 +14,13 @@ fn get<'a>(objects: &'a Objects, id: &[u8; 20], kind: &str) -> Result<&'a Object
     }
     Ok(object)
 }
-struct Entry<'a> {
-    name: &'a str,
-    tree: bool,
-    oid: [u8; 20],
+pub(super) struct Entry<'a> {
+    pub(super) name: &'a str,
+    pub(super) tree: bool,
+    pub(super) executable: bool,
+    pub(super) oid: [u8; 20],
 }
-fn entries(object: &Object) -> Result<Vec<Entry<'_>>> {
+pub(super) fn entries(object: &Object) -> Result<Vec<Entry<'_>>> {
     let mut raw = object.bytes.as_slice();
     let mut result = Vec::new();
     while !raw.is_empty() {
@@ -27,6 +28,7 @@ fn entries(object: &Object) -> Result<Vec<Entry<'_>>> {
             .iter()
             .position(|b| *b == b' ')
             .ok_or_else(|| invalid("tree mode"))?;
+        let executable = &raw[..space] == b"100755";
         let tree = match &raw[..space] {
             b"40000" => true,
             b"100644" | b"100755" => false,
@@ -58,13 +60,14 @@ fn entries(object: &Object) -> Result<Vec<Entry<'_>>> {
         result.push(Entry {
             name,
             tree,
+            executable,
             oid: raw[..20].try_into().unwrap(),
         });
         raw = &raw[20..];
     }
     Ok(result)
 }
-fn commit(object: &Object) -> Result<([u8; 20], Vec<[u8; 20]>)> {
+pub(super) fn commit(object: &Object) -> Result<([u8; 20], Vec<[u8; 20]>)> {
     let mut lines = object.bytes.split(|b| *b == b'\n');
     let line = lines.next().ok_or_else(|| invalid("commit tree"))?;
     let tree = oid(line
@@ -189,17 +192,10 @@ pub(super) fn check(objects: &Objects, job: &Job) -> Result<Files> {
         if record.len() > 16384 {
             return Err(invalid("provenance size"));
         }
-        let parsed = coglet_types::HubBuildRecord::from_cbor(record)
+        let parsed = crate::historical_artifact::decode_build_record(record)
             .map_err(|_| invalid("provenance schema/canonical encoding"))?;
-        if parsed
-            .to_cbor()
-            .map_err(|_| invalid("provenance encoding"))?
-            != *record
-        {
-            return Err(invalid("provenance canonical encoding"));
-        }
         use sha2::{Digest, Sha256};
-        if parsed.rewritten_sha256 != hex::encode(Sha256::digest(wasm)) {
+        if parsed["rewritten_sha256"] != hex::encode(Sha256::digest(wasm)) {
             return Err(invalid("provenance output digest"));
         }
     }

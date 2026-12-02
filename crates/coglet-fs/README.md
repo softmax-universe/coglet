@@ -22,7 +22,7 @@ Clean implementation of `spec/abi.md` filesystem primitives. No legacy code.
   Ancestor/descendant file aliases of reserved paths are also forbidden, so a
   guest cannot block a later host write by creating an implicit directory as a
   file. Other files under `/data/runtime/` remain writable.
-- Trusted boundary methods are distinct: `debug_write`, `host_append_inbox`,
+- Trusted boundary methods are distinct: `manage_write`, `host_append_inbox`,
   `host_replace_heard`, `host_append_log`. The runtime must authenticate/serialize
   boundaries, validate **typed schemas and semantic transitions** (including
   canonical JSONL, inbox index/id dedup, heard monotonicity and origin), record
@@ -30,8 +30,8 @@ Clean implementation of `spec/abi.md` filesystem primitives. No legacy code.
   preserves those bytes, never reserializes or invents protocol messages.
 - Snapshot ABI hashes are Git SHA-256 tree object ids, including all mounts
   (ADR-0035). Files are mode 100644 blobs and directories mode 40000 trees.
-  DiskStore blob IDs remain SHA256 of raw content. The logs-only GitStore
-  projection is not the full ABI snapshot tree.
+  DiskStore blob IDs remain SHA256 of raw content. Computing this identity needs
+  no Git process, repository, ref, or object store.
 
 ## Disk checkpoint
 
@@ -59,23 +59,13 @@ input-consumption, journal, outbox, step-identity or effect-dispatch transaction
 The runtime must commit these together before dispatch and reclaim its WAL only
 after checkpoint and metadata durability. `fd_sync` must not call step commit.
 
-## Git checkpoint
+## Plain-filesystem storage
 
-`GitStore` requires an initialized private Git repository and Git supporting
-`core.fsync=all`/`core.fsyncMethod=fsync`. It writes raw log blobs, recursive trees
-and a deterministic commit, then atomically CAS-updates `refs/heads/logs`. It
-never touches the index or worktree. Private `/data` and `/code` are filtered
-**before writing any objects**, even unreachable ones. No network operation is
-performed. Logs should be batch-checkpointed by runtime policy, not per step.
-The configured path must be the repository root, never an uninitialized nested
-directory (parent-repository discovery is refused). ABI-valid log names with a
-case-insensitive `.git` component remain valid in-memory/local state, but Git
-projection fails before writing any objects rather than publishing an unsafe
-tree or silently dropping files. A failed Git export never loses local state.
-
-Disk and Git checkpoints are separate operations, not one cross-store atomic
-transaction; local durability is authoritative. Git-ref publication failure is
-likewise reconciled by reading `logs_head`, not by assuming rollback.
+ADR-0031 retires the logs-only repository projection and its public API. No
+checkpoint creates Git objects or refs. Runtime log observation uses the
+separately authorized `manage.tail_log` stream; this primitive does not provide
+that stream or any export capability. The case-insensitive `.git` path-component
+restriction remains part of the ABI grammar (ADR-0035), not an export-time rule.
 
 ## Verification
 
@@ -84,8 +74,8 @@ cargo test -p coglet-fs --locked -- --nocapture
 cargo clippy -p coglet-fs --all-targets --locked -- -D warnings
 ```
 
-The suite has 28 passing tests plus one ignored subprocess entry point (executed
-by the crash tests). Named acceptance tests include:
+The suite includes one ignored subprocess entry point executed by its crash
+matrix parents. Named acceptance tests include:
 
 - `stable_hash_across_independent_processes_and_insertion_order`;
   `abi_tree_hash_matches_frozen_trace_snapshot_goldens` checks 29 valid frozen
@@ -94,9 +84,8 @@ by the crash tests). Named acceptance tests include:
   process-exit crash sites in a replacement checkpoint.
 - `disk_first_checkpoint_crashes_recover_none_or_complete_new_tree`: 24 real
   process-exit sites for the first checkpoint.
-- `git_crash_at_every_object_and_ref_point_selects_complete_old_or_new`: 6
-  process-exit sites, exact old/new commit selection, complete log contents and
-  `git fsck` on every recovered repository.
+- `state_hash_matches_git_sha256_tree`: independent test-only Git oracle for
+  ABI identity; it is not a production storage or synchronization path.
 - `logs_allow_only_create_append_never_overwrite_or_move` and
   `code_is_read_only_existing_and_absent` test all guest mutation methods.
 - `every_frozen_path_forbidden_fixture_through_real_guest_and_boundary_apis`
@@ -104,11 +93,11 @@ by the crash tests). Named acceptance tests include:
   controls and namespace escape forms.
 - `reserved_inbox_heard_events_reject_guest_create_write_rename_unlink` and
   `runtime_heard_boundary_is_readable_hashed_and_survives_guest_abort`.
-- CAS contention, corruption/missing blobs, I/O errors, private Git object
-  exclusion and symbolic-ref isolation have additional tests.
+- CAS contention, corruption/missing blobs and I/O errors have additional tests.
 - `review_regressions` covers reserved-path alias denial, unallocatable truncate
-  returning `ResourceExhausted` without mutation, parent-repository isolation and
-  Git-incompatible name projection refusal. Runtime host-byte admission must
+  returning `ResourceExhausted` without mutation, and
+  `reserved_log_component_is_rejected_before_snapshot_or_checkpoint`, including
+  positive ordinary-name persistence through actual DiskStore reopen. Runtime host-byte admission must
   still bound ordinary allocations before guest mutations; this crate is not a
   substitute for the runtime's per-step resource accounting.
 

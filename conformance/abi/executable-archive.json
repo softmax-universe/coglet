@@ -39,7 +39,7 @@
                   "after": "31",
                   "audit_id": "66666666666666666666666666666666",
                   "before": "30",
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "path": "/data/count",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "ticket": null
@@ -54,7 +54,7 @@
               },
               "output_hash": "769dcb7545afc7c30aa5a87175b7438795cc7ca5e11a67df6bc02f4ea827edea",
               "previous": null,
-              "record_hash": "4e1a70097b7be46c3d5e2b82279eb6ff03d6784129dcb08e33a0580d1180bd7d",
+              "record_hash": "f20262d14f504257a3717dd4df9290208c50217e70dcf6ada83ec6c7a0b0c14d",
               "trace_id": "55555555555555555555555555555555",
               "version": "1.0"
             },
@@ -112,7 +112,7 @@
                   "after": "31",
                   "audit_id": "66666666666666666666666666666666",
                   "before": "30",
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "path": "/data/count",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "ticket": null
@@ -122,7 +122,7 @@
                   "after": null,
                   "audit_id": "66666666666666666666666666666666",
                   "before": "31",
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "path": "/data/count",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "ticket": null
@@ -136,7 +136,7 @@
               },
               "output_hash": "204368df2517b02472c7a39091d457caf03cc586875345735ae430ff2232b77b",
               "previous": null,
-              "record_hash": "f63e2642709a0fb634634e3331b02c799c7939bb9f31775aaba4835971269d12",
+              "record_hash": "c7cdffe0661c02c1a74f62e8b2fb9221479bc96faae13e935a2ff5cbd5a119c5",
               "trace_id": "55555555555555555555555555555555",
               "version": "1.0"
             },
@@ -235,7 +235,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "cca0da735278234f41c68d0a0119ce5e6725452cfd816814a4d9389a0aa28ca3",
+                "record_hash": "3cec10dfd0a3780bd665cc343b85ebed959520e2c32ba01b20916b007098ca36",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -245,7 +245,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 5045
+                  "wall_time_us": 3886
                 },
                 "version": "1.0"
               }
@@ -259,7 +259,7 @@
                   "after": "31",
                   "audit_id": "66666666666666666666666666666666",
                   "before": "30",
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "path": "/data/count",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "ticket": null
@@ -273,8 +273,8 @@
                 "/data/count": "31"
               },
               "output_hash": "769dcb7545afc7c30aa5a87175b7438795cc7ca5e11a67df6bc02f4ea827edea",
-              "previous": "cca0da735278234f41c68d0a0119ce5e6725452cfd816814a4d9389a0aa28ca3",
-              "record_hash": "8344b60719323bd3de7f1bc834bcc1b26dbf9be4587c7fb23cda6a1530588394",
+              "previous": "3cec10dfd0a3780bd665cc343b85ebed959520e2c32ba01b20916b007098ca36",
+              "record_hash": "b4fff49d3a5ffd001f63ec8b4e3d8cac640bb7f9047c9f76db202999ec7d1108",
               "trace_id": "55555555555555555555555555555555",
               "version": "1.0"
             },
@@ -381,7 +381,7 @@
                 },
                 "output_hash": "089f2be6556f84248b960f5c097425e13321da5f03f37cf35dc72010eb572ed2",
                 "previous": null,
-                "record_hash": "e78acf123ee90d600f6afb0060c221f0b112156fc901b93895b870daac2dcccd",
+                "record_hash": "86d08ae26496158bbcf4fe66027162bbcfa52d243190fb711f1dfd395770355a",
                 "seed": 7,
                 "status": "aborted",
                 "step": 0,
@@ -391,7 +391,7 @@
                   "compute": 5,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 4282
+                  "wall_time_us": 3395
                 },
                 "version": "1.0"
               }
@@ -405,7 +405,7 @@
                   "after": "31",
                   "audit_id": "66666666666666666666666666666666",
                   "before": "30",
-                  "method": "debug.write",
+                  "method": "manage.write",
                   "path": "/data/count",
                   "target": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
                   "ticket": null
@@ -419,8 +419,8 @@
                 "/data/count": "31"
               },
               "output_hash": "79c7a056877d72074a877ea35da930d1ff81070682e99ba15796f9f516d8582f",
-              "previous": "e78acf123ee90d600f6afb0060c221f0b112156fc901b93895b870daac2dcccd",
-              "record_hash": "c7c8beab9279ab754b32043b49b66557c99e75d855be83088502eede660f0bb7",
+              "previous": "86d08ae26496158bbcf4fe66027162bbcfa52d243190fb711f1dfd395770355a",
+              "record_hash": "f9196a3e019d2c9fcfbbba2bd56e7a0f6bc1a583f26d37b17dbcdfd5ab645573",
               "trace_id": "55555555555555555555555555555555",
               "version": "1.0"
             },
@@ -566,7 +566,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "1c921f3a133f9acbe777f78eb51f4b636cf1c175a07cf6f761b3f8be5d6271f0",
+                "record_hash": "f678da1e3f40cd49995970f9a62926cabe89afb2eeff7e858d3ea43450e5b27b",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -576,7 +576,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1712
+                  "wall_time_us": 1015
                 },
                 "version": "1.0"
               }
@@ -678,7 +678,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "2b0252729d5448e5182ab9f263cb99b5296aa5ea67eb31d3d76bfb616d25ec84",
+                "record_hash": "81374d4d148387a6216b06d83dd4d18d91bc1988178681fa616cc781da041429",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -688,7 +688,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1297
+                  "wall_time_us": 787
                 },
                 "version": "1.0"
               }
@@ -790,7 +790,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "c53106d8029eb5ced7e58dfb9831570a75332323f11a22d70df202da62646910",
+                "record_hash": "0b9a7c618efb9ebd10dadad9c1ea4f925c220e3422d9aecf916c8e90a1e1406c",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -800,7 +800,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1396
+                  "wall_time_us": 556
                 },
                 "version": "1.0"
               }
@@ -902,7 +902,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "e3bae64004861b08a192ab179a6f9aab88c094dceb1447cd75d59f3ffcf7ad2f",
+                "record_hash": "176b806d1065c1715997d98259711a1d1f09b037b40cbf6028a457d3cd6429d8",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -912,7 +912,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1130
+                  "wall_time_us": 571
                 },
                 "version": "1.0"
               }
@@ -1187,7 +1187,7 @@
                 },
                 "output_hash": "e5dd5f30757f9550d0f055545e33cf341c2079a6c3238435569e5333a9efc01f",
                 "previous": null,
-                "record_hash": "964e70d2963ebc737e37d1b6fd2f75e02e33d03cbb7d429e2cda095f1ad5a964",
+                "record_hash": "b22369973aee91f8205dfa6658d7024247787a35f520470b95879dfb92b55de8",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -1197,7 +1197,7 @@
                   "compute": 8,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2837
+                  "wall_time_us": 4771
                 },
                 "version": "1.0"
               }
@@ -1226,8 +1226,8 @@
                 "/data/inbox.jsonl": "7b226576656e74223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226b696e64223a2272756e74696d652e616374696f6e5f72656a6563746564222c226c6f676963616c5f74696d65223a32302c227061796c6f6164223a7b226163636570746564223a66616c73652c22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226572726f72223a7b22636f6465223a227065726d697373696f6e5f64656e696564222c226d657373616765223a226772616e74207265766f6b6564222c22726574727961626c65223a66616c73657d2c226964223a223434343434343434343434343434343434343434343434343434343434343434227d2c22736571223a312c22736f75726365223a22636f676c65743a31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131227d2c226964223a223737373737373737373737373737373737373737373737373737373737373737222c22696e646578223a302c2273656e646572223a22636f676c65743a31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131227d0a"
               },
               "output_hash": "be807c5176ef3a5976f7e5e284728adda71fa42cb6c10e11e6251d85c06b2a4d",
-              "previous": "964e70d2963ebc737e37d1b6fd2f75e02e33d03cbb7d429e2cda095f1ad5a964",
-              "record_hash": "e03473cb86cbf22ceff3b9a4efa4e72b05d378c03509cc5ac8424f2f0e44bad9",
+              "previous": "b22369973aee91f8205dfa6658d7024247787a35f520470b95879dfb92b55de8",
+              "record_hash": "65eda2c84ff9e2579b84e0d9a8aafb1ff740bf37362e6b7903f8a6b53e61a4ce",
               "trace_id": "55555555555555555555555555555555",
               "version": "1.0"
             },
@@ -1336,7 +1336,7 @@
                 },
                 "output_hash": "fe82d848414fb5c8e594d03d816c9bfadc94384b79b28f772f5705d362d650ed",
                 "previous": null,
-                "record_hash": "d7380b9812db87e7cda931dbd43eb285e5806d001d352c35e505705f3f63d8bc",
+                "record_hash": "11088978d9f0327d87de25489f7d3361640f68c506e9751a51d852672f36bb05",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -1346,7 +1346,7 @@
                   "compute": 4,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 1910
+                  "wall_time_us": 621
                 },
                 "version": "1.0"
               }
@@ -1466,7 +1466,7 @@
                 },
                 "output_hash": "1468dca8178116196a848fb7e25d393e87d18be92c3bebae0a1a9a4edbb16f0a",
                 "previous": null,
-                "record_hash": "a1d1c16cb08047d7d43e4e9d35fab61fb70d2dbc0ca94473d2b0d0cc081e85e5",
+                "record_hash": "798c3445e65ed1637ab0dfcdd7d9b02ea9fd7809d4a1ac0fc80fb7a261c0a9e4",
                 "seed": 7,
                 "status": "aborted",
                 "step": 0,
@@ -1476,7 +1476,7 @@
                   "compute": 5,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 2199
+                  "wall_time_us": 817
                 },
                 "version": "1.0"
               }
@@ -1691,7 +1691,7 @@
                 },
                 "output_hash": "e5dd5f30757f9550d0f055545e33cf341c2079a6c3238435569e5333a9efc01f",
                 "previous": null,
-                "record_hash": "1549c266e76a06d19b900420ccb31db8de1819f188f81bfd87128025b3e5d71a",
+                "record_hash": "484b63b52fc185fe1669a3422d99a06480206138278b96f8fdac8661640a8f58",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -1701,7 +1701,7 @@
                   "compute": 8,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2716
+                  "wall_time_us": 1791
                 },
                 "version": "1.0"
               }
@@ -1730,8 +1730,8 @@
                 "/data/inbox.jsonl": "7b226576656e74223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226b696e64223a22616374696f6e2e6f7574636f6d65222c226c6f676963616c5f74696d65223a32302c227061796c6f6164223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226964223a223434343434343434343434343434343434343434343434343434343434343434222c22726573756c74223a7b7d2c22737461747573223a22737563636565646564227d2c22736571223a312c22736f75726365223a22737572666163653a32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232227d2c226964223a223737373737373737373737373737373737373737373737373737373737373737222c22696e646578223a302c2273656e646572223a22737572666163653a32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232227d0a"
               },
               "output_hash": "0590d3e0326c3f46ecde7f9baa91a59318e934873f84b07840379697400bc9b4",
-              "previous": "1549c266e76a06d19b900420ccb31db8de1819f188f81bfd87128025b3e5d71a",
-              "record_hash": "a7acd0ee39fa52455dc1864048f6bbc29ea5ac5e2800b2ecbb3f402ac0a0958b",
+              "previous": "484b63b52fc185fe1669a3422d99a06480206138278b96f8fdac8661640a8f58",
+              "record_hash": "bd965a76635ba65d6c5352201400c98a1bc90e870f49138974199867707b8dc5",
               "trace_id": "55555555555555555555555555555555",
               "version": "1.0"
             },
@@ -1840,7 +1840,7 @@
                 },
                 "output_hash": "2a0c3691679b9fd90fbf6ccbc6e8e39b354a76b69b888c69e4c75c0d54e87831",
                 "previous": null,
-                "record_hash": "915ce7833c9893ab77738d54977386bc66a35fd21d66e083884dc28e0adda8b9",
+                "record_hash": "bc0a4bf1c06eec7eb78bc262b1faaa413c828bea747ee3b028017ab664a34487",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -1850,7 +1850,7 @@
                   "compute": 4,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 2060
+                  "wall_time_us": 623
                 },
                 "version": "1.0"
               }
@@ -1970,7 +1970,7 @@
                 },
                 "output_hash": "1a32730480f5b185005c6274b47a4ee8ec71137ad1b060b548db8b338adcca7a",
                 "previous": null,
-                "record_hash": "51143ca4fc36ad73e0b34b11486f2c9b2c5aecb91dd2ddfd0d1638154c5a5085",
+                "record_hash": "181491d3afec3ce9aaeceb929c15749ae489d1d3eb9d6cc411e6e55788b9c163",
                 "seed": 7,
                 "status": "aborted",
                 "step": 0,
@@ -1980,7 +1980,7 @@
                   "compute": 5,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 1857
+                  "wall_time_us": 880
                 },
                 "version": "1.0"
               }
@@ -2108,7 +2108,7 @@
                 },
                 "output_hash": "e5dd5f30757f9550d0f055545e33cf341c2079a6c3238435569e5333a9efc01f",
                 "previous": null,
-                "record_hash": "c34990e5663910b7dc5fe97bc5d6b5a614514f920570a481c8ecdf2ebbbe26ea",
+                "record_hash": "6b4a77dc542470d6a1c37b657a32d9bed4303cbfed6be7dfb2eebd0390b9ffd5",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -2118,7 +2118,7 @@
                   "compute": 8,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2724
+                  "wall_time_us": 1878
                 },
                 "version": "1.0"
               },
@@ -2187,8 +2187,8 @@
                   "/data/inbox.jsonl": "7b226576656e74223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226b696e64223a2272756e74696d652e616374696f6e5f72656a6563746564222c226c6f676963616c5f74696d65223a32302c227061796c6f6164223a7b226163636570746564223a66616c73652c22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226572726f72223a7b22636f6465223a227065726d697373696f6e5f64656e696564222c226d657373616765223a226772616e74207265766f6b6564222c22726574727961626c65223a66616c73657d2c226964223a223434343434343434343434343434343434343434343434343434343434343434227d2c22736571223a312c22736f75726365223a22636f676c65743a31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131227d2c226964223a223737373737373737373737373737373737373737373737373737373737373737222c22696e646578223a302c2273656e646572223a22636f676c65743a31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131227d0a"
                 },
                 "output_hash": "be807c5176ef3a5976f7e5e284728adda71fa42cb6c10e11e6251d85c06b2a4d",
-                "previous": "c34990e5663910b7dc5fe97bc5d6b5a614514f920570a481c8ecdf2ebbbe26ea",
-                "record_hash": "0638bccedc3aef68e0c0128e9207397e207cabb20d85bff7e58dc2f4472c7fb9",
+                "previous": "6b4a77dc542470d6a1c37b657a32d9bed4303cbfed6be7dfb2eebd0390b9ffd5",
+                "record_hash": "264eeb888f9804dc04e5ea3b65029135a62c05ed070cf1efacf89c4b604c43e4",
                 "seed": 7,
                 "status": "committed",
                 "step": 1,
@@ -2198,7 +2198,7 @@
                   "compute": 6,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 1587
+                  "wall_time_us": 397
                 },
                 "version": "1.0"
               }
@@ -2326,7 +2326,7 @@
                 },
                 "output_hash": "a1a7a932b2811e7b4c8ed1b68231a37c9c68ebf3c93dd28f0cc5349152c058af",
                 "previous": null,
-                "record_hash": "d234124707ec8b064d04dbe6777c784eabd189466aef285e2d910ab9a5b9cbc0",
+                "record_hash": "66e846e5d187dd09daeb5e68a6d2625c350168fc281868fb80be8a07e48070ab",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -2336,7 +2336,7 @@
                   "compute": 10,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2991
+                  "wall_time_us": 1915
                 },
                 "version": "1.0"
               },
@@ -2413,8 +2413,8 @@
                   "/data/inbox.jsonl": "7b226576656e74223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226b696e64223a2272756e74696d652e616374696f6e5f72656a6563746564222c226c6f676963616c5f74696d65223a32302c227061796c6f6164223a7b226163636570746564223a66616c73652c22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226572726f72223a7b22636f6465223a227065726d697373696f6e5f64656e696564222c226d657373616765223a226772616e74207265766f6b6564222c22726574727961626c65223a66616c73657d2c226964223a223434343434343434343434343434343434343434343434343434343434343434227d2c22736571223a312c22736f75726365223a22636f676c65743a31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131227d2c226964223a223737373737373737373737373737373737373737373737373737373737373737222c22696e646578223a302c2273656e646572223a22636f676c65743a31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131227d0a"
                 },
                 "output_hash": "ce38cb159461674cd480beedcc2386909698ed51ecbeb0b8f6877a91c793e00c",
-                "previous": "d234124707ec8b064d04dbe6777c784eabd189466aef285e2d910ab9a5b9cbc0",
-                "record_hash": "8571a64b3d8d8ec75dd636af3b87e11b409a4f9feeab3e49e8bfbf660457f013",
+                "previous": "66e846e5d187dd09daeb5e68a6d2625c350168fc281868fb80be8a07e48070ab",
+                "record_hash": "c30b2396bec2b5452953d3d1a44dd50439901f7a7be1b7111aa2f60b878b3f7d",
                 "seed": 7,
                 "status": "aborted",
                 "step": 1,
@@ -2424,7 +2424,7 @@
                   "compute": 7,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 1771
+                  "wall_time_us": 283
                 },
                 "version": "1.0"
               }
@@ -2552,7 +2552,7 @@
                 },
                 "output_hash": "e5dd5f30757f9550d0f055545e33cf341c2079a6c3238435569e5333a9efc01f",
                 "previous": null,
-                "record_hash": "2e7393eabc2d98ccf1c4aeb9376475fa51f009f5985ccc116327f2103b127100",
+                "record_hash": "77cccd16d286f0f32e27c4882495a274541e85ff956728226424d5c9575fb75c",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -2562,7 +2562,7 @@
                   "compute": 8,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2655
+                  "wall_time_us": 2189
                 },
                 "version": "1.0"
               },
@@ -2631,8 +2631,8 @@
                   "/data/inbox.jsonl": "7b226576656e74223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226b696e64223a22616374696f6e2e6f7574636f6d65222c226c6f676963616c5f74696d65223a32302c227061796c6f6164223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226964223a223434343434343434343434343434343434343434343434343434343434343434222c22726573756c74223a7b7d2c22737461747573223a22737563636565646564227d2c22736571223a312c22736f75726365223a22737572666163653a32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232227d2c226964223a223737373737373737373737373737373737373737373737373737373737373737222c22696e646578223a302c2273656e646572223a22737572666163653a32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232227d0a"
                 },
                 "output_hash": "0590d3e0326c3f46ecde7f9baa91a59318e934873f84b07840379697400bc9b4",
-                "previous": "2e7393eabc2d98ccf1c4aeb9376475fa51f009f5985ccc116327f2103b127100",
-                "record_hash": "ef3a919bdc52a565af6bc477764fbd680c7fa6ab6a26c9df32f9ec059960eb6e",
+                "previous": "77cccd16d286f0f32e27c4882495a274541e85ff956728226424d5c9575fb75c",
+                "record_hash": "5dc2a1a81b29474331fc4ab5b666b07324ffdf7c9c22749fd989d4cdf07a08b9",
                 "seed": 7,
                 "status": "committed",
                 "step": 1,
@@ -2642,7 +2642,7 @@
                   "compute": 6,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 1562
+                  "wall_time_us": 332
                 },
                 "version": "1.0"
               }
@@ -2770,7 +2770,7 @@
                 },
                 "output_hash": "a1a7a932b2811e7b4c8ed1b68231a37c9c68ebf3c93dd28f0cc5349152c058af",
                 "previous": null,
-                "record_hash": "dfcfbe83a138fdad171768a3a78f82e306931114be44fcc8afafa6b99904af27",
+                "record_hash": "9ddfaa2f19fa6ad5d682e8cecb603cdb7c4aa4db8cc969e1d199b45a59dba249",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -2780,7 +2780,7 @@
                   "compute": 10,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2661
+                  "wall_time_us": 2363
                 },
                 "version": "1.0"
               },
@@ -2857,8 +2857,8 @@
                   "/data/inbox.jsonl": "7b226576656e74223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226b696e64223a22616374696f6e2e6f7574636f6d65222c226c6f676963616c5f74696d65223a32302c227061796c6f6164223a7b22636f7272656c6174696f6e5f6964223a223434343434343434343434343434343434343434343434343434343434343434222c226964223a223434343434343434343434343434343434343434343434343434343434343434222c22726573756c74223a7b7d2c22737461747573223a22737563636565646564227d2c22736571223a312c22736f75726365223a22737572666163653a32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232227d2c226964223a223737373737373737373737373737373737373737373737373737373737373737222c22696e646578223a302c2273656e646572223a22737572666163653a32323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232227d0a"
                 },
                 "output_hash": "71cdb5d8818c9c3d42a4f4a1ebd973e9e12846ca50068d3a93e390237744da85",
-                "previous": "dfcfbe83a138fdad171768a3a78f82e306931114be44fcc8afafa6b99904af27",
-                "record_hash": "79423b1194390845cf7760ce5927f90015ab506a4318a14a9ae351fc44ef09cd",
+                "previous": "9ddfaa2f19fa6ad5d682e8cecb603cdb7c4aa4db8cc969e1d199b45a59dba249",
+                "record_hash": "90b8a6db8093070d8938ceb01dccf2a3e803561df75b1843fd95709020946ae8",
                 "seed": 7,
                 "status": "aborted",
                 "step": 1,
@@ -2868,7 +2868,7 @@
                   "compute": 7,
                   "host_bytes": 222,
                   "memory_pages": 2,
-                  "wall_time_us": 1525
+                  "wall_time_us": 389
                 },
                 "version": "1.0"
               }
@@ -3341,7 +3341,7 @@
                 },
                 "output_hash": "2a69be805cc85da4ea48d528da627b53dc2f99017f7f086f0cdd8cba3359185c",
                 "previous": null,
-                "record_hash": "78752cc144c07f5561fbc7af824e30c7b9e388547a504767b7fa3ffb7773a3b4",
+                "record_hash": "ea33b373590873d622b9acaf5092f848d03c488e648f59bc5b8499eec640cad6",
                 "seed": 7,
                 "status": "aborted",
                 "step": 0,
@@ -3351,7 +3351,7 @@
                   "compute": 9,
                   "host_bytes": 386,
                   "memory_pages": 2,
-                  "wall_time_us": 2829
+                  "wall_time_us": 2262
                 },
                 "version": "1.0"
               }
@@ -3453,7 +3453,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "81e7ff05d8723f33fb51917e8a7014edf87546b53f2fe4105edc53dae996bdfe",
+                "record_hash": "10fdc8e2bfc027a8c5df3925dcf6348070e6a088f91300f6798e8257d1c204d4",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -3463,7 +3463,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1726
+                  "wall_time_us": 615
                 },
                 "version": "1.0"
               }
@@ -3565,7 +3565,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "4ec73b2ea6b0a7221a8fcada81d081841188d230c960306efa0e6f97f50b3da2",
+                "record_hash": "da84d5140af66f373b9634b14ca5c127b477745b23c1a698ba7330df16f06ff5",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -3575,7 +3575,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1648
+                  "wall_time_us": 580
                 },
                 "version": "1.0"
               }
@@ -3677,7 +3677,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "73c6d1b026a21b04c0a106b3cb06600ca3d3ada72c72214a7d19e1b23dda2499",
+                "record_hash": "11bcf6d902d417e428d6ab4ffc2d9744f096a5f97ddc891daaa79c70ac8d2d32",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -3687,7 +3687,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1387
+                  "wall_time_us": 788
                 },
                 "version": "1.0"
               }
@@ -3789,7 +3789,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "66b7c1f9fca3dc3a21abb769d05f1da9935f25bb350b3c593f710c81b22160aa",
+                "record_hash": "277d319b1004729b4af979a16731ce5693799d877cf21aa6aac15f0196873ad0",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -3799,7 +3799,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1386
+                  "wall_time_us": 832
                 },
                 "version": "1.0"
               }
@@ -3901,7 +3901,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "cc6f968dd5864f1ebf861ef5d50033a9ac1894d223d685b371f4dd8cd77b6711",
+                "record_hash": "56204ec4d4d4be9539ef11e857ac94b371022c6067b5e2e4fa8de1673d636dc1",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -3911,7 +3911,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1482
+                  "wall_time_us": 723
                 },
                 "version": "1.0"
               }
@@ -4013,7 +4013,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "a90422bb9f39915c9cc46b42b412e5f14cfbffa47e8a02c8ef30ef798fd63820",
+                "record_hash": "eb9c01c9072db5a9a8c8c0c9da28d244cf4d104f3cd0d614cfb6d3a43e9e987f",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -4023,7 +4023,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1498
+                  "wall_time_us": 629
                 },
                 "version": "1.0"
               }
@@ -4125,7 +4125,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "c61ea392f1567b5a9ae7a61b7e29c5ccaf7b3bd2a266901981892bb5b248c6a3",
+                "record_hash": "ec843a99859217de69d5ab541d1d1eed38339b8571fb57cc7ed493c3fd5e6f2f",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -4135,7 +4135,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1481
+                  "wall_time_us": 528
                 },
                 "version": "1.0"
               }
@@ -4237,7 +4237,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "236b0ebb030db58ac5f0047e9f83b0ff49e0c6e866a9dae6413379d73b8653fe",
+                "record_hash": "e4a1021f0bceb51aa2e4d7551d38ae76bd7855ed78061115c5f78595b155ce71",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -4247,7 +4247,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1061
+                  "wall_time_us": 584
                 },
                 "version": "1.0"
               }
@@ -4446,7 +4446,7 @@
                 },
                 "output_hash": "fe9c0731fe9720f0be102797bf163a167d96435dfc7f4d3e633cb578724f4f09",
                 "previous": null,
-                "record_hash": "0856da570b57c418833cb5f4ae653084397460765a96b20b178470734a1b9e38",
+                "record_hash": "43b3a76f2181bb7f62fe99c87984d2d46a6ce8331126a92c31ab325002a90e0f",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -4456,7 +4456,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 4347
+                  "wall_time_us": 3552
                 },
                 "version": "1.0"
               }
@@ -4777,7 +4777,7 @@
                 },
                 "output_hash": "fe9c0731fe9720f0be102797bf163a167d96435dfc7f4d3e633cb578724f4f09",
                 "previous": null,
-                "record_hash": "726420211d533fdc476344c5d51ca1c3e3290d4389de2385c0bed83c17d505f3",
+                "record_hash": "86a095b6e1491daf7b908ce4fe22172b11a6f68733943001a45be20236dd48dc",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -4787,7 +4787,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 4374
+                  "wall_time_us": 4000
                 },
                 "version": "1.0"
               }
@@ -4889,7 +4889,7 @@
                 },
                 "output_hash": "c14ae625a279c9389036c9c0382fb25ea342503981c29e434b853f59e51ae84d",
                 "previous": null,
-                "record_hash": "c743e17c743d2134c445e1406c9337ff4478578350801f9f81795e7234274f69",
+                "record_hash": "fcdc878c745e8497b9637c00cc5451eda6d5923f6c3b5c4f707885266d413e58",
                 "seed": 7,
                 "status": "committed",
                 "step": 0,
@@ -4899,7 +4899,7 @@
                   "compute": 4,
                   "host_bytes": 177,
                   "memory_pages": 2,
-                  "wall_time_us": 1514
+                  "wall_time_us": 853
                 },
                 "version": "1.0"
               }

@@ -1,0 +1,313 @@
+[
+  {
+    "name": "proto-package",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-proto"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:28:44.910474+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:29:55.135334+00:00",
+    "summaries": [
+      "test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.13s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s",
+      "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s",
+      "test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.71s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.11s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s",
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s",
+      "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.57s",
+      "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.39s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.06s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s",
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s",
+      "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s"
+    ]
+  },
+  {
+    "name": "runtime-lib-default",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--lib"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:29:55.148301+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:31:20.929324+00:00",
+    "summaries": [
+      "test result: ok. 173 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 74.15s"
+    ]
+  },
+  {
+    "name": "runtime-lib-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--lib",
+      "--",
+      "--test-threads=1"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:31:20.938944+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:32:19.229024+00:00",
+    "summaries": [
+      "test result: ok. 206 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 48.49s"
+    ]
+  },
+  {
+    "name": "archive-inputs-default",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--test",
+      "retained_archive",
+      "--test",
+      "receiver_harness_inputs"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:32:19.240717+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:32:19.856076+00:00",
+    "summaries": [
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "archive-inputs-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--test",
+      "retained_archive",
+      "--test",
+      "receiver_harness_inputs"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:32:19.865393+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:32:28.952270+00:00",
+    "summaries": [
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "receipt-wire-default",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--test",
+      "device_lifecycle",
+      "retired_receipt::"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:32:28.966317+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:32:30.082366+00:00",
+    "summaries": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.83s"
+    ]
+  },
+  {
+    "name": "receipt-wire-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--test",
+      "device_lifecycle",
+      "retired_receipt::"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:32:30.091351+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:32:35.668115+00:00",
+    "summaries": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.85s"
+    ]
+  },
+  {
+    "name": "producer-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--test",
+      "device_lifecycle",
+      "all_five_daemon_methods_return_shared_schema_conforming_results"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:32:35.679765+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:33:12.705053+00:00",
+    "summaries": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 78 filtered out; finished in 36.80s"
+    ]
+  },
+  {
+    "name": "clippy-default",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-proto",
+      "-p",
+      "coglet-runtime",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:33:12.718125+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:33:23.456777+00:00",
+    "summaries": []
+  },
+  {
+    "name": "clippy-native",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:33:23.466103+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:33:33.754282+00:00",
+    "summaries": []
+  },
+  {
+    "name": "embedded-check",
+    "command": [
+      "cargo",
+      "check",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--no-default-features"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:33:33.763683+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:33:46.804384+00:00",
+    "summaries": []
+  },
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:33:46.813729+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:33:48.682289+00:00",
+    "summaries": []
+  },
+  {
+    "name": "diff",
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "head": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "host": "hermes-worker-a3",
+    "start": "2026-11-29T18:33:48.692651+00:00",
+    "exit": 0,
+    "end": "2026-11-29T18:33:48.696412+00:00",
+    "summaries": []
+  }
+]

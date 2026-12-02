@@ -121,7 +121,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <nav>
   <div class="brand">The Softmax app</div>
   <div class="sub">Generated from softmax-app.md. Do not edit.</div>
-  <div class="pages"><a href="index.html">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html" class="here">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged</a><a href="unforged-staging.html">Staged integration</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on unforged</a></div>
+  <div class="pages"><a href="index.html">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html" class="here">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged (dropped)</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
   <input id="filter" type="search" placeholder="Filter types and APIs" aria-label="Filter">
   <ul>
   <li class="h2"><a href="#what-the-user-sees">What the user sees</a></li><li class="h2"><a href="#capabilities-it-provides">Capabilities it provides</a></li><li class="h2"><a href="#speech">Speech</a></li><li class="h3"><a href="#what-stays-the-same-in-both">What stays the same in both</a></li><li class="h3"><a href="#with-a-realtime-provider">With a realtime provider</a></li><li class="h3"><a href="#with-models-on-this-mac">With models on this Mac</a></li><li class="h3"><a href="#what-a-coglet-sees">What a coglet sees</a></li><li class="h3"><a href="#choosing-and-falling-back">Choosing and falling back</a></li><li class="h3"><a href="#still-to-decide">Still to decide</a></li><li class="h2"><a href="#it-runs-coglets-locally">It runs coglets locally</a></li><li class="h2"><a href="#capability-detail">Capability detail</a></li><li class="h3"><a href="#softmax-app-adapter-speechcontrol">Softmax app adapter: <code>speech.control</code></a></li><li class="h3"><a href="#softmax-app-adapter-expressioncontrol">Softmax app adapter: <code>expression.control</code></a></li>
@@ -129,7 +129,12 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 </nav>
 <main>
 <h1 id="the-softmax-app">The Softmax app<a class="headerlink" href="#the-softmax-app" title="Permanent link">#</a></h1>
-<p>An app the user can install. Part of the <a href="index.html">cogent design</a>.</p>
+<p>An app the user can install. Part of the <a href="index.html">cogent design</a>.
+Companion adapter contracts and macOS implementation slices:
+<a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049</a> ·
+<a href="../design/softmax-mac-companion-architecture.md">Softmax Mac companion architecture</a> ·
+<a href="../../spec/capabilities/screen-overlay.md">Screen &amp; overlay spec</a> ·
+<a href="../../spec/capabilities/browser-mcp-macos.md">Browser, MCP &amp; macOS spec</a>.</p>
 <p><strong>Any app can host a runtime</strong> and run coglets: a game, Blender, a browser, a
 phone app (<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>). The Softmax
 app is one host among them, useful on a computer where no other app hosts one.
@@ -297,6 +302,16 @@ to the coglets it runs. Each is granted separately.</p>
 <td>Its current expression.</td>
 </tr>
 <tr>
+<td>Screen (<code>screen.perception</code>)</td>
+<td>Request an on-demand screen frame (<code>ScreenCaptureKit</code>, excluding Softmax windows) or, when separately granted, the frontmost document's backing text. Cloud frame egress (e.g. to Gemini Live) requires a separate explicit opt-in.</td>
+<td>Active window metadata and private frame handles (never raw pixels on the control wire).</td>
+</tr>
+<tr>
+<td>Overlay (<code>overlay.control</code>)</td>
+<td>Point, highlight, pin cards, draw speech-paced 2D sketches (Core Animation, with procedural scripts isolated in <code>SoftmaxOverlayWorker</code>) or interactive 3D diagrams (Metal) over apps.</td>
+<td>User card button clicks and instant <code>Escape</code> / window-close dismissals.</td>
+</tr>
+<tr>
 <td>Push-to-talk</td>
 <td>Nothing to do.</td>
 <td>When the key is pressed and released.</td>
@@ -308,13 +323,17 @@ to the coglets it runs. Each is granted separately.</p>
 </tr>
 <tr>
 <td>Connected apps</td>
-<td>Ask to connect an app the user has installed.</td>
-<td>Which apps are installed, and which the user agreed to connect.</td>
+<td>Ask to connect installed apps, the signed-in Chromium browser (<code>browser.*</code>), MCP/Composio services (<code>mcp.*</code>), or as a last resort a single individually confirmed macOS step (<code>macos.step</code>).</td>
+<td>Which apps are installed, which the user agreed to connect, and when the user pulls a kill switch.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Listening, speaking and the orb are defined in detail below. Push-to-talk,
-the menu and connected apps are not defined yet.</p>
+<p>Listening, speaking and the orb are defined in detail below. Screen perception
+and native overlays are specified in
+<a href="../../spec/capabilities/screen-overlay.md">spec/capabilities/screen-overlay.md</a>;
+browser, MCP/Composio, and supervised macOS steps are specified in
+<a href="../../spec/capabilities/browser-mcp-macos.md">spec/capabilities/browser-mcp-macos.md</a>;
+push-to-talk and menu operations remain to be specified.</p>
 <p>Voice never passes through Softmax infrastructure. The app transcribes locally
 or sends audio straight to the speech provider. The app also stops speaking the moment the user talks over it, without
 waiting for any coglet.</p>
@@ -438,7 +457,7 @@ Mac, which come later.</em></p>
 <tbody>
 <tr>
 <td>What it is</td>
-<td>A speech-to-speech model in the cloud, OpenAI's realtime API first.</td>
+<td>A speech-to-speech model in the cloud: OpenAI Realtime API or Google Gemini Live API behind the same <code>speech.session</code> adapter.</td>
 <td>Local speech-to-text and text-to-speech models.</td>
 </tr>
 <tr>
@@ -601,7 +620,11 @@ Face coglet does the deciding directly.</p>
 <li><strong>Whether transcripts are kept</strong> by default, and for how long.</li>
 </ul>
 <h2 id="it-runs-coglets-locally">It runs coglets locally<a class="headerlink" href="#it-runs-coglets-locally" title="Permanent link">#</a></h2>
-<p>The app contains a <a href="coglets-and-runtime.html#runtime">runtime</a>, and like every
+<p>The app hosts a <a href="coglets-and-runtime.html#runtime">runtime</a> — currently embedded
+in-process in the <code>apps/softmax-mac</code> walking skeleton, and planned to move into
+a bundled helper process (<code>Contents/Helpers/cogletd</code> over a private <code>0600</code> Unix
+domain socket so a runtime or guest fault cannot crash the Mac UI; see
+<a href="../adr/0049-softmax-mac-companion-adapters.md">ADR-0049 S5</a>) — and like every
 runtime that joins a cogent it runs a <a href="index.html#hub">hub</a>: a router and an
 optimizer. The coglets that need to be close to the user run there too, on the
 user's machine:</p>

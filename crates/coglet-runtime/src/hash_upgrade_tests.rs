@@ -412,7 +412,7 @@ fn old_database_preparation(
         next.runtime.records = vec![record.clone()].into();
         next.runtime.db_revision = Some(1);
         let raw = cbor(record).unwrap();
-        coglet_types::decode("database::db-step-record", &raw).unwrap();
+        crate::profile_codec::decode("database::db-step-record", &raw).unwrap();
         assert!(hash_upgrade::decode_current("database::db-step-record", &raw).is_err());
         RuntimeService::consume_attempt(&mut next, &events, &result, &service.state.runtime.files)
             .unwrap();
@@ -424,10 +424,12 @@ fn old_database_preparation(
     let sql = rusqlite::Connection::open(db.path()).unwrap();
     sql.execute_batch("CREATE TABLE proof(value TEXT NOT NULL); PRAGMA user_version=1;")
         .unwrap();
-    let projection: Value = coglet_types::decode("database::db-step-record", &record)
-        .unwrap()
-        .deserialized()
-        .unwrap();
+    let projection: Value = historical_scope(true, || {
+        crate::profile_codec::decode("database::db-step-record", &record)
+    })
+    .unwrap()
+    .deserialized()
+    .unwrap();
     let owner = projection["coglet"].as_str().unwrap();
     let trace = projection["trace_id"].as_str().unwrap();
     let step = projection["step"].as_u64().unwrap();
@@ -551,10 +553,12 @@ fn recover_old_database_preparation(committed: bool) {
     } else {
         assert_eq!(record["status"], "aborted");
         assert_eq!(record["failure"]["kind"], "db_recovery_abort");
-        let prepared_record: Value = coglet_types::decode("database::db-step-record", &raw)
-            .unwrap()
-            .deserialized()
-            .unwrap();
+        let prepared_record: Value = historical_scope(true, || {
+            crate::profile_codec::decode("database::db-step-record", &raw)
+        })
+        .unwrap()
+        .deserialized()
+        .unwrap();
         assert_eq!(
             record["failure"]["prepared_record_hash"],
             prepared_record["record_hash"]
@@ -659,14 +663,16 @@ fn hash_upgrade_preserves_staged_mutations_queue_and_retained_blobs() {
     assert_eq!(service.queued(), 1);
     assert_eq!(service.state.runtime.retained_blobs[&key], retained);
     let staged = service.state.staged_boundary.as_ref().unwrap();
-    assert_eq!(staged.changes, vec![change.clone()]);
+    let mut imported = change.clone();
+    imported["method"] = json!("manage.write");
+    assert_eq!(staged.changes, vec![imported.clone()]);
     assert_eq!(staged.runtime.files.files()["/data/count"], "31");
     assert_eq!(staged.runtime.manifest["version"], "1.0");
     assert_eq!(service.store.records(), &[record]);
     let id = service.state.runtime.trace_id.clone().unwrap();
     let boundary = service.seal_boundary(&id, 20, &[]).unwrap();
     assert_eq!(boundary["version"], "1.0");
-    assert_eq!(boundary["boundary"], json!([change]));
+    assert_eq!(boundary["boundary"], json!([imported]));
     drop(service);
     let service = RuntimeService::open(&path, &setup, 8).unwrap();
     assert_eq!(service.state.runtime.files.files()["/data/count"], "31");
@@ -916,7 +922,7 @@ fn policy_identity(setup: &Value) -> (Value, ReceiptScope) {
     };
     let identity = json!({"initial":signed,"policy_admission":{"router":router,
         "code":{"signed_ref":signed,"operation_id":"1".repeat(32),"intent":"c".repeat(64),
-            "scope":{"actor":"original-code-actor","ticket":null,"method":"hub.git.push"}},
+            "scope":{"actor":"original-code-actor","ticket":null,"method":crate::retired_method::RetiredMethod::CodePush.as_str()}},
         "install":{"operation_id":"2".repeat(32),"intent":"d".repeat(64),"scope":scope}}});
     (identity, scope)
 }
@@ -1058,6 +1064,9 @@ fn old_policy_code_revision_wal(path: &Path) -> (Value, CodeRevision) {
         .retain(|p, _| p.starts_with("/code/"));
     code["/code/revision.txt"] = json!(hex::encode("2"));
     let revision = CodeRevision {
+        patch: None,
+        router: None,
+        target: None,
         setup: json!({"manifest": old["manifest"], "initial_files": code}),
         signed_ref: signed,
         operation_id: "3".repeat(32),
@@ -1065,7 +1074,9 @@ fn old_policy_code_revision_wal(path: &Path) -> (Value, CodeRevision) {
         scope: ReceiptScope {
             actor: "revision-actor".into(),
             ticket: None,
-            method: "hub.git.push".into(),
+            method: crate::retired_method::RetiredMethod::CodePush
+                .as_str()
+                .into(),
         },
     };
     let mut service = RuntimeService::open(path, &setup, 8).unwrap();

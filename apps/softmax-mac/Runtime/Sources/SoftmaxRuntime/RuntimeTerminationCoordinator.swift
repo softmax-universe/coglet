@@ -53,6 +53,7 @@ import Foundation
     private func complete() {
         guard state == .pending else { return }
         state = .completed
+        host.finishTermination()
         finish()
     }
 }

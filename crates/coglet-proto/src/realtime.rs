@@ -1,24 +1,22 @@
 //! Router 2.2 `hub.realtime_token` wire shapes (ADR-0050).
 //!
-//! The serving router still validates against the frozen `coglet-types-hub0`
-//! snapshot, which must not be regenerated. Until the separate hub/0 migration
-//! lands, this module is an exact, closed overlay for this one method: it accepts
-//! only the shapes in `spec/messages/hub.cddl` (`hub-realtime_token-request`,
-//! `hub-realtime-token-result`) and delegates every other rule to hub/0 unchanged.
-//! Delete it with the migration. It grants nothing and never reads a secret.
+//! Current router validation (`coglet_router_types`) already carries the
+//! `hub.realtime_token` CDDL shapes; this module keeps the Router 2.2 version
+//! selection helpers and route constants used by `Kernel`, `Session`, and
+//! `HubTransport`.
 use serde_json::Value;
 
 pub const METHOD: &str = "hub.realtime_token";
 /// Router message version that introduces [`METHOD`]. The ALPN stays
 /// `coglet/hub/0`; only the `hub.enroll` version selection carries this.
 pub const VERSION: &str = "2.2";
-/// The frozen hub/0 selection. A session that selected it can never use [`METHOD`].
-pub const LEGACY_VERSION: &str = "0.1";
+/// The base router 2.0 selection. A session that selected it can never use [`METHOD`].
+pub const LEGACY_VERSION: &str = "2.0";
 
 /// Greatest supported version among the enrollment `offer.versions`, or `None`
-/// (fail closed: unsupported/malformed offers select nothing). Only the frozen
-/// hub/0 selection and Router 2.2 are served; 2.0/2.1 are not selectable here
-/// because the presence methods are not served by this implementation.
+/// (fail closed: unsupported/malformed offers select nothing). Only the base
+/// router 2.0 selection and Router 2.2 are served; 0.1/2.1 are not selectable here
+/// because retired 0.1 and presence 2.1 are not served by this implementation.
 pub fn select(offers: &Value) -> Option<&'static str> {
     let offers = offers.as_array()?;
     [VERSION, LEGACY_VERSION]
@@ -36,7 +34,7 @@ fn graphic(text: &str, max: usize) -> bool {
     !text.is_empty() && text.len() <= max && text.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 fn base(rule: &str, value: &Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+    crate::wire::profile(value).is_ok_and(|v| coglet_router_types::validate(rule, &v).is_ok())
 }
 
 /// True only for a closed `hub-realtime_token-request` (also profile-checked).
@@ -115,13 +113,13 @@ mod tests {
     }
     #[test]
     fn selection_is_greatest_supported_and_fails_closed() {
-        assert_eq!(select(&json!(["0.1"])), Some("0.1"));
+        assert_eq!(select(&json!(["2.0"])), Some("2.0"));
         assert_eq!(select(&json!(["2.2"])), Some("2.2"));
-        assert_eq!(select(&json!(["0.1", "2.2", "2.2"])), Some("2.2"));
-        assert_eq!(select(&json!(["2.2", "0.1"])), Some("2.2"));
-        // Unserved versions and non-lists select nothing; no fallback to 0.1.
+        assert_eq!(select(&json!(["2.0", "2.2", "2.2"])), Some("2.2"));
+        assert_eq!(select(&json!(["2.2", "2.0"])), Some("2.2"));
+        // Unserved versions and non-lists select nothing; no fallback to 2.0.
         for offer in [
-            json!(["2.0"]),
+            json!(["0.1"]),
             json!(["2.1", "3.0"]),
             json!([]),
             json!("2.2"),

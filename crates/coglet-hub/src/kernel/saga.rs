@@ -1,11 +1,12 @@
 //! Durable local initial-deploy coordinator. Runtime effects are observed only
-//! through the authenticated peer, never through local fixture receipts.
+//! through the authenticated peer, never through local fixture receipts. The
+//! installed identity is the signed Patch's code tree hash plus its generation.
 use super::*;
 use crate::{
     build,
     operator::{PeerIdentity, Request, service::Provisioning},
 };
-use coglet_proto::{transport::Session, validator::Validator};
+use coglet_proto::transport::Session;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -18,8 +19,6 @@ pub struct Recipe {
     pub profile: build::Profile,
     pub delegation: build::Delegation,
     pub generation: u64,
-    pub validator: PathBuf,
-    pub quarantine: PathBuf,
 }
 #[derive(Clone)]
 pub struct Executor {
@@ -28,10 +27,16 @@ pub struct Executor {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Progress {
+    /// Required format discriminator: predecessor saga records remain unchanged
+    /// and fail closed rather than re-sending an old wire mutation as a request.
+    format: String,
     actor: String,
     children: Vec<Value>,
     outcomes: Vec<Option<Value>>,
     attempted: Vec<bool>,
+    /// Initial tree hash and strict generation the retained Patch installs.
+    tree: String,
+    generation: u64,
 }
 fn child(uid: u32, id: &str, method: &str) -> String {
     let bytes = Sha256::digest(format!("local-1/saga/{uid}/{id}/{method}"));
@@ -81,8 +86,25 @@ fn load(s: &State, uid: u32, id: &str) -> Result<Option<Progress>> {
             |r| r.get(0),
         )
         .optional()?;
-    text.map(|v| serde_json::from_str(&v).map_err(Error::from))
-        .transpose()
+    text.map(|v| decode_progress(&v)).transpose()
+}
+fn decode_progress(v: &str) -> Result<Progress> {
+    let progress: Progress = serde_json::from_str(v)?;
+    if progress.format != "manage.patch/v1"
+        || progress.children.len() != progress.outcomes.len()
+        || progress.children.len() != progress.attempted.len()
+    {
+        return Err(Error::Invalid);
+    }
+    for child in &progress.children {
+        let method = child["method"].as_str().ok_or(Error::Invalid)?;
+        let bytes = coglet_proto::wire::encode(&json!(method)).map_err(|_| Error::Invalid)?;
+        coglet_types_current::decode("hub-method", &bytes).map_err(|_| Error::Invalid)?;
+        if method == "manage.patch" && (progress.tree.len() != 64 || progress.generation == 0) {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(progress)
 }
 fn save(s: &mut State, uid: u32, id: &str, progress: &Progress) -> Result<()> {
     let tx = s.store.db.transaction()?;
@@ -204,14 +226,14 @@ impl Kernel {
                 let device = recipe.target.device.parse().map_err(|_| Error::Invalid)?;
                 for method in if v["op"] == "deploy" {
                     &[
-                        "hub.git.push",
+                        "manage.patch",
                         "hub.receipt",
                         "hub.status",
                         "hub.install",
                         "hub.start",
                     ][..]
                 } else {
-                    &["hub.git.push", "hub.receipt", "hub.status"][..]
+                    &["manage.patch", "hub.receipt", "hub.status"][..]
                 } {
                     authorize(s, device, &recipe.target.coglet, method, &p)?;
                 }
@@ -231,7 +253,7 @@ impl Kernel {
                 let mut store = Store::open(path)?;
                 build::Builder::new(recipe.target, recipe.profile)?
                     .compile(&build::BuildRequest {
-                        source_commit: v["params"]["source_commit"]
+                        source_tree: v["params"]["source_tree"]
                             .as_str()
                             .ok_or(Error::Invalid)?
                             .into(),
@@ -246,14 +268,12 @@ impl Kernel {
                             uid: peer.uid,
                             operation_id: v["operation_id"].as_str().ok_or(Error::Invalid)?.into(),
                             delegation_id: recipe.delegation.id.clone(),
-                            old_tip: None,
+                            base: None,
                             generation: recipe.generation,
                         },
                         &recipe.delegation,
                         &executor.key,
                         &authority,
-                        &Validator::new(&recipe.validator),
-                        &recipe.quarantine,
                         || clock(),
                     )?;
                 Ok::<_, Error>(())
@@ -293,27 +313,30 @@ impl Kernel {
                 if old.actor!=provision.actor { return Err(Error::Denied); }
                 if !old.children.is_empty() { return Ok((response,Some(old))); }
             } else {
-                save(s,peer.uid,&key,&Progress {actor:provision.actor.clone(),children:vec![],outcomes:vec![],attempted:vec![]})?;
+                save(s,peer.uid,&key,&Progress {format:"manage.patch/v1".into(),actor:provision.actor.clone(),children:vec![],outcomes:vec![],attempted:vec![],tree:String::new(),generation:0})?;
             }
             let v=r.value(); let target=&v["params"]["target"];
             let device=v["params"]["device"].as_str().ok_or(Error::Invalid)?.parse().map_err(|_|Error::Invalid)?;
             let op=v["op"].as_str().ok_or(Error::Invalid)?;
             let mut children=Vec::new();
+            let (mut tree,mut generation)=(String::new(),0u64);
             if matches!(op,"deploy"|"push") {
                 let recipe=exec.recipes.iter().find(|x|x.target.coglet==*target && v["params"]["device"]==x.target.device
                     && v["params"]["delegation_id"]==x.delegation.id).ok_or(Error::Denied)?;
-                for method in if op=="deploy" {&["hub.git.push","hub.receipt","hub.status","hub.install","hub.start"][..]} else {&["hub.git.push","hub.receipt","hub.status"][..]} {
+                for method in if op=="deploy" {&["manage.patch","hub.receipt","hub.status","hub.install","hub.start"][..]} else {&["manage.patch","hub.receipt","hub.status"][..]} {
                     authorize(s,device,target.as_str().ok_or(Error::Invalid)?,method,&provision)?;
                 }
                 // Retained artifacts are retrieved without rebuilding after a
                 // crash; protected recipe/source changes cannot replace them.
                 let artifact=s.store.build_artifact(peer.uid,&key)?.ok_or(Error::Invalid)?;
+                tree=artifact.signed["revision"].as_str().ok_or(Error::Invalid)?.to_owned();
+                generation=artifact.signed["generation"].as_u64().filter(|g|*g>0).ok_or(Error::Invalid)?;
                 children.push(envelope(child(peer.uid,&key,"preflight"),&provision.actor,target,"hub.status",json!({})));
-                children.push(envelope(child(peer.uid,&key,"push"),&provision.actor,target,"hub.git.push",
-                    json!({"update":artifact.signed,"size":artifact.bundle.len(),"sha256":hex::encode(Sha256::digest(&artifact.bundle))})));
+                children.push(envelope(child(peer.uid,&key,"patch"),&provision.actor,target,"manage.patch",
+                    json!({"size":artifact.patch.len(),"sha256":hex::encode(Sha256::digest(&artifact.patch))})));
                 if op=="deploy" {
                     children.push(envelope(child(peer.uid,&key,"install"),&provision.actor,target,"hub.install",
-                        json!({"initial":artifact.signed,"delegation":recipe.delegation.signed})));
+                        json!({"initial":tree,"delegation":recipe.delegation.signed})));
                     children.push(envelope(child(peer.uid,&key,"start"),&provision.actor,target,"hub.start",json!({})));
                     children.push(envelope(child(peer.uid,&key,"running"),&provision.actor,target,"hub.status",json!({})));
                 }
@@ -323,7 +346,7 @@ impl Kernel {
                 children.push(envelope(child(peer.uid,&key,op),&provision.actor,target,
                     if op=="stop" {"hub.stop"} else {"hub.status"},json!({})));
             }
-            let progress=Progress {actor:provision.actor.clone(),outcomes:vec![None;children.len()],attempted:vec![false;children.len()],children};
+            let progress=Progress {format:"manage.patch/v1".into(),actor:provision.actor.clone(),outcomes:vec![None;children.len()],attempted:vec![false;children.len()],children,tree,generation};
             save(s,peer.uid,&key,&progress)?;
             Ok((response,Some(progress)))
         }).await?;
@@ -371,14 +394,14 @@ impl Kernel {
                 let key = id.clone();
                 self.work(move |s| save(s, peer.uid, &key, &snapshot))
                     .await?;
-                let bundle = if original["method"] == "hub.git.push" {
+                let bundle = if original["method"] == "manage.patch" {
                     let key = id.clone();
                     Some(
                         self.work(move |s| {
                             Ok(s.store
                                 .build_artifact(peer.uid, &key)?
                                 .ok_or(Error::Invalid)?
-                                .bundle)
+                                .patch)
                         })
                         .await?,
                     )
@@ -425,13 +448,12 @@ impl Kernel {
             if status
                 && request.value()["op"] == "deploy"
                 && if i == 0 {
-                    !result["live_commit"].is_null()
-                        && result["live_commit"]
-                            != progress.children[1]["params"]["update"]["statement"]["new"]
+                    // Initial deploy: nothing live, or already exactly our tree.
+                    !result["live_tree"].is_null() && result["live_tree"] != progress.tree
                 } else {
                     result["state"] != "running"
-                        || result["live_commit"]
-                            != progress.children[1]["params"]["update"]["statement"]["new"]
+                        || result["live_tree"] != progress.tree
+                        || result["generation"] != progress.generation
                 }
             {
                 progress.outcomes[i] = Some(json!({"observation":result}));
@@ -550,8 +572,8 @@ impl Kernel {
                                 >,
                             > + Send,
                     >,
-                > = if method == "hub.git.push" {
-                    Box::pin(session.push_git(request, &mut source))
+                > = if method == "manage.patch" {
+                    Box::pin(session.patch(request, &mut source))
                 } else {
                     Box::pin(session.request(request))
                 };
@@ -589,5 +611,24 @@ impl Kernel {
         })
         .await
         .map_err(|_| Error::Denied)?
+    }
+}
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+    #[test]
+    fn predecessor_progress_is_not_resubmitted_as_current_protocol() {
+        let mut old = json!({"actor":"original","children":[{"method":(["hub","git","push"].join("."))}],"outcomes":[null],"attempted":[true]});
+        let original = serde_json::to_string(&old).unwrap();
+        assert!(decode_progress(&original).is_err());
+        // A spoofed format tag cannot legalize a removed child method.
+        old["format"] = json!("manage.patch/v1");
+        old["tree"] = json!("ab".repeat(32));
+        old["generation"] = json!(1);
+        assert!(decode_progress(&serde_json::to_string(&old).unwrap()).is_err());
+        old["children"][0]["method"] = json!("manage.patch");
+        assert!(decode_progress(&serde_json::to_string(&old).unwrap()).is_ok());
+        old["generation"] = json!(0);
+        assert!(decode_progress(&serde_json::to_string(&old).unwrap()).is_err());
     }
 }

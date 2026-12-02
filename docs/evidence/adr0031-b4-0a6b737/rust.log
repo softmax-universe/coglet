@@ -1,0 +1,42 @@
+﻿2026-11-29T08:13:54.6431074Z Current runner version: '2.338.2'
+2026-11-29T08:13:54.6447438Z ##[group]Runner Image Provisioner
+2026-11-29T08:13:54.6448103Z Hosted Compute Agent
+2026-11-29T08:13:54.6448509Z Version: 20261111.635
+2026-11-29T08:13:54.6448989Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-11-29T08:13:54.6449586Z Build Date: 2026-11-11T01:49:01Z
+2026-11-29T08:13:54.6450073Z Worker ID: {cefac6dd-b9b0-41eb-ba15-ce613976fd7a}
+2026-11-29T08:13:54.6450730Z Region: us-east-1
+2026-11-29T08:13:54.6451118Z Cloud: AWS
+2026-11-29T08:13:54.6451776Z ##[endgroup]
+2026-11-29T08:13:54.6453098Z ##[group]Operating System
+2026-11-29T08:13:54.6453530Z Ubuntu
+2026-11-29T08:13:54.6453911Z 24.04.5
+2026-11-29T08:13:54.6454263Z LTS
+2026-11-29T08:13:54.6454613Z ##[endgroup]
+2026-11-29T08:13:54.6455067Z ##[group]Runner Image
+2026-11-29T08:13:54.6455491Z Image: ubuntu-24.04
+2026-11-29T08:13:54.6455898Z Version: 20261122.23.1
+2026-11-29T08:13:54.6456804Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261122.23/images/ubuntu/Ubuntu2404-Readme.md
+2026-11-29T08:13:54.6457945Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261122.23
+2026-11-29T08:13:54.6458614Z ##[endgroup]
+2026-11-29T08:13:54.6459403Z ##[group]GITHUB_TOKEN Permissions
+2026-11-29T08:13:54.6461033Z Contents: read
+2026-11-29T08:13:54.6461756Z Metadata: read
+2026-11-29T08:13:54.6462188Z ##[endgroup]
+2026-11-29T08:13:54.6463849Z Secret source: Actions
+2026-11-29T08:13:54.6464509Z Cache mode: write
+2026-11-29T08:13:54.6465099Z Prepare workflow directory
+2026-11-29T08:13:54.6687187Z Prepare all required actions
+2026-11-29T08:13:54.6757604Z Complete job name: rust
+2026-11-29T08:13:54.7459268Z ##[group]Run set -euo pipefail
+2026-11-29T08:13:54.7459861Z [36;1mset -euo pipefail[0m
+2026-11-29T08:13:54.7460315Z [36;1mtest 'success' = 'success'[0m
+2026-11-29T08:13:54.7460907Z [36;1mtest 'success' = 'success'[0m
+2026-11-29T08:13:54.7461751Z [36;1mtest 'failure' = 'success'[0m
+2026-11-29T08:13:54.7462244Z [36;1mtest 'skipped' = 'success'[0m
+2026-11-29T08:13:54.7462748Z [36;1mtest 'failure' = 'success'[0m
+2026-11-29T08:13:54.7463203Z [36;1mtest 'failure' = 'success'[0m
+2026-11-29T08:13:56.4205012Z shell: /usr/bin/bash -e {0}
+2026-11-29T08:13:56.4206191Z ##[endgroup]
+2026-11-29T08:13:56.4351008Z ##[error]Process completed with exit code 1.
+2026-11-29T08:13:56.4497365Z Cleaning up orphan processes

@@ -268,7 +268,12 @@ final class ShellModel: ObservableObject {
         guard !testing, !runtime.isTerminating else { return }
         if hubConnection == nil {
             let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
-            let connection = HubConnection(account: HubAccount(store: KeychainHubStore()),
+            #if DEBUG
+            let store: any HubStore = DevelopmentHubStore()
+            #else
+            let store: any HubStore = KeychainHubStore()
+            #endif
+            let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
@@ -294,6 +299,7 @@ final class ShellModel: ObservableObject {
         guard !testing, !runtime.isTerminating, speechDelivery == nil else { return }
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         runtime.onStopOutput = { [weak self] in self?.faceHost.stopRuntimeOutput() }
+        runtime.onHelperFault = { [weak self] in self?.ptt.cancel() }
         runtime.onAction = { [weak self] action in
             guard let self else { return }
             if performRealtimeAction(action) { return }
@@ -650,6 +656,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
+        model.runtime.beginTermination()
+        model.runtime.finishTermination()
         #if DEBUG
         wireProof?.stop()
         #endif
@@ -1150,6 +1158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.setAccessibilityLabel(title)
         window.contentView = host
         window.center()
+        SoftmaxWindowExclusionRegistry.shared.register(window)
         return window
     }
 }

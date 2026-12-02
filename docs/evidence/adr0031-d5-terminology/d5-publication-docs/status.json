@@ -1,0 +1,121 @@
+{
+  "source": "0edca69f2b628e9c1a81ff8bad65d6107082ac3e",
+  "results": [
+    {
+      "name": "transform-bins",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-transform",
+        "--bins"
+      ],
+      "started_at": "2026-11-29T17:58:48.348138+00:00",
+      "ended_at": "2026-11-29T17:58:48.513319+00:00",
+      "exit": 0,
+      "summaries": []
+    },
+    {
+      "name": "build",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-hub",
+        "--test",
+        "build"
+      ],
+      "started_at": "2026-11-29T17:58:48.514406+00:00",
+      "ended_at": "2026-11-29T17:59:15.705328+00:00",
+      "exit": 0,
+      "summaries": [
+        [
+          21,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "name": "operator-saga",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-hub",
+        "--test",
+        "operator_saga"
+      ],
+      "started_at": "2026-11-29T17:59:15.705521+00:00",
+      "ended_at": "2026-11-29T17:59:29.954037+00:00",
+      "exit": 0,
+      "summaries": [
+        [
+          2,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "name": "promotion-admission",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-j2",
+        "-p",
+        "coglet-hub",
+        "--test",
+        "promotion_admission"
+      ],
+      "started_at": "2026-11-29T17:59:29.954247+00:00",
+      "ended_at": "2026-11-29T17:59:33.078685+00:00",
+      "exit": 0,
+      "summaries": [
+        [
+          20,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "name": "fmt",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "started_at": "2026-11-29T17:59:33.078882+00:00",
+      "ended_at": "2026-11-29T17:59:34.696733+00:00",
+      "exit": 0,
+      "summaries": []
+    },
+    {
+      "name": "diff",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "started_at": "2026-11-29T17:59:34.696965+00:00",
+      "ended_at": "2026-11-29T17:59:34.700755+00:00",
+      "exit": 0,
+      "summaries": []
+    }
+  ]
+}

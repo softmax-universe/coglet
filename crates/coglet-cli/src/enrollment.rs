@@ -27,7 +27,7 @@ pub async fn enroll_session(session: &Session, invite: Option<&str>) -> Result<V
     let reply = session
         .request(
             json!({"method":"hub.enroll","correlation_id":id,"target":null,"timeout_ms":5000,
-        "params":{"offer":{"versions":["0.1"]},"invite":invite}}),
+        "params":{"offer":{"versions":["2.0"]},"invite":invite}}),
         )
         .await
         .map_err(|_| anyhow::anyhow!("enrollment transport failed (details redacted)"))?;
@@ -35,6 +35,10 @@ pub async fn enroll_session(session: &Session, invite: Option<&str>) -> Result<V
     ensure!(
         reply["type"] == "reply",
         "enrollment refused (use null invite to recover a lost committed success)"
+    );
+    ensure!(
+        reply["result"]["selection"]["version"] == "2.0",
+        "enrollment selected unsupported protocol"
     );
     ensure!(
         reply["result"]["hub"] == session.peer().to_string(),

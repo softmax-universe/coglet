@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized] target(s) in 0.17s
+     Running tests/build.rs (target/debug/build/coglet-hub/cdbe09bb3b5e6501/out/build-cdbe09bb3b5e6501)
+
+running 1 test
+test r3::live::protected_r3_configuration_publishes_from_real_ci has been running for over 60 seconds
+test r3::live::protected_r3_configuration_publishes_from_real_ci ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 63.38s
+

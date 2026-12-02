@@ -21,6 +21,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'spec/tests'))
+from state_hash import snapshot_hash
 FIXTURES = ROOT / 'tools/visualizer/tests/fixtures'
 NATIVE = ROOT / 'tools/visualizer/native/fixtures'
 DEFINITION = 'git-sha256-tree-id (ADR-0035)'
@@ -74,9 +76,14 @@ def main():
         write(tmp / 'manifest.json', manifest)
         (tmp / 'recipe').write_text('synthetic WAT visualizer fixture guest')
         (tmp / 'policy').write_text('unsigned local sandbox; no dispatch')
+        # Hash actual precompiled inputs; revision remains source-code provenance
+        # for the capture, not a fabricated 64-hex replacement for a commit ID.
+        source_tree = snapshot_hash({f'/code/{name}': path.read_bytes().hex() for name, path in
+            [('bin/step.wasm', tmp/'log.wasm'), ('manifest.json', tmp/'manifest.json'),
+             ('recipe', tmp/'recipe'), ('policy', tmp/'policy')]})
         run(binaries / 'coglet', 'build', '--wasm', tmp / 'log.wasm', '--manifest', tmp / 'manifest.json',
-            '--source-commit', revision, '--recipe', tmp / 'recipe', '--policy', tmp / 'policy', '--output', tmp / 'package')
-        batches = [[dict(kind='runtime.debug_step', source=coglet, seq=i, logical_time=i,
+            '--source-tree', source_tree, '--recipe', tmp / 'recipe', '--policy', tmp / 'policy', '--output', tmp / 'package')
+        batches = [[dict(kind='runtime.manage_step', source=coglet, seq=i, logical_time=i,
                          correlation_id='1'*32, payload={})] for i in range(2)]
         write(tmp / 'events.json', batches)
         run(binaries / 'coglet', 'run', tmp / 'package', '--events', tmp / 'events.json',

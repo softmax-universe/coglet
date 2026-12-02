@@ -1,0 +1,36 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
+    Finished `release` profile [optimized] target(s) in 9.87s
+     Running ../../tests/m1/hello_coglet.rs (target/release/build/coglet-runtime/2592bc581eb9b4f6/out/m1-2592bc581eb9b4f6)
+
+running 4 tests
+test fixture_catalog_requires_explicit_grant ... 
+thread 'fixture_catalog_requires_explicit_grant' (662223) panicked at crates/coglet-runtime/../../tests/m1/hello_coglet.rs:41:10:
+run bash tests/m1/run.sh before the M1 suite: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test hello_coglet ... 
+thread 'hello_coglet' (662224) panicked at crates/coglet-runtime/../../tests/m1/hello_coglet.rs:254:5:
+assertion `left == right` failed
+  left: String("unauthenticated")
+ right: "permission_denied"
+FAILED
+test production_runtime_rejects_test_echo ... 
+thread 'production_runtime_rejects_test_echo' (662305) panicked at crates/coglet-runtime/../../tests/m1/hello_coglet.rs:41:10:
+run bash tests/m1/run.sh before the M1 suite: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+FAILED
+test replay_state_hash ... 
+thread 'replay_state_hash' (662306) panicked at crates/coglet-runtime/../../tests/m1/hello_coglet.rs:41:10:
+run bash tests/m1/run.sh before the M1 suite: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+FAILED
+
+failures:
+
+failures:
+    fixture_catalog_requires_explicit_grant
+    hello_coglet
+    production_runtime_rejects_test_echo
+    replay_state_hash
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+error: test failed, to rerun pass `-p coglet-runtime --test m1`

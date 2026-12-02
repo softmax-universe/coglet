@@ -12,9 +12,6 @@ OTHER = "8" * 32
 INBOX_OP = f"{15:032x}"
 MESSAGE = "f" * 32
 HOLD_OP = f"{6:032x}"
-# Crate-owned harness input shared with examples/support/receiver_fixture.rs.
-# It is not a spec fixture; tests/receiver_harness_inputs.rs guards it in CI.
-FETCH_LOGS_SNAPSHOT = Path(__file__).resolve().parent / "examples/support/receiver-fetch-logs-snapshot.json"
 
 
 def require(condition, message):
@@ -48,14 +45,21 @@ def error_only(reply, code):
     }, "unexpected negative/error disclosure")
 
 
+def canonical_method(method):
+    return {"debug.read":"manage.read", "debug.write":"manage.write",
+            "debug.pause":"manage.pause", "debug.step":"manage.step"}.get(method, method)
+
+
 def operation(state, request):
     id_ = request["correlation_id"]
     saved = state["receiver"]["operations"][id_]
     # Timeout is a reply allowance, not the retained intent; frozen requests in
     # this suite do not vary it, but scope and every other byte remain pinned.
-    require(saved["request"] == request, "retained request changed")
+    canonical = copy.deepcopy(request)
+    canonical["method"] = canonical_method(canonical["method"])
+    require(saved["request"] == canonical, "retained canonical request changed")
     ctx = request.get("context", request["params"])
-    scope = {"actor":ctx["actor"], "method":request["method"]}
+    scope = {"actor":ctx["actor"], "method":canonical["method"]}
     if ctx.get("ticket") is not None:
         scope["ticket"] = ctx["ticket"]
     require(saved["scope"] == scope, "receipt scope changed")
@@ -73,7 +77,7 @@ def terminal_audit(d, request, outcome):
     ctx = request.get("context", request["params"])
     for row in rows:
         require(row["actor"] == ctx["actor"] and row["ticket"] == ctx.get("ticket")
-                and row["method"] == request["method"] and row["target"] == request["target"],
+                and row["method"] == canonical_method(request["method"]) and row["target"] == request["target"],
                 "audit lost authenticated origin/binding")
     return rows[-1]
 
@@ -92,6 +96,22 @@ def validate(d):
     require(b["router"]["queue"] == [] and b["receiver"]["pending"] == []
             and "/data/inbox.jsonl" not in files(b), "dirty default fixture")
     require(records[:1] == d["baseline_records"], "original native step zero changed")
+    import hashlib
+    from receiver_state_hash import snapshot_hash
+    first = d["baseline_records"][0]
+    initial = b["managed"]["identity"]["patch"]
+    code = {"/code/" + f["path"]: f["bytes"] for f in initial["files"]}
+    require(initial["generation"] == 1 and initial.get("base") is None
+            and snapshot_hash(code) == initial["revision"]
+            and b["managed"]["identity"]["initial"] == initial["revision"]
+            and b["managed"]["live_commit"] == initial["revision"], "not original installed root patch")
+    require(all(first["input_files"].get(path) == data for path, data in code.items())
+            and first["code_hash"] == hashlib.sha256(bytes.fromhex(code["/code/bin/step.wasm"])).hexdigest()
+            and first["version"] == "1.0"
+            and first["usage"]["compute"] > 0
+            and first["engine"]["policy"] == "wamr-2.4.3-fast-cumulative-v1"
+            and first["events"][0]["kind"] == "runtime.manage_step"
+            and first["events"][0]["correlation_id"] == f"{0x21:032x}", "baseline is not actual current native execution")
     require(s["runtime"]["unresolved_attempt"] is None, "guest did not actually finish")
     for key in ("dispatches", "dispatch_order", "private_events", "heard_pending", "supervisor_reads",
                 "surface_epochs", "surface_sequences", "speech_temporal", "catalog_pin", "completed_segments"):
@@ -99,7 +119,7 @@ def validate(d):
     for request, reply in obs:
         require(reply["correlation_id"] == request["correlation_id"], "reply rebound")
 
-    if case.startswith(("read-", "status-", "fetch-")) and case != "read-grant-is-not-write":
+    if case.startswith(("read-", "status-")) and case != "read-grant-is-not-write":
         no_effect(d)
         request, reply = obs[-1]
         if case.endswith("scoped-allowed"):
@@ -109,26 +129,15 @@ def validate(d):
                 require(reply["type"] == "reply" and reply["result"]["text"].encode() == raw
                         and reply["result"]["step"] == 0 and reply["result"]["eof"] is True
                         and reply["result"]["next_offset"] == len(raw), "not committed scoped read")
-                # Use the frozen ABI's independently implemented deterministic CBOR.
-                import sys
-                sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
-                from wire import encode
-                import hashlib
-                require(reply["result"]["snapshot_hash"] == hashlib.sha256(encode(files(s))).hexdigest(),
+                # Independent current ABI Git-tree identity; old CBOR hashing
+                # would silently qualify the removed ABI instead.
+                from receiver_state_hash import snapshot_hash
+                require(reply["result"]["snapshot_hash"] == snapshot_hash(files(s)),
                         "snapshot hash is not actual committed materialized files")
             elif case.startswith("status-"):
                 require(reply["result"] == {"state":"stopped", "step":0, "pending":0, "error":None,
-                    "live_commit":s["managed"]["live_commit"]}, "not exact committed scoped status")
-            else:
-                import hashlib
-                fixture = json.loads(FETCH_LOGS_SNAPSHOT.read_text())
-                require(fixture["ref"] == request["params"]["ref"]
-                        and fixture["update"]["statement"]["ref"] == fixture["ref"]
-                        and hashlib.sha256(bytes.fromhex(fixture["bundle_hex"])).hexdigest() == fixture["sha256"],
-                        "crate-owned fetch snapshot input does not match the frozen request")
-                require(reply == {"type":"transfer", "correlation_id":request["correlation_id"],
-                    "size":len(bytes.fromhex(fixture["bundle_hex"])), "sha256":fixture["sha256"],
-                    "update":fixture["update"]}, "fetch metadata not exact granted snapshot")
+                    "live_tree":s["managed"]["identity"]["patch"]["revision"],
+                    "generation":s["managed"]["identity"]["patch"]["generation"]}, "not exact committed scoped status")
         else:
             error_only(reply, "permission_denied")
         return

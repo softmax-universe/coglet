@@ -1,0 +1,362 @@
+# Browser, MCP/SaaS, and supervised macOS capabilities (proposed)
+
+> **Names on this page.** The prose says *adapter* and *router* ([ADR-0020](../../docs/adr/0020-vocabulary.md)). Identifiers, file names and wire names still say `surface` and `hub` until the rename lands; they mean the same things. The runtime's own dispatcher is called the *event router*.
+
+Decision: [ADR-0049](../../docs/adr/0049-softmax-mac-companion-adapters.md).
+Imports [common conventions](../conventions.md), [adapter protocol](../surface-protocol.md),
+and [Secrets and adapters](../../docs/cogent-design/secrets.md).
+`MUST`, `MUST NOT`, and `SHOULD` have their RFC 2119 meanings.
+These capabilities are provisioned through three separate single-namespace
+[ADR-0022](../../docs/adr/0022-embedded-product-catalogs.md) trusted product
+extension catalogs under `apps/softmax-mac/Resources/Catalogs/`:
+`browser.catalog.v1.json` (namespace `browser`), `mcp.catalog.v1.json`
+(namespace `mcp`), and `macos.catalog.v1.json` (namespace `macos`), with closed
+CDDL/JSON schemas in `spec/messages/{browser,mcp,macos}.{cddl,schema.json}` and
+golden fixtures in `spec/fixtures/{browser,mcp,macos}/cases.json`. Every entry,
+operation, and exclusive resource obeys the single-namespace
+`<namespace>.<component>` rule and the float-free, binary-free core
+deterministic CBOR profile with closed records and bounded lengths. Frozen
+`spec-v0` files remain unchanged.
+
+---
+
+## 1. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive`)
+
+### Architecture and trust boundary
+
+Instead of launching an unauthenticated headless browser, Softmax pairs a
+signed Chromium extension (supporting Chrome, Arc, Brave, Edge, and Vivaldi)
+with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
+
+- **Authenticated Unix domain socket (`0600`, no TCP loopback):**
+  `SoftmaxBrowserHost` communicates with `Softmax.app` / `cogletd` strictly over
+  a private `0600` Unix domain socket inside a `0700` user-owned runtime
+  directory (`~/Library/Application Support/Softmax/run/`). No `127.0.0.1` TCP
+  loopback port is opened. Because Chromium spawns `SoftmaxBrowserHost` rather
+  than `Softmax.app`, `Softmax.app` atomically writes a fresh per-session
+  256-bit random bearer token to `0600`
+  `~/Library/Application Support/Softmax/run/browser.token` on launch (unlinking
+  it on exit); `SoftmaxBrowserHost` reads that token on connect, and the server
+  MUST independently verify peer UID (`LOCAL_PEERCRED`), peer code-signing
+  identity (`LOCAL_PEERPID` / `LOCAL_PEERTOKEN` validated via
+  `SecCodeCopyGuestWithAttributes` against Softmax's Apple Developer Team ID and
+  the `SoftmaxBrowserHost` signing identifier), and the bearer token so no
+  unsigned or foreign same-UID process can impersonate the host.
+- **Per-browser pinned extension allowlists:** Each browser's Native Messaging
+  host manifest (`~/Library/Application Support/<Browser>/NativeMessagingHosts/com.softmax.browser.json`)
+  is installed ONLY after explicit user opt-in in Settings and MUST list ONLY
+  that browser's exact pinned store extension ID in `allowed_origins` (e.g., the
+  Chrome Web Store ID for Chrome/Arc/Brave/Vivaldi; the Edge Add-ons ID for
+  Edge — no wildcard origins, and development extension IDs MUST NOT appear in
+  release builds). `SoftmaxBrowserHost` also verifies its parent process
+  code-signing identity against known Chromium browser bundle/Team IDs before
+  forwarding commands.
+- **Two capability entries (in `browser.catalog.v1.json`):**
+  - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
+    host-implemented text/table/link extraction, screenshots, non-destructive
+    form filling, and scrolling.
+  - `browser.sensitive`: separate grant required for irreversible or
+    authenticated external side effects — submitting forms that send, post,
+    purchase, book, delete, or transfer funds, accepting page dialogs, or
+    uploading local files.
+- **No arbitrary JavaScript evaluation under `browser.control`:** Guest-supplied
+  arbitrary JS (`browser.eval`) is **disallowed** under `browser.control`. A
+  `read_only: true` wire flag cannot prevent arbitrary page JS from mutating the
+  DOM, invoking `fetch()` / `XMLHttpRequest`, submitting forms, or bypassing
+  `browser.sensitive`. Bulk text, table, and link extraction uses host-owned,
+  fixed-code extractors (`browser.extract`) running inside the extension's
+  isolated world with zero guest code execution.
+- **Host-enforced `browser.batch` sensitive-effect barrier:** Every step in
+  `browser.batch` MUST be checked by the extension's isolated-world executor
+  before dispatch — enforcement NEVER relies on coglet honesty:
+  1. **Credential / password / 2FA / passkey fields:** Unconditionally refused
+     (`permission_denied`) on `input[type="password"]`, `autocomplete`
+     credential/OTP/payment tokens (`current-password`, `new-password`,
+     `one-time-code`, `cc-*`), and WebAuthn/passkey prompts. Neither
+     `browser.batch` nor `browser.commit` may read or fill them; the coglet
+     retains the tab with `why: "waiting"` and asks the user to type them
+     directly.
+  2. **Form submits, uploads, dialogs, and irreversible triggers:**
+     `browser.batch` MUST intercept DOM `submit` events and non-idempotent POST
+     form navigations, and MUST refuse (`permission_denied`, returning partial
+     progress and a fresh snapshot) any step targeting or triggering
+     `button[type="submit"]`, `input[type="submit"]`, `<form>` submission
+     (including `press_key` `Enter`/`Return`/`Space` while focused inside a form
+     or on a submit/action control), `input[type="file"]`, buttons/links/ARIA
+     controls whose accessible name or host-classified origin rule matches
+     sensitive irreversible verbs (`send`, `post`, `publish`, `submit`, `buy`,
+     `pay`, `purchase`, `checkout`, `place order`, `book`, `transfer`, `delete`,
+     `remove`, `archive`, `authorize`, `grant`, `sign in`), or any action
+     control on a host-marked sensitive origin (checkout, banking, email send,
+     IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
+     immediately halt the batch with `stop: "dialog"`.
+  3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
+     with `permission_denied` on non-allowlisted or host-marked sensitive
+     origins. On allowlisted origins, before dispatching pointer events, the
+     extension MUST hit-test `elementsFromPoint(x, y)`; if the hit element (or
+     an ancestor interactive control) is a sensitive/submit/file/password
+     target, OR lies inside a cross-origin `<iframe>` whose DOM cannot be
+     inspected, `browser.batch` MUST refuse it with `permission_denied`.
+  4. **No batch escalation & honest origin-allowlist defense-in-depth:**
+     `browser.batch` MUST refuse sensitive steps even if the coglet also holds
+     `browser.sensitive`; every sensitive effect MUST be isolated into a single
+     audited `browser.commit`. Because arbitrary web apps can attach custom JS
+     click handlers to unlabelled controls whose side effects cannot be proven
+     from DOM heuristics alone, the barrier above is defense-in-depth backed by
+     the user's explicit per-origin allowlist on `browser.control` (default-deny
+     for unlisted origins).
+- **Host-enforced person consent on `browser.commit` (no guest waiver):**
+  `browser.commit` carries NO guest-supplied `confirm_mode` or `"preapproved"`
+  field. Every admitted `browser.commit` unconditionally displays a native
+  Softmax confirmation card showing `summary`, the resolved target control and
+  action, and the target origin, executing ONLY after explicit user approval.
+  No guest argument can waive or downgrade person consent.
+- **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
+  into a named Chromium tab group scoped to the coglet's task beside the user's
+  active tab so the user can observe all agent work live. When a task ends, the
+  adapter closes every task tab that was not explicitly retained via
+  `browser.keep`.
+- **Acting on the user's current tab:** When a coglet acts on the user's
+  already-open tab, the adapter joins that tab to the task group while working,
+  returns it on completion, and MUST NOT close it.
+- **Origin policy & toolbar kill switch:** The adapter enforces an explicit
+  per-origin allow/deny list allowing only `http://` and `https://` navigation
+  (default-denying `chrome://`, `chrome-extension://`, `file://`, `javascript:`,
+  `data:`, and user-blocked banking/auth origins). Clicking **Stop** in the
+  extension toolbar immediately cancels every in-flight browser action, closes
+  agent-side control for the active turn, and emits `browser.stopped` (adapter
+  `Kill` semantics).
+
+### Closed browser wire types
+
+```idl
+TabId       = u64                    # 0..18446744073709551615
+NavSeq      = u64                    # 0..18446744073709551615
+BrowserUrl  = str(1..2048)           # Adapter enforces http/https + origin allowlist
+BrowserRef  = str(1..32)             # Ephemeral element ref valid for current nav_seq
+MilliPos    = 0..10000               # 0.0000..1.0000 viewport-relative integer milli-units
+FrameId     = str                    # ^[0-9a-f]{32}$
+Sha256Hex   = str                    # ^[0-9a-f]{64}$
+```
+
+### Operations
+
+| Operation | Entry | Direction | Args / Payload | Semantics & bounds |
+|---|---|---|---|---|
+| `browser.tabs` | `browser.control` | read | `{}` → `{connected: bool, browser: str(0..64), tabs: [0*128 {tab_id: TabId, url: BrowserUrl, title: str(0..256), active: bool, group_id?: u64, owned: bool}]}` | Lists up to 128 tabs. By default returns ONLY owned/task-group tabs (plus the user's active tab when explicitly joined), omitting non-owned background user tabs unless the user explicitly enables broader tab visibility in Settings; always strips URL userinfo and configured query secrets. |
+| `browser.open` | `browser.control` | action | `{url: BrowserUrl, tab_id?: TabId, task_label?: str(1..64)}` | Opens `url` in the task tab group (or navigates an owned `tab_id`) and returns an initial bounded snapshot. Rejects disallowed schemes/origins with `permission_denied`. |
+| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), interactive: bool, disabled: bool}], truncated: bool}`). Redacts password/OTP fields unconditionally. |
+| `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
+| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot}`. |
+| `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
+| `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
+| `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
+| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
+| `browser.navigated` | `browser.control` | event | `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}` | Emitted when a watched/waiting tab reaches a new URL (enables zero-polling resume after user sign-in or checkout). |
+| `browser.stopped` | `browser.control` | event | `{reason: "user_toolbar_stop" \| "extension_disconnected" \| "browser_closed"}` | Emitted when the user stops automation from the toolbar or the bridge disconnects. |
+
+> **Catalog alignment note:** PR #286's initial `browser.catalog.v1.json` and
+> `spec/messages/browser.cddl` (generated from draft 1) still contain
+> `browser.eval` under `browser.control` and `confirm_mode: "person" | "preapproved"`
+> on `browser.commit`. Before S4 qualification, `browser.catalog.v1.json` (and
+> its `.sha256` pin + `spec/fixtures/browser/cases.json`) MUST be updated to
+> remove arbitrary-JS `browser.eval` from `browser.control` and remove
+> `confirm_mode` (specifically `"preapproved"`) from `browser.commit`.
+
+---
+
+## 2. Generic MCP and Composio SaaS adapter (`mcp.bridge` / `mcp.write`)
+
+### Architecture and trust boundary
+
+Formalizes the MCP and Composio design in
+[Secrets and adapters](../../docs/cogent-design/secrets.md#the-mcp-adapter) for
+`apps/softmax-mac` and hosted hubs via a single helper process
+(`Contents/Helpers/SoftmaxMCPHost`):
+
+- **Authenticated Unix domain socket (`0600`, no TCP loopback):**
+  `SoftmaxMCPHost` speaks the Coglet adapter protocol to `cogletd` over a
+  private `0600` Unix domain socket in `0700`
+  `~/Library/Application Support/Softmax/run/` authenticated via peer UID
+  (`LOCAL_PEERCRED`), code-signing Team ID / audit token
+  (`SecCodeCopyGuestWithAttributes`), and a per-session 256-bit random bearer
+  token. Local user-allowlisted stdio MCP servers are supervised directly over
+  stdio pipes (or private `0600` UDS when an MCP server uses socket transport) —
+  `SoftmaxMCPHost` MUST NOT expose an unauthenticated or `127.0.0.1` TCP
+  loopback proxy.
+- **Unified backend:**
+  - **Managed Composio MCP:** Connects user-authorized SaaS toolkits (Gmail,
+    Google Calendar, Google Docs, Google Tasks, Outlook, Microsoft Teams,
+    Linear, Jira, ClickUp, HubSpot, Dropbox, Salesforce, etc.) through one
+    vault-leased Composio session without storing individual SaaS OAuth tokens
+    in coglets.
+  - **Local stdio MCP supervisor:** Spawns user-allowlisted local stdio MCP
+    servers on demand. The allowlist is edited ONLY by the user through
+    `Softmax.app` Settings (never writable by coglets or remote peers), pins
+    each entry by executable path, explicit argument list, and SHA-256
+    binary/config fingerprint, spawns children with an env-scrubbed environment
+    (no inherited ambient secrets — only explicitly configured non-secret vars
+    plus vault-leased secrets scoped to that server), restarts cleanly on
+    config-fingerprint changes, and reaps idle child servers (default idle
+    expiry 300 s) and all children on exit.
+- **Closed ADR-0022 catalog + adapter-side host-classified tool manifest:**
+  - The ADR-0022 `mcp.catalog.v1.json` artifact fixes the exact **five closed
+    Coglet operations** (`mcp.catalog`, `mcp.accounts`, `mcp.call`,
+    `mcp.write_call`, `mcp.catalog_changed`) across two entries (`mcp.bridge`
+    and `mcp.write`). Dynamic MCP server discovery NEVER mutates Coglet
+    catalogs, adds Coglet operations, or alters per-operation Coglet grants;
+    per-tool `effect` and `approval` are strictly **adapter-side policy**
+    enforced inside the single `mcp.call` / `mcp.write_call` bindings.
+  - Inside `SoftmaxMCPHost`, every callable tool is governed by a **host-owned,
+    `schema_sha256`-pinned per-server tool manifest**: signed bundle manifests
+    inside `Softmax.app/Contents/Resources/` for reviewed Composio toolkits, and
+    user-reviewed local server pins persisted in `0600`
+    `~/Library/Application Support/Softmax/mcp-pins.json` (never writable by
+    coglets or MCP servers).
+  - **Never trust self-declared server classification:** MCP server hints
+    (such as `readOnlyHint` or `destructiveHint`) MUST NOT be trusted to
+    classify a tool as `"read"` or `"approval: none"`. Only the host-owned
+    reviewed manifest may mark a `(server, tool, schema_sha256)` entry as
+    `effect: "read"`.
+  - **Fail-closed default on unknown or changed tools:** Any tool absent from
+    the pinned manifest — or whose JSON Schema digest `schema_sha256` changes
+    when a server updates — is **blocked by default** (`permission_denied`)
+    until explicitly reviewed; unreviewed tools NEVER execute as `"read"`.
+- **Two-tier approval (no `"kernel"` approval or policy waiver):**
+  - `approval` has only two values: `"none"` and `"person"`.
+  - Host-classified read and local-only draft tools (`GMAIL_CREATE_EMAIL_DRAFT`,
+    etc.) belong to `mcp.bridge` (`effect: "read"`, `approval: "none"` once
+    `mcp.bridge` is granted). `mcp.call` MUST reject any `"write"` or unpinned
+    tool with `permission_denied`.
+  - External or irreversible mutations (`send`, `post`, `delete`, `archive`,
+    `spend`, `share`) belong to `mcp.write` (`effect: "write"`) and
+    **unconditionally** require per-invocation `approval: "person"` (non-
+    persistent in v1) — `SoftmaxMCPHost` displays a native confirmation card
+    naming `server`, `account`, `tool`, `summary`, and a scrubbed argument
+    preview before dispatch. Undefined `"kernel"` approval and policy-elevation
+    waivers are disallowed.
+- **Multi-account disambiguation:** When a user has connected multiple accounts
+  for one toolkit (e.g. personal Gmail and work Gmail), every `mcp.call` /
+  `mcp.write_call` MUST explicitly name `account`. Omitting `account` fails
+  with `invalid_argument` listing the available non-secret account labels/IDs
+  (never guessing silently).
+- **Closed argument transport, replay & mandatory secret scrubbing:** Tool
+  arguments and results travel as bounded JSON text (`args_json` / `result_json`,
+  capped at 65,536 UTF-8 bytes, never open CBOR `ProfileMap`) interpreted solely
+  by `SoftmaxMCPHost` after validating `args_json` against the tool's pinned
+  JSON Schema (`schema_sha256`) before dispatch. During deterministic replay, the
+  runtime consumes the journaled `action.outcome` (`result_json`) without
+  re-invoking any external MCP server. Before emitting any `action.outcome` or
+  event, `SoftmaxMCPHost` MUST scrub all currently leased secret values and
+  OAuth bearer strings from stdout, stderr, and structured tool results.
+
+### Closed MCP wire types
+
+```idl
+McpServer   = str(1..64)
+McpTool     = str(1..128)
+McpAccount  = str(1..128)
+McpRevision = u64                    # 0..18446744073709551615
+McpCursor   = str(1..512)
+```
+
+### Operations
+
+| Operation | Entry | Direction | Args / Payload | Semantics & bounds |
+|---|---|---|---|---|
+| `mcp.catalog` | `mcp.bridge` | read | `{server?: McpServer, cursor?: McpCursor, limit: 1..64}` | Returns host-pinned tools (`{revision: McpRevision, tools: [0*64 {server: McpServer, tool: McpTool, effect: "read" \| "write", approval: "none" \| "person", accounts: [0*16 McpAccount], schema_sha256: Sha256Hex}], next_cursor?: McpCursor}`). |
+| `mcp.accounts` | `mcp.bridge` | read | `{}` → `{servers: [0*64 {server: McpServer, kind: "composio" \| "local_stdio" \| "remote_http", status: "connected" \| "unreachable" \| "unconfigured", accounts: [0*16 {id: McpAccount, label: str(0..128)}]}]}` | Honest connection status; never claims an unreachable connected app is disconnected. |
+| `mcp.call` | `mcp.bridge` | action | `{server: McpServer, tool: McpTool, account?: McpAccount, args_json: str(2..65536)}` | Invokes a host-classified `"read"` tool whose `schema_sha256` matches the pinned manifest; rejects `"write"` or unpinned tools with `permission_denied`. Outcome result: `{is_error: bool, result_json: str(0..65536)}`; overflow fails `resource_exhausted`, execution expiry fails `deadline_exceeded`. |
+| `mcp.write_call` | `mcp.write` | action | `{server: McpServer, tool: McpTool, account?: McpAccount, args_json: str(2..65536), summary: str(1..256)}` | Invokes a pinned `"write"` tool; unconditionally blocks on a native `"person"` confirmation card before dispatch. Outcome result: `{is_error: bool, result_json: str(0..65536)}`. |
+| `mcp.catalog_changed` | `mcp.bridge` | event | `{server: McpServer, revision: McpRevision, added_reads: 0..4096, added_writes: 0..4096}` | Emitted when an MCP server's tool list or schema digests change; newly added or modified tools stay blocked (`permission_denied`) until reviewed and pinned in the host manifest. |
+
+> **Catalog alignment note:** PR #286's initial `mcp.catalog.v1.json` and
+> `spec/messages/mcp.cddl` already enforce closed `args_json`/`result_json`
+> strings (no open `ProfileMap`), but retain `"kernel"` in
+> `mcp-tool-info.approval` from draft 1. Before S4 qualification,
+> `mcp.catalog.v1.json` (and its `.sha256` pin + `spec/fixtures/mcp/cases.json`)
+> MUST remove `"kernel"` so `approval` is strictly `"none" | "person"`.
+
+---
+
+## 3. Supervised macOS automation (`macos.automation` / `macos.step`)
+
+### Action hierarchy (normative)
+
+When acting on macOS apps outside Softmax itself, coglets and runtime policy
+MUST follow this strict order of preference:
+
+1. **Structured adapter first:** Native app Coglet adapter (e.g. Blender add-on,
+   [ADR-0030](../../docs/adr/0030-softmax-app-surface.md) `softmax.app`),
+   `browser.*` for websites, or `mcp.*` for connected SaaS apps.
+2. **Allowlist-only app scripting second (`macos.script`):** Executes ONLY
+   explicitly allowlisted macOS Shortcuts by exact name (`shortcuts run`) or
+   host-reviewed, digest-pinned parameterized AppleScript templates targeting an
+   explicitly allowlisted bundle ID, governed by macOS per-app Automation TCC.
+   **Arbitrary guest-authored AppleScript text is forbidden:** regex or string
+   pattern-blocking of `System Events` or `do shell script` is trivially
+   bypassable in AppleScript (via `run script`, string concatenation, bundle-ID
+   targeting, or raw AppleEvent codes) and MUST NOT be used as the security
+   boundary. Scripting `System Events` or invoking `cliclick` is strictly
+   forbidden.
+3. **Supervised single-step GUI action last (`macos.step`):** Only for steps
+   that no structured adapter or allowlisted script can perform (e.g. a native
+   dialog or legacy app window).
+
+### Operations and safety invariants
+
+- **Exclusive resource:** `macos.gui` (declared on entry `macos.step` and
+  required ONLY by `macos.step`; NOT required by `macos.apps`, `macos.script`,
+  or `macos.interrupted`). Only one coglet may drive the desktop
+  pointer/keyboard at a time.
+- **Self-target exclusion (Team ID + bundle-ID prefix + PID):** Both
+  `macos.step` and `macos.script` MUST resolve the target process's PID, bundle
+  identifier, and code-signing identity (`SecCodeCopyGuestWithAttributes` /
+  `kSecCodeInfoTeamIdentifier`) and reject with `permission_denied` if ANY of
+  the following match:
+  1. Target PID is Softmax's own process or any bundled helper under
+     `Softmax.app/Contents/Helpers/`.
+  2. Target bundle ID starts with `com.softmax.` (case-insensitive, covering
+     release, dev, beta, and helper bundles).
+  3. Target binary is signed by Softmax's Apple Developer Team ID with a Softmax
+     app/helper signing identifier.
+  Self-control of Softmax goes exclusively through
+  [ADR-0030](../../docs/adr/0030-softmax-app-surface.md).
+- **Strictly one explicit confirmation per `macos.step` (no session waiver):**
+  Every single `macos.step` call displays a compact non-blocking consent card
+  (e.g. in the Face/Notch surface) stating the target app, the exact UI step,
+  and why it is needed, and executes ONLY after explicit user approval for that
+  individual step. There is NO multi-step "session" auto-approval waiver.
+- **Secure text-field refusal:** `macos.step` MUST inspect the target
+  Accessibility element (`AXUIElementCopyElementAtPosition` / focused element)
+  and reject `AXSecureTextField` and password/keychain prompts with
+  `permission_denied`.
+- **Hardware `Escape` kill switch:** While `macos.step` is executing, the
+  adapter listens on a `CGEventTap` for `Escape`. Pressing `Escape` immediately
+  aborts pointer/keyboard synthesis, releases all held modifier keys, cancels
+  the action with `cancelled`, and emits `macos.interrupted`.
+
+### Closed macOS wire types
+
+```idl
+BundleId   = str(1..256)
+TemplateId = str(1..128)             # Host-reviewed pinned AppleScript template ID
+ActionId   = str                     # ^[0-9a-f]{32}$
+DisplayId  = u64                     # 0..18446744073709551615
+MilliPos   = 0..10000                # Display-relative integer milli-units
+```
+
+| Operation | Entry | Direction | Args / Payload | Semantics & bounds |
+|---|---|---|---|---|
+| `macos.apps` | `macos.automation` | read | `{}` → `{apps: [0*512 {bundle_id: BundleId, name: str(0..256), running: bool, has_adapter: bool, supports_scripting: bool}]}` | Lists installed/running apps so Face can offer to connect native adapters ("I see you have Blender…") or select the right surface. |
+| `macos.script` | `macos.automation` | action | `{kind: "applescript", target_bundle_id: BundleId, template_id: TemplateId, args?: [0*16 str(0..1024)]}` \| `{kind: "shortcut", shortcut_name: str(1..256), args?: [0*16 str(0..1024)]}` | Runs ONLY one host-reviewed allowlisted AppleScript template or user-allowlisted Shortcut (30 s hard execution deadline; expiry fails `deadline_exceeded`). Rejects non-allowlisted templates/shortcuts, Softmax self-targets (Team ID / `com.softmax.` prefix / PID), and `com.apple.systemevents` with `permission_denied`. Outcome result: `{exit_status: 0..255, output: str(0..65536), truncated: bool}`. |
+| `macos.step` | `macos.step` | action | Discriminated closed union over `kind`: `click` / `double_click` `{target_bundle_id, description, display_id, x_milli, y_milli}`; `type` `{target_bundle_id, description, text: str(1..1024)}`; `key_chord` `{target_bundle_id, description, chord: str(1..64)}`; `scroll` `{target_bundle_id, description, display_id, x_milli, y_milli, delta_milli: -10000..10000}`; `drag` `{target_bundle_id, description, display_id, x_milli, y_milli, to_x_milli, to_y_milli}` (`description: str(1..256)`, coords in `MilliPos` `0..10000`) | Requires exclusive resource `macos.gui`. Performs ONE individually user-confirmed GUI step while the user watches. Rejects Softmax self-targets (Team ID / `com.softmax.` prefix / PID) and `AXSecureTextField` with `permission_denied`. |
+| `macos.interrupted` | `macos.step` | event | `{action_id: ActionId, reason: "user_escape" \| "focus_lost" \| "tcc_revoked" \| "kill"}` | Emitted immediately when a supervised step is aborted by the user or OS. |
+
+> **Catalog alignment note:** PR #286's initial `macos.catalog.v1.json` and
+> `spec/messages/macos.cddl` already enforce the closed `macos-step-args` union,
+> `0..10000` milli coordinates, and exclusive resource `macos.gui` on
+> `macos.step` only, but retain free-form `script: tstr .size (1..8192)` on the
+> `applescript` arm of `macos-script` from draft 1. Before S5 qualification,
+> `macos.catalog.v1.json` (and its `.sha256` pin + `spec/fixtures/macos/cases.json`)
+> MUST replace `script` with allowlisted `template_id: tstr .size (1..128)`.

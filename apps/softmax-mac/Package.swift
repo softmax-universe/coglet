@@ -8,6 +8,22 @@ var nativeMacTargets: [Target] = []
 nativeMacTargets = [
     .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
     .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"]),
+    .target(
+        name: "SoftmaxScreen",
+        dependencies: [
+            .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ],
+        path: "Sources/SoftmaxApp/Screen"
+    ),
+    .testTarget(
+        name: "ScreenCaptureExclusionTests",
+        dependencies: [
+            "SoftmaxScreen",
+            .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ]
+    ),
     .target(name: "SoftmaxOverlay", path: "Sources/SoftmaxApp/Overlay"),
     .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay"], path: "Tests/OverlayCoreTests")
 ]
@@ -17,7 +33,10 @@ let package = Package(
     name: "SoftmaxCore",
     platforms: [.macOS(.v14)],
     products: [.library(name: "SoftmaxCore", targets: ["SoftmaxCore"])],
-    dependencies: [.package(path: "../../surfaces/face-mac")],
+    dependencies: [
+        .package(path: "../../surfaces/face-mac"),
+        .package(path: "../../sdk/surface-swift")
+    ],
     targets: [
         .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac")]),
         .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac")])

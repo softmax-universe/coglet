@@ -1,0 +1,212 @@
+[
+  {
+    "name": "db",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-db",
+      "--no-fail-fast"
+    ],
+    "start": "2026-11-29T14:55:05.251488+00:00",
+    "end": "2026-11-29T14:55:17.888637+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 84,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "4d8bc93fd4864382bbab88dc5973e5013f8ede57295eb74f46a2360b35f4583e"
+  },
+  {
+    "name": "runtime-default",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--lib"
+    ],
+    "start": "2026-11-29T14:55:17.890236+00:00",
+    "end": "2026-11-29T14:56:19.397950+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 167,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "2c5ea0086bb12747c00e3a074f014e94989a039ee10efad3428232c872ed0382"
+  },
+  {
+    "name": "runtime-native",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--lib",
+      "--features",
+      "native-engine"
+    ],
+    "start": "2026-11-29T14:56:19.399763+00:00",
+    "end": "2026-11-29T14:57:08.837690+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 200,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "c53b53bd3c8069c59beca77120900c99b207723705ff02647030f7b67545e6f1"
+  },
+  {
+    "name": "runtime-db",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--test",
+      "database_archive",
+      "--test",
+      "database_service",
+      "--test",
+      "state_hash",
+      "--no-fail-fast"
+    ],
+    "start": "2026-11-29T14:57:08.839334+00:00",
+    "end": "2026-11-29T14:57:15.874047+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [
+      {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    ],
+    "log_sha256": "1ce0dcb491177b7648fad6ffc4e13ecc64ae9096fbd3a7b53a17ca4c46161994"
+  },
+  {
+    "name": "clippy",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-db",
+      "-p",
+      "coglet-runtime",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T14:57:15.875696+00:00",
+    "end": "2026-11-29T14:57:25.469204+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "89e4a80ad0da1b1fa3ab2601d7b4726959d36bb9a655a655edbdd80cc21f102f"
+  },
+  {
+    "name": "clippy-native",
+    "command": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "-j2",
+      "-p",
+      "coglet-runtime",
+      "--features",
+      "native-engine",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "start": "2026-11-29T14:57:25.472156+00:00",
+    "end": "2026-11-29T14:57:35.707057+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "76400f52896b891d38f9ee71f6ef26f86f7b9ad14d804a5ba64536619b8fcdaf"
+  },
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "start": "2026-11-29T14:57:35.709086+00:00",
+    "end": "2026-11-29T14:57:37.917586+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "diff",
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "start": "2026-11-29T14:57:37.921685+00:00",
+    "end": "2026-11-29T14:57:37.927041+00:00",
+    "exit": 0,
+    "sha": "9fa84b69d1dddf9f1e504032ca3b99c0bdfa040a",
+    "host": "hermes-worker-a3",
+    "summaries": [],
+    "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

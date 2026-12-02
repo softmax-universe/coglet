@@ -5,10 +5,8 @@
 //! are separate from guest methods; authentication, typed inbox/heard/log schema
 //! validation, audit recording and step serialization belong to the runtime.
 mod disk;
-mod git;
 mod state_hash;
 pub use disk::{DiskStore, FlushPoint};
-pub use git::{GitPoint, GitStore};
 use sha2::{Digest, Sha256};
 pub use state_hash::snapshot_tree_hash;
 use std::{collections::BTreeMap, sync::Arc};
@@ -297,7 +295,7 @@ impl Transaction {
         Ok(())
     }
     /// Boundary-only trusted debug replacement; never permits reserved paths.
-    pub fn debug_write(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
+    pub fn manage_write(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         validate_path(path)?;
         if !path.starts_with("/data/") || matches!(path, INBOX | HEARD) {
             return Err(Error::PermissionDenied);

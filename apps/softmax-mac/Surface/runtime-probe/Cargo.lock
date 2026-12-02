@@ -298,6 +298,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-engine"
+version = "0.1.0"
+dependencies = [
+ "wasmparser",
+]
+
+[[package]]
 name = "coglet-fs"
 version = "0.1.0"
 dependencies = [
@@ -312,7 +319,8 @@ name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
  "ciborium",
- "coglet-types-hub0",
+ "coglet-fs",
+ "coglet-types",
  "ed25519-dalek 2.2.0",
  "flate2",
  "hex",
@@ -332,10 +340,10 @@ dependencies = [
 name = "coglet-runtime"
 version = "0.1.0"
 dependencies = [
+ "coglet-engine",
  "coglet-fs",
  "coglet-proto",
  "coglet-types",
- "coglet-types-hub0",
  "hex",
  "iroh",
  "libc",
@@ -350,17 +358,6 @@ name = "coglet-types"
 version = "0.1.0"
 dependencies = [
  "ciborium",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "coglet-types-hub0"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "coglet-types",
  "regex",
  "serde",
  "serde_json",

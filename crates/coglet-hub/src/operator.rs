@@ -1,4 +1,5 @@
 //! Trusted-local administration only; never registered as a hub wire method.
+pub mod private;
 #[cfg(unix)]
 pub mod server;
 #[cfg(unix)]
@@ -33,7 +34,7 @@ impl Request {
             &value,
             &["version", "operation_id", "op", "timeout_ms", "params"],
         )?;
-        if value["version"] != "local-1"
+        if !matches!(value["version"].as_str(), Some("local-1" | "local-2"))
             || !valid("correlation-id", &value["operation_id"])
             || !value["timeout_ms"]
                 .as_u64()
@@ -41,11 +42,18 @@ impl Request {
         {
             return Err(Error::Invalid);
         }
-        validate_params(
-            value["op"].as_str().ok_or(Error::Invalid)?,
-            &value["params"],
-        )?;
+        let op = value["op"].as_str().ok_or(Error::Invalid)?;
+        // The two versions have disjoint closed operation catalogs (ADR-0047).
+        if value["version"] == "local-2" {
+            validate_attach_params(op, &value["params"])?;
+        } else {
+            validate_params(op, &value["params"])?;
+        }
         Ok(Self(value))
+    }
+    /// True for the ADR-0047 read-only manage observation envelope.
+    pub fn is_attach(&self) -> bool {
+        self.0["version"] == "local-2"
     }
     pub fn value(&self) -> &Value {
         &self.0
@@ -58,6 +66,33 @@ impl Request {
             .remove("timeout_ms");
         coglet_proto::wire::encode(&intent).map_err(|_| Error::Invalid)
     }
+}
+
+/// ADR-0047 `local-2` params: exactly device, target and `read` xor `tail`.
+fn validate_attach_params(op: &str, p: &Value) -> Result<()> {
+    let key = match op {
+        "manage.read" => "read",
+        "manage.tail_log" => "tail",
+        _ => return Err(Error::Invalid),
+    };
+    closed(p, &["device", "target", key])?;
+    if !valid("node-id", &p["device"]) || !valid("coglet-id", &p["target"]) {
+        return Err(Error::Invalid);
+    }
+    if key == "read" {
+        // Same canonical-path/limit rules as hub.read; 65536-byte local profile.
+        if !valid_current("hub-read-params", &p["read"])
+            || p["read"]["limit"].as_u64().is_none_or(|l| l > 65536)
+        {
+            return Err(Error::Invalid);
+        }
+    } else {
+        closed(&p["tail"], &["from_offset"])?;
+        if p["tail"]["from_offset"].as_u64().is_none() {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
 }
 
 fn validate_params(op: &str, p: &Value) -> Result<()> {
@@ -77,7 +112,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         "deploy" | "push" => &[
             "device",
             "target",
-            "source_commit",
+            "source_tree",
             "build_profile",
             "delegation_id",
         ],
@@ -98,12 +133,12 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     for field in fields {
         let ok = match *field {
             "device" | "peer" | "expected_device" => valid("node-id", &p[field]),
-            "target" if op.starts_with("grant.") => valid("hub-target", &p[field]),
+            "target" if op.starts_with("grant.") => valid_current("hub-target", &p[field]),
             "target" => valid("coglet-id", &p[field]),
-            "source_commit" => valid("hub-oid", &p[field]),
+            "source_tree" => valid_current("hub-hash", &p[field]),
             "window_id" => valid("correlation-id", &p[field]),
-            "secret_sha256" => valid("hub-hash", &p[field]),
-            "method" => valid("hub-method", &p[field]),
+            "secret_sha256" => valid_current("hub-hash", &p[field]),
+            "method" => valid_current("hub-method", &p[field]),
             "generation" | "expires_unix_s" => p[field].as_u64().is_some(),
             "duration_ms" => p[field].as_u64().is_some_and(|n| n <= 300000),
             "ttl_ms" => p[field].as_u64().is_some_and(|n| (1..=300000).contains(&n)),
@@ -136,7 +171,15 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
 }
 
 fn valid(rule: &str, value: &Value) -> bool {
-    coglet_proto::wire::encode(value).is_ok() && coglet_proto::realtime::valid(rule, value)
+    coglet_proto::wire::encode(value).is_ok_and(|bytes| {
+        coglet_types_current::decode_profile(&bytes)
+            .is_ok_and(|v| coglet_types_current::validate(rule, &v).is_ok())
+    })
+}
+/// Current (filesystem) wire types: status carries `live_tree` + `generation`.
+pub(crate) fn valid_current(rule: &str, value: &Value) -> bool {
+    coglet_proto::wire::encode(value)
+        .is_ok_and(|bytes| coglet_types_current::decode(rule, &bytes).is_ok())
 }
 fn closed(value: &Value, keys: &[&str]) -> Result<()> {
     if value
@@ -217,6 +260,7 @@ pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
         digest TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(uid,id));
         CREATE TABLE IF NOT EXISTS operator_sequence(singleton INTEGER PRIMARY KEY CHECK(singleton=1), value TEXT NOT NULL);
         INSERT OR IGNORE INTO operator_sequence VALUES(1,'0');")?;
+    private::initialize(db)?;
     Ok(())
 }
 impl Store {
@@ -297,7 +341,7 @@ impl Store {
             result.is_null()
         } else {
             match request.0["op"].as_str() {
-                Some("status") => valid("hub-status", &result),
+                Some("status") => valid_current("hub-status", &result),
                 Some("enrollment.window" | "enrollment.invite") => {
                     result == request.0["operation_id"]
                 }
@@ -308,6 +352,13 @@ impl Store {
             return Err(Error::Invalid);
         }
         response["receipt"] = json!({"operation_id":id,"state":state,"step":step,"error":error});
+        // local-1 terminal errors live only inside the mutation receipt. local-2
+        // also mirrors them outside for the finite observation response contract.
+        response["error"] = if request.0["version"] == "local-2" {
+            error.unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
         response["result"] = result;
         audit(
             &tx,
@@ -333,85 +384,97 @@ impl Store {
         request: &Request,
         actor: Option<&str>,
     ) -> Result<Value> {
-        let intent = request.intent()?;
-        let id = request.0["operation_id"].as_str().ok_or(Error::Invalid)?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some((old, response)) = tx
-            .query_row(
-                "SELECT intent,response FROM operator_operations WHERE uid=?1 AND id=?2",
-                params![peer.uid, id],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
-            )
-            .optional()?
-        {
-            if let Some(actor) = actor {
-                let saved: Option<String>=tx.query_row("SELECT json_extract(progress,'$.actor') FROM operator_sagas WHERE uid=?1 AND id=?2",params![peer.uid,id],|r|r.get(0)).optional()?;
-                if saved.as_deref() != Some(actor) {
-                    return Err(Error::Denied);
-                }
+        let response = admit_in(&tx, peer, request, actor)?;
+        tx.commit()?;
+        Ok(response)
+    }
+}
+
+/// Shared transaction seam: observation admission reserves private quota and
+/// immutable authority/deadline pins in this SAME commit, not after ID custody.
+fn admit_in(
+    tx: &rusqlite::Transaction<'_>,
+    peer: PeerIdentity,
+    request: &Request,
+    actor: Option<&str>,
+) -> Result<Value> {
+    let intent = request.intent()?;
+    let id = request.0["operation_id"].as_str().ok_or(Error::Invalid)?;
+    if let Some((old, response)) = tx
+        .query_row(
+            "SELECT intent,response FROM operator_operations WHERE uid=?1 AND id=?2",
+            params![peer.uid, id],
+            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    {
+        if let Some(actor) = actor {
+            let saved: Option<String>=tx.query_row("SELECT json_extract(progress,'$.actor') FROM operator_sagas WHERE uid=?1 AND id=?2",params![peer.uid,id],|r|r.get(0)).optional()?;
+            if saved.as_deref() != Some(actor) {
+                return Err(Error::Denied);
             }
-            return if old == intent {
-                Ok(serde_json::from_str(&response)?)
-            } else {
-                Err(Error::Conflict(0))
-            };
         }
-        // Permanent records are never evicted. Reserve enough admin sequence
-        // space for every queued operation before admitting another effect.
-        let (count, bytes, pending): (u32, u32, u32) = tx.query_row(
+        return if old == intent {
+            Ok(serde_json::from_str(&response)?)
+        } else {
+            Err(Error::Conflict(0))
+        };
+    }
+    // Permanent records are never evicted. Reserve enough admin sequence
+    // space for every queued operation before admitting another effect.
+    let (count, bytes, pending): (u32, u32, u32) = tx.query_row(
             "SELECT count(*),coalesce(sum(length(intent)+length(response)),0),coalesce(sum(CASE WHEN json_extract(response,'$.receipt.state')='queued' THEN 1 ELSE 0 END),0) FROM operator_operations",
             [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
-        let sequence: String = tx.query_row(
-            "SELECT value FROM operator_sequence WHERE singleton=1",
-            [],
-            |r| r.get(0),
-        )?;
-        if count >= 4096
-            || u64::from(bytes)
-                .saturating_add(intent.len() as u64)
-                .saturating_add(1024)
-                > 64 * 1024 * 1024
-            || crate::number(sequence)?
-                .checked_add(u64::from(pending))
-                .and_then(|v| v.checked_add(1))
-                .is_none()
-        {
-            return Err(Error::Full);
-        }
-        let digest = hex::encode(Sha256::digest(&intent));
-        let response = json!({"version":"local-1","operation_id":id,"op":request.0["op"],
+    let sequence: String = tx.query_row(
+        "SELECT value FROM operator_sequence WHERE singleton=1",
+        [],
+        |r| r.get(0),
+    )?;
+    if count >= 4096
+        || u64::from(bytes)
+            .saturating_add(intent.len() as u64)
+            .saturating_add(1024)
+            > 64 * 1024 * 1024
+        || crate::number(sequence)?
+            .checked_add(u64::from(pending))
+            .and_then(|v| v.checked_add(1))
+            .is_none()
+    {
+        return Err(Error::Full);
+    }
+    let digest = hex::encode(Sha256::digest(&intent));
+    let response = json!({"version":request.0["version"],"operation_id":id,"op":request.0["op"],
             "receipt":{"operation_id":id,"state":"queued","step":null,"error":null},
             "result":null,"error":null});
+    tx.execute(
+        "INSERT INTO operator_operations VALUES(?1,?2,?3,?4,?5)",
+        params![
+            peer.uid,
+            id,
+            intent,
+            digest,
+            serde_json::to_string(&response)?
+        ],
+    )?;
+    if let Some(actor) = actor {
         tx.execute(
-            "INSERT INTO operator_operations VALUES(?1,?2,?3,?4,?5)",
-            params![
-                peer.uid,
-                id,
-                intent,
-                digest,
-                serde_json::to_string(&response)?
-            ],
-        )?;
-        if let Some(actor) = actor {
-            tx.execute(
                 "INSERT INTO operator_sagas VALUES(?1,?2,?3)",
                 params![
                     peer.uid,
                     id,
                     serde_json::to_string(
-                        &json!({"actor":actor,"children":[],"outcomes":[],"attempted":[]})
+                        &json!({"format":"manage.patch/v1","actor":actor,"children":[],"outcomes":[],"attempted":[],"tree":"","generation":0})
                     )?
                 ],
             )?;
-        }
-        audit(
-            &tx,
-            json!({"method":"operator.admit","uid":peer.uid,"gid":peer.gid,"pid":peer.pid,
-            "operation_id":id,"op":request.0["op"],"intent_sha256":digest}),
-        )?;
-        tx.commit()?;
-        Ok(response)
     }
+    audit(
+        tx,
+        json!({"method":"operator.admit","uid":peer.uid,"gid":peer.gid,"pid":peer.pid,
+            "operation_id":id,"op":request.0["op"],"intent_sha256":digest}),
+    )?;
+    Ok(response)
 }

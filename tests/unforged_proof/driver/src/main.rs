@@ -11,8 +11,8 @@ fn files(runtime: &Runtime) -> BTreeMap<String, String> {
 fn read(path: &str) -> Result<Value, String> {
     coglet_visualizer_native::read_archive(path)
 }
-mod model_fixture;
 mod canary;
+mod model_fixture;
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).is_some_and(|v| v.starts_with("canary-")) {

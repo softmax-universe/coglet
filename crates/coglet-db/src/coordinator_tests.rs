@@ -38,7 +38,7 @@ fn decision(catalog_hash: &str, step: u64, before: u64, after: u64, artifacts: &
 fn legacy_decision(catalog_hash: &str) -> Decision {
     // Exact pre-ADR0035 golden bytes (including historical filesystem hashes).
     let raw = hex::decode(include_str!("legacy_step_record.hex").trim()).unwrap();
-    let V::Map(m) = coglet_types_hub0::decode("database::db-step-record", &raw).unwrap() else {
+    let V::Map(m) = crate::historical_record::decode(&raw).unwrap() else {
         panic!("legacy record")
     };
     decision_from(m, catalog_hash, 1, 0, 1, ARTIFACTS)
@@ -707,7 +707,7 @@ fn legacy_prepared_crash_recovery_preserves_bytes_and_abort_hashes() {
             );
         } else {
             let abort = journal.aborted(1).unwrap();
-            let value = coglet_types_hub0::decode("database::db-step-record", &abort).unwrap();
+            let value = crate::historical_record::decode(&abort).unwrap();
             let a: coglet_types::DatabaseDbStepRecord2 = value.deserialized().unwrap();
             assert_eq!(a.version, "0.2");
             assert_eq!(a.output_hash, original.input_hash);

@@ -67,6 +67,7 @@ enum HUDPresentation: String, CaseIterable {
             panel.isReleasedWhenClosed = false; panel.ignoresMouseEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.contentView = NSHostingView(rootView: SoftmaxWindowRoot { LiveTalkHUDView(model: presentation) })
+            SoftmaxWindowExclusionRegistry.shared.register(panel)
             self.panel = panel
         }
         presentation.state = state; presentation.level = model.level

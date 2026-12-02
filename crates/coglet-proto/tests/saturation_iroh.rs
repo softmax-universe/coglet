@@ -15,17 +15,15 @@ struct Handler {
     release: Semaphore,
 }
 impl OperationHandler for Handler {
-    // This scheduler fixture deliberately stalls Git dispatch and returns an
-    // error without any transfer or mutation. Production defaults reject Git.
-    fn handle_git<'a>(
+    // This scheduler fixture deliberately stalls manage streaming dispatch and
+    // returns an error without any transfer or mutation. It is not tail proof.
+    fn handle_manage<'a>(
         &'a self,
         ctx: RequestContext,
         request: Value,
-        _stream: coglet_proto::transport::GitStream<'a>,
+        _stream: coglet_proto::transport::ManageStream<'a>,
     ) -> Pin<
-        Box<
-            dyn Future<Output = Result<Value, coglet_proto::transport::TransportError>> + Send + 'a,
-        >,
+        Box<dyn Future<Output = Result<Value, coglet_proto::transport::ManageError>> + Send + 'a>,
     > {
         Box::pin(async move { Ok(self.handle(ctx, request).await) })
     }
@@ -37,13 +35,13 @@ impl OperationHandler for Handler {
         Box::pin(async move {
             let method = request["method"].as_str().unwrap();
             if method == "hub.enroll" {
-                return json!({"type":"reply","correlation_id":request["correlation_id"],"result":{"selection":{"version":"0.1"},"device":ctx.peer.to_string(),"hub":ctx.local.to_string()}});
+                return json!({"type":"reply","correlation_id":request["correlation_id"],"result":{"selection":{"version":"2.0"},"device":ctx.peer.to_string(),"hub":ctx.local.to_string()}});
             }
             self.entered.send(method.to_owned()).unwrap();
-            assert_ne!(method, "debug.pause", "injected handler panic");
+            assert_ne!(method, "manage.pause", "injected handler panic");
             if matches!(
                 method,
-                "hub.status" | "hub.git.fetch" | "hub.events" | "debug.write"
+                "hub.status" | "manage.tail_log" | "hub.events" | "manage.write"
             ) {
                 let _permit = self.release.acquire().await.unwrap();
             }
@@ -104,7 +102,7 @@ impl Fixture {
             result
                 .tasks
                 .push(tokio::spawn(hs.serve(result.handler.clone())));
-            let enroll = json!({"method":"hub.enroll","correlation_id":"ef".repeat(16),"target":null,"timeout_ms":1000,"params":{"offer":{"versions":["0.1"]},"invite":null}});
+            let enroll = json!({"method":"hub.enroll","correlation_id":"ef".repeat(16),"target":null,"timeout_ms":1000,"params":{"offer":{"versions":["2.0"]},"invite":null}});
             assert_eq!(ds.request(enroll).await.unwrap()["type"], "reply");
             result
                 .tasks
@@ -145,10 +143,10 @@ async fn handler_panic_and_serve_abort_reset_streams_and_release_shared_capacity
     for _ in 0..17 {
         let mut recv = raw(
             &f.connections[0],
-            &request("debug.pause", &f.hub, &f.device),
+            &request("manage.pause", &f.hub, &f.device),
         )
         .await;
-        assert_eq!(f.entered.recv().await.unwrap(), "debug.pause");
+        assert_eq!(f.entered.recv().await.unwrap(), "manage.pause");
         assert!(
             matches!(recv.read(&mut [0]).await, Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner() == 1)
         );
@@ -189,15 +187,15 @@ async fn handler_panic_and_serve_abort_reset_streams_and_release_shared_capacity
 }
 
 #[tokio::test]
-async fn git_limit_is_shared_and_released_after_handler_deadline() {
+async fn manage_stream_limit_is_shared_and_released_after_handler_deadline() {
     let mut f = Fixture::new().await;
-    let mut value = request("hub.git.fetch", &f.hub, &f.device);
-    value["params"] = json!({"ref":"refs/published/main"});
+    let mut value = request("manage.tail_log", &f.hub, &f.device);
+    value["params"] = json!({"from_offset":0});
     value["timeout_ms"] = json!(300);
     let mut held = Vec::new();
     for i in 0..2 {
         held.push(raw(&f.connections[i], &value).await);
-        assert_eq!(f.entered.recv().await.unwrap(), "hub.git.fetch");
+        assert_eq!(f.entered.recv().await.unwrap(), "manage.tail_log");
     }
     assert_eq!(
         f.reply(0, &value).await["error"]["code"],
@@ -209,7 +207,7 @@ async fn git_limit_is_shared_and_released_after_handler_deadline() {
         );
     }
     let mut recovered = raw(&f.connections[1], &value).await;
-    assert_eq!(f.entered.recv().await.unwrap(), "hub.git.fetch");
+    assert_eq!(f.entered.recv().await.unwrap(), "manage.tail_log");
     f.handler.release.add_permits(1);
     assert_eq!(
         read_frame(&mut recovered).await.unwrap()["error"]["message"],
@@ -276,7 +274,7 @@ async fn health_enroll_and_control_rates_are_separate_across_connections() {
         "test handler reached"
     );
     f.entered.recv().await.unwrap();
-    let enroll = json!({"method":"hub.enroll","correlation_id":"ef".repeat(16),"target":null,"timeout_ms":1000,"params":{"offer":{"versions":["0.1"]},"invite":null}});
+    let enroll = json!({"method":"hub.enroll","correlation_id":"ef".repeat(16),"target":null,"timeout_ms":1000,"params":{"offer":{"versions":["2.0"]},"invite":null}});
     let mut recv = raw(&f.reverse[1], &enroll).await;
     assert_eq!(read_frame(&mut recv).await.unwrap()["type"], "reply");
     f.close().await;
@@ -299,7 +297,7 @@ async fn one_peer_two_connections_bulk_saturation_preserves_stop_and_cancel() {
             let hs = Session::new(hc.clone(), hub.id(), Role::Hub).unwrap();
             let ds = Session::new(dc.clone(), device.id(), Role::Device).unwrap();
             tasks.push(tokio::spawn(hs.serve(handler.clone())));
-            let enroll = json!({"method":"hub.enroll","correlation_id":"ef".repeat(16),"target":null,"timeout_ms":1000,"params":{"offer":{"versions":["0.1"]},"invite":null}});
+            let enroll = json!({"method":"hub.enroll","correlation_id":"ef".repeat(16),"target":null,"timeout_ms":1000,"params":{"offer":{"versions":["2.0"]},"invite":null}});
             assert_eq!(ds.request(enroll).await.unwrap()["type"], "reply");
             tasks.push(tokio::spawn(ds.serve(handler.clone())));
             connections.push(hc);

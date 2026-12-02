@@ -20,7 +20,7 @@ jobs:
   proof:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.adhoc)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

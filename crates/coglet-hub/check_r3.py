@@ -20,8 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD_TESTS = {
     "artifact_and_audit_rollback_together_then_exact_retry_succeeds",
     "artifact_capacity_refuses_new_custody_without_evicting_retained_bytes",
+    "current_generation_delegation_requires_manage_patch_method",
     "delegation_revocation_during_validation_is_rechecked_before_router_signing",
     "digest_addressed_build_evidence_roundtrip",
+    "encoded_metadata_capacity_refuses_before_retention_and_can_retry",
     "expired_unknown_and_revoked_delegations_never_retain_signed_output",
     "final_publication_authority_is_checked_inside_retention_transaction",
     "key_isolation_source_scripts_and_repository_hooks_cannot_run",
@@ -34,13 +36,14 @@ BUILD_TESTS = {
     "r3::unqualified_transform_builder_refused",
     "real_pinned_integer_fixture_compiles_with_exact_provenance",
     "retained_artifact_cannot_be_replaced_with_sql_replace",
+    "stale_wrong_or_non_plain_source_trees_are_denied",
     "tampered_pinned_source_and_manifest_are_denied_before_compilation",
     "unqualified_profile_and_wrong_output_gate_pin_are_denied",
     "verified_fixture_is_signed_and_restart_returns_identical_artifact",
 }
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 RUNTIME_FILES = {"runtime.json", "records.json", "runtime.log", "r3_runtime", "r3_runtime.build.jsonl", "rustc.txt", "Cargo.lock"}
-PUBLICATION_FILES = {"publication.json", "publication.bundle", "step.wasm", "runtime-setup.json", "build.log"}
+PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runtime-setup.json", "build.log"}
 APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.json").read_text())["runtime_engine"]
 
 

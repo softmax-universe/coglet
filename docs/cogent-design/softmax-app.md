@@ -1,6 +1,11 @@
 # The Softmax app
 
 An app the user can install. Part of the [cogent design](README.md).
+Companion adapter contracts and macOS implementation slices:
+[ADR-0049](../adr/0049-softmax-mac-companion-adapters.md) ·
+[Softmax Mac companion architecture](../design/softmax-mac-companion-architecture.md) ·
+[Screen & overlay spec](../../spec/capabilities/screen-overlay.md) ·
+[Browser, MCP & macOS spec](../../spec/capabilities/browser-mcp-macos.md).
 
 **Any app can host a runtime** and run coglets: a game, Blender, a browser, a
 phone app ([ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)). The Softmax
@@ -39,12 +44,18 @@ to the coglets it runs. Each is granted separately.
 | Listening | Nothing to do; the app captures and transcribes. | When the user starts and stops speaking, and the transcript. |
 | Speaking | Say a chunk of text, stop, give a short acknowledgement. | How much has actually been played, and when the user interrupts. |
 | Orb | Set the orb's expression. | Its current expression. |
+| Screen (`screen.perception`) | Request an on-demand screen frame (`ScreenCaptureKit`, excluding Softmax windows) or, when separately granted, the frontmost document's backing text. Cloud frame egress (e.g. to Gemini Live) requires a separate explicit opt-in. | Active window metadata and private frame handles (never raw pixels on the control wire). |
+| Overlay (`overlay.control`) | Point, highlight, pin cards, draw speech-paced 2D sketches (Core Animation, with procedural scripts isolated in `SoftmaxOverlayWorker`) or interactive 3D diagrams (Metal) over apps. | User card button clicks and instant `Escape` / window-close dismissals. |
 | Push-to-talk | Nothing to do. | When the key is pressed and released. |
 | Menu | Add and remove menu items. | Which item the user chose. |
-| Connected apps | Ask to connect an app the user has installed. | Which apps are installed, and which the user agreed to connect. |
+| Connected apps | Ask to connect installed apps, the signed-in Chromium browser (`browser.*`), MCP/Composio services (`mcp.*`), or as a last resort a single individually confirmed macOS step (`macos.step`). | Which apps are installed, which the user agreed to connect, and when the user pulls a kill switch. |
 
-Listening, speaking and the orb are defined in detail below. Push-to-talk,
-the menu and connected apps are not defined yet.
+Listening, speaking and the orb are defined in detail below. Screen perception
+and native overlays are specified in
+[spec/capabilities/screen-overlay.md](../../spec/capabilities/screen-overlay.md);
+browser, MCP/Composio, and supervised macOS steps are specified in
+[spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/browser-mcp-macos.md);
+push-to-talk and menu operations remain to be specified.
 
 Voice never passes through Softmax infrastructure. The app transcribes locally
 or sends audio straight to the speech provider. The app also stops speaking the moment the user talks over it, without
@@ -63,7 +74,7 @@ Mac, which come later.*
 
 | | Realtime provider | On this Mac |
 |---|---|---|
-| What it is | A speech-to-speech model in the cloud, OpenAI's realtime API first. | Local speech-to-text and text-to-speech models. |
+| What it is | A speech-to-speech model in the cloud: OpenAI Realtime API or Google Gemini Live API behind the same `speech.session` adapter. | Local speech-to-text and text-to-speech models. |
 | Where audio goes | Straight from the app to the provider. Never through Softmax infrastructure. | Nowhere. It stays on the machine. |
 | Who writes the reply | The speech model, guided by instructions and tools from the Face coglet. | The Face coglet, using its LLM capability. |
 | Strength | Lowest latency, natural interruptions. | Private, works offline, no per-minute cost. |
@@ -164,7 +175,11 @@ The same events and actions for either engine:
 
 ## It runs coglets locally
 
-The app contains a [runtime](coglets-and-runtime.md#runtime), and like every
+The app hosts a [runtime](coglets-and-runtime.md#runtime) — currently embedded
+in-process in the `apps/softmax-mac` walking skeleton, and planned to move into
+a bundled helper process (`Contents/Helpers/cogletd` over a private `0600` Unix
+domain socket so a runtime or guest fault cannot crash the Mac UI; see
+[ADR-0049 S5](../adr/0049-softmax-mac-companion-adapters.md)) — and like every
 runtime that joins a cogent it runs a [hub](README.md#hub): a router and an
 optimizer. The coglets that need to be close to the user run there too, on the
 user's machine:

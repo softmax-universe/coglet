@@ -156,7 +156,8 @@ fn opaque(s: &str) -> bool {
 }
 fn valid(rule: &str, s: &str) -> bool {
     coglet_proto::wire::encode(&json!(s)).is_ok_and(|b| {
-        coglet_types::decode_profile(&b).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
+        coglet_types_current::decode_profile(&b)
+            .is_ok_and(|v| coglet_types_current::validate(rule, &v).is_ok())
     })
 }
 pub(crate) fn purpose(p: &Purpose) -> Result<()> {

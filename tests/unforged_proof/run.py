@@ -8,8 +8,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'spec/tests'))
+from state_hash import snapshot_hash
 
 
 def run(*args, data=None, cwd=None):
@@ -74,8 +77,13 @@ def main():
     save(out / 'manifest.json', manifest)
     (out / 'recipe').write_text('cargo rustc --locked --manifest-path coglets/counter/Cargo.toml --target wasm32-wasip1 --release --lib -- -C link-arg=--max-memory=16777216\n')
     (out / 'policy').write_text('unsigned, local synthetic counter only; no dispatch\n')
-    run(cli, 'build', '--wasm', ROOT / 'coglets/counter/target/wasm32-wasip1/release/coglet_counter.wasm',
-        '--manifest', out/'manifest.json', '--source-commit', run('git','rev-parse','HEAD',cwd=ROOT).decode().strip(),
+    wasm = ROOT / 'coglets/counter/target/wasm32-wasip1/release/coglet_counter.wasm'
+    # Unsigned local precompiled source material, not an attested repository tree.
+    source_tree = snapshot_hash({f'/code/{name}': path.read_bytes().hex() for name, path in
+        [('bin/step.wasm', wasm), ('manifest.json', out/'manifest.json'),
+         ('recipe', out/'recipe'), ('policy', out/'policy')]})
+    run(cli, 'build', '--wasm', wasm,
+        '--manifest', out/'manifest.json', '--source-tree', source_tree,
         '--recipe',out/'recipe','--policy',out/'policy','--output',out/'package')
     run(bins/'coglet-unforged-prepare',out/'package',out/'hot-job.json')
     job = json.loads((out/'hot-job.json').read_text())

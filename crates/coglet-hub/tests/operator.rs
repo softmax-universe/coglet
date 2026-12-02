@@ -81,11 +81,11 @@ fn operator_operation_contracts() {
         ("stop", good["params"].clone()),
         (
             "push",
-            json!({"device":node,"target":target,"source_commit":"aa".repeat(20),"build_profile":"trusted-v1","delegation_id":"echo"}),
+            json!({"device":node,"target":target,"source_tree":"aa".repeat(32),"build_profile":"trusted-v1","delegation_id":"echo"}),
         ),
         (
             "deploy",
-            json!({"device":node,"target":target,"source_commit":"aa".repeat(20),"build_profile":"trusted-v1","delegation_id":"echo"}),
+            json!({"device":node,"target":target,"source_tree":"aa".repeat(32),"build_profile":"trusted-v1","delegation_id":"echo"}),
         ),
         ("grant.provision", grant.clone()),
         (
@@ -126,7 +126,7 @@ fn operator_status_snapshot_retry() {
     let mut store = Store::open(&path).unwrap();
     let req = request(&"cd".repeat(16), 10);
     store.operator_admit(peer(7), &req).unwrap();
-    let snapshot = json!({"state":"running","live_commit":null,"step":4,"pending":0,"error":null});
+    let snapshot = json!({"state":"running","live_tree":null,"generation":null,"step":4,"pending":0,"error":null});
     let done = store
         .operator_finish(7, &req, None, |_| Ok(snapshot.clone()))
         .unwrap();
@@ -185,6 +185,11 @@ fn operator_receipt_audit_atomicity() {
     let done = store.operator_finish(7, &req, Some(json!({"code":"permission_denied","message":"denied","retryable":false,"details":{}})), |_| Ok(Value::Null)).unwrap();
     assert_eq!(done["receipt"]["state"], "failed");
     assert!(done["receipt"]["step"].is_null());
+    assert_eq!(done["receipt"]["error"]["code"], "permission_denied");
+    assert!(
+        done["error"].is_null(),
+        "local-1 errors belong in the receipt: {done}"
+    );
     drop(store);
     let mut store = Store::open(path).unwrap();
     assert_eq!(store.operator_admit(peer(7), &req).unwrap(), done);

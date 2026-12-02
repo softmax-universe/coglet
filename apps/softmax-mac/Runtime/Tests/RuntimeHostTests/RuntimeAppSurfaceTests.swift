@@ -8,7 +8,7 @@ import enum SoftmaxAppSurface.CBORValue
 import struct SoftmaxAppSurface.CBORMapEntry
 @testable import SoftmaxRuntime
 
-/// Real C ABI/WAMR and production RuntimeHost with a MainActor command fixture.
+/// Real cogletd helper (WAMR over the private socket) and production RuntimeHost with a MainActor command fixture.
 /// NOT the app's live AppDelegate/SwiftUI tree or a coglet-mock acceptance proof.
 final class RuntimeAppSurfaceTests: XCTestCase {
     @MainActor func testProductionHostCompletesPinnedFocusOnlyAfterNativeWitness() async throws {
@@ -88,8 +88,17 @@ final class RuntimeAppSurfaceTests: XCTestCase {
         await host.start()
         XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
         XCTAssertEqual(focusRequests, 0, "SDK acceptance cannot fake a native effect")
-        await host.poll()
-        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        // Over the cogletd socket the guest's invoke arrives asynchronously,
+        // possibly during a poll's tick after that poll already executed the
+        // mailbox. Poll like the production timer does (bounded) until the
+        // command reaches the shared native focus path exactly once.
+        let invokeDeadline = Date().addingTimeInterval(10)
+        repeat {
+            await host.poll()
+            XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+            if focusRequests > 0 || host.state != .running { break }
+            try await Task.sleep(for: .milliseconds(20))
+        } while Date() < invokeDeadline
         await fulfillment(of: [entered], timeout: 2)
         XCTAssertEqual(focusRequests, 1, "request uses the shared native focus path once")
         XCTAssertFalse(focused, "Suspension must not manufacture terminal success")

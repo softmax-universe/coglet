@@ -1,10 +1,15 @@
 //! Trusted-local admission only. No wire endpoint, signing or runtime activation.
 use super::{GateAuthority, GateBinding, Policy};
 use crate::{Error, Result, audit, kernel::Kernel};
-use coglet_proto::wire;
+use coglet_proto::{
+    manage_patch::{Patch, PatchError},
+    wire,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Immutable factory result identity; the authority must resolve a current done
@@ -53,6 +58,16 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
     /// Independently verify current capability grants, candidate manifest and
     /// code/state restoration compatibility. Data rollback is not implemented.
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()>;
+    /// Verify the resulting tree's ABI, manifest and exact authenticated build
+    /// provenance against the selected executable policy. No permissive default.
+    /// Called only after signature/path/CAS/tree/digest checks. This is not
+    /// runtime qualification or permission to dispatch an admitted patch.
+    fn executable_policy(
+        &self,
+        binding: &GateBinding,
+        built: &BuiltCandidate,
+        files: &BTreeMap<String, String>,
+    ) -> Result<()>;
     /// Resolve authenticated current done result; compare full request gate
     /// reports, candidate signature, revision, base and repo. Failed/cancelled
     /// tickets never become done. Return immutable extra gate/approval ceilings.
@@ -65,20 +80,26 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         built: &BuiltCandidate,
     ) -> Result<TicketRules>;
 }
-/// Explicit qualified adapter is required for promote admission. Its command is
-/// an unsigned ref intent, not a simulated applied receipt. Dispatch must recheck
-/// authority, sign and durably retain exact signed bytes before I/O (card C).
+/// Explicit qualified adapter is required for promote admission. Preparation
+/// supplies exact signed manage.patch bytes, never an applied receipt. Dispatch
+/// must independently reauthorize and use the retained original scope (card C).
 pub trait PromotionBoundary: Send + Sync {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BoundaryIntent {
-    pub statement: Value,
-    pub bundle: Vec<u8>,
+    pub patch: Vec<u8>,
+    pub sha256: String,
+    /// Relative /code snapshot, hash-bound to the proposal base. Initial staging
+    /// has no base and requires an empty map; private namespaces never enter it.
+    pub base_files: BTreeMap<String, String>,
 }
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
+    // Keep existing Store layout/transactions. Historical SQL column names
+    // live_commit and bundle now carry /code tree identity and exact signed
+    // Patch bytes respectively; they do not reintroduce Git publication.
     db.execute_batch("CREATE TABLE IF NOT EXISTS promotion_receipts(actor TEXT NOT NULL,target TEXT NOT NULL,id TEXT NOT NULL,input BLOB NOT NULL,context TEXT NOT NULL,response BLOB NOT NULL,PRIMARY KEY(actor,target,id));
       CREATE TABLE IF NOT EXISTS promotion_proposals(id TEXT PRIMARY KEY,target TEXT NOT NULL,actor TEXT NOT NULL,context TEXT NOT NULL,input BLOB NOT NULL,wasm TEXT NOT NULL,signature_ref TEXT NOT NULL,state TEXT NOT NULL);
       CREATE UNIQUE INDEX IF NOT EXISTS promotion_one_pending ON promotion_proposals(target) WHERE state IN ('proposed','activating');
@@ -152,7 +173,7 @@ fn validate(v: &Value) -> Result<()> {
         || v["expected_generation"].as_u64().is_none()
         || (op == "propose"
             && (!v.as_object().unwrap().contains_key("base")
-                || !super::lower_hex(text(v, "candidate")?, &[40, 64])
+                || !super::lower_hex(text(v, "candidate")?, &[64])
                 || (!v["base"].is_null()
                     && !super::lower_hex(text(v, "base")?, &[text(v, "candidate")?.len()]))
                 || !super::super::valid("correlation-id", &v["policy_revision"])
@@ -328,8 +349,8 @@ impl Kernel {
                 let registration: String = tx.query_row("SELECT config FROM registry WHERE target=?1",[target],|r|r.get(0)).optional()?.ok_or(Error::Denied)?;
                 let r: crate::Registration = serde_json::from_str(&registration)?;
                 let device = r.device.parse().map_err(|_|Error::Denied)?;
-                s.authority.authorize(device,"hub.git.push",Some(target),(s.clock)(),r.grant_generation)?;
-                s.authority.authorize_delegation(s.hub,device,target,"hub.git.push",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
+                s.authority.authorize(device,"manage.patch",Some(target),(s.clock)(),r.grant_generation)?;
+                s.authority.authorize_delegation(s.hub,device,target,"manage.patch",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
                 let (role, repo, revision, document): (String,String,String,Vec<u8>) = tx.query_row(
                     "SELECT b.role,b.repo,c.revision,p.document FROM policy_registry b JOIN policy_current c ON c.target=b.target JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision WHERE b.target=?1",[target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?.ok_or(Error::Denied)?;
                 let policy = Policy::parse(&wire::decode(&document).map_err(|_|Error::Invalid)?,&role)?;
@@ -369,23 +390,39 @@ impl Kernel {
                     let next = generation.checked_add(1).ok_or(Error::Full)?;
                     let adapter = boundary_adapter.as_ref().ok_or(Error::Full)?;
                     let intent = adapter.prepare(&binding,next)?;
-                    use sha2::{Digest,Sha256};
-                    let expected = json!({"purpose":"hub-ref","hub":s.hub.to_string(),"coglet":target,
-                        "ref":"refs/heads/hub","old":live,"new":binding.candidate,
-                        "archive_sha256":hex::encode(Sha256::digest(&intent.bundle)),"generation":next});
-                    if intent.statement!=expected || !super::super::valid("hub-ref-statement",&intent.statement)
-                        || intent.bundle.is_empty() || intent.bundle.len()>67108864 { return Err(Error::Invalid); }
+                    if intent.sha256 != hex::encode(Sha256::digest(&intent.patch))
+                        || (live.is_none() && !intent.base_files.is_empty()) { return Err(Error::Invalid); }
+                    let patch = Patch::decode(&intent.patch).map_err(|_| Error::Invalid)?;
+                    if patch.value()["revision"] != binding.candidate
+                        || patch.value()["generation"].as_u64() != Some(next)
+                        || patch.value().get("base").and_then(Value::as_str) != live.as_deref() {
+                        return Err(Error::Invalid);
+                    }
+                    let candidate = patch.prepare(&s.hub.to_string(), target, &intent.base_files,
+                        live.as_deref(), generation, |files| {
+                            let wasm = files.get("bin/step.wasm").and_then(|v|hex::decode(v).ok())
+                                .ok_or(PatchError::Invalid("executable"))?;
+                            if hex::encode(Sha256::digest(&wasm)) != built.wasm_sha256 {
+                                return Err(PatchError::Invalid("executable"));
+                            }
+                            Ok(())
+                        }).map_err(|e| match e {
+                            PatchError::Signature => Error::Authority(coglet_proto::authority::AuthorityError::Unauthenticated),
+                            PatchError::Conflict(_) => Error::Conflict(generation),
+                            _ => Error::Invalid,
+                        })?;
+                    authority.executable_policy(&binding, &built, candidate.files())?;
                     // Preparation is not an authority lease. Recheck artifacts,
                     // approval and compatibility after it, before retaining intent.
                     let (_,fresh_built)=check_artifacts(&policy,&original,&origin,&repo,authority.as_ref())?;
                     if fresh_built!=built { return Err(Error::Denied); }
                     let operation_id = id();
-                    let retained = wire::encode(&json!({"operation_id":operation_id,"intent":{"statement":intent.statement},"binding":{
+                    let retained = wire::encode(&json!({"operation_id":operation_id,"intent":{"method":"manage.patch","sha256":intent.sha256,"size":intent.patch.len() as u64},"binding":{
                         "coglet":binding.coglet,"repo":binding.repo,"candidate":binding.candidate,"base":binding.base,
                         "policy_revision":binding.policy_revision,"wasm_sha256":binding.wasm_sha256},
                         "proposal_request":original,"proposal_context":origin,"promote_request":v,"promote_context":caller,
                         "signature_ref":signature,"device":r.device})).map_err(|_|Error::Full)?;
-                    tx.execute("INSERT INTO promotion_outbox(operation_id,target,proposal,generation,actor,context,intent,bundle) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![operation_id,target,proposal,next.to_string(),caller.actor,context,retained,intent.bundle])?;
+                    tx.execute("INSERT INTO promotion_outbox(operation_id,target,proposal,generation,actor,context,intent,bundle) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![operation_id,target,proposal,next.to_string(),caller.actor,context,retained,intent.patch])?;
                     if tx.execute("UPDATE promotion_state SET generation=?1,state='activating' WHERE target=?2 AND generation=?3 AND state='proposed' AND proposal=?4",params![next.to_string(),target,generation.to_string(),proposal])?!=1 { return Err(Error::Conflict(generation)); }
                     tx.execute("UPDATE promotion_proposals SET state='activating' WHERE id=?1 AND state='proposed'",[proposal])?;
                     if authority.authorize(&origin,target,"propose")? != origin_witness { return Err(Error::Conflict(generation)); }
@@ -395,8 +432,8 @@ impl Kernel {
                 };
                 // SQL snapshot is locked through commit. Shared Authority has its
                 // own DB: revalidate, do not pretend this is a revocation lease.
-                s.authority.authorize_delegation(s.hub,device,target,"hub.git.push",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
-                s.authority.authorize(device,"hub.git.push",Some(target),(s.clock)(),r.grant_generation)?;
+                s.authority.authorize_delegation(s.hub,device,target,"manage.patch",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
+                s.authority.authorize(device,"manage.patch",Some(target),(s.clock)(),r.grant_generation)?;
                 if authority.authorize(&caller,target,op)? != witness { return Err(Error::Conflict(generation)); }
                 audit_revision=Some(revision);
                 Ok(result)

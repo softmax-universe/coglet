@@ -82,6 +82,59 @@ struct OperationReceipt {
     scope: Option<ReceiptScope>,
 }
 
+/// Generation pinned by the install identity: legacy signed Git ref, or the
+/// retained root manage.patch. Absent (trusted provisioning) stays zero.
+pub(crate) fn identity_generation(identity: &Value) -> u64 {
+    identity
+        .pointer("/initial/statement/generation")
+        .or_else(|| identity.pointer("/patch/generation"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
+/// An install identity from the filesystem-patch conversion: `initial` is the
+/// root code tree hash, and the exact signed root patch is retained beside it.
+/// Historical Git identities (`initial` is an object) are never rewritten.
+pub(crate) fn patch_identity(identity: &Value) -> bool {
+    identity.get("initial").is_some_and(Value::is_string)
+}
+
+/// Retained original signed patch identity must be internally exact.
+fn validate_patch_identity(identity: &Value, live_commit: &Value) -> Result<()> {
+    #[cfg(any(feature = "device", test))]
+    {
+        use coglet_proto::manage_patch::Patch;
+        let router = identity
+            .get("router")
+            .and_then(Value::as_str)
+            .ok_or("patch install identity lacks router")?;
+        let target = identity
+            .get("target")
+            .and_then(Value::as_str)
+            .ok_or("patch install identity lacks target")?;
+        let patch = Patch::from_value(identity.get("patch").cloned().ok_or("missing root patch")?)
+            .map_err(|e| e.to_string())?;
+        patch.verify(router, target).map_err(|e| e.to_string())?;
+        if patch.value().get("base").is_some()
+            || identity.get("initial") != Some(live_commit)
+            || patch.value().get("revision") != Some(live_commit)
+            || !live_commit.as_str().is_some_and(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+        {
+            return Err("patch install identity differs from its root patch".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(any(feature = "device", test)))]
+    {
+        let _ = (identity, live_commit);
+        Err("patch install verification unavailable".into())
+    }
+}
+
 impl ManagedState {
     pub(super) fn identity(&self) -> &Value {
         &self.identity
@@ -94,16 +147,23 @@ impl ManagedState {
             .or_else(|| self.identity.pointer("/initial/statement/new"))
             .or_else(|| self.identity.pointer("/update/statement/new"))
             .ok_or("missing install code pin")?;
-        let mut generation = self
-            .identity
-            .pointer("/initial/statement/generation")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+        let mut generation = identity_generation(&self.identity);
         let mut ids = std::collections::BTreeSet::new();
+        let mut router = self
+            .identity
+            .pointer("/policy_admission/router")
+            .or_else(|| self.identity.pointer("/initial/signer"))
+            .or_else(|| self.identity.get("router"))
+            .and_then(Value::as_str);
         for revision in segments.iter().filter_map(|s| s.code_revision.as_ref()) {
-            let next_generation = revision.signed_ref["statement"]["generation"]
-                .as_u64()
-                .ok_or("missing code generation")?;
+            if revision.patch.is_some() {
+                let signer = revision.router.as_deref().ok_or("missing patch router")?;
+                if router.is_some_and(|r| r != signer) {
+                    return Err("recovered patch router differs from installed authority".into());
+                }
+                router = Some(signer);
+            }
+            let next_generation = revision.generation()?;
             if next_generation <= generation || !ids.insert(&revision.operation_id) {
                 return Err("recovered code generation/operation did not advance".into());
             }
@@ -118,14 +178,15 @@ impl ManagedState {
                 return Err("recovered code receipt differs from transition".into());
             }
             generation = next_generation;
-            commit = &revision.signed_ref["statement"]["new"];
+            commit = revision.code_pin();
         }
         if commit != &self.live_commit
             || self.operations.iter().any(|(id, op)| {
-                op.scope
-                    .as_ref()
-                    .is_some_and(|s| s.method == "hub.git.push")
-                    && op.receipt["state"] == "applied"
+                op.scope.as_ref().is_some_and(|s| {
+                    s.method == "manage.patch"
+                        || crate::retired_method::RetiredMethod::parse(&s.method)
+                            == Some(crate::retired_method::RetiredMethod::CodePush)
+                }) && op.receipt["state"] == "applied"
                     && !ids.contains(id)
             })
         {
@@ -139,7 +200,17 @@ impl ManagedState {
         if !self.identity.is_object() || (self.running && self.cancellation_pending) {
             return Err("invalid recovered managed lifecycle".into());
         }
-        validate("hub-oid", &self.live_commit)?;
+        if self.live_commit.as_str().is_some_and(|s| s.len() == 64) {
+            let s = self.live_commit.as_str().unwrap();
+            if !s
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err("invalid recovered code tree".into());
+            }
+        } else {
+            validate("hub-oid", &self.live_commit)?;
+        }
         validate("hub-mutation-receipt", &self.install_receipt)?;
         if self.install_receipt["state"] != "applied" || self.install_receipt["step"] != 0 {
             return Err("invalid recovered managed install receipt".into());
@@ -151,10 +222,11 @@ impl ManagedState {
             .or_else(|| self.identity.pointer("/update/statement/new"));
         if pin != Some(&self.live_commit)
             && !self.operations.values().any(|op| {
-                op.scope
-                    .as_ref()
-                    .is_some_and(|s| s.method == "hub.git.push")
-                    && op.receipt["state"] == "applied"
+                op.scope.as_ref().is_some_and(|s| {
+                    s.method == "manage.patch"
+                        || crate::retired_method::RetiredMethod::parse(&s.method)
+                            == Some(crate::retired_method::RetiredMethod::CodePush)
+                }) && op.receipt["state"] == "applied"
             })
         {
             return Err("recovered managed live commit differs from install identity".into());
@@ -259,8 +331,25 @@ impl RuntimeService {
             .completed_segments
             .iter()
             .rev()
-            .find_map(|s| s.code_revision.as_ref().map(|r| &r.signed_ref))
+            .find_map(|s| {
+                s.code_revision
+                    .as_ref()
+                    .map(|r| r.patch.as_ref().unwrap_or(&r.signed_ref))
+            })
             .or_else(|| self.managed_identity()?.get("initial"))
+    }
+
+    /// Immutable code history snapshot. Device recovery authenticates every
+    /// retained artifact off-lock, then compares this exact basis before use.
+    /// Private files are deliberately not part of the artifact projection.
+    #[cfg(feature = "device")]
+    pub(crate) fn managed_code_history(&self) -> Result<Value> {
+        Ok(json!({
+            "identity": self.managed_identity().ok_or("not installed")?,
+            "root": self.managed_setup(),
+            "revisions": self.state.completed_segments.iter()
+                .filter_map(|s| s.code_revision.as_ref()).collect::<Vec<_>>(),
+        }))
     }
 
     #[cfg(feature = "device")]
@@ -300,7 +389,7 @@ impl RuntimeService {
         validate("correlation-id", &json!(operation_id))?;
         #[cfg(feature = "device")]
         if self.receiver_contains(operation_id) {
-            return Err("conflict: operation belongs to the back channel".into());
+            return Err("conflict: operation belongs to the manage port".into());
         }
         if let Some(saved) = &self.state.managed {
             // An identical installed identity is not permission to borrow a
@@ -326,7 +415,11 @@ impl RuntimeService {
             .or_else(|| identity.pointer("/update/statement/new"))
             .ok_or("managed install identity requires a signed live commit pin")?
             .clone();
-        validate("hub-oid", &live_commit)?;
+        if patch_identity(identity) {
+            validate_patch_identity(identity, &live_commit)?;
+        } else {
+            validate("hub-oid", &live_commit)?;
+        }
         // An existing legacy execution cannot be retroactively called an install.
         if !self.store.records().is_empty()
             || self.state.runtime.unresolved_attempt.is_some()
@@ -744,11 +837,33 @@ impl RuntimeService {
                 .cloned()
                 .unwrap_or(Value::Null)
         };
-        json!({"state":if fault.is_some() {"faulted"} else if self.managed_paused() {"paused"} else if self.managed_running() {"running"} else {"stopped"},
+        let mut status = json!({"state":if fault.is_some() {"faulted"} else if self.managed_paused() {"paused"} else if self.managed_running() {"running"} else {"stopped"},
             "live_commit":self.state.managed.as_ref().map(|m| &m.live_commit),
             "step":self.managed_last_step(),
             // Event batches and adapter receipts are not router mutations.
-            "pending":self.receiver_pending_count(),"error":error})
+            "pending":self.receiver_pending_count(),"error":error});
+        if let Some(revision) = self
+            .state
+            .completed_segments
+            .iter()
+            .rev()
+            .find_map(|s| s.code_revision.as_ref())
+            && revision.patch.is_some()
+        {
+            status.as_object_mut().unwrap().remove("live_commit");
+            status["live_tree"] = revision.code_pin().clone();
+            status["generation"] = json!(revision.generation().ok());
+        } else if let Some(managed) = self
+            .state
+            .managed
+            .as_ref()
+            .filter(|m| patch_identity(&m.identity))
+        {
+            status.as_object_mut().unwrap().remove("live_commit");
+            status["live_tree"] = managed.live_commit.clone();
+            status["generation"] = json!(identity_generation(&managed.identity));
+        }
+        status
     }
 
     pub(super) fn managed_paused(&self) -> bool {

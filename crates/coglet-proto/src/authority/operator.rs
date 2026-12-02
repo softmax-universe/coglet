@@ -3,7 +3,7 @@
 //! The caller must intersect local policy, hold its dispatch fence through commit,
 //! and commit configuration together with its receipt and audit. Never invoke an
 //! independently committing Authority method from within that transaction.
-use super::{Authority, AuthorityError, Grant, Result, valid};
+use super::{Authority, AuthorityError, Grant, Result, canonical_grants, grant_method, valid};
 use iroh::EndpointId;
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::{
@@ -74,14 +74,9 @@ impl LocalConfiguration {
             return Err(AuthorityError::InvalidArgument);
         }
         let unix = trusted_unix.ok_or(AuthorityError::PermissionDenied)?;
-        for (i, g) in grants.iter().enumerate() {
-            if !valid("hub-method", &serde_json::json!(g.method))
-                || !valid("hub-target", &serde_json::json!(g.target))
-                || g.expires <= unix
-                || grants[..i]
-                    .iter()
-                    .any(|old| old.method == g.method && old.target == g.target)
-            {
+        let grants = canonical_grants(grants.to_vec(), Some(unix))?;
+        for g in &grants {
+            if g.expires <= unix {
                 return Err(AuthorityError::PermissionDenied);
             }
         }
@@ -106,7 +101,7 @@ impl LocalConfiguration {
             .ok_or(AuthorityError::InvalidArgument)?
             .min(self.window.ok_or(AuthorityError::Unauthenticated)?);
         let serialized =
-            serde_json::to_string(grants).map_err(|_| AuthorityError::InvalidArgument)?;
+            serde_json::to_string(&grants).map_err(|_| AuthorityError::InvalidArgument)?;
         tx.execute(
             "INSERT INTO proto_invites(hash,peer,grants) VALUES(?1,?2,?3)",
             params![hash, peer.to_string(), serialized],
@@ -127,9 +122,19 @@ impl Authority {
         target: Option<&str>,
         generation: u64,
     ) -> Result<()> {
-        if !valid("hub-method", &serde_json::json!(method))
-            || !valid("hub-target", &serde_json::json!(target))
-        {
+        Self::revoke_grant_in_at(tx, peer, method, target, generation, None)
+    }
+    /// Same tombstone semantics, with explicit trusted time for alias input.
+    pub fn revoke_grant_in_at(
+        tx: &Transaction<'_>,
+        peer: EndpointId,
+        method: &str,
+        target: Option<&str>,
+        generation: u64,
+        trusted_unix: Option<u64>,
+    ) -> Result<()> {
+        let method = grant_method(method, trusted_unix)?;
+        if !valid("hub-target", &serde_json::json!(target)) {
             return Err(AuthorityError::InvalidArgument);
         }
         let old:Option<(String,String)>=tx.query_row("SELECT expires,generation FROM proto_grants WHERE peer=?1 AND method=?2 AND target=?3",params![peer.to_string(),method,target.unwrap_or_default()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
@@ -173,9 +178,8 @@ impl Authority {
         grant: &Grant,
         trusted_unix: Option<u64>,
     ) -> Result<()> {
-        if !valid("hub-method", &serde_json::json!(grant.method))
-            || !valid("hub-target", &serde_json::json!(grant.target))
-        {
+        let method = grant_method(&grant.method, trusted_unix)?;
+        if !valid("hub-target", &serde_json::json!(grant.target)) {
             return Err(AuthorityError::InvalidArgument);
         }
         let now = trusted_unix.ok_or(AuthorityError::PermissionDenied)?;
@@ -192,7 +196,7 @@ impl Authority {
         }
         let old: Option<(String, String)> = tx.query_row(
             "SELECT expires,generation FROM proto_grants WHERE peer=?1 AND method=?2 AND target=?3",
-            params![peer.to_string(), grant.method, grant.target.as_deref().unwrap_or_default()],
+            params![peer.to_string(), method, grant.target.as_deref().unwrap_or_default()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?;
         if let Some((expiry, generation)) = old {
@@ -207,7 +211,7 @@ impl Authority {
         }
         tx.execute(
             "INSERT INTO proto_grants(peer,method,target,expires,generation) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(peer,method,target) DO UPDATE SET expires=excluded.expires,generation=excluded.generation",
-            params![peer.to_string(), grant.method, grant.target.as_deref().unwrap_or_default(), grant.expires.to_string(), grant.generation.to_string()],
+            params![peer.to_string(), method, grant.target.as_deref().unwrap_or_default(), grant.expires.to_string(), grant.generation.to_string()],
         )?;
         Ok(())
     }

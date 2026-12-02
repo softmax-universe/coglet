@@ -1,0 +1,1178 @@
+{
+  "source_head": "ff403d5916490c2f35ada78cb576a66253d80b73",
+  "observed_at": "2026-11-29T12:03:55.220196+00:00",
+  "host": "hermes-worker-a3",
+  "results": {
+    "c-terminal-clippy-default.log": {
+      "sha256": "3cbc41fc91b73f33fb4793040afdceb2753629e74bd67a851c53110bebadac62",
+      "bytes": 1047,
+      "summaries": []
+    },
+    "c-terminal-clippy-native.log": {
+      "sha256": "f19c835338aa3c0f3e5cb7d45549cacb267e6994c0d66b225afe569266e09f2b",
+      "bytes": 530,
+      "summaries": []
+    },
+    "c-terminal-common-build.log": {
+      "sha256": "7cf7abe4a966b1085bb5597250e2b18f959dccc7af94dc30939626e30f1af1f5",
+      "bytes": 182,
+      "summaries": []
+    },
+    "c-terminal-common.json": {
+      "sha256": "f21537544ac5aca31a2c316dda3c73eb049a363232303904cddf99438e42697c",
+      "bytes": 4079,
+      "summaries": []
+    },
+    "c-terminal-common.log": {
+      "sha256": "05a5ddd333da4df56a8840e0c2b9583190e40420a9ce74e176675f14eb9dae4f",
+      "bytes": 53,
+      "summaries": []
+    },
+    "c-terminal-full-proto-final.log": {
+      "sha256": "6f978720f7e9c6d4518d130d7de6378ee5c1c98f2be583e0fb123a2f2d1897ad",
+      "bytes": 20692,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 30,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "4.11s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.23s"
+        },
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.98s"
+        },
+        {
+          "state": "ok",
+          "passed": 19,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "4.83s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.06s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.15s"
+        },
+        {
+          "state": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.36s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.12s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.44s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.33s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.01s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.14s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.22s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.01s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.33s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.23s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.06s"
+        },
+        {
+          "state": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.13s"
+        },
+        {
+          "state": "FAILED",
+          "passed": 4,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "6.77s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 1,
+          "filtered": 0,
+          "elapsed": "3.75s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.84s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.50s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.01s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.11s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "1.37s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.17s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.07s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.46s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.32s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.04s"
+        },
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.02s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.08s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 138,
+        "failed": 1,
+        "ignored": 1,
+        "filtered": 0
+      }
+    },
+    "c-terminal-full-proto-fixed.log": {
+      "sha256": "39c6eb605d425f0a55cc7455c157b3d7eaa191685b10f8a4dc3d36fb3f0c5949",
+      "bytes": 20088,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 31,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "3.84s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.20s"
+        },
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "1.04s"
+        },
+        {
+          "state": "ok",
+          "passed": 19,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "4.86s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.05s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.15s"
+        },
+        {
+          "state": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.35s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.10s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.40s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.23s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.10s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.15s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.27s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.20s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.05s"
+        },
+        {
+          "state": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.11s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "6.10s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 1,
+          "filtered": 0,
+          "elapsed": "1.50s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.93s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.48s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.03s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.12s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "1.37s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.18s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.09s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.50s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.31s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.05s"
+        },
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.02s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.09s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 140,
+        "failed": 0,
+        "ignored": 1,
+        "filtered": 0
+      }
+    },
+    "c-terminal-full-proto.log": {
+      "sha256": "489a8de6470ac428c4c18cadccdc95a4ac10f4323b57bd3823bb5960a7e3e9ad",
+      "bytes": 21196,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 30,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "8.38s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.18s"
+        },
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.39s"
+        },
+        {
+          "state": "ok",
+          "passed": 19,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "8.08s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "2.14s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.20s"
+        },
+        {
+          "state": "ok",
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.55s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.12s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.35s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.42s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.01s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.32s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.25s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.25s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.20s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.14s"
+        },
+        {
+          "state": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.16s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "6.95s"
+        },
+        {
+          "state": "FAILED",
+          "passed": 3,
+          "failed": 2,
+          "ignored": 1,
+          "filtered": 0,
+          "elapsed": "1.80s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "3.27s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.52s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.02s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.11s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "1.40s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.22s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.10s"
+        },
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.77s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.55s"
+        },
+        {
+          "state": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.08s"
+        },
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.04s"
+        },
+        {
+          "state": "ok",
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.13s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 137,
+        "failed": 2,
+        "ignored": 1,
+        "filtered": 0
+      }
+    },
+    "c-terminal-mock.log": {
+      "sha256": "3e8885b592aa659913549f655f9b7e15721db91d1366207cd44672d35b61d322",
+      "bytes": 6713,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.19s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 13,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.05s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        },
+        {
+          "state": "ok",
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.67s"
+        },
+        {
+          "state": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.24s"
+        },
+        {
+          "state": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "6.80s"
+        },
+        {
+          "state": "ok",
+          "passed": 9,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.28s"
+        },
+        {
+          "state": "ok",
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "0.00s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 48,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    "c-terminal-proto-lib-final.log": {
+      "sha256": "95c4b230686e1ec7715809c01b388ad9ab617bfcb691a5f7dc71dbd276dea052",
+      "bytes": 3689,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 30,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "3.55s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 30,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    "c-terminal-proto-lib.log": {
+      "sha256": "b7e0adc544402d1e043e2bdb3d9916e4a718a627b86c420c238e0a1d6f2d8af5",
+      "bytes": 4367,
+      "summaries": [
+        {
+          "state": "FAILED",
+          "passed": 29,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "3.33s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 29,
+        "failed": 1,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    "c-terminal-red-runtime.log": {
+      "sha256": "d770581e4e22013165013adeb8483ba02a9990b17dc544245a3d908d2f7f5d57",
+      "bytes": 1212,
+      "summaries": [
+        {
+          "state": "FAILED",
+          "passed": 0,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 29,
+          "elapsed": "0.05s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 0,
+        "failed": 1,
+        "ignored": 0,
+        "filtered": 29
+      }
+    },
+    "c-terminal-red.log": {
+      "sha256": "3892c4e6f199e3ccb6961fa7854938591c81246fc426a57d74f00af193ec3d2d",
+      "bytes": 1288,
+      "summaries": []
+    },
+    "c-terminal-runtime-lib-default.log": {
+      "sha256": "e20516468401b1c1ec3e3c0e7227bf242a5f8076a54bd64efdfd38ce617535b5",
+      "bytes": 39025,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 165,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "41.13s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 165,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    "c-terminal-runtime-lib-native.log": {
+      "sha256": "658d8a19f05edcc389400ed7c08f620df7aefca5baa6009972e4dd32b8fd6812",
+      "bytes": 42724,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 198,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "elapsed": "40.73s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 198,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0
+      }
+    },
+    "c-terminal-wire-default-final.log": {
+      "sha256": "3897e09f973b1318719ed8636237f2491ea8ba281090d2f2af4bdf95289255aa",
+      "bytes": 1009,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 42,
+          "elapsed": "4.24s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 42
+      }
+    },
+    "c-terminal-wire-default.log": {
+      "sha256": "1e56466b4c9b5923cbc1ad61cb88dfd1025662970df387ee056faf47e689ec4f",
+      "bytes": 1009,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 42,
+          "elapsed": "4.27s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 42
+      }
+    },
+    "c-terminal-wire-native-final.log": {
+      "sha256": "e4ddf7c92da08e69213c78caa65db107b4d9c08855ec4a18d7937fe065822624",
+      "bytes": 661,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 73,
+          "elapsed": "3.69s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 73
+      }
+    },
+    "c-terminal-wire-native.log": {
+      "sha256": "ed9c05b0f8e4f7e1e373d378ae27c2206e95abb5ede74750b5f38ffed9e05728",
+      "bytes": 661,
+      "summaries": [
+        {
+          "state": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 73,
+          "elapsed": "8.88s"
+        }
+      ],
+      "summary_totals": {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 73
+      }
+    }
+  },
+  "note": "Raw failed/red attempts retained. Summary totals include subprocess summaries where present; inspect rows before claiming outer inventory. Commands/exit statuses recorded by parent terminal tools."
+}

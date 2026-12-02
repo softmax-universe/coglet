@@ -1,0 +1,236 @@
+[
+  {
+    "path": "Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:38:18.175372+00:00",
+        "end": "2026-11-29T14:38:19.427569+00:00",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:38:19.427615+00:00",
+        "end": "2026-11-29T14:38:19.807946+00:00",
+        "exit": 0,
+        "stderr": ""
+      }
+    ],
+    "full_metadata_sha256": "dd72fb02cbff4d949d8299c8cb14231f7961138f8d65e1baf0b92241353e0a8d",
+    "packages": 502,
+    "resolve_nodes": 502
+  },
+  {
+    "path": "apps/softmax-mac/HubTransport/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/apps/softmax-mac/HubTransport/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:38:19.808232+00:00",
+        "end": "2026-11-29T14:38:20.212733+00:00",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/apps/softmax-mac/HubTransport/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:38:20.212772+00:00",
+        "end": "2026-11-29T14:38:20.557332+00:00",
+        "exit": 0,
+        "stderr": ""
+      }
+    ],
+    "full_metadata_sha256": "384c86680ddf24ca6ed6748b03909d54fc5fd968ef5dbf08de4cada7c49449ab",
+    "packages": 432,
+    "resolve_nodes": 432
+  },
+  {
+    "path": "apps/softmax-mac/Surface/runtime-probe/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/apps/softmax-mac/Surface/runtime-probe/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:38:20.559701+00:00",
+        "end": "2026-11-29T14:38:21.239660+00:00",
+        "exit": 0,
+        "stderr": "     Locking 7 packages to latest Rust 1.91.1 compatible versions\n      Adding coglet-engine v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-engine)\n      Adding coglet-fs v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-fs)\n      Adding coglet-types-hub0 v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-types-hub0)\n      Adding fs2 v0.4.3\n      Adding linux-raw-sys v0.12.1\n      Adding rustix v1.1.6\n      Adding tempfile v3.27.0\n"
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/apps/softmax-mac/Surface/runtime-probe/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:38:21.239703+00:00",
+        "end": "2026-11-29T14:38:21.532863+00:00",
+        "exit": 0,
+        "stderr": ""
+      }
+    ],
+    "full_metadata_sha256": "35ff8af13bb2825b0e0bc8f2b7bde6a7609af9f0821d8cb169dad1d76674757f",
+    "packages": 409,
+    "resolve_nodes": 409
+  },
+  {
+    "path": "coglets/factory/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/coglets/factory/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:38:21.534459+00:00",
+        "end": "2026-11-29T14:38:21.870753+00:00",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/coglets/factory/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:38:21.870793+00:00",
+        "end": "2026-11-29T14:38:22.161696+00:00",
+        "exit": 0,
+        "stderr": ""
+      }
+    ],
+    "full_metadata_sha256": "5b411f0f6e8e4ef6d895bf0621158b709e6f20100a98c39a39f7bc57d32641be",
+    "packages": 437,
+    "resolve_nodes": 437
+  },
+  {
+    "path": "sim/native/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/sim/native/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:38:22.161960+00:00",
+        "end": "2026-11-29T14:38:22.434136+00:00",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/sim/native/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:38:22.434178+00:00",
+        "end": "2026-11-29T14:38:22.698607+00:00",
+        "exit": 0,
+        "stderr": ""
+      }
+    ],
+    "full_metadata_sha256": "a4b14f59c8f2dbca5c30bbed9f0fa4f2e61ee3304cd758275710d91b1ee5c8cb",
+    "packages": 412,
+    "resolve_nodes": 412
+  },
+  {
+    "path": "tests/unforged_proof/prepare/Cargo.lock",
+    "steps": [
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/tests/unforged_proof/prepare/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1"
+        ],
+        "start": "2026-11-29T14:38:22.700820+00:00",
+        "end": "2026-11-29T14:38:23.038998+00:00",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "command": [
+          "cargo",
+          "metadata",
+          "--manifest-path",
+          "repo/tests/unforged_proof/prepare/Cargo.toml",
+          "--offline",
+          "--format-version",
+          "1",
+          "--locked"
+        ],
+        "start": "2026-11-29T14:38:23.039034+00:00",
+        "end": "2026-11-29T14:38:23.387774+00:00",
+        "exit": 0,
+        "stderr": ""
+      }
+    ],
+    "full_metadata_sha256": "e903f61f187e47aa38caa148c79c85b2a4db62e6120046609e6ed7ec55371872",
+    "packages": 430,
+    "resolve_nodes": 430
+  }
+]

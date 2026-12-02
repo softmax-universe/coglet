@@ -126,7 +126,7 @@ async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
     let reply = session
         .request(
             json!({"method":"hub.enroll","correlation_id":id,"target":Value::Null,"timeout_ms":5000,
-            "params":{"offer":{"versions":["0.1"]},"invite":invite}}),
+            "params":{"offer":{"versions":["2.0"]},"invite":invite}}),
         )
         .await
         .map_err(|_| "enrollment transport failed (details redacted)".to_owned())?;

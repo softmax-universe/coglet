@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/tools/visualizer
+configfile: pyproject.toml
+testpaths: tests
+collected 49 items
+
+tests/test_browser.py .........                                          [ 18%]
+tests/test_observer.py ..                                                [ 22%]
+tests/test_simulated_browser.py .                                        [ 24%]
+tests/test_simulation.py ..............                                  [ 53%]
+tests/test_simulation_api.py .                                           [ 55%]
+tests/test_stream.py ......................                              [100%]
+
+- generated xml file: /home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/b4-visualizer-provisioned.xml -
+============================= 49 passed in 25.80s ==============================

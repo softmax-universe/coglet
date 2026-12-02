@@ -15,7 +15,7 @@ anyhow = "1"
 
 [dev-dependencies]
 coglet-proto = { path = "../../../crates/coglet-proto" }
-coglet-types = { package = "coglet-types-hub0", path = "../../../crates/coglet-types-hub0" }
+coglet-types = { path = "../../../crates/coglet-types" }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 tempfile = "3"
 rusqlite = { version = "0.38", features = ["bundled"] }

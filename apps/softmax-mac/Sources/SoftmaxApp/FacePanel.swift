@@ -136,6 +136,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         }
         panel.setContentSize(NSSize(width: 280, height: 330))
         clampToScreen()
+        SoftmaxWindowExclusionRegistry.shared.register(panel)
     }
     func show() {
         clampToScreen(); host.setVisible(true); panel.orderFrontRegardless()

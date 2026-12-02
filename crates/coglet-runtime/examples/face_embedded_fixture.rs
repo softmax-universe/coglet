@@ -123,7 +123,9 @@ mod actual {
                 .ok_or("provenance")?,
         )
         .map_err(|e| e.to_string())?;
-        let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)?
+        // Retained fixture editing only; actual C-ABI admission validates its
+        // full historical record. Not a qualified H build/publication claim.
+        let mut provenance: Value = coglet_types::decode_profile(&raw)?
             .deserialized()
             .map_err(|e| e.to_string())?;
         provenance["rewritten_sha256"] = json!(digest(wasm));

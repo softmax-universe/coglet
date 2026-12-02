@@ -3,18 +3,20 @@
 //! The deliberately narrow integer-WAT policy admits only operator-reviewed exact
 //! source, manifest and output pins. It does not qualify ADR-0003, floats, arbitrary
 //! toolchains or M3 journal replay. Missing pins have no permissive fallback.
+//!
+//! Source is a bounded plain filesystem tree at a protected configured root (no
+//! repository, checkout, hook or caller path) pinned by its exact code tree hash
+//! (`source_tree`). Output is a signed ADR-0031 `manage.patch` whose resulting
+//! tree carries `build/provenance.cbor` version 2.0. Initial installation only:
+//! base is absent and the generation is strictly positive.
 use crate::{Error, Result, Store};
-use coglet_proto::{
-    git_metadata::{RefKind, VerifiedRef},
-    quarantine::BundleSink,
-    transfer::DurableSink,
-    validator::{Limits, Validator},
-};
+use coglet_proto::manage_patch::{Patch, PatchError, code_tree_hash};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -23,9 +25,15 @@ use std::{
 mod evidence;
 mod process;
 mod r3;
+#[cfg(test)]
+mod retained_tests;
+mod source;
 pub use r3::{R3Config, R3Profile};
 const MAX_INPUT: usize = 64 * 1024;
 const MAX_WASM: usize = 64 * 1024;
+const MAX_SOURCE_FILES: usize = 256;
+const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+const MAX_SOURCE_DEPTH: usize = 8;
 const POLICY: &[u8] =
     b"coglet.integer-wat.exact-reviewed-output.v1;no-floats;abi-v0;no-rewrite;not-M3";
 fn recipe() -> Vec<u8> {
@@ -42,17 +50,54 @@ fn hash(bytes: &[u8]) -> String {
 }
 fn checked(rule: &str, value: &Value) -> Result<()> {
     let bytes = coglet_proto::wire::encode(value).map_err(|_| Error::Invalid)?;
-    let value = coglet_types::decode_profile(&bytes).map_err(|_| Error::Invalid)?;
-    coglet_types::validate(rule, &value).map_err(|_| Error::Invalid)
+    let value = coglet_types_current::decode_profile(&bytes).map_err(|_| Error::Invalid)?;
+    coglet_types_current::validate(rule, &value).map_err(|_| Error::Invalid)
 }
 fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|_| Error::Invalid)
+}
+fn checked_current(rule: &str, value: &Value) -> Result<()> {
+    let bytes = coglet_proto::wire::encode(value).map_err(|_| Error::Invalid)?;
+    coglet_types_current::decode(rule, &bytes)
+        .map(|_| ())
+        .map_err(|_| Error::Invalid)
+}
+fn patch_error(e: PatchError) -> Error {
+    match e {
+        PatchError::Conflict(_) => Error::Conflict(0),
+        PatchError::Size => Error::Full,
+        PatchError::Signature => Error::Denied,
+        PatchError::Invalid(_) => Error::Invalid,
+    }
+}
+fn hexed(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
+    files
+        .iter()
+        .map(|(path, bytes)| (path.clone(), hex::encode(bytes)))
+        .collect()
+}
+/// Read only from opened directory custody; never re-resolve an enumerated path.
+fn read_source(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    source::read(root)
+}
+fn admit_wasm(wasm: &[u8], memory_pages: u64) -> Result<()> {
+    let limits = coglet_engine::Limits {
+        compute_mode: "wamr.interpreter".into(),
+        compute: 10000,
+        memory_pages: memory_pages.try_into().map_err(|_| Error::Invalid)?,
+        host_bytes: 65536,
+        runtime_bytes: 16 * 1024 * 1024,
+        stack_bytes: 64 * 1024,
+        deadline: Instant::now() + Duration::from_secs(1),
+    };
+    coglet_engine::admission::admit(wasm, &limits).map_err(|_| Error::Denied)
 }
 /// Trusted provisioning. No request may supply a repository path or commands.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
-    pub repository: PathBuf,
+    /// Protected absolute directory holding the plain source files.
+    pub source_root: PathBuf,
     pub coglet: String,
     pub device: String,
 }
@@ -100,7 +145,8 @@ impl Profile {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildRequest {
-    pub source_commit: String,
+    /// Exact ADR-0035 code tree hash of the source root; never a Git object id.
+    pub source_tree: String,
     pub profile_id: String,
 }
 pub struct Builder {
@@ -114,6 +160,7 @@ pub struct Candidate {
     profile: Profile,
     request: BuildRequest,
     source: Vec<u8>,
+    source_files: BTreeMap<String, Vec<u8>>,
     manifest: Vec<u8>,
     wasm: Vec<u8>,
     provenance: Value,
@@ -132,7 +179,7 @@ impl Builder {
     pub fn new(target: Target, profile: Profile) -> Result<Self> {
         checked("coglet-id", &json!(target.coglet))?;
         checked("node-id", &json!(target.device))?;
-        if !target.repository.is_absolute() || profile.id.is_empty() || profile.id.len() > 128 {
+        if !target.source_root.is_absolute() || profile.id.is_empty() || profile.id.len() > 128 {
             return Err(Error::Invalid);
         }
         for pin in [
@@ -156,25 +203,23 @@ impl Builder {
         Ok(builder)
     }
     /// Bounded synchronous work: invoke on the service's blocking budget, never
-    /// the async reactor. Reads pinned blobs only; no checkout, hooks, submodules,
-    /// source build scripts, shell, ambient environment or coglet keys.
+    /// the async reactor. Reads the pinned plain source tree only; no checkout,
+    /// hooks, symlinks, source build scripts, shell, ambient environment, Git
+    /// executable or coglet keys.
     pub fn compile(&self, request: &BuildRequest) -> Result<Candidate> {
-        checked("hub-oid", &json!(request.source_commit))?;
+        checked("hub-hash", &json!(request.source_tree))?;
         if request.profile_id != self.profile.id {
             return Err(Error::Denied);
         }
-        let source = git(
-            &self.target.repository,
-            &["show", &format!("{}:guest.wat", request.source_commit)],
-            None,
-            MAX_INPUT,
-        )?;
-        let manifest = git(
-            &self.target.repository,
-            &["show", &format!("{}:manifest.json", request.source_commit)],
-            None,
-            MAX_INPUT,
-        )?;
+        let source_files = read_source(&self.target.source_root)?;
+        if code_tree_hash(&hexed(&source_files)).map_err(patch_error)? != request.source_tree {
+            return Err(Error::Denied);
+        }
+        let source = source_files.get("guest.wat").ok_or(Error::Denied)?.clone();
+        let manifest = source_files
+            .get("manifest.json")
+            .ok_or(Error::Denied)?
+            .clone();
         if hash(&source) != self.profile.source_sha256
             || hash(&manifest) != self.profile.manifest_sha256
         {
@@ -225,20 +270,12 @@ impl Builder {
         wasmparser::Validator::new_with_features(features)
             .validate_all(&wasm)
             .map_err(|_| Error::Denied)?;
-        let limits = coglet_engine::Limits {
-            compute_mode: "wamr.interpreter".into(),
-            compute: 10000,
-            memory_pages: parsed["budgets"]["memory_pages"]
+        admit_wasm(
+            &wasm,
+            parsed["budgets"]["memory_pages"]
                 .as_u64()
-                .ok_or(Error::Invalid)?
-                .try_into()
-                .map_err(|_| Error::Invalid)?,
-            host_bytes: 65536,
-            runtime_bytes: 16 * 1024 * 1024,
-            stack_bytes: 64 * 1024,
-            deadline: Instant::now() + Duration::from_secs(1),
-        };
-        coglet_engine::admission::admit(&wasm, &limits).map_err(|_| Error::Denied)?;
+                .ok_or(Error::Invalid)?,
+        )?;
         // The exact-output gate is pinned by the operator independently of this
         // compilation. No builder-produced success report can authorize itself.
         if hash(&wasm) != self.profile.output_sha256 {
@@ -258,13 +295,14 @@ impl Builder {
             .as_ref()
             .map(|r| r.evidence.pins.transform_artifact_sha256.clone())
             .unwrap_or_else(|| hash(include_bytes!("build.rs")));
-        let provenance = json!({"version":"0.1","source_commit":request.source_commit,"recipe_sha256":hash(&recipe()),"policy_sha256":hash(policy),"transform_sha256":transform,"original_sha256":hash(&original),"rewritten_sha256":hash(&wasm)});
-        checked("hub-build-record", &provenance)?;
+        let provenance = json!({"version":"2.0","source_tree":request.source_tree,"recipe_sha256":hash(&recipe()),"policy_sha256":hash(policy),"transform_sha256":transform,"original_sha256":hash(&original),"rewritten_sha256":hash(&wasm)});
+        checked_current("hub-build-record", &provenance)?;
         Ok(Candidate {
             target: self.target.clone(),
             profile: self.profile.clone(),
             request: request.clone(),
             source,
+            source_files,
             manifest,
             wasm,
             provenance,
@@ -286,13 +324,22 @@ pub struct SignRequest {
     pub uid: u32,
     pub operation_id: String,
     pub delegation_id: String,
-    pub old_tip: Option<String>,
+    /// Initial installation only: MUST be absent (installed-target patching is
+    /// not implemented here and fails closed rather than faking a base).
+    pub base: Option<String>,
+    /// Strictly positive ADR-0031 patch generation.
     pub generation: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Artifact {
+    /// Required on disk. Historical Git publications remain immutable and are
+    /// never reinterpreted as filesystem patches during recovery.
+    format: String,
+    /// Exact core-deterministic CBOR of the signed `manage.patch` (stored in the
+    /// existing `bundle` column; no Git bundle exists any more).
     #[serde(skip)]
-    pub bundle: Vec<u8>,
+    pub patch: Vec<u8>,
+    /// The signed canonical Patch value (`revision`/`generation`/`files`/`signature`).
     pub signed: Value,
     pub provenance: Value,
     /// Exact inputs, including the original/output modules. Not audit payload.
@@ -325,7 +372,15 @@ impl Store {
                 return Err(Error::Invalid);
             }
             let mut artifact: Artifact = serde_json::from_slice(&meta)?;
-            artifact.bundle = bundle;
+            let patch = Patch::decode(&bundle).map_err(patch_error)?;
+            if artifact.format != "manage.patch/v1"
+                || artifact.signed != *patch.value()
+                || artifact.provenance["version"] != "2.0"
+            {
+                return Err(Error::Invalid);
+            }
+            checked_current("hub-build-record", &artifact.provenance)?;
+            artifact.patch = bundle;
             Ok(artifact)
         })
         .transpose()
@@ -373,8 +428,8 @@ impl Store {
         let artifact = make_artifact(&tx)?;
         let metadata = serde_json::to_vec(&artifact)?;
         if metadata.len() > 1024 * 1024
-            || artifact.bundle.is_empty()
-            || artifact.bundle.len() > 64 * 1024 * 1024
+            || artifact.patch.is_empty()
+            || artifact.patch.len() > 64 * 1024 * 1024
         {
             return Err(Error::Full);
         }
@@ -386,11 +441,11 @@ impl Store {
         if count < 0
             || bytes < 0
             || count >= 64
-            || bytes + metadata.len() as i64 + artifact.bundle.len() as i64 > 128 * 1024 * 1024
+            || bytes + metadata.len() as i64 + artifact.patch.len() as i64 > 128 * 1024 * 1024
         {
             return Err(Error::Full);
         }
-        let digest = hash(&artifact.bundle);
+        let digest = hash(&artifact.patch);
         evidence::retain(&tx, blobs)?;
         tx.execute(
             "INSERT INTO build_artifacts VALUES(?1,?2,?3,?4,?5,?6)",
@@ -399,25 +454,41 @@ impl Store {
                 request.operation_id,
                 intent,
                 metadata,
-                artifact.bundle,
+                artifact.patch,
                 digest
             ],
         )?;
         crate::audit(
             &tx,
-            json!({"method":"local.build.retain","uid":request.uid,"operation_id":request.operation_id,"bundle_sha256":digest,"commit":artifact.signed["statement"]["new"]}),
+            json!({"method":"local.build.retain","uid":request.uid,"operation_id":request.operation_id,"patch_sha256":digest,"tree":artifact.signed["revision"],"generation":artifact.signed["generation"]}),
         )?;
         tx.commit()?;
         Ok(artifact)
     }
 }
-fn signed(key: &iroh::SecretKey, statement: Value) -> Result<Value> {
-    let sig = key
-        .sign(&coglet_proto::signing::preimage("hub-ref", &statement).map_err(|_| Error::Invalid)?);
-    let value = json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())});
-    coglet_proto::signing::verify(&value, "hub-ref", &key.public().to_string())
-        .map_err(|_| Error::Invalid)?;
-    Ok(value)
+/// Sign the complete initial code tree (no base) with `key`. The result is
+/// re-decoded from its canonical bytes and verified against the pinned signer.
+fn sign_patch(
+    key: &iroh::SecretKey,
+    coglet: &str,
+    files: &BTreeMap<String, String>,
+    generation: u64,
+) -> Result<(Patch, Vec<u8>)> {
+    let changes: Vec<Value> = files
+        .iter()
+        .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
+        .collect();
+    let revision = code_tree_hash(files).map_err(patch_error)?;
+    let unsigned = Patch::from_value(json!({"revision":revision,"generation":generation,"files":changes,"signature":"00".repeat(64)}))
+        .map_err(patch_error)?;
+    let hub = key.public().to_string();
+    let signature = key.sign(&unsigned.preimage(&hub, coglet).map_err(patch_error)?);
+    let mut value = unsigned.value().clone();
+    value["signature"] = json!(hex::encode(signature.to_bytes()));
+    let bytes = coglet_proto::wire::encode(&value).map_err(|_| Error::Invalid)?;
+    let patch = Patch::decode(&bytes).map_err(patch_error)?;
+    patch.verify(&hub, coglet).map_err(patch_error)?;
+    Ok((patch, bytes))
 }
 impl Candidate {
     fn delegation(
@@ -427,8 +498,12 @@ impl Candidate {
         now: Option<u64>,
     ) -> Result<()> {
         let now = now.ok_or(Error::Denied)?;
-        coglet_proto::signing::verify(&provision.signed, "delegation", &self.target.coglet[7..])
-            .map_err(|_| Error::Denied)?;
+        coglet_proto::signing::delegation_methods(
+            &provision.signed,
+            &self.target.coglet[7..],
+            Some(now),
+        )
+        .map_err(|_| Error::Denied)?;
         let s = &provision.signed["statement"];
         if s["hub"] != key.public().to_string()
             || s["device"] != self.target.device
@@ -436,11 +511,60 @@ impl Candidate {
             || !s["expires"].as_u64().is_some_and(|expires| now < expires)
             || !s["methods"]
                 .as_array()
-                .is_some_and(|methods| methods.contains(&json!("hub.git.push")))
+                .is_some_and(|methods| methods.contains(&json!("manage.patch")))
         {
             return Err(Error::Denied);
         }
         Ok(())
+    }
+    /// The complete initial code tree (relative to `/code`) this publication
+    /// would install. Deterministic; includes no router admission token, since
+    /// the token binds the resulting tree hash and cannot live inside it.
+    fn tree(&self, recipe: &[u8], policy: &[u8]) -> Result<BTreeMap<String, String>> {
+        let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        for (path, bytes) in &self.source_files {
+            files.insert(format!("source/{path}"), bytes.clone());
+        }
+        files.insert("manifest.json".into(), self.manifest.clone());
+        files.insert("bin/step.wasm".into(), self.wasm.clone());
+        files.insert("build/recipe.lock".into(), recipe.into());
+        files.insert("build/policy.txt".into(), policy.into());
+        files.insert(
+            "build/provenance.cbor".into(),
+            coglet_proto::wire::encode(&self.provenance).map_err(|_| Error::Invalid)?,
+        );
+        if let Some(r3) = &self.r3 {
+            files.insert(
+                "build/evidence.json".into(),
+                serde_json::to_vec(&r3.manifest)?,
+            );
+        }
+        Ok(hexed(&files))
+    }
+    /// Executable/provenance policy for `Patch::prepare`: the tree must carry
+    /// exactly the admitted rewritten module, manifest and provenance 2.0 record.
+    fn verify_tree(&self, files: &BTreeMap<String, String>) -> std::result::Result<(), PatchError> {
+        let bytes = |path: &str| -> std::result::Result<Vec<u8>, PatchError> {
+            hex::decode(files.get(path).ok_or(PatchError::Invalid("executable"))?)
+                .map_err(|_| PatchError::Invalid("executable"))
+        };
+        let step = bytes("bin/step.wasm")?;
+        let record = coglet_proto::wire::decode(&bytes("build/provenance.cbor")?)
+            .map_err(|_| PatchError::Invalid("provenance"))?;
+        if step != self.wasm
+            || bytes("manifest.json")? != self.manifest
+            || record != self.provenance
+            || record["rewritten_sha256"] != hash(&step)
+            || record["source_tree"] != self.request.source_tree
+            || checked_current("hub-build-record", &record).is_err()
+        {
+            return Err(PatchError::Invalid("provenance"));
+        }
+        let pages = serde_json::from_slice::<Value>(&self.manifest)
+            .ok()
+            .and_then(|m| m["budgets"]["memory_pages"].as_u64())
+            .ok_or(PatchError::Invalid("executable"))?;
+        admit_wasm(&step, pages).map_err(|_| PatchError::Invalid("executable"))
     }
     /// Return only after exact bundle/metadata/inputs and audit commit together.
     /// This is publication, NOT dispatch authorization: operator, enrollment,
@@ -456,39 +580,21 @@ impl Candidate {
         provision: &Delegation,
         key: &iroh::SecretKey,
         authority: &coglet_proto::authority::Authority,
-        validator: &Validator,
-        quarantine: &Path,
-        clock: impl Fn() -> Option<u64>,
-    ) -> Result<Artifact> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| Error::Invalid)?;
-        runtime.block_on(self.sign_and_retain_inner(
-            store, request, provision, key, authority, validator, quarantine, clock,
-        ))
-    }
-    #[allow(clippy::too_many_arguments)]
-    async fn sign_and_retain_inner(
-        self,
-        store: &mut Store,
-        request: &SignRequest,
-        provision: &Delegation,
-        key: &iroh::SecretKey,
-        authority: &coglet_proto::authority::Authority,
-        validator: &Validator,
-        quarantine: &Path,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Artifact> {
         checked("correlation-id", &json!(request.operation_id))?;
         if request.delegation_id != provision.id || provision.id.is_empty() {
             return Err(Error::Denied);
         }
-        if let Some(old) = &request.old_tip {
-            checked("hub-oid", &json!(old))?;
+        // Initial installation: base is absent; zero is never a valid generation.
+        if request.base.is_some() {
+            return Err(Error::Denied);
+        }
+        if request.generation == 0 {
+            return Err(Error::Invalid);
         }
         let intent = hash(&serde_json::to_vec(
-            &json!({"target":self.target,"profile":self.profile,"build":self.request,"sign":request,"delegation":provision,"hub":key.public().to_string(),"recipe":hash(&recipe()),"policy":self.provenance["policy_sha256"],"transform":self.provenance["transform_sha256"],"r3":self.r3.as_ref().map(|r| json!({"evidence":r.evidence.digest(),"issuer":hex::encode(r.issuer())}))}),
+            &json!({"domain":"coglet/build-intent/manage.patch/v1","target":self.target,"profile":self.profile,"build":self.request,"sign":request,"delegation":provision,"hub":key.public().to_string(),"recipe":hash(&recipe()),"policy":self.provenance["policy_sha256"],"transform":self.provenance["transform_sha256"],"r3":self.r3.as_ref().map(|r| json!({"evidence":r.evidence.digest(),"issuer":hex::encode(r.issuer())}))}),
         )?);
         if let Some(artifact) = store.retained_build(request, &intent)? {
             return Ok(artifact);
@@ -498,108 +604,43 @@ impl Candidate {
             key.public(),
             self.target.device.parse().map_err(|_| Error::Invalid)?,
             &self.target.coglet,
-            "hub.git.push",
+            "manage.patch",
             &clock,
             provision.signed["statement"]["generation"]
                 .as_u64()
                 .ok_or(Error::Denied)?,
         )?;
-        let stage = io(tempfile::tempdir_in(quarantine))?;
-        for dir in ["source", "bin", "build"] {
-            io(std::fs::create_dir(stage.path().join(dir)))?;
-        }
         let recipe = recipe();
         let policy = if self.r3.is_some() {
             coglet_transform::profile_bytes()
         } else {
             POLICY
         };
-        if let Some(r3) = &self.r3 {
-            io(std::fs::write(
-                stage.path().join("build/evidence.json"),
-                serde_json::to_vec(&r3.manifest)?,
-            ))?;
-        }
-        for (name, bytes) in [
-            ("source/guest.wat", self.source.as_slice()),
-            ("manifest.json", self.manifest.as_slice()),
-            ("bin/step.wasm", self.wasm.as_slice()),
-            ("build/recipe.lock", recipe.as_slice()),
-            ("build/policy.txt", policy),
-        ] {
-            io(std::fs::write(stage.path().join(name), bytes))?;
-        }
-        io(std::fs::write(
-            stage.path().join("build/provenance.cbor"),
-            coglet_proto::wire::encode(&self.provenance).map_err(|_| Error::Invalid)?,
-        ))?;
-        git(stage.path(), &["init", "--initial-branch=hub"], None, 1024)?;
-        git(
-            stage.path(),
-            &["add", "source", "manifest.json", "bin", "build"],
-            None,
-            1024,
-        )?;
-        git(
-            stage.path(),
-            &[
-                "commit",
-                "-m",
-                if self.r3.is_some() {
-                    "qualified R3 publication"
-                } else {
-                    "qualified integer-WAT publication"
-                },
-            ],
-            None,
-            1024,
-        )?;
-        let tip = String::from_utf8(git(stage.path(), &["rev-parse", "HEAD"], None, 1024)?)
-            .map_err(|_| Error::Invalid)?
-            .trim()
-            .to_owned();
-        let archive = git(
-            stage.path(),
-            &["archive", "--format=tar", "HEAD"],
-            None,
-            64 * 1024 * 1024,
-        )?;
-        git(
-            stage.path(),
-            &["bundle", "create", "transfer.bundle", "refs/heads/hub"],
-            None,
-            1024,
-        )?;
-        let bundle = io(std::fs::read(stage.path().join("transfer.bundle")))?;
-        if bundle.len() > 64 * 1024 * 1024 {
-            return Err(Error::Full);
-        }
-        // Frozen validator requires signed metadata. Validate under a disposable
-        // NON-router identity first; the qualified router key is used only after
-        // validation. A temporary signature cannot grant router publication.
+        let files = self.tree(&recipe, policy)?;
+        // Preflight under a disposable NON-router identity with the receiver's
+        // own Patch::prepare policy (paths, revision, executable, provenance).
+        // The qualified router key signs only inside the retention transaction.
         let validation_key = iroh::SecretKey::generate();
-        let mut statement = json!({"purpose":"hub-ref","hub":validation_key.public().to_string(),"coglet":self.target.coglet,"ref":"refs/heads/hub","old":request.old_tip,"new":tip,"archive_sha256":hash(&archive),"generation":request.generation});
-        let preflight = signed(&validation_key, statement.clone())?;
-        let metadata = VerifiedRef::verify(
-            &preflight,
-            RefKind::Hub,
-            &validation_key.public().to_string(),
+        let (preflight, _) = sign_patch(
+            &validation_key,
             &self.target.coglet,
-        )
-        .map_err(|_| Error::Invalid)?;
-        let mut sink = io(BundleSink::create(quarantine, bundle.len() as u64).await)?;
-        for chunk in bundle.chunks(16 * 1024) {
-            io(sink.append(chunk).await)?;
-        }
-        let envelope = io(sink.check_envelope(&metadata, &hash(&bundle), 100000).await)?;
-        let verified = envelope
-            .validate(validator, Limits::default())
-            .await
-            .map_err(|_| Error::Denied)?;
-        if verified.metadata().new_tip() != tip {
-            return Err(Error::Invalid);
-        }
-        drop(verified);
+            &files,
+            request.generation,
+        )?;
+        let revision = preflight.value()["revision"]
+            .as_str()
+            .ok_or(Error::Invalid)?
+            .to_owned();
+        preflight
+            .prepare(
+                &validation_key.public().to_string(),
+                &self.target.coglet,
+                &BTreeMap::new(),
+                None,
+                0,
+                |c| self.verify_tree(c),
+            )
+            .map_err(patch_error)?;
         self.delegation(provision, key, clock())?;
         let blobs: Vec<Vec<u8>> = match &self.r3 {
             Some(r3) => r3
@@ -621,56 +662,41 @@ impl Candidate {
                 &provision.signed,
                 &clock,
             )?;
-            let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &tip, clock().ok_or(Error::Denied)?)).transpose()?;
-            statement["hub"] = json!(key.public().to_string());
-            let signature = signed(key, statement)?;
+            let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?)).transpose()?;
             let reproduction = if let Some(r3) = &self.r3 {
                 json!({"evidence_manifest_sha256":hash(&serde_json::to_vec(&r3.manifest)?),"evidence":r3.manifest,"admission":admission,"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             } else {
-                json!({"source":hex::encode(&self.source),"manifest":hex::encode(&self.manifest),"recipe":hex::encode(&recipe),"policy":hex::encode(POLICY),"transform":hex::encode(include_bytes!("build.rs")),"original":hex::encode(&self.original),"rewritten":hex::encode(&self.wasm),"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
+                json!({"source":hex::encode(&self.source),"source_files":hexed(&self.source_files),"manifest":hex::encode(&self.manifest),"recipe":hex::encode(&recipe),"policy":hex::encode(POLICY),"transform":hex::encode(include_bytes!("build.rs")),"original":hex::encode(&self.original),"rewritten":hex::encode(&self.wasm),"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             };
-            Ok(Artifact {
-                bundle,
-                signed: signature,
+            // Both metadata and full Patch encoding are bounded BEFORE the
+            // real router signs. Preflight has exactly the same encoded shape
+            // and signature width; only its signature bytes differ.
+            let preview = Artifact {
+                format: "manage.patch/v1".into(),
+                patch: vec![],
+                signed: preflight.value().clone(),
                 provenance: self.provenance.clone(),
                 reproduction,
+            };
+            if serde_json::to_vec(&preview)?.len() > 1024 * 1024 {
+                return Err(Error::Full);
+            }
+            // The R3 check and encoding may consume time; re-sample original
+            // current delegation immediately before signing under this writer.
+            coglet_proto::authority::Authority::authorize_publication_in(
+                tx, key.public(), self.target.device.parse().map_err(|_| Error::Invalid)?,
+                &self.target.coglet, &provision.signed, &clock,
+            )?;
+            let (patch, patch_bytes) =
+                sign_patch(key, &self.target.coglet, &files, request.generation)?;
+            if patch.value()["revision"] != revision {
+                return Err(Error::Invalid);
+            }
+            Ok(Artifact {
+                patch: patch_bytes,
+                signed: patch.value().clone(),
+                ..preview
             })
         })
     }
-}
-/// Fixed Git executable, clean configuration and bounded output. No shell and no
-/// repository-selected executable. Source/output limits precede all allocations.
-fn git(root: &Path, args: &[&str], input: Option<&[u8]>, max: usize) -> Result<Vec<u8>> {
-    let mut cmd = Command::new("/usr/bin/git");
-    cmd.current_dir(root)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_CONFIG_COUNT", "2")
-        .env("GIT_CONFIG_KEY_0", "core.hooksPath")
-        .env("GIT_CONFIG_VALUE_0", "/dev/null")
-        .env("GIT_CONFIG_KEY_1", "protocol.allow")
-        .env("GIT_CONFIG_VALUE_1", "never")
-        .env("GIT_AUTHOR_NAME", "Coglet router")
-        .env("GIT_AUTHOR_EMAIL", "router@example.invalid")
-        .env("GIT_COMMITTER_NAME", "Coglet router")
-        .env("GIT_COMMITTER_EMAIL", "router@example.invalid")
-        .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
-        .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
-        .args(args)
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if input.is_some() {
-        return Err(Error::Invalid);
-    }
-    cmd.env("GIT_NO_REPLACE_OBJECTS", "1")
-        .env("GIT_TEMPLATE_DIR", "");
-    process::run(cmd, max, Duration::from_secs(10))
 }

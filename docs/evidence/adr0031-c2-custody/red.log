@@ -1,0 +1,88 @@
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling reqwest v0.13.5
+   Compiling n0-dns-resolver v0.1.1
+   Compiling noq-proto v1.5.0
+   Compiling iroh-dns v1.5.0
+   Compiling tokio-websockets v0.13.3
+   Compiling noq v1.5.0
+   Compiling iroh-relay v1.5.0
+   Compiling iroh v1.5.0
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+error[E0631]: type mismatch in function arguments
+  --> crates/coglet-proto/src/authority/patches_tests/custody.rs:46:143
+   |
+46 | ... |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(Result::unwrap).collect()
+   |                                             --- ^^^^^^^^^^^^^^
+   |                                             |   |
+   |                                             |   expected due to this
+   |                                             |   found signature defined here
+   |                                             required by a bound introduced by this call
+   |
+   = note: expected function signature `fn(Result<_, rusqlite::Error>) -> _`
+              found function signature `fn(Result<_, authority::AuthorityError>) -> _`
+note: required by a bound in `std::iter::Iterator::map`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/iter/traits/iterator.rs:845:4
+help: consider wrapping the function in a closure
+   |
+46 |             db.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").unwrap().query_map([], |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(|arg0| Result::unwrap(/* std::result::Result<(_, _), authority::AuthorityError> */)).collect()
+   |                                                                                                                                               ++++++               ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+error[E0599]: the method `collect` exists for struct `Map<MappedRows<'_, {closure@...}>, _>`, but its trait bounds were not satisfied
+  --> crates/coglet-proto/src/authority/patches_tests/custody.rs:46:159
+   |
+46 | ...t::unwrap).collect()
+   |               ^^^^^^^ method cannot be called on `Map<MappedRows<'_, {closure@...}>, _>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `<fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap} as FnOnce<(std::result::Result<_, rusqlite::Error>,)>>::Output = _`
+           which is required by `std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:46:99: 46:102}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+           `fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}: FnMut<(std::result::Result<_, rusqlite::Error>,)>`
+           which is required by `std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:46:99: 46:102}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+           `std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:46:99: 46:102}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+           which is required by `&mut std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:46:99: 46:102}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+   = note: the full name for the type has been written to '/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/target/debug/build/coglet-proto/22c37d83fc69b6a2/out/coglet_proto-22c37d83fc69b6a2.long-type-2551636197960696909.txt'
+   = note: consider using `--verbose` to print the full type name to the console
+
+error[E0631]: type mismatch in function arguments
+  --> crates/coglet-proto/src/authority/patches_tests/custody.rs:50:182
+   |
+50 | ... |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(Result::unwrap).collect();
+   |                                             --- ^^^^^^^^^^^^^^
+   |                                             |   |
+   |                                             |   expected due to this
+   |                                             |   found signature defined here
+   |                                             required by a bound introduced by this call
+   |
+   = note: expected function signature `fn(Result<_, rusqlite::Error>) -> _`
+              found function signature `fn(Result<_, authority::AuthorityError>) -> _`
+note: required by a bound in `std::iter::Iterator::map`
+  --> /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/iter/traits/iterator.rs:845:4
+help: consider wrapping the function in a closure
+   |
+50 |         let after: Vec<(String, Option<String>)> = db.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").unwrap().query_map([], |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(|arg0| Result::unwrap(/* std::result::Result<(_, _), authority::AuthorityError> */)).collect();
+   |                                                                                                                                                                                      ++++++               ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+error[E0599]: the method `collect` exists for struct `Map<MappedRows<'_, {closure@...}>, _>`, but its trait bounds were not satisfied
+  --> crates/coglet-proto/src/authority/patches_tests/custody.rs:50:198
+   |
+50 | ...t::unwrap).collect();
+   |               ^^^^^^^ method cannot be called on `Map<MappedRows<'_, {closure@...}>, _>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `<fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap} as FnOnce<(std::result::Result<_, rusqlite::Error>,)>>::Output = _`
+           which is required by `std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:50:138: 50:141}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+           `fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}: FnMut<(std::result::Result<_, rusqlite::Error>,)>`
+           which is required by `std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:50:138: 50:141}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+           `std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:50:138: 50:141}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+           which is required by `&mut std::iter::Map<MappedRows<'_, {closure@crates/coglet-proto/src/authority/patches_tests/custody.rs:50:138: 50:141}>, fn(std::result::Result<(_, _), authority::AuthorityError>) -> (_, _) {std::result::Result::<(_, _), authority::AuthorityError>::unwrap}>: std::iter::Iterator`
+   = note: the full name for the type has been written to '/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/target/debug/build/coglet-proto/22c37d83fc69b6a2/out/coglet_proto-22c37d83fc69b6a2.long-type-2516892753573025756.txt'
+   = note: consider using `--verbose` to print the full type name to the console
+
+Some errors have detailed explanations: E0599, E0631.
+For more information about an error, try `rustc --explain E0599`.
+error: could not compile `coglet-proto` (lib test) due to 4 previous errors

@@ -79,7 +79,7 @@ impl Fixture {
                 let _ = hs.serve(Arc::new(kernel)).await;
             }
         });
-        assert_eq!(ds.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}})).await.unwrap()["type"],"reply");
+        assert_eq!(ds.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await.unwrap()["type"],"reply");
         kernel.register(r.clone()).await.unwrap();
 
         Self {

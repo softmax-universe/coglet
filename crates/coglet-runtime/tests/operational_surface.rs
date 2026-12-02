@@ -86,7 +86,7 @@ fn native_pump_reconciles_retained_actions_but_does_not_dispatch_new_intents_whi
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();
@@ -1216,7 +1216,7 @@ fn durable_segment_transfer_retains_pending_actions_llm_inbox_and_dispatch_recei
     let bytes = service.prepare_dispatch(&s, &id, 130).unwrap();
     let before = setup["initial_files"]["/data/count"].clone();
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":C,"audit_id":"d".repeat(32),
-        "ticket":null,"method":"debug.write","path":"/data/count","before":before,"after":"31"});
+        "ticket":null,"method":"manage.write","path":"/data/count","before":before,"after":"31"});
     service
         .seal_boundary(
             &setup["inputs"]["trace_id"],

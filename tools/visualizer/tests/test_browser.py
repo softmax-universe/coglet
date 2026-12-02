@@ -87,7 +87,7 @@ def test_live_cogletd_events_and_state_render(live):
     expect(page.get_by_test_id("connection")).to_have_text("Waiting for exported records")
     record = runtime.step()
     expect(page.get_by_test_id("coglets")).to_contain_text(record["coglet"])
-    expect(page.get_by_test_id("events")).to_contain_text("runtime.debug_step")
+    expect(page.get_by_test_id("events")).to_contain_text("runtime.manage_step")
     expect(page.get_by_test_id("files")).to_contain_text("/data/count")
     expect(page.get_by_test_id("files")).to_contain_text("0")
     expect(page.get_by_test_id("hash")).to_have_text(record["output_hash"])
@@ -125,7 +125,7 @@ def test_filter_keyboard_error_and_recovery(live):
     page, server, runtime, errors = live
     runtime.step()
     page.goto(server.url)
-    expect(page.get_by_test_id("events")).to_contain_text("runtime.debug_step")
+    expect(page.get_by_test_id("events")).to_contain_text("runtime.manage_step")
     page.keyboard.press("/")
     expect(page.locator("#filter")).to_be_focused()
     page.keyboard.type("not-present")
@@ -142,7 +142,7 @@ def test_filter_keyboard_error_and_recovery(live):
     parked.rename(runtime.export)
     runtime.step()
     expect(page.get_by_test_id("connection")).to_contain_text("Export available")
-    expect(page.get_by_test_id("events")).to_contain_text("runtime.debug_step")
+    expect(page.get_by_test_id("events")).to_contain_text("runtime.manage_step")
     assert errors == []
 
 

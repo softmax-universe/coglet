@@ -5,6 +5,71 @@ use serde_json::Value;
 #[cfg(test)]
 mod tests;
 
+#[test]
+fn filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors() {
+    let db = Connection::open_in_memory().unwrap();
+    let hub = iroh::SecretKey::from_bytes(&[2; 32]).public();
+    let id = "02".repeat(16);
+    let target = format!("coglet:{hub}");
+    assert!(!operation_collision(&db, hub, &id, &target).unwrap());
+    for table in [
+        "proto_patch_operations",
+        "proto_git_operations",
+        "proto_patch_cancellations",
+    ] {
+        db.execute_batch(&format!(
+            "CREATE TABLE {table}(peer TEXT,operation_id TEXT,target TEXT)"
+        ))
+        .unwrap();
+        assert!(!operation_collision(&db, hub, &id, &target).unwrap());
+        db.execute(
+            &format!("INSERT INTO {table} VALUES(?1,?2,?3)"),
+            params![hub.to_string(), id, target],
+        )
+        .unwrap();
+        assert!(operation_collision(&db, hub, &id, &target).unwrap());
+        assert!(!operation_collision(&db, hub, &"03".repeat(16), &target).unwrap());
+        db.execute(&format!("DELETE FROM {table}"), []).unwrap();
+    }
+    db.execute_batch(
+        "DROP TABLE proto_git_operations; CREATE TABLE proto_git_operations(broken TEXT)",
+    )
+    .unwrap();
+    assert!(operation_collision(&db, hub, &id, &target).is_err());
+}
+
+// New filesystem-only peers need not create the retired Git ledger. Preserve
+// collision fencing for every ledger actually present in the SAME transaction;
+// missing optional tables are distinct from storage/schema/query failures.
+pub(super) fn operation_collision(
+    db: &Connection,
+    hub: EndpointId,
+    id: &str,
+    target: &str,
+) -> std::result::Result<bool, String> {
+    for table in [
+        "proto_patch_operations",
+        "proto_git_operations",
+        "proto_patch_cancellations",
+    ] {
+        let exists: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )
+            .map_err(|_| "authority storage unavailable")?;
+        if !exists {
+            continue;
+        }
+        let found: bool = db.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE peer=?1 AND operation_id=?2 AND target=?3)"),params![hub.to_string(),id,target],|r|r.get(0)).map_err(|_| "authority storage unavailable")?;
+        if found {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Authority {
     /// Intersect enrollment, exact actor scope and current signed delegation in
     /// the caller's existing sole-Store IMMEDIATE transaction. This does not
@@ -160,10 +225,87 @@ impl Authority {
             &dyn Fn() -> std::result::Result<u64, String>,
         ) -> std::result::Result<T, String>,
     ) -> std::result::Result<T, String> {
+        self.boundary_core(
+            hub,
+            device,
+            coglet,
+            scope,
+            grant,
+            delegation_generation,
+            expected_ref,
+            None,
+            operation_id,
+            obligation,
+            clock,
+            |proof, recheck, _| apply(proof, recheck),
+        )
+    }
+
+    /// Initial `hub.install` consumption of a staged manage.patch. Under the SQL
+    /// writer it re-derives the EXACT original patch operation (request, signed
+    /// bytes, pins, scope, digest) from retained custody, requires its applied
+    /// terminal receipt and `initial` to be the staged tree, then samples current
+    /// install grant/scope/delegation. `PatchStore::staged` is not an authority.
+    #[allow(clippy::too_many_arguments)]
+    pub fn runtime_boundary_install_patch<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        grant: &Grant,
+        delegation_generation: u64,
+        initial_tree: &str,
+        operation_id: &str,
+        clock: impl Fn() -> Option<u64>,
+        apply: impl FnOnce(
+            &Value,
+            &dyn Fn() -> std::result::Result<u64, String>,
+            &patches::InstallPatch,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
+        if grant.method != "hub.install" || !valid("hub-hash", &serde_json::json!(initial_tree)) {
+            return Err("permission_denied".into());
+        }
+        self.boundary_core(
+            hub,
+            device,
+            coglet,
+            scope,
+            grant,
+            delegation_generation,
+            None,
+            Some(initial_tree),
+            Some(operation_id),
+            None,
+            clock,
+            |proof, recheck, patch| apply(proof, recheck, patch.as_ref().expect("requested")),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn boundary_core<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        grant: &Grant,
+        delegation_generation: u64,
+        expected_ref: Option<&Value>,
+        expected_tree: Option<&str>,
+        operation_id: Option<&str>,
+        obligation: Option<(&Scope, &Grant, &str)>,
+        clock: impl Fn() -> Option<u64>,
+        apply: impl FnOnce(
+            &Value,
+            &dyn Fn() -> std::result::Result<u64, String>,
+            Option<patches::InstallPatch>,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
         let denied = || "permission_denied".to_owned();
         if grant.target.as_deref() != Some(coglet)
             || !scope.valid()
-            || !valid("hub-method", &serde_json::json!(grant.method))
             || !valid("coglet-id", &serde_json::json!(coglet))
         {
             return Err(denied());
@@ -174,9 +316,10 @@ impl Authority {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "authority storage unavailable")?;
         let now = clock().ok_or_else(denied)?;
+        let method = grant_method(&grant.method, Some(now)).map_err(|_| denied())?;
         let row: Option<(String,String,String,String)> = tx.query_row(
             "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?4 AND s.target=?5 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
-            params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,coglet],
+            params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),method,coglet],
             |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
         ).optional().map_err(|_| "authority storage unavailable")?;
         let (grant_expiry, scope_expiry) = row
@@ -197,12 +340,10 @@ impl Authority {
         ).optional().map_err(|_| "authority storage unavailable")?;
         let signed: Value = serde_json::from_str(&raw.ok_or_else(denied)?)
             .map_err(|_| "authority storage unavailable")?;
-        if delegation::verified(hub, device, coglet, &signed, || Some(now)).map_err(|_| denied())?
-            != delegation_generation
-            || !signed["statement"]["methods"]
-                .as_array()
-                .is_some_and(|ms| ms.iter().any(|m| m == &grant.method))
-        {
+        let (current_generation, methods) =
+            delegation::verified_methods(hub, device, coglet, &signed, || Some(now))
+                .map_err(|_| denied())?;
+        if current_generation != delegation_generation || !methods.iter().any(|m| m == method) {
             return Err(denied());
         }
         if let Some(expected) = expected_ref {
@@ -216,11 +357,17 @@ impl Authority {
                 return Err(denied());
             }
         }
+        let installed = match expected_tree {
+            Some(tree) => Some(
+                patches::install_patch(&tx, hub, device, coglet, tree).map_err(|e| match e {
+                    patches::StoreError::Storage => "authority storage unavailable".to_owned(),
+                    _ => denied(),
+                })?,
+            ),
+            None => None,
+        };
         if let Some(id) = operation_id {
-            let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
-                params![hub.to_string(), id, coglet], |r| r.get(0),
-            ).map_err(|_| "authority storage unavailable")?;
+            let collision = operation_collision(&tx, hub, id, coglet)?;
             if collision {
                 return Err("conflict".into());
             }
@@ -253,14 +400,23 @@ impl Authority {
                 return Err(denied());
             }
             obligation_expiry = ge.min(se);
-            let collision: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND operation_id=?2 AND target=?3)",
-                params![hub.to_string(), id, coglet], |r| r.get(0),
-            ).map_err(|_| "authority storage unavailable")?;
+            let collision = operation_collision(&tx, hub, id, coglet)?;
             if collision {
                 return Err("conflict".into());
             }
         }
+        let alias_expiry = if method != grant.method
+            || signed["statement"]["methods"]
+                .as_array()
+                .is_some_and(|raw| {
+                    raw.iter()
+                        .zip(&methods)
+                        .any(|(raw, method)| raw.as_str() != Some(method))
+                }) {
+            crate::manage_names::ALIAS_CUTOFF_UNIX_SECONDS
+        } else {
+            u64::MAX
+        };
         let delegation_expiry = signed["statement"]["expires"].as_u64();
         let recheck = || -> std::result::Result<u64, String> {
             let fresh = clock().ok_or_else(denied)?;
@@ -268,6 +424,7 @@ impl Authority {
                 || fresh >= grant_expiry
                 || fresh >= scope_expiry
                 || fresh >= obligation_expiry
+                || fresh >= alias_expiry
                 || !delegation_expiry.is_some_and(|e| fresh < e)
             {
                 return Err(denied());
@@ -276,7 +433,7 @@ impl Authority {
         };
         // Re-sample trusted time after signature work, immediately before apply.
         recheck()?;
-        let result = apply(&signed, &recheck);
+        let result = apply(&signed, &recheck, installed);
         drop(tx); // rollback read-only transaction releases the cross-connection guard
         result
     }

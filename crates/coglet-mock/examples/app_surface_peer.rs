@@ -978,12 +978,19 @@ fn run_loop(
     let (mut hello_at, mut last_health, mut last_rx) =
         (None::<Instant>, Instant::now(), Instant::now());
     let (mut stalled, mut closing) = (None::<Instant>, false);
+    let mut drain_started = None::<Instant>;
     loop {
+        if drain_started.is_some_and(|at| at.elapsed() > SILENCE) {
+            return Err("close drain timeout: surface did not send EOF".into());
+        }
         let mut busy = false;
         let mut buf = [0u8; 16384];
         match s.read(&mut buf) {
             Ok(0) => {
                 dec.finish().map_err(e)?;
+                if drain_started.is_some() {
+                    return Ok(());
+                }
                 return Err("surface closed the connection".into());
             }
             Ok(n) => {
@@ -1011,7 +1018,7 @@ fn run_loop(
                 ) => {}
             Err(x) => return Err(x.to_string()),
         }
-        if last_rx.elapsed() > SILENCE {
+        if drain_started.is_none() && last_rx.elapsed() > SILENCE {
             return Err("health timeout: surface silent for 3 s".into());
         }
         peer.check_pending(Instant::now())?;
@@ -1027,7 +1034,9 @@ fn run_loop(
                 Err(TryRecvError::Disconnected) => return Err("command reader stopped".into()),
             }
         }
-        if let Some(t) = hello_at.filter(|_| last_health.elapsed() >= HEALTH_EVERY) {
+        if let Some(t) =
+            hello_at.filter(|_| drain_started.is_none() && last_health.elapsed() >= HEALTH_EVERY)
+        {
             let micros = u64::try_from(t.elapsed().as_micros()).map_err(|_| "elapsed overflow")?;
             enqueue(&mut q, &peer.health(micros)?)?;
             last_health = Instant::now();
@@ -1054,9 +1063,12 @@ fn run_loop(
         }
         if q.is_empty() {
             stalled = None;
-            if closing && peer.unanswered().is_empty() {
-                let _ = s.shutdown(std::net::Shutdown::Both);
-                return Ok(());
+            if closing && peer.unanswered().is_empty() && drain_started.is_none() {
+                // Preserve receive custody for SDK frames already queued before EOF.
+                // Finish validates any partial final frame; the fixed deadline also
+                // refuses a peer that keeps sending valid health without closing.
+                s.shutdown(std::net::Shutdown::Write).map_err(e)?;
+                drain_started = Some(Instant::now());
             }
         }
         if !busy {
@@ -2023,6 +2035,8 @@ mod tests {
         write_frame(&mut srv, &accept_frame(ID1, true)).unwrap();
         write_frame(&mut srv, &outcome_event(1, ID1, "succeeded")).unwrap();
         ctx.send(Ok(Cmd::Close)).unwrap();
+        await_write_eof(&mut srv);
+        srv.shutdown(std::net::Shutdown::Write).unwrap();
         assert!(finished_within(&h, 2));
         assert!(h.join().unwrap().is_ok());
     }
@@ -2085,6 +2099,8 @@ mod tests {
             "{clocks:?}"
         );
         ctx.send(Ok(Cmd::Close)).unwrap();
+        await_write_eof(&mut srv);
+        srv.shutdown(std::net::Shutdown::Write).unwrap();
         assert_eq!(h.join().unwrap(), Ok(()));
         let lines: Vec<Json> = orx
             .try_iter()
@@ -2104,6 +2120,73 @@ mod tests {
                 "accept",
                 "event"
             ]
+        );
+    }
+
+    fn await_write_eof(srv: &mut UnixStream) {
+        while let Some(raw) = read_frame(srv).unwrap() {
+            assert_eq!(decode_s02(&raw)["type"], "health");
+        }
+    }
+
+    #[test]
+    fn real_socket_close_drains_health_sent_after_write_eof() {
+        let (h, mut srv, orx, ctx, _d) = socket_pair();
+        handshake(&mut srv);
+        ctx.send(Ok(Cmd::Close)).unwrap();
+        await_write_eof(&mut srv);
+        // Deterministic race: only send after the driver's outbound EOF.
+        let health = encode_msg(
+            S02,
+            &json!({"type":"health","body":{
+            "state":"ready","clock":HELLO_CLOCK,"pending":0,
+            "correlation_id":"ffffffffffffffffffffffffffffffff"}}),
+        )
+        .unwrap();
+        write_frame(&mut srv, &health).unwrap();
+        srv.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(finished_within(&h, 2));
+        assert_eq!(h.join().unwrap(), Ok(()));
+        let lines: Vec<Json> = orx
+            .try_iter()
+            .map(|line| serde_json::from_slice(&line).unwrap())
+            .collect();
+        assert_eq!(lines.last().unwrap()["type"], "health");
+    }
+
+    #[test]
+    fn real_socket_close_still_rejects_malformed_and_truncated_frames() {
+        for truncated in [false, true] {
+            let (h, mut srv, _out, ctx, _d) = socket_pair();
+            handshake(&mut srv);
+            ctx.send(Ok(Cmd::Close)).unwrap();
+            await_write_eof(&mut srv);
+            if truncated {
+                srv.write_all(&[0, 0, 1, 0, 1, 2, 3]).unwrap();
+            } else {
+                write_frame(&mut srv, b"\xa0").unwrap();
+            }
+            srv.shutdown(std::net::Shutdown::Write).unwrap();
+            assert!(finished_within(&h, 2));
+            let error = h.join().unwrap().unwrap_err();
+            if truncated {
+                assert!(error.contains("EOF inside control frame"), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn real_socket_close_requires_bounded_peer_eof() {
+        let (h, mut srv, _out, ctx, _d) = socket_pair();
+        handshake(&mut srv);
+        ctx.send(Ok(Cmd::Close)).unwrap();
+        await_write_eof(&mut srv);
+        assert!(finished_within(&h, 5));
+        assert!(
+            h.join()
+                .unwrap()
+                .unwrap_err()
+                .contains("close drain timeout")
         );
     }
 

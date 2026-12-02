@@ -63,7 +63,7 @@ fn persisted_face_wasm_emits_to_compiled_adapter_barges_reopens_and_reexecutes()
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();

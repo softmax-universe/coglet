@@ -1,6 +1,6 @@
 [
   {
-    "name": "debug-step",
+    "name": "manage-step",
     "steps": [
       {
         "send": {
@@ -58,7 +58,7 @@
             "events": [
               {
                 "source": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
-                "kind": "runtime.debug_step",
+                "kind": "runtime.manage_step",
                 "seq": 0,
                 "logical_time": 10,
                 "payload": {},
@@ -122,7 +122,7 @@
             "events": [
               {
                 "source": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
-                "kind": "runtime.debug_step",
+                "kind": "runtime.manage_step",
                 "seq": 0,
                 "logical_time": 10,
                 "payload": {},
@@ -152,15 +152,15 @@
               "host_bytes": 0
             },
             "status": "committed",
-            "record_hash": "f7b73132c7884b839d852688be0df4c3f4c88c39d484d30fcae2751d7e0b7d20"
+            "record_hash": "7089117412ffa7da9789bf8a0073e31d049fbb4b178a26fdcc642cff41d016d8"
           },
           "state_hash": "1110ec40b15a4fb21748ab438bc52d348cd54b360e95ce38b3bdabcd850ae84b",
-          "record_hash": "f7b73132c7884b839d852688be0df4c3f4c88c39d484d30fcae2751d7e0b7d20"
+          "record_hash": "7089117412ffa7da9789bf8a0073e31d049fbb4b178a26fdcc642cff41d016d8"
         },
         "within_ms": 200
       },
       {
-        "journal_hash": "f7b73132c7884b839d852688be0df4c3f4c88c39d484d30fcae2751d7e0b7d20",
+        "journal_hash": "7089117412ffa7da9789bf8a0073e31d049fbb4b178a26fdcc642cff41d016d8",
         "path": "record_hash"
       }
     ]

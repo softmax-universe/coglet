@@ -30,13 +30,14 @@ and the other ADR status decisions remain separate.
 | 0033 | [Runtime policy attestations and emergency output custody](0033-runtime-policy-producers.md) | Proposed; docs-first producer contract, implementation qualification separate |
 | 0036 | [A cogent has no centre; it is present on a few coglets](0036-distributed-cogent-and-presence.md) | Proposed; direction decided by David 2026-11-25, presence messages not yet in the spec |
 | 0034 | [Ready-output retrieval before optional embedded runtime pumping](0034-ready-output-service.md) | Proposed; implementation qualification separate |
-| 0035 | [State hash is the git SHA-256 tree id](0035-state-hash-git-tree-id.md) | Proposed; direction decided by David 2026-11-24 (unforged staging), implementation separate |
+| 0035 | [State hash is the git SHA-256 tree id](0035-state-hash-git-tree-id.md) | Accepted & implemented; retained standalone (independent of Unforged) |
 | 0037 | [Baby Bear iOS command disposition for the embedded cutover](0037-babybear-ios-command-disposition.md) | Proposed; status admission only, physical qualification separate |
 | 0038 | [Private observation ownership and transfer fences](0038-private-observation-ownership.md) | Accepted decision (#204); implementation qualification separate |
 | 0039 | [Fail-closed iOS process-scoped runtime clock](0039-ios-process-runtime-clock.md) | Accepted decision (#207); renumbered from duplicate 0038; implementation and physical qualification separate |
-| 0040 | [Coglets live in unforged repos; hubs and smart routers](0040-hubs-and-coglets-on-unforged.md) | Proposed; direction decided by David 2026-11-25, target design, implementation staged |
-| 0042 | [Router storage on Unforged, without replacing runtime boundaries](0042-router-on-unforged.md) | Proposed; design only, stage-2 and implementation qualification remain gated |
+| 0040 | [Coglets live in unforged repos; hubs and smart routers](0040-hubs-and-coglets-on-unforged.md) | Amended (2026-12-01): Unforged repo/user storage dropped (`docs/plan.md`); hub (router + optimizer), coglet kinds, and presence retained |
+| 0042 | [Router storage on Unforged, without replacing runtime boundaries](0042-router-on-unforged.md) | Withdrawn (2026-12-01): Unforged dropped for Coglet; router stays on `coglet-hub` and hosted cold-path targets CAOS directly (`docs/plan.md`) |
 | 0044 | [M2b real-Mac acoustic proof: measured distributions and thresholds](0044-m2b-acoustic-proof-thresholds.md) | Accepted for the Mac mini tone/scripted-ASR rig; laptop AEC, real voice, hot-unplug untested |
+| 0049 | [Softmax Mac companion adapters and helper-process isolation](0049-softmax-mac-companion-adapters.md) | Proposed; design and capability contracts, staged vertical-slice implementation separate |
 | 0051 | [Authorized Face work handoff and honest asynchronous reports](0051-face-authorized-work-handoff.md) | Proposed; ADR only, no installed executor or grants |
 
 0002 belongs to common conventions; the platform findings retain their evidence

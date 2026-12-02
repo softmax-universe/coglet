@@ -101,12 +101,15 @@ pub fn apply_with_profile(
                 return Err("inbox is append-only".into());
             }
         }
-        "debug.write"
-            if path.starts_with("/data/")
+        "manage.write" | "debug.write"
+            if (method == "manage.write"
+                || crate::hash_upgrade::historical()
+                || crate::hash_upgrade::recovering_manage())
+                && path.starts_with("/data/")
                 && !matches!(path, "/data/inbox.jsonl" | "/data/runtime/heard.cbor") =>
         {
             if !change["actor"].as_str().unwrap().starts_with("hub:") {
-                return Err("debug.write requires authenticated hub actor".into());
+                return Err("manage.write requires authenticated hub actor".into());
             }
         }
         _ => return Err("unsupported or forbidden boundary mutation".into()),

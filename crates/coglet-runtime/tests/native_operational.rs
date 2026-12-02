@@ -17,6 +17,9 @@ const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 mod native_engine_cases;
 #[path = "support/native_heard.rs"]
 mod native_heard;
+#[cfg(feature = "native-engine")]
+#[path = "support/native_log_stream.rs"]
+mod native_log_stream;
 #[path = "support/native_playback.rs"]
 mod native_playback;
 #[cfg(feature = "native-engine")]

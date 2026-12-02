@@ -411,7 +411,8 @@ fn native_scheduler_obeys_durable_stop_and_resumes_only_after_explicit_start() {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    // Local fixture editing; the real service validates the versioned record.
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();

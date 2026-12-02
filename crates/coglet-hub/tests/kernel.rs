@@ -41,7 +41,7 @@ async fn registered_binding_exact_source_policy_and_revocation_fence_events() {
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),
     };
-    let enrollment = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+    let enrollment = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     assert_eq!(kernel.handle(ctx(), enrollment).await["type"], "reply");
     kernel
         .register(Registration {

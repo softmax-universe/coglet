@@ -1,15 +1,19 @@
 # Coglets on unforged
 
-How coglets are stored, stepped, patched and shipped if the cogent's
-storage and execution layer is [unforged](https://github.com/softmax-universe/unforged):
+> **Status: Superseded / Dropped (2026-12-01, David).** Coglet no longer uses
+> Unforged for storage, router state, or hosted cold-path execution — see
+> [docs/plan.md](../plan.md) and [Staged integration](unforged-staging.md).
+> [ADR-0035](../adr/0035-state-hash-git-tree-id.md) (SHA-256 Git tree state
+> hash) and [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md)
+> (plain-filesystem patches) remain the active runtime contract; `coglet-hub`
+> owns router storage; hosted replays, forks, and factory gates target **CAOS
+> directly** without Unforged in the middle. Retained below for historical
+> reference only.
+
+How coglets would have been stored, stepped, patched and shipped if the cogent's
+storage and execution layer were [unforged](https://github.com/softmax-universe/unforged):
 a coglet is a git ref, a step is a commit, a patch is a merge, and the
 router is an unforged repository. Part of the [cogent design](README.md).
-
-Status: `proposed`. Nothing here is frozen. Adoption is staged: only the
-state-hash change is planned now; see
-[Coglets and unforged: staged integration](unforged-staging.md). Where this page and the specs
-disagree, this page describes the intended change; the
-[spec changes](#spec-changes) section lists what each spec would need.
 
 This design runs against one decision already on main:
 [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md) keeps Git out of

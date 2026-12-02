@@ -1,0 +1,19 @@
+{
+  "head": "67df2487f036f15371464ee20be69e660fca4e69",
+  "git_version": "git version 2.43.0",
+  "unique_cases": 10798,
+  "groups": {
+    "raw-scopes": 1120,
+    "insertion": 1561,
+    "url-components": 4840,
+    "random": 2948,
+    "names-and-modes": 269,
+    "attributes": 60
+  },
+  "outcomes": {
+    "False": 5286,
+    "True": 5512
+  },
+  "mismatches": 0,
+  "seconds": 65.53475443700154
+}

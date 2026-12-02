@@ -18,7 +18,7 @@ pub fn with_wasm(mut setup: Value, wasm: &[u8]) -> Value {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types::decode("hub-build-record", &raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();
@@ -53,7 +53,6 @@ fn program(abort: bool) -> Vec<u8> {
             raw.len()
         ));
     }
-
     wat::parse_str(format!("(module (import \"coglet_v0\" \"emit\" (func $emit (param i32 i32) (result i32)))
         (memory (export \"memory\") 1 2) {data}
         (func (export \"abi_alloc\") (param i32) (result i32) i32.const 8192)

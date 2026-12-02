@@ -1,6 +1,6 @@
-//! Helper negotiation: the app offers 0.1 + 2.2, uses the SAME session that
+//! Helper negotiation: the app offers 2.0 + 2.2, uses the SAME session that
 //! enrolled, gets a token only when the router selected Router 2.2, and never
-//! even sends `hub.realtime_token` to a router that selected the frozen 0.1.
+//! even sends `hub.realtime_token` to a router that selected 2.0.
 use coglet_hub::{
     Kernel,
     realtime::{MintError, RealtimeMinter},
@@ -164,9 +164,9 @@ async fn helper_gets_token_over_negotiated_router_2_2() {
 }
 
 #[tokio::test]
-async fn helper_never_sends_realtime_token_to_a_router_that_selected_0_1() {
+async fn helper_never_sends_realtime_token_to_a_router_that_selected_2_0() {
     tokio::time::timeout(Duration::from_secs(60), async {
-        // An old router: accepts the offer by selecting the frozen 0.1, serves
+        // An old router: accepts the offer by selecting 2.0, serves
         // enrollment only, and counts every stream it is ever handed.
         let hub = endpoint().await;
         let streams = Arc::new(AtomicUsize::new(0));
@@ -181,9 +181,9 @@ async fn helper_never_sends_realtime_token_to_a_router_that_selected_0_1() {
                         count.fetch_add(1, Ordering::SeqCst);
                         let request = read_frame(&mut recv).await.unwrap();
                         assert_eq!(request["method"], "hub.enroll");
-                        assert_eq!(request["params"]["offer"]["versions"], json!(["0.1", "2.2"]));
+                        assert_eq!(request["params"]["offer"]["versions"], json!(["2.0", "2.2"]));
                         let reply = json!({"type":"reply","correlation_id":request["correlation_id"],
-                            "result":{"selection":{"version":"0.1"},"device":device.to_string(),"hub":id.to_string()}});
+                            "result":{"selection":{"version":"2.0"},"device":device.to_string(),"hub":id.to_string()}});
                         write_frame(&mut send, &reply).await.unwrap();
                         send.finish().unwrap();
                         let _ = recv.read(&mut [0]).await;

@@ -1,0 +1,919 @@
+[
+  {
+    "path": "crates/coglet-proto/README.md",
+    "line": 193,
+    "text": "The Git ref-acceptance and `hub.git.fetch` integration tests were removed with the",
+    "kind": "obsolete prose",
+    "guard": "original retired operation named descriptively; archiveREADME retains exact names"
+  },
+  {
+    "path": "crates/coglet-proto/src/authority.rs",
+    "line": 109,
+    "text": "    for method in [\"hub.git.push\", \"debug.write\", \"debug.read\"] {",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/src/authority/accepted_refs.rs",
+    "line": 195,
+    "text": "    /// Read-only lookup of an admitted `hub.git.push` receipt bound to its",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-proto/src/authority/accepted_refs.rs",
+    "line": 198,
+    "text": "    /// `hub.git.push` scope/grant is expired, revoked or of another generation",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-proto/src/authority/accepted_refs.rs",
+    "line": 220,
+    "text": "            \"SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method='hub.git.push' AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)\",",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-proto/src/authority/accepted_refs/retention_tests.rs",
+    "line": 68,
+    "text": "                \"INSERT INTO proto_grants(peer,method,target,expires,generation) VALUES(?1,'hub.git.push',?2,?3,?4)\",",
+    "kind": "historical recovery/SQL negative",
+    "guard": "runtime lib173/206 + proto retention10; original literals supplied by typed archive identity"
+  },
+  {
+    "path": "crates/coglet-proto/src/authority/accepted_refs/retention_tests.rs",
+    "line": 75,
+    "text": "                \"INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,?3,'hub.git.push',?4,?5,?6)\",",
+    "kind": "historical recovery/SQL negative",
+    "guard": "runtime lib173/206 + proto retention10; original literals supplied by typed archive identity"
+  },
+  {
+    "path": "crates/coglet-proto/src/manage_names.rs",
+    "line": 44,
+    "text": "            canonical_method(\"hub.git.push\", None).unwrap(),",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/src/manage_names.rs",
+    "line": 45,
+    "text": "            \"hub.git.push\"",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/tests/manage_delegation_aliases.rs",
+    "line": 240,
+    "text": "    for methods in [vec![\"hub.git.push\"], vec![\"debug.read\", \"hub.git.fetch\"]] {",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/tests/manage_grant_aliases.rs",
+    "line": 347,
+    "text": "        \"hub.git.push\",",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/tests/manage_grant_aliases.rs",
+    "line": 348,
+    "text": "        \"hub.git.fetch\",",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/tests/manage_grant_aliases.rs",
+    "line": 349,
+    "text": "        \"hub.git.refs\",",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-proto/tests/manage_stream_iroh.rs",
+    "line": 237,
+    "text": "    removed[\"method\"] = json!(\"hub.git.push\");",
+    "kind": "current removed-method negative",
+    "guard": "full proto package; unchanged grant/delegation/schema/wire rejection path"
+  },
+  {
+    "path": "crates/coglet-runtime/receiver-qualification.md",
+    "line": 108,
+    "text": "`hub.inbox/cancel`, scoped `hub.status`, immutable published `hub.git.fetch`, and",
+    "kind": "obsolete prose",
+    "guard": "original retired operation named descriptively; archiveREADME retains exact names"
+  },
+  {
+    "path": "crates/coglet-runtime/src/code_recovery_tests.rs",
+    "line": 242,
+    "text": "                    method: \"hub.git.push\".into(),",
+    "kind": "historical recovery/SQL negative",
+    "guard": "runtime lib173/206 + proto retention10; original literals supplied by typed archive identity"
+  },
+  {
+    "path": "crates/coglet-runtime/src/code_update.rs",
+    "line": 121,
+    "text": "                    \"hub.git.push\"",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/code_update_tests.rs",
+    "line": 36,
+    "text": "            method: \"hub.git.push\".into(),",
+    "kind": "historical recovery/SQL negative",
+    "guard": "runtime lib173/206 + proto retention10; original literals supplied by typed archive identity"
+  },
+  {
+    "path": "crates/coglet-runtime/src/hash_upgrade_tests.rs",
+    "line": 925,
+    "text": "            \"scope\":{\"actor\":\"original-code-actor\",\"ticket\":null,\"method\":\"hub.git.push\"}},",
+    "kind": "historical recovery/SQL negative",
+    "guard": "runtime lib173/206 + proto retention10; original literals supplied by typed archive identity"
+  },
+  {
+    "path": "crates/coglet-runtime/src/hash_upgrade_tests.rs",
+    "line": 1077,
+    "text": "            method: \"hub.git.push\".into(),",
+    "kind": "historical recovery/SQL negative",
+    "guard": "runtime lib173/206 + proto retention10; original literals supplied by typed archive identity"
+  },
+  {
+    "path": "crates/coglet-runtime/src/managed.rs",
+    "line": 187,
+    "text": "                    .is_some_and(|s| matches!(s.method.as_str(), \"hub.git.push\" | \"manage.patch\"))",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/managed.rs",
+    "line": 226,
+    "text": "                    .is_some_and(|s| matches!(s.method.as_str(), \"hub.git.push\" | \"manage.patch\"))",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/policy_state.rs",
+    "line": 188,
+    "text": "                \"hub.git.push\"",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/policy_state.rs",
+    "line": 544,
+    "text": "                \"scope\":{\"actor\":\"original-code-actor\",\"ticket\":\"original-ticket\",\"method\":\"hub.git.push\"}},",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/policy_state.rs",
+    "line": 803,
+    "text": "            \"hub.git.push\"",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/policy_state.rs",
+    "line": 818,
+    "text": "            method: \"hub.git.push\".into(),",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/receipt.rs",
+    "line": 83,
+    "text": "        if method == \"hub.git.push\" {",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/receipt.rs",
+    "line": 133,
+    "text": "                if found.0 != \"hub.git.push\" {",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/src/receipt.rs",
+    "line": 172,
+    "text": "            .map(|receipt| (\"hub.git.push\".to_owned(), receipt)))",
+    "kind": "historical recovery/disclosure custody",
+    "guard": "runtime lib173/206 + retained SQL10 + current encrypted receipt1 EACH default/native"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/receiver_harness_inputs.rs",
+    "line": 107,
+    "text": "        assert_eq!(value[\"steps\"][0][\"send\"][\"method\"], \"hub.git.fetch\");",
+    "kind": "immutable removed-export archive assertion",
+    "guard": "receiver_harness_inputs4 EACH; frozen inputs unchanged, not current fetch conformance"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 46,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 71,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 140,
+    "text": "       \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 164,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 717,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 742,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 812,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 837,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 906,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 931,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1001,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1026,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1096,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1121,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1191,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1216,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1286,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1311,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1381,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1406,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1476,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1501,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1571,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1596,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1666,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1691,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1784,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1809,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1879,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1904,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1974,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 1999,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2069,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2094,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2164,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2189,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2259,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2284,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2354,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2379,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2450,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2475,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2545,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2570,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2640,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2665,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2760,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2830,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2855,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2925,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 2950,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3022,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3047,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3117,
+    "text": "       \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3141,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3211,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3272,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 3297,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5133,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5158,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5228,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5253,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5323,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5348,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5418,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5443,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5513,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5538,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5685,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5710,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5780,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5805,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5875,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5900,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5970,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 5995,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6065,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6090,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6160,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6185,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6255,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6280,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6350,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6375,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6445,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6470,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6540,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6565,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6635,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6660,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6730,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6755,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6825,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6850,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6920,
+    "text": "       \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 6944,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 7014,
+    "text": "       \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 7038,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 7824,
+    "text": "       \"method\": \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.json",
+    "line": 7849,
+    "text": "        \"method\": \"hub.git.push\"",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  },
+  {
+    "path": "crates/coglet-runtime/tests/vectors/policy_local_replies.schema.json",
+    "line": 317,
+    "text": "            \"hub.git.push\",",
+    "kind": "immutable archive input",
+    "guard": "retained_archive2 + policy_local::reply_tests6 + native producer-daemon schema1"
+  }
+]

@@ -1,32 +1,25 @@
 use coglet_hub::build::{BuildRequest, Builder, Profile, Target};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{fs, path::Path, process::Command};
+use std::{collections::BTreeMap, fs, path::Path};
 use tempfile::TempDir;
 
 pub fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
-pub fn git(path: &Path, args: &[&str]) -> String {
-    let out = Command::new("/usr/bin/git")
-        .current_dir(path)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "Fixture")
-        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-        .env("GIT_COMMITTER_NAME", "Fixture")
-        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().into()
+/// ADR-0035 code tree hash of a flat plain source directory (no Git involved).
+pub fn source_tree(dir: &Path) -> String {
+    let files: BTreeMap<String, String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (
+                entry.file_name().into_string().unwrap(),
+                hex::encode(fs::read(entry.path()).unwrap()),
+            )
+        })
+        .collect();
+    coglet_proto::manage_patch::code_tree_hash(&files).unwrap()
 }
 pub const WAT: &str = "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
 pub struct Fixture {
@@ -44,10 +37,7 @@ pub fn fixture_with_version(wat: &str, output_pin: Option<&str>, version: &str) 
         serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
-    git(dir.path(), &["init", "--initial-branch=source"]);
-    git(dir.path(), &["add", "."]);
-    git(dir.path(), &["commit", "-m", "pinned source"]);
-    let source_commit = git(dir.path(), &["rev-parse", "HEAD"]);
+    let source_tree = source_tree(dir.path());
     let output_hash = hash(&wat::parse_str(wat).unwrap());
     let profile = Profile::integer_wat(
         "integer-v1",
@@ -56,7 +46,7 @@ pub fn fixture_with_version(wat: &str, output_pin: Option<&str>, version: &str) 
         output_pin.unwrap_or(&output_hash).into(),
     );
     let target = Target {
-        repository: dir.path().into(),
+        source_root: dir.path().into(),
         coglet,
         device: iroh::SecretKey::from_bytes(&[9; 32]).public().to_string(),
     };
@@ -65,7 +55,7 @@ pub fn fixture_with_version(wat: &str, output_pin: Option<&str>, version: &str) 
         dir,
         builder,
         request: BuildRequest {
-            source_commit,
+            source_tree,
             profile_id: "integer-v1".into(),
         },
     }

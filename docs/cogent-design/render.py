@@ -165,10 +165,10 @@ PAGES = [
     ("app-integration.md", "app-integration.html", "App integration"),
     ("softmax-app.md", "softmax-app.html", "The Softmax app"),
     ("cognitive-architecture.md", "cognitive-architecture.html", "Cognitive architecture"),
-    ("unforged.md", "unforged.html", "Coglets on unforged"),
-    ("unforged-staging.md", "unforged-staging.html", "Staged integration"),
+    ("unforged.md", "unforged.html", "Coglets on unforged (dropped)"),
+    ("unforged-staging.md", "unforged-staging.html", "Unforged staging (superseded)"),
     ("secrets.md", "secrets.html", "Secrets and adapters"),
-    ("llms.md", "llms.html", "LLMs on unforged"),
+    ("llms.md", "llms.html", "LLMs on coglets"),
 ]
 COGLET_ROW = re.compile(r"^  (subscribes|needs|owns|on|provides|calls)(\s{2,})(.*)$")
 METHOD = re.compile(r"^  (\w+)\((.*?)\)(?: -> (.*?))?(\s+\[[^\]]+\])?$")

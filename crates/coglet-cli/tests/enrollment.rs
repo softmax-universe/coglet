@@ -75,6 +75,7 @@ async fn cli_enroll_reference_hub_and_recover_without_reusing_invite() {
         let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(reply["device"], device.to_string());
         assert_eq!(reply["hub"], endpoint.id().to_string());
+        assert_eq!(reply["selection"]["version"], "2.0");
         assert!(!String::from_utf8_lossy(&out.stdout).contains(&invite));
         let recovered = command(base).await;
         assert!(

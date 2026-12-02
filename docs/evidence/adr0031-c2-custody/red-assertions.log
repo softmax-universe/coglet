@@ -1,0 +1,36 @@
+   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `test` profile [unoptimized] target(s) in 4.73s
+     Running unittests src/lib.rs (target/debug/build/coglet-proto/22c37d83fc69b6a2/out/coglet_proto-22c37d83fc69b6a2)
+
+running 3 tests
+test authority::patches_tests::custody::generation_custody_missing_or_regressed_summaries_refuse_before_verification ... FAILED
+test authority::patches_tests::custody::generation_custody_reopen_detects_lost_rows_and_preserves_original_bytes ... FAILED
+test authority::patches_tests::custody::generation_custody_missing_schema_is_not_recreated_on_original_store_reopen ... FAILED
+
+failures:
+
+---- authority::patches_tests::custody::generation_custody_missing_or_regressed_summaries_refuse_before_verification stdout ----
+
+thread 'authority::patches_tests::custody::generation_custody_missing_or_regressed_summaries_refuse_before_verification' (4186175) panicked at crates/coglet-proto/src/authority/patches_tests/custody.rs:19:98:
+corrupt custody reached verifier: DELETE FROM proto_patch_staging
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- authority::patches_tests::custody::generation_custody_reopen_detects_lost_rows_and_preserves_original_bytes stdout ----
+
+thread 'authority::patches_tests::custody::generation_custody_reopen_detects_lost_rows_and_preserves_original_bytes' (4186177) panicked at crates/coglet-proto/src/authority/patches_tests/custody.rs:74:9:
+reopened corrupt lifetime: DELETE FROM proto_patch_staging
+
+---- authority::patches_tests::custody::generation_custody_missing_schema_is_not_recreated_on_original_store_reopen stdout ----
+
+thread 'authority::patches_tests::custody::generation_custody_missing_schema_is_not_recreated_on_original_store_reopen' (4186176) panicked at crates/coglet-proto/src/authority/patches_tests/custody.rs:48:9:
+silently repaired DROP TABLE proto_patch_staging
+
+
+failures:
+    authority::patches_tests::custody::generation_custody_missing_or_regressed_summaries_refuse_before_verification
+    authority::patches_tests::custody::generation_custody_missing_schema_is_not_recreated_on_original_store_reopen
+    authority::patches_tests::custody::generation_custody_reopen_detects_lost_rows_and_preserves_original_bytes
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 70 filtered out; finished in 0.31s
+
+error: test failed, to rerun pass `-p coglet-proto --lib`

@@ -1,8 +1,8 @@
 //! Composed production driver -> durable Receiver -> runtime retention proof.
 //! The Engine is scripted, not compiled Wasm. Receiver authorization is synthetic
 //! host policy; the real authenticated device transport is not exercised here.
-//! Runtime has plain /code, not a code Git repo (ADR-0031). Compose its real
-//! coglet-fs logs Git projection instead; scan all objects, loose and packed.
+//! Runtime has plain /code and no Git logs projection (ADR-0031 deleted Git
+//! sync, including `coglet_fs::GitStore`), so no Git object store is retained.
 use super::*;
 use coglet_llm::{
     Gateway, Route,
@@ -10,10 +10,7 @@ use coglet_llm::{
     driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, HttpProvider},
 };
-use std::{
-    collections::BTreeMap, os::unix::fs::PermissionsExt, path::Path, process::Command,
-    time::Duration,
-};
+use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 #[path = "retention_fixture.rs"]
 mod fixture;
 use fixture::{Mode, Pool};
@@ -104,42 +101,6 @@ fn inventory(root: &Path, canary: &str, paths: &mut Vec<String>) {
     }
 }
 
-fn git(repo: &Path, args: &[&str]) -> Vec<u8> {
-    let mut cmd = Command::new("git");
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("GIT_") {
-            cmd.env_remove(key);
-        }
-    }
-    let out = cmd.arg("-C").arg(repo).args(args).output().unwrap();
-    assert!(
-        out.status.success(),
-        "git failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    out.stdout
-}
-
-fn scan_objects(repo: &Path, canary: &str) -> usize {
-    let bytes = git(repo, &["cat-file", "--batch-all-objects", "--batch"]);
-    inspect(
-        "Git decompressed all objects (including unreachable)",
-        &bytes,
-        canary,
-    );
-    assert!(
-        occurrences(&bytes, CONTROL.as_bytes()) > 0,
-        "Git logs content control absent"
-    );
-    let listing = git(repo, &["cat-file", "--batch-all-objects", "--batch-check"]);
-    let count = listing
-        .split(|b| *b == b'\n')
-        .filter(|l| !l.is_empty())
-        .count();
-    assert!(count >= 3, "must scan blobs, trees and commits");
-    count
-}
-
 fn scan_runtime(link: &mut Link, dir: &Path, canary: &str, phase: &str) {
     let runtime = link.service.receiver_snapshot();
     let mut classes = BTreeMap::<&str, usize>::new();
@@ -207,32 +168,6 @@ fn scan_runtime(link: &mut Link, dir: &Path, canary: &str, phase: &str) {
         bytes,
     )
     .unwrap();
-    let repo = dir.join("logs.git");
-    if !repo.exists() {
-        std::fs::create_dir(&repo).unwrap();
-        git(&repo, &["init", "--bare", "."]);
-        let files = link
-            .service
-            .receiver_snapshot()
-            .files
-            .files()
-            .iter()
-            .map(|(p, b)| (p.clone(), hex::decode(b).unwrap()))
-            .collect();
-        let snapshot = coglet_fs::Snapshot::from_files(files).unwrap();
-        coglet_fs::GitStore::new(&repo)
-            .flush_logs(&snapshot, None)
-            .unwrap();
-        let loose = scan_objects(&repo, canary);
-        git(&repo, &["repack", "-ad"]);
-        assert_eq!(scan_objects(&repo, canary), loose);
-        assert!(
-            std::fs::read_dir(repo.join("objects/pack"))
-                .unwrap()
-                .any(|e| e.unwrap().path().extension().is_some_and(|e| e == "pack"))
-        );
-    }
-    scan_objects(&repo, canary);
     let mut paths = Vec::new();
     inventory(dir, canary, &mut paths);
     for suffix in [
@@ -247,8 +182,8 @@ fn scan_runtime(link: &mut Link, dir: &Path, canary: &str, phase: &str) {
         );
     }
     let manifest = json!({"phase":phase,"classes":classes,"scanned_paths":paths,"canary_occurrences":0,
-        "device_chat_acts":0,"positive_probes":"raw and hex same-shaped probes for every scanned stream; natural public controls in data/logs/SQLite/trace/Git",
-        "scope":"scripted Engine; production driver/receiver/WAL/archive/GitStore; no daemon, compiled guest or code Git repository"});
+        "device_chat_acts":0,"positive_probes":"raw and hex same-shaped probes for every scanned stream; natural public controls in data/logs/SQLite/trace",
+        "scope":"scripted Engine; production driver/receiver/WAL/archive; no daemon, compiled guest or Git store (ADR-0031)"});
     std::fs::write(
         dir.join(format!("{phase}-inventory.json")),
         serde_json::to_vec_pretty(&manifest).unwrap(),
@@ -257,7 +192,7 @@ fn scan_runtime(link: &mut Link, dir: &Path, canary: &str, phase: &str) {
     let mut final_paths = Vec::new();
     inventory(dir, canary, &mut final_paths);
     eprintln!(
-        "{phase}: {} retained paths, runtime data/log/code + SQLite/WAL/SHM + decoded trace + all Git objects; zero canary and acts",
+        "{phase}: {} retained paths, runtime data/log/code + SQLite/WAL/SHM + decoded trace; zero canary and acts",
         final_paths.len()
     );
 }

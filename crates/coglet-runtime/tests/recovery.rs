@@ -149,7 +149,7 @@ fn standalone_runtime_cannot_clear_ambiguous_attempt_by_sealing() {
     let mut runtime = Runtime::from_fixture(&send).unwrap();
     assert!(runtime.step(&send["inputs"], &mut Lost).is_err());
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":send["manifest"]["id"],"audit_id":"d".repeat(32),
-        "ticket":null,"method":"debug.write","path":"/data/count","before":"30","after":"31"});
+        "ticket":null,"method":"manage.write","path":"/data/count","before":"30","after":"31"});
     assert!(
         runtime
             .seal_boundary(&send["inputs"]["trace_id"], 20, &[change])
@@ -298,7 +298,7 @@ fn trace_identity_cannot_change_between_steps_or_on_trailing_boundary() {
     inputs["trace_id"] = json!("c".repeat(32));
     assert!(runtime.step(&inputs, &mut MustNotRun).is_err());
     let change = json!({"actor":format!("hub:{}","3".repeat(64)),"target":send["manifest"]["id"],"audit_id":"d".repeat(32),
-        "ticket":null,"method":"debug.write","path":"/data/count","before":"30","after":"31"});
+        "ticket":null,"method":"manage.write","path":"/data/count","before":"30","after":"31"});
     assert!(
         runtime
             .seal_boundary(&inputs["trace_id"], 20, &[change])

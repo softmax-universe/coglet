@@ -1,0 +1,4 @@
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
+error: could not compile `coglet-hub` (test "build") due to 7 previous errors
+warning: build failed, waiting for other jobs to finish...

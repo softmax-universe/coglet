@@ -153,7 +153,9 @@ impl Host for ReplayHost<'_> {
             return Err(EngineError::Trap("replay divergence".into()));
         }
         if module == "wasi_snapshot_preview1" {
-            return self.wasi.call(name, args, memory, budget);
+            let result = self.wasi.call(name, args, memory, budget);
+            self.ordinary.log_stream.extend(self.wasi.take_appends());
+            return result;
         }
         if module != "coglet_v0" {
             return Err(EngineError::UnqualifiedModule);

@@ -1,10 +1,16 @@
 # Secrets and adapters
 
+> **2026-12-01 Note:** Coglet has dropped Unforged integration
+> ([docs/plan.md](../plan.md)). The three security rules below (coglets never
+> hold secrets, only adapters lease and use secrets, secret bytes never enter
+> Git/CAS or traces) and the external-vault + short-lease + outcome-scrubbing
+> model apply directly to `coglet-runtime`, `coglet-hub`, and direct **CAOS**
+> cold-path execution — without Unforged repositories, `/net` FHS mounts, or
+> `fd 3` IPC.
+
 How a cogent holds API keys and OAuth tokens, how adapters use them, and how a
 coglet reaches an outside API or MCP server without ever seeing a credential.
-Written for coglets running on unforged ([Coglets on unforged](unforged.md));
-most of it also holds for today's runtime. Part of the
-[cogent design](README.md).
+Part of the [cogent design](README.md).
 
 Status: `proposed`. Neither repo has a secrets spec yet; this page is the
 proposal for one.

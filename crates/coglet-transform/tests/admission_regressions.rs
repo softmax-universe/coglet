@@ -102,7 +102,7 @@ fn local_admission_signature_authority_expiry_revocation_and_ref_binding() {
         |a| a.router.push('x'),
         |a| a.coglet.push('x'),
         |a| a.runtime.push('x'),
-        |a| a.source_commit.push('x'),
+        |a| a.source_tree.push('x'),
         |a| a.original_sha256.push('x'),
         |a| a.output_sha256.push('x'),
         |a| a.evidence_sha256.push('x'),
@@ -132,9 +132,9 @@ fn local_admission_signature_authority_expiry_revocation_and_ref_binding() {
         );
     }
     let races: &[Change] = &[
-        |a| a.ref_old_tip.push('x'),
-        |a| a.ref_new_tip.push('x'),
-        |a| a.ref_generation += 1,
+        |a| a.base = Some("33".repeat(32)),
+        |a| a.revision.push('x'),
+        |a| a.generation += 1,
     ];
     for change in races {
         let mut current = now.clone();

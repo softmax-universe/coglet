@@ -147,7 +147,7 @@ async fn fixture(
         device,
         clock,
     };
-    let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}});
+    let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     assert_eq!(f.handle(enroll).await["type"], "reply");
     f
 }
@@ -458,7 +458,7 @@ async fn framed_method_over_real_iroh_session_is_grant_gated_and_schema_checked(
         // Before enrollment nothing is admitted and no secret is touched.
         assert!(session.request(request("openai_realtime", 1)).await.is_err(), "client refuses before negotiation");
         assert!(p.seen.lock().unwrap().is_empty());
-        let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"aa".repeat(16),"params":{"offer":{"versions":["0.1","2.2"]},"invite":invite}});
+        let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"aa".repeat(16),"params":{"offer":{"versions":["2.0","2.2"]},"invite":invite}});
         let enrolled = session.request(enroll).await.unwrap();
         assert_eq!(enrolled["type"], "reply");
         assert_eq!(enrolled["result"]["selection"]["version"], "2.2");
@@ -571,15 +571,15 @@ impl Pair {
 #[tokio::test]
 async fn realtime_token_is_rejected_unless_router_2_2_was_negotiated() {
     tokio::time::timeout(Duration::from_secs(30), async {
-        // Old peer: offers only the frozen 0.1 and so selects 0.1.
+        // Old peer: offers only 2.0 and so selects 2.0.
         let p = pair().await;
         let enrolled = p
             .session
-            .request(p.enroll(json!(["0.1"]), 1))
+            .request(p.enroll(json!(["2.0"]), 1))
             .await
             .unwrap();
-        assert_eq!(enrolled["result"]["selection"]["version"], "0.1");
-        assert_eq!(p.session.selected_version(), Some("0.1"));
+        assert_eq!(enrolled["result"]["selection"]["version"], "2.0");
+        assert_eq!(p.session.selected_version(), Some("2.0"));
         // Client refuses to send it at all.
         assert!(
             p.session
@@ -594,16 +594,16 @@ async fn realtime_token_is_rejected_unless_router_2_2_was_negotiated() {
         assert_eq!(reply["error"]["code"], "unsupported_version", "{reply}");
         assert!(!p.marker.exists(), "secret store consulted without 2.2");
         assert!(p.provider.seen.lock().unwrap().is_empty());
-        // No in-band upgrade: re-enrolling cannot move a 0.1 connection to 2.2.
+        // No in-band upgrade: re-enrolling cannot move a 2.0 connection to 2.2.
         assert!(
             p.session
-                .request(p.reenroll(json!(["0.1", "2.2"]), 5))
+                .request(p.reenroll(json!(["2.0", "2.2"]), 5))
                 .await
                 .is_err()
         );
-        let reply = p.raw(&p.reenroll(json!(["0.1", "2.2"]), 6)).await;
+        let reply = p.raw(&p.reenroll(json!(["2.0", "2.2"]), 6)).await;
         assert_eq!(reply["error"]["code"], "unsupported_version", "{reply}");
-        assert_eq!(p.session.selected_version(), Some("0.1"));
+        assert_eq!(p.session.selected_version(), Some("2.0"));
         p.close().await;
 
         // Not enrolled at all stays `unauthenticated` (not a version oracle).
@@ -619,8 +619,8 @@ async fn realtime_token_is_rejected_unless_router_2_2_was_negotiated() {
         assert!(!p.marker.exists());
         p.close().await;
 
-        // Unserved versions never select, and never fall back to 0.1.
-        for offer in [json!(["2.0"]), json!(["2.1"]), json!(["3.0"])] {
+        // Unserved versions never select, and never fall back to 2.0.
+        for offer in [json!(["0.1"]), json!(["2.1"]), json!(["3.0"])] {
             let p = pair().await;
             let reply = p.raw(&p.enroll(offer.clone(), 1)).await;
             assert_eq!(
@@ -639,7 +639,7 @@ async fn realtime_token_is_rejected_unless_router_2_2_was_negotiated() {
 async fn negotiated_router_2_2_serves_realtime_token_and_is_sticky() {
     tokio::time::timeout(Duration::from_secs(30), async {
         // Offering ONLY 2.2 is enough; greatest offer wins when both are offered.
-        for offer in [json!(["2.2"]), json!(["2.2", "0.1", "2.2"])] {
+        for offer in [json!(["2.2"]), json!(["2.2", "2.0", "2.2"])] {
             let p = pair().await;
             let enrolled = p.session.request(p.enroll(offer.clone(), 1)).await.unwrap();
             assert_eq!(enrolled["result"]["selection"]["version"], "2.2", "{offer}");
@@ -657,11 +657,11 @@ async fn negotiated_router_2_2_serves_realtime_token_and_is_sticky() {
             // Re-enrollment may only restate the selected version (no downgrade).
             assert!(
                 p.session
-                    .request(p.reenroll(json!(["0.1"]), 3))
+                    .request(p.reenroll(json!(["2.0"]), 3))
                     .await
                     .is_err()
             );
-            let reply = p.raw(&p.reenroll(json!(["0.1", "2.2"]), 4)).await;
+            let reply = p.raw(&p.reenroll(json!(["2.0", "2.2"]), 4)).await;
             assert_eq!(reply["error"]["code"], "unsupported_version", "{reply}");
             let again = p.session.request(p.reenroll(json!(["2.2"]), 5)).await;
             assert_eq!(again.unwrap()["result"]["selection"]["version"], "2.2");
@@ -676,16 +676,16 @@ async fn negotiated_router_2_2_serves_realtime_token_and_is_sticky() {
 #[tokio::test]
 async fn kernel_enrollment_selects_greatest_served_offer_and_rejects_unserved() {
     let f = fixture(None, vec![grant(1, 1000)]).await;
-    // `fixture` enrolled with ["0.1"]; a second fixture-less probe uses selection logic.
+    // `fixture` enrolled with ["2.0"]; a second fixture-less probe uses selection logic.
     let probe = |versions: Value, n: u64| {
         json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":format!("{n:032x}"),
             "params":{"offer":{"versions":versions},"invite":null}})
     };
-    let reply = f.handle(probe(json!(["0.1", "2.2"]), 1)).await;
+    let reply = f.handle(probe(json!(["2.0", "2.2"]), 1)).await;
     assert_eq!(reply["result"]["selection"]["version"], "2.2", "{reply}");
-    let reply = f.handle(probe(json!(["0.1"]), 2)).await;
-    assert_eq!(reply["result"]["selection"]["version"], "0.1", "{reply}");
-    for bad in [json!(["2.0"]), json!(["2.1"]), json!([])] {
+    let reply = f.handle(probe(json!(["2.0"]), 2)).await;
+    assert_eq!(reply["result"]["selection"]["version"], "2.0", "{reply}");
+    for bad in [json!(["0.1"]), json!(["2.1"]), json!([])] {
         let reply = f.handle(probe(bad.clone(), 3)).await;
         assert_eq!(reply["type"], "error", "{bad} {reply}");
     }

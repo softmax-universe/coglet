@@ -1,115 +1,116 @@
 # Router-managed device lifecycle
 
-`cogletd --router-service CONFIG.json` serves `hub.git.push`, `hub.install`,
-`hub.start`, `hub.stop` and `hub.status` over authenticated `coglet/hub/0`.
-This is the device path, not the CLI→router deploy path or full protocol qualification.
+`cogletd --router-service CONFIG.json` enrolls as `Role::Device` and serves the
+router 2.0 management methods over authenticated `coglet/hub/0` framing.
+ADR-0035 separates the current Git-tree identity from frozen router 1.0's CBOR
+hashes; the ALPN suffix does not select that semantic version. Router 2.1 presence
+is a separately owned extension, not qualified by this device lifecycle suite.
+The device receives
+`manage.patch`, `manage.tail_log`, `manage.read`, `manage.write`, `manage.pause`,
+`manage.step`, `hub.install`, `hub.start`, `hub.stop`, `hub.status`, `hub.receipt`,
+`hub.inbox` and `hub.cancel`. The action receiver has separate expiry/refusal
+coverage; this list is not qualification of positive action execution.
+This is the device path, not the CLI→router deployment operator.
 
 ## Admission and durability
 
-- Push uses shared streaming Git, quarantine validation and `AcceptedRefStore`.
-  An authorized uninstalled target may retain a validated bundle and queued
-  admission receipt; it cannot execute. Admission is distinct from installation.
-- Install revalidates the retained signed router commit and its immutable contents.
-  Root `manifest.json`, `bin/step.wasm` and `build/provenance.cbor` must be in the
-  signed tree. Manifest capability admission intersects the local catalog/grants.
-  No compiler runs on the device. `/code` is capped at 8 MiB raw bytes; private
-  `/data` starts empty. A per-target WAL pins install identity and original receipt.
-  Identical install returns that receipt; a different accepted install conflicts.
+- `manage.patch` uses bounded credit/chunk/end transfer and `PatchStore` in the
+  same Authority database. It verifies the pinned router signature, complete
+  encoded size/hash, canonical paths, resulting tree, base CAS and strictly
+  increasing generation. No repository is created inside a coglet.
+- For an uninstalled target, completion durably stages verified `/code` and the
+  ORIGINAL operation receipt/audit. It creates no private namespace or guest
+  execution. `hub.install.initial` identifies that exact applied root tree.
+- Install rechecks current authority, the retained signed patch and local
+  executable/manifest/provenance policy before creating the private WAL.
+  `manifest.json`, `bin/step.wasm` and `build/provenance.cbor` must be present.
+  Manifest admission intersects the local catalog/grants; no compiler runs on
+  the device. The runtime's raw `/code` budget is 8 MiB, independently of the
+  wire's 64 MiB encoded-patch limit. `/data` starts empty.
+- Installed patches apply at the serialized runtime step boundary. Durable SQL
+  admission fences later guest pinning; a runtime WAL completion is mirrored
+  back into the original SQL receipt, not acknowledged as a second operation.
+  Retained authority loss, supersession and preinstall cancellation are tested
+  separately; admission or a caller timeout is not a successful application.
 - Authority is operator-provisioned, never populated by a remote install proof.
-  `runtime_boundary` holds SQLite `BEGIN IMMEDIATE` across fresh exact peer,
-  actor/ticket, method, generation, delegation and trusted-expiry checks and the
-  synchronous runtime WAL application. Install requires the exact current proof;
-  install/start also compare the accepted ref inside this guard. Other authority
-  connections cannot revoke or replace pins halfway through application. The
-  trusted clock and request deadline are rechecked after coordinator-lock waits
-  and native-engine preparation, immediately before application or disclosure.
-- Start revalidates the signed bundle, manifest grants and explicit kill-switch
-  JSON `{ "latched": false }`; absent, unreadable or malformed kill state refuses
-  start. It enables the qualified native engine and persists running. Builds
-  without `native-engine` refuse start; there is no mock fallback.
-- Stop obtains exclusive coordinator access after the current bounded step.
-  It durably prevents further execution, cancels unexposed actions through existing
-  terminal-rejection staging, and permanently fences retransmission of prepared
-  envelopes. Historical adapter accept/outcome receipts remain reconcilable;
-  already exposed physical effects cannot be retracted or given invented outcomes.
-  Unknown engine attempts retain their exact durable recovery fence. Cancellation
-  queue pressure leaves the coglet stopped and reports failure rather than success.
-  Stop does not depend on a newer pushed ref remaining valid/available.
-- Status projects the frozen `hub-status` fields. Stored installed/stopped state
-  and original receipt survive process death and WAL reopening.
-- Start/stop persist peer/method/target/params/actor-ticket intent digests and
-  original receipts in the same WAL frame as the transition. After fresh
-  authorization, an identical retry cannot undo a later transition, including
-  across restart. Changed intent on the same operation ID conflicts. The bounded
-  ledger retains 4096 operations and never evicts retry evidence. Its last slot
-  is reserved for a stop: with one slot left, every start is refused
-  (`resource_exhausted`) and one more stop is still applied and recorded. After
-  that the coglet stays stopped and new operation IDs are refused. Receipt
-  polling remains a separate, unimplemented method.
-
-`hub.git.fetch`, debug, actions, inbox, receipt polling and cancellation methods
-are not implemented by this handler and fail closed. This is not a replacement
-for their independent acceptance gates.
+  Application holds SQL writer → coordinator → WAL custody and checks exact
+  peer, actor/ticket, method, generation, delegation and trusted expiry. Current
+  patch/install checks use the retained original patch, not historical refs.
+  Trusted time and caller reply deadlines are distinct: admitted durable work
+  does not become failed merely because its RPC waiter timed out.
+- Start revalidates the installed artifact, manifest grants and explicit kill
+  state `{ "latched": false }`. Absent, unreadable or malformed state refuses
+  start. Builds without `native-engine` refuse start; there is no mock fallback.
+  Stop durably fences new execution immediately. A detached guest retains a
+  queued stop receipt until its original journal reaches the safe boundary;
+  the RPC waits without holding SQL/coordinator locks. Unknown guest outcomes
+  remain fenced. Exposed physical effects cannot be retracted or invented.
+- `hub.status` reports live tree/generation and durable runtime state, not a
+  pushed/staged candidate. Mutation IDs retain exact original intent and scope;
+  an identical authorized retry returns its original receipt without reversing
+  later transitions. Changed intent or cross-ledger ID reuse conflicts.
+  The bounded lifecycle ledger never evicts evidence and reserves its last
+  slot for a stop. See [receipt semantics](hub-receipt.md).
+- Manage read/write/pause/step use explicit per-method grants and operator path
+  limits. Writes are CAS changes to permitted private paths, not code patches.
+  `manage.tail_log` streams the committed ordered JSONL log bytes with durable
+  byte cursors and bounded credit, rather than exporting a repository.
+- Historical artifact/receipt bytes remain read-only recovery custody.
+  Unresolved or corrupt retired operations fence startup before endpoint/guest
+  admission. Historical data is not a current management wire alias.
 
 ## Configuration and runtime API
 
-The default-enabled `device` Cargo feature exposes `DeviceHandler` and builds
-`cogletd` plus its validator. Normal daemon builds retain that feature. Embedded
-C ABI consumers use `default-features = false` and enable `native-engine` only;
-the Apple xcframework/link-probe scripts select this profile explicitly. This
-keeps daemon-only iroh/proto dependencies (including desktop DNS APIs) out of
-iOS archives. It does not qualify the router transport on iOS. Check the actual
-normal dependency graphs for all four Apple targets with
-`python3 crates/coglet-runtime/tools/check-embedded-dependencies.py`; archive
-linking and native execution still require the hosted Apple jobs.
+The default-enabled `device` feature exposes `DeviceHandler` and builds
+`cogletd` plus the historical artifact-validation helper. Embedded C ABI
+consumers select `default-features = false` with `native-engine` only, keeping
+iroh/proto and desktop DNS dependencies out of iOS archives. Check normal
+Apple dependency graphs with
+`python3 crates/coglet-runtime/tools/check-embedded-dependencies.py`; hosted
+archive linking and native platform execution remain separate gates.
 
-`DeviceHandler::new(config, authority, validator_path, clock)` takes local pins,
-a pre-provisioned `Authority`, a trusted helper executable, and
-`Arc<dyn Fn() -> Option<u64> + Send + Sync>` (trusted Unix seconds, `None` refuses).
+`DeviceHandler::new(config, authority, validator_path, clock)` accepts protected
+local pins, an already provisioned Authority, the trusted helper executable and
+`Arc<dyn Fn() -> Option<u64> + Send + Sync>` (Unix seconds; `None` refuses).
+The helper's existing `coglet-runtime-git-validator` executable name is retained
+for historical installed-artifact validation, not live transfer admission.
 `DeviceConfig` contains `hub`, `device`, private `wal_root` and `quarantine`,
-`catalog`, `grants`, `kill_switch`, `targets` and optional `adapter`.
-Each `TargetPin` has separate `grant_generation` and `delegation_generation`,
-and an optional `native_schedule` (`trace_id`, `seed`, `runtime_bytes`, `stack_bytes`).
+`catalog`, `grants`, `kill_switch`, `targets`, optional `adapter` and optional
+ADR-0033 producer `profile`. Each `TargetPin` includes `manage` limits, distinct
+grant/delegation generations and optional native schedule.
 
-The daemon's closed JSON configuration additionally supplies `identity_path`,
-`authority_path`, `validator_path`, optional `invite` and `hub_addr` (IP:port).
-It checks the private identity file against the pinned device, dials the pinned
-router, enrolls as `Role::Device`, and serves the handler. It does not reprovision
-or silently migrate authority on startup. Identity/invite bytes are never logged.
-Install `coglet-runtime-git-validator` beside `cogletd`; it is the shared bounded
-validator entry point, not another validator implementation or a compiler.
+The closed daemon JSON additionally supplies `identity_path`, `authority_path`,
+`validator_path`, optional `invite` and `hub_addr`. It verifies device identity,
+dials the pinned router and enrolls; startup does not provision authority.
+Identity/invite bytes are never logged. Missing recovery-executor custody fails
+closed. Boot artifact admission precedes endpoint readiness.
 
-`DeviceHandler::share_service` returns a trusted in-process coordinator handle,
-not a remote capability. Optional `AdapterConfig` contains socket, binding file,
-peer uid and one coglet. Its Unix listener shares this coordinator. Native steps
-require a connected, granted adapter `SurfaceSession` pump; a running receipt
-alone does not prove a guest step. Listener binding currently reports errors to
-stderr; no adapter session means no guest steps. The native execution test below
-exercises the installed coordinator directly, separately from the daemon wire test.
+`share_service` is a trusted in-process coordinator handle, not a remote grant.
+The optional adapter socket/binding/UID/coglet shares that coordinator. A running
+receipt alone does not prove a guest step: native scheduling requires an
+explicit schedule and a connected/granted adapter pump.
 
-## Requirement-to-test matrix
+## Qualification and remaining gates
 
-Tests run against **coglet-mock `MockHub`**, using real iroh sessions and real signed
-Git bundles, not the concurrently developed reference-router deployment operator.
-The Git validator is Linux-qualified; device wire tests are explicitly Linux-only.
+The Linux `device_lifecycle` suite uses actual encrypted iroh sessions, signed
+patches and the production receiver with original SQL/WAL readback. Named tests:
 
-| Requirement | Named test (`tests/device_lifecycle.rs`) |
-| --- | --- |
-| push cannot install/run; repeated receipt | `push_install_stopped_then_stop_and_repeat_receipt` |
-| install/start/running/stop | `install_start_running_stop_with_native_engine` |
-| expired, wrong node/signer/generation | `install_rejects_wrong_expired_and_wrong_generation_signed_delegations` |
-| exact methods/generation pins | `wrong_exact_method_and_wrong_generation_pins_are_denied` |
-| actor/ticket/peer/target | `unauthorized_peer_context_ticket_and_target_are_denied` |
-| unverified code refused | `install_without_accepted_push_is_refused`, `start_refuses_tampered_retained_bundle_bytes`, `start_refuses_after_authority_loses_the_accepted_ref` |
-| differing install conflicts; stop survives pushed advance | `start_refuses_when_accepted_ref_advances_past_installed_commit` |
-| restart state/receipt | `wal_restart_preserves_installed_and_stopped_state` |
+| Requirement | Test |
+|---|---|
+| Applied root before install; immutable retry | `push_install_stopped_then_stop_and_repeat_receipt` |
+| Explicit native start/stop | `install_start_running_stop_with_native_engine` |
+| No-native refusal | `start_fails_closed_without_native_engine_and_stays_stopped` |
+| Exact method/generation pins | `wrong_exact_method_and_wrong_generation_pins_are_denied` |
+| Peer/actor/ticket/target denial | `unauthorized_peer_context_ticket_and_target_are_denied` |
+| Installed artifact, not newer staging | `start_and_restart_revalidate_installed_artifact_not_newer_staged_ref` |
+| Tampered or missing installed artifact | `start_refuses_tampered_retained_bundle_bytes`, `start_refuses_after_authority_loses_the_installed_artifact` |
+| Durable state/receipt | `wal_restart_preserves_installed_and_stopped_state` |
+| Actual daemon original-ID queued death/recovery | `installed_push_crash_reconciles_exactly_once`, `hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install` |
+| Daemon artifact loss/tamper refusal | `restart_revalidation_refuses_tampered_artifact` |
 
-Additional process/native/kill-switch tests in that file cover actual `cogletd`
-SIGKILL/restart, a real NativeEngine guest step with committed journal readback,
-and latched/malformed/missing kill-state refusal. Managed coordinator tests in
-`tests/managed_lifecycle.rs` separately prove safe stop, cancellation, unknown
-attempt fencing, WAL reopen, native scheduling fences and legacy behavior.
-Run `cargo test --locked -p coglet-runtime --test device_lifecycle` and repeat
-with `--features native-engine`; the default route intentionally proves no-native
-start refusal. Full workspace tests, serial native tests, both Clippy routes with
-`-D warnings`, fmt and diff checks remain mandatory before landing.
+Managed safe-stop and unknown-attempt tests also live in `managed_lifecycle`;
+manage/log/alias suites and the shared reference+mock corpus are separate.
+Run complete default and serial `native-engine` packages, not only this target.
+The current whole-card ledger is [ADR-0031 core acceptance](../../docs/adr0031-core-acceptance.md).
+Scoped tests do not close its remaining workspace, platform, exact-head CI,
+independent whole-card review or merge-queue gates.

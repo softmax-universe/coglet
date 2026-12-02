@@ -1,0 +1,186 @@
+{
+  "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+  "base": "9e52a8d8765e382e540365d17d3e5add60716329",
+  "observed_at": "2026-11-29T18:49:06.274051+00:00",
+  "host": "hermes-worker-a3",
+  "gates": [
+    {
+      "log": "d5c1-fs.log",
+      "command": "cargo test --locked -p coglet-fs -- --nocapture",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": {
+        "passed": 31,
+        "failed": 0,
+        "ignored": 1,
+        "measured": 0,
+        "filtered": 0
+      },
+      "summaries": 7,
+      "sha256": "80885a0fa38611998c12cd70cddc307643383becaa88e605048f34396eb76e94",
+      "log_mtime_utc": "2026-11-29T18:40:57.341380+00:00"
+    },
+    {
+      "log": "d5c1-clippy.log",
+      "command": "cargo clippy --locked -p coglet-fs --all-targets -- -D warnings",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": null,
+      "summaries": 0,
+      "sha256": "aff2b0678d2b0cde828274a914be6442cbf91d3d5954486c5ac63db6c3de6c00",
+      "log_mtime_utc": "2026-11-29T18:40:59.302387+00:00"
+    },
+    {
+      "log": "d5c1-runtime-default.log",
+      "command": "cargo test --locked -p coglet-runtime --lib",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": {
+        "passed": 173,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      "summaries": 1,
+      "sha256": "0a60d65f40146b19c8b3a6d92a194fde8ffd40fb9da344c288d8fbea632f2e08",
+      "log_mtime_utc": "2026-11-29T18:43:53.719986+00:00"
+    },
+    {
+      "log": "d5c1-runtime-native.log",
+      "command": "cargo test --locked -p coglet-runtime --features native-engine --lib -- --test-threads=1",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": {
+        "passed": 206,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      "summaries": 1,
+      "sha256": "0de431a70714115cefd4f375dbd21eaff98fd57434ab57eae518ceedeab0588c",
+      "log_mtime_utc": "2026-11-29T18:44:59.485211+00:00"
+    },
+    {
+      "log": "d5c1-consumer-clippy.log",
+      "command": "cargo clippy --locked -p coglet-runtime -p coglet-proto -p coglet-hub -p coglet-cli -p coglet-gate -p coglet-trace --all-targets -- -D warnings",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": null,
+      "summaries": 0,
+      "sha256": "5dda5ddb62629377a94a888aece6092d382d3ddd7659959f955dc01eb8fce942",
+      "log_mtime_utc": "2026-11-29T18:45:09.826247+00:00"
+    },
+    {
+      "log": "d5c1-proto.log",
+      "command": "cargo test --locked -p coglet-proto --no-fail-fast",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": {
+        "passed": 160,
+        "failed": 0,
+        "ignored": 1,
+        "measured": 0,
+        "filtered": 0
+      },
+      "summaries": 35,
+      "sha256": "6d0119668ae0dfb7b558e527cfbbf87d9a9f21eb81b2d3e83ed33c02020daf85",
+      "log_mtime_utc": "2026-11-29T18:46:50.193584+00:00"
+    },
+    {
+      "log": "d5c1-native-tail.log",
+      "command": "cargo test --locked -p coglet-runtime --features native-engine --test manage_tail_daemon -- --test-threads=1",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      "summaries": 1,
+      "sha256": "25edbdb8be0b239a7d3707a935239fa31d63a6adfd777726bdef4448e3645d9f",
+      "log_mtime_utc": "2026-11-29T18:48:10.931855+00:00"
+    },
+    {
+      "log": "d5c1-consumer-native-clippy.log",
+      "command": "cargo clippy --locked -p coglet-runtime -p coglet-proto -p coglet-hub -p coglet-cli -p coglet-gate -p coglet-trace --features coglet-runtime/native-engine --all-targets -- -D warnings",
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "exit_basis": "Parent terminal command chain returned exit0 this run",
+      "counts": null,
+      "summaries": 0,
+      "sha256": "2634d6bec047c4b96747f1a3f5477692a2fcb9c070b23938b5095ce219b2e697",
+      "log_mtime_utc": "2026-11-29T18:48:11.254857+00:00"
+    },
+    {
+      "log": "fs-callers.txt",
+      "command": [
+        "git",
+        "grep",
+        "-n",
+        "-E",
+        "GitStore|GitPoint|flush_logs|logs_head",
+        "--",
+        "crates"
+      ],
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 1,
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "log": "forbidden.txt",
+      "command": [
+        "git",
+        "grep",
+        "-n",
+        "-i",
+        "hub\\.git\\|git_sync\\|debug_agent\\|back.channel",
+        "--",
+        "crates"
+      ],
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 1,
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "log": "git-helper-census.txt",
+      "command": [
+        "git",
+        "grep",
+        "-n",
+        "-E",
+        "Command::new\\(\"(/usr/bin/)?git\"\\)|Path::new\\(\"/usr/bin/git\"\\)",
+        "--",
+        "crates"
+      ],
+      "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+      "exit_code": 0,
+      "bytes": 575,
+      "sha256": "6cac7b2e6e301983d60d4e6422092176aad7f1b74adfd6b3c9fbcc480816e4bd"
+    }
+  ],
+  "review": {
+    "id": "sa-0-41d2281c",
+    "verdict": "APPROVE",
+    "scope": "D5c1 FS retirement only; read-only source review, no independent test execution",
+    "source": "50413e60a3c63045f364fdad4746a2a37ea66152",
+    "transcript": "/home/ubuntu/.hermes/cache/delegation/live/deleg_d0ae1aa2/task-0.log"
+  },
+  "limitations": [
+    "Execution start timestamps were not independently captured; log mtimes and collection observation recorded separately.",
+    "Not full runtime PACKAGE or workspace or final CI/whole-card approval.",
+    "Historical validator still invokes Git; D5c2 remains open."
+  ]
+}

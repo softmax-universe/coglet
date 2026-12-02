@@ -203,6 +203,10 @@ struct SettingsView: View {
                                 Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
                             }
                             Text("Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
+                                // 14 pt medium preserves high-contrast stroke density at 1x resolution.
+                                .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+                                .foregroundStyle(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink))
+                                .fixedSize(horizontal: false, vertical: true)
                             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                                 window: "settings", route: "audio", isOn: $model.startSound, failure: model.appControlFailure)
                         case .hub:
@@ -361,7 +365,8 @@ struct OnboardingView: View {
                             VStack(alignment: .leading) { inputMonitoringButtons }
                         }
                     default:
-                        HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
+                        HubSettings(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub",
+                            showsDevelopmentWarning: false)
                         LoginItemControls(model: model, window: "onboarding", route: "hub", idPrefix: "onboarding.hub")
                         Text("Voice not set up · return to Settings to review permissions and connection.")
                     }

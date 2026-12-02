@@ -1,0 +1,115 @@
+{
+  "source": "434f6a13974645a613a01606c7aafca70dda9bf5",
+  "base": "b34398f7d8a14fd2126ab64c438c89b1df15c8a3",
+  "observed_at": "2026-11-29T18:34:58.020510+00:00",
+  "mapped_hits": 131,
+  "files": 19,
+  "forbidden_grep": {
+    "exit": 1,
+    "bytes": 0
+  },
+  "immutable_vectors_byte_equal": true,
+  "conformance_and_history_diff_empty": true,
+  "remaining_helper_census_nonempty": true,
+  "scoped_review": {
+    "verdict": "APPROVE",
+    "reviewed_sha": "434f6a13974645a613a01606c7aafca70dda9bf5",
+    "base": "b34398f7d8a14fd2126ab64c438c89b1df15c8a3",
+    "session": "sa-0-1c3d77f8",
+    "transcript": "/home/ubuntu/.hermes/cache/delegation/live/deleg_4494b036/task-0.log",
+    "boundary": "read-only; not whole-card/CI approval"
+  },
+  "counts": {
+    "proto-package": {
+      "passed": 160,
+      "failed": 0,
+      "ignored": 1,
+      "summaries": 35,
+      "filtered": 0
+    },
+    "runtime-lib-default": {
+      "passed": 173,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 1,
+      "filtered": 0
+    },
+    "runtime-lib-native": {
+      "passed": 206,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 1,
+      "filtered": 0
+    },
+    "archive-inputs-default": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 2,
+      "filtered": 0
+    },
+    "archive-inputs-native": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 2,
+      "filtered": 0
+    },
+    "receipt-wire-default": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 1,
+      "filtered": 47
+    },
+    "receipt-wire-native": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 1,
+      "filtered": 78
+    },
+    "producer-native": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 1,
+      "filtered": 78
+    },
+    "clippy-default": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 0,
+      "filtered": 0
+    },
+    "clippy-native": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 0,
+      "filtered": 0
+    },
+    "embedded-check": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 0,
+      "filtered": 0
+    },
+    "fmt": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 0,
+      "filtered": 0
+    },
+    "diff": {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "summaries": 0,
+      "filtered": 0
+    }
+  }
+}

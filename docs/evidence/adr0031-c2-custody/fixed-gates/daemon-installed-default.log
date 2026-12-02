@@ -1,0 +1,9 @@
+{"source": "49d8dddf87492165345e212bb6cf908674e726f4", "host": "hermes-worker-a3", "name": "daemon-installed-default", "command": ["cargo", "test", "--locked", "-j2", "-p", "coglet-runtime", "--test", "device_lifecycle", "installed_push_crash_reconciles_exactly_once"], "start": "2026-11-29T20:45:21.603987+00:00"}
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/550d756110128013/out/device_lifecycle-550d756110128013)
+
+running 1 test
+test installed_push_crash_reconciles_exactly_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 31.75s
+

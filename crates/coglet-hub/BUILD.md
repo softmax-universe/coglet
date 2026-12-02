@@ -1,91 +1,84 @@
 # Trusted-local router publication builder
 
-`coglet_hub::build` implements the ADR-0018 **publication** seam. It adds no wire
-method, service listener, actor authority, lifecycle receipt, promotion bypass or
-coglet-key access. The operator service/saga must supply its own authenticated
-UID, admitted operation ID, current grants and receiving-runtime boundaries.
+`coglet_hub::build` implements the ADR-0018 publication seam on ADR-0031
+filesystem patches and ADR-0035 tree identity. It adds no wire method, actor
+authority, promotion bypass or coglet-key access. The operator/saga supplies
+its authenticated UID, admitted operation ID, current grants and real runtime
+boundaries. Initial installation only: base is absent, generation is positive.
 
-## Deliberately narrow qualification
+## Protected source and profiles
 
-The first supported profile is `integer-WAT-v1`, a **finite, operator-reviewed
-artifact allowlist**. Protected local provisioning supplies the target repository,
-coglet/runtime identity, profile ID and exact SHA-256 pins for `guest.wat`,
-`manifest.json` and the approved compiled module. Pins must be obtained by
-independent review, not copied from a guest or accepted from the operator request.
-There is no default profile, caller qualification boolean, shell recipe, remote
-repository URL or arbitrary compiler invocation.
+`Target.source_root` is a protected plain-filesystem directory, not a repository,
+URL or caller-supplied path. The request pins `source_tree` using the shared
+code-tree oracle. Source enumeration/reads use directory custody and reject
+symlinks, stale hashes and non-plain entries. The source tree is bounded to
+256 files, 1 MiB and depth 8; individual WAT/manifest/module limits are 64 KiB.
+No source build scripts, hooks or arbitrary shell recipes run.
 
-The builder reads the two exact Git blobs at the requested full source commit,
-checks their pins before parsing, compiles real WAT with locked `wat`, validates a
-FLOATS/SIMD/threads-disabled feature set and the existing engine-independent ABI,
-then checks the independently provisioned exact-output gate pin. The publication
-transform is the identity transform: original and rewritten digests must agree.
-This is **not ADR-0003/R3 qualification**, a general Rust/WASI compiler, a native
-runtime execution proof, journal replay or an M3 promotion gate authority. Float,
-SIMD, ambient-WASI and unapproved source/output are denied. Selecting another
-profile requires separate qualification; it cannot silently fall back to this one.
-Existing promotion policy and its gate requirements still apply at dispatch.
+The finite `integer-WAT-v1` profile requires independently reviewed source,
+manifest and exact compiled-output SHA-256 pins. Its locked WAT compilation
+and identity transform exclude floats/SIMD/ambient WASI and are **not** general
+ADR-0003/R3 or M3 replay qualification. There is no permissive fallback.
+The separate protected R3 profile verifies authenticated CI evidence and exact
+transform/gate artifacts before rewrite/admission; local integer-profile tests
+do not qualify that route or substitute for paired-architecture artifacts.
+See `src/build/r3.rs` and the original core acceptance ledger for its gates.
 
 ## Custody and signing
 
-- `Builder::compile` and `Candidate::sign_and_retain` are **blocking local APIs**.
-  Call them under the service's bounded blocking executor, never on a Tokio
-  reactor. `sign_and_retain` owns a private runtime for the frozen async validator.
-- Target/profile/delegation objects come from protected provisioning. Requests
-  contain references, not those objects. A `Candidate` has private fields and no
-  key input; only the final signer receives the **router** key and a public,
-  coglet-key-signed delegation. No build API accepts a coglet private key.
-- The signed delegation must match the referenced ID, router, target and runtime,
-  allow `hub.git.push`, be unexpired, and match current shared `Authority` state.
-  Recheck after validation; missing clock, revoked/changed delegation or a missing
-  validator fails closed. These checks are not an atomic authorization lease.
-- Build in a fresh private temporary Git repository; the source checkout is not
-  changed. Source build scripts and repository hooks never execute. All Git
-  processes use a fixed executable, clean environment, disabled hooks/transports/
-  replacement objects and bounded output. Linux supervision applies CPU, address
-  space, output-file and wall limits, retains the unreaped group leader through
-  group termination, and refuses unsupported platforms before spawning.
-- Commit source/manifest, exact `bin/step.wasm`, retained recipe/toolchain locks,
-  publication policy and canonical `build/provenance.cbor`. Retain original and
-  rewritten modules and transformation-tool bytes for reproduction. The recipe
-  includes the actual Cargo.lock and rust-toolchain.toml bytes, not just labels.
-- Run the **unchanged coglet-proto bundle validator** on the exact bundle using
-  temporary validation-only metadata under an ephemeral, non-router identity.
-  Only after fsck/tree/archive/Wasm/provenance verification and current delegation
-  recheck may the real router key produce the final `hub-ref` signature.
-- `coglet-hub-build-validator` is a package-local launcher for the frozen helper,
-  not another implementation. Its absolute installation path is trusted config.
-- Return a dispatchable artifact only after bundle, signed metadata, exact inputs,
+- `Builder::compile` and `Candidate::sign_and_retain` are blocking local APIs.
+  Invoke them under the service's bounded blocking executor, not a Tokio reactor.
+- Target/profile/delegation objects are protected provisioning, not socket
+  request authority. Only final publication receives the router key. No build
+  API accepts a coglet private key.
+- The signed delegation must bind its referenced ID, router, coglet and device,
+  explicitly allow `manage.patch`, remain unexpired and match current Authority.
+  Missing clock, revoked/changed delegation or unqualified evidence fails closed.
+- The resulting tree retains source files, `manifest.json`, `bin/step.wasm`,
+  recipe/policy and canonical `build/provenance.cbor` version 2.0 with
+  `source_tree`. R3 additionally retains its digest-addressed evidence manifest.
+- Preflight uses the actual `Patch::prepare` rules under a disposable NON-router
+  identity: paths, revision, executable and closed provenance are verified.
+  The router key signs the final complete canonical patch only inside retention
+  custody, after current publication authority is checked on the SAME Store
+  transaction. The check is repeated immediately before signing, after R3 work.
+- Artifact patch bytes, signed metadata, exact reproduction inputs/evidence,
   intent digest and audit commit in the existing Store's one SQLite transaction.
-  The store uses WAL/FULL durability. UID/operation-ID retries return the exact
-  retained bytes; changed target/profile/delegation/source/generation intent is a
-  conflict. Retrieval after expiry does not confer new effect authority.
-- Limits: 64 KiB each source/manifest/module, 1 MiB retained metadata, 64 MiB bundle,
-  64 artifacts and 128 MiB aggregate logical artifact bytes. No eviction. Quota or
-  audit failure returns no artifact. UPDATE, DELETE and REPLACE cannot rewrite a
-  retained row. Quotas bound logical payload, not physical SQLite/WAL overhead.
+  Retried UID/operation IDs recover exact retained bytes. Changed intent conflicts;
+  retrieving old custody never renews effect authority. No second router store.
+- Limits include 1 MiB encoded metadata, 64 MiB encoded patch, 64 artifacts and
+  128 MiB aggregate retained artifact payload. Quota/audit failure returns no
+  artifact. Retained rows resist UPDATE/DELETE/REPLACE; there is no eviction.
+  Logical quotas do not claim to bound physical SQLite/WAL overhead.
 
-The saga must retrieve retained custody before rebuilding after restart. Immediately
-before **every new effect**, recheck current enrollment, exact actor/ticket grants,
-delegation generation/expiry/revocation, promotion policy/gates, ref CAS and kill
-switch. An old artifact or a valid signature is never a lease. This module neither
-dispatches nor claims an applied/running runtime; it cannot substitute for the real
-Git/install/start saga and its original-scope receipt reconciliation.
+The saga retrieves retained custody before rebuilding after restart and checks
+current enrollment, exact actor/ticket/method grants, delegation, promotion policy,
+base/generation and kill state before every new effect. Publication does not
+prove an applied/running runtime. See [operator saga](operator-saga.md).
+The existing promotion owner retains stage-2-before-stage-3 and ONE qualified
+Unforged ref-store adapter; this migration adds neither that adapter nor its
+qualification or a second store.
 
-## Named tests
+## Named tests and boundaries
+
+`tests/build.rs` includes
+`real_pinned_integer_fixture_compiles_with_exact_provenance`,
+`verified_fixture_is_signed_and_restart_returns_identical_artifact`,
+`stale_wrong_or_non_plain_source_trees_are_denied`,
+`current_generation_delegation_requires_manage_patch_method`,
+`final_publication_authority_is_checked_inside_retention_transaction`,
+`retained_artifact_cannot_be_replaced_with_sql_replace`, and
+`artifact_and_audit_rollback_together_then_exact_retry_succeeds`.
+These exercise real compilation, current patch signatures, subprocess retained
+custody, authority and storage negatives; they are not full router conformance.
 
 ```sh
-cargo test --locked -j 2 -p coglet-hub
-cargo clippy --locked -j 2 -p coglet-hub --all-targets -- -D warnings
-cargo fmt -p coglet-hub --check
-python3 crates/coglet-hub/run_conformance.py
+cargo build --locked -j2 -p coglet-transform --bins
+cargo test --locked -j2 -p coglet-hub --test build
+cargo test --locked -j2 -p coglet-hub --test operator_saga
+cargo clippy --locked -j2 -p coglet-hub --all-targets -- -D warnings
 ```
 
-`tests/build.rs` names real compilation/provenance, frozen verification/signing,
-byte-identical **fresh subprocess** recovery, immutable retries, tampered
-source/manifest, wrong profile/output pin, floats/SIMD/ambient imports, expired/
-missing/revoked delegation/clock/helper, revocation during validation, source-script/
-hook key isolation, REPLACE refusal, capacity without eviction, and audit rollback
-with exact retry. Private supervisor tests cover a hung child and output overflow.
-The conformance runner remains the unchanged **10-case real-iroh event-kernel
-subset**, not new build-wire conformance or end-to-end deployment qualification.
+Both transform executables must match the source before interpreting R3 denials.
+The full workspace/native/platform/hosted-CI/independent-review/merge-queue gates
+in [core acceptance](../../docs/adr0031-core-acceptance.md) remain separate.

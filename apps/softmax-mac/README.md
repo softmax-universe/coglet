@@ -90,13 +90,19 @@ installed-voice audibility, real microphone input, acoustic barge-in latency and
 device failures remain the physical acceptance on `t_01a206030d60a354`.
 
 **Fault boundary:** guest traps, runtime API failures, deadline/budget failures
-and unwinding Rust panics caught at every C ABI entry become UI `error`. Restart
-closes all links, drops poisoned service state, reopens the WAL and establishes
-fresh surface authority. **Process-fatal abort, SIGSEGV, OOM, C faults and invalid
-caller pointers can still terminate the app.** In-process execution is not a
-helper-process crash sandbox. Do not compile the product with `panic=abort` or
-`ffi-test-hooks`. The latter supplies a real C-entry caught-panic injection only
-for native CI; production archives are rebuilt without it and symbol-checked.
+and helper exits become UI `error`. Since S5a the WAMR runtime runs only in the
+bundled universal `Contents/Helpers/cogletd` child, spawned with a clean
+environment in the `0700` runtime directory and speaking the unchanged surface
+protocol over a `0600` Unix socket (peer UID kernel-authenticated). Process-fatal
+abort, SIGSEGV, OOM or C faults kill the helper, not `Softmax.app`: the exit
+monitor/socket EOF halts speech and overlays, reaps the child and reports
+`error` with no automatic relaunch. Restart closes all links, spawns a fresh
+helper, reopens the WAL and establishes fresh surface authority (WAL/ledger
+recovery stays fail-closed). Quit sends SIGTERM, waits briefly, then SIGKILLs
+and reaps, so no daemon is orphaned. If `Softmax.app` itself dies without Quit,
+the next launch reclaims the stale helper recorded in `helper/cogletd.pid` (only
+a same-user `cogletd` already reparented to launchd) before taking `host.lock`.
+`HelperCrashRecoveryTests` proves the crash path with a real SIGKILL.
 
 `scripts/build-runtime-xcframework.sh` (at repository root) generates the C header
 with pinned cbindgen, builds aarch64/x86_64 Apple static libraries, creates one

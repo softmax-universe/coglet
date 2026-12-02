@@ -1,0 +1,46 @@
+    Checking tokio v1.54.1
+    Checking ring v0.17.14
+    Checking rustls-webpki v0.103.17
+    Checking rustls v0.23.46
+    Checking tokio-util v0.7.20
+    Checking hyper v1.12.0
+    Checking tokio-rustls v0.26.6
+    Checking memchr v2.8.3
+    Checking tower v0.5.3
+    Checking hyper-util v0.1.21
+    Checking n0-future v0.3.2
+    Checking tower-http v0.6.11
+    Checking rustls-platform-verifier v0.7.1
+    Checking aho-corasick v1.1.5
+    Checking hyper-rustls v0.27.10
+    Checking netlink-sys v0.9.0
+    Checking reqwest v0.13.5
+    Checking noq-proto v1.5.0
+    Checking n0-dns-resolver v0.1.1
+    Checking regex-automata v0.4.19
+    Checking serde_json v1.0.154
+    Checking tokio-stream v0.1.19
+    Checking tokio-websockets v0.13.3
+    Checking netdev v0.47.0
+    Checking noq v1.5.0
+    Checking iroh-dns v1.5.0
+    Checking n0-watcher v1.0.1
+    Checking regex v1.13.2
+    Checking netlink-proto v0.13.0
+    Checking simd-adler32 v0.3.10
+    Checking netwatch v0.20.2
+    Checking miniz_oxide v0.9.1
+    Checking iroh-relay v1.5.0
+    Checking coglet-types v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-types)
+    Checking crc32fast v1.5.5
+    Checking indexmap v2.14.2
+    Checking backon v1.6.0
+    Checking rusqlite v0.38.0
+    Checking wasmparser v0.245.1
+    Checking coglet-fs v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-fs)
+    Checking iroh v1.5.0
+    Checking coglet-types-hub0 v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-types-hub0)
+    Checking flate2 v1.1.11
+    Checking nix v0.31.4
+    Checking coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
+    Finished `dev` profile [unoptimized] target(s) in 23.93s

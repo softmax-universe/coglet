@@ -1,13 +1,12 @@
 # ADR-0042: Router storage on Unforged, without replacing runtime boundaries
 
-- Status: Proposed; design only, implementation and wire qualification separate
-- Date: 2026-11-26
+- Status: **Withdrawn (2026-12-01, David)** — Coglet no longer uses Unforged; see [docs/plan.md](../plan.md)
+- Date: 2026-11-26 (withdrawn 2026-12-01)
 - Authors: Coglet stage-3 planning worker, under David's staged integration plan
 - Related PR: accepting PR and independent exact-head review recorded in Approval
-- Supersedes / superseded by: specializes the stage-3 router-store target of
-  [ADR-0040](0040-hubs-and-coglets-on-unforged.md); supersedes ADR-0031's
-  router-storage restriction only for the future stage-3 profile. ADR-0031's
-  current device contract remains effective until a reviewed spec revision.
+- Supersedes / superseded by: withdrawn by David's 2026-12-01 decision to drop Unforged for Coglet (`docs/plan.md`). Router storage remains on `coglet-hub` (SQLite + `coglet-fs` SHA-256 CAS + iroh QUIC) with `ADR-0031` plain-filesystem patches and `ADR-0035` SHA-256 Git tree state hashes; hosted cold-path replays, forks, and factory gates target **CAOS directly** via a dedicated network-free Coglet/WAMR CAOS worker rather than routing through Unforged.
+
+> **Withdrawn (2026-12-01):** Do not implement this ADR or Stage 3 Unforged router storage. Empirical Stage-2 findings (`tests/unforged_proof/TRANSPORT_FINDINGS.md`, `ISOLATION_EVIDENCE.md`, `GUARDED_EVIDENCE.md`) showed that Coglet already had to bypass Unforged's `CaosDriverRunner` (for pre-serialization grant checks and sidecar diagnostics) and close `fd 3` in the job wrapper to enforce isolation, while adding a 4-layer execution stack, SHA-256↔SHA-1 translation overhead, Git ≥ 2.45/reftable coupling, and SQLite+reftable dual-transaction reconciliation. The historical text below is retained for reference only.
 
 ## Context
 
