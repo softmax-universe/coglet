@@ -21,11 +21,11 @@ the table below.*
 | Face | `intent.request` | `UserIntent` | an app coglet | their runtime's router |
 | app coglet | `intent.report` | `IntentReport` | Face | their runtime's router |
 | Face | `feature.request` | `FeatureRequest` | router | their runtime's router |
-| router | `feature.update` | `FeatureUpdate` | Face | their runtime's router |
-| router | `ticket.submit`, `.answer`, `.amend`, `.cancel`, `.replay` | ticket requests | factory | the routers of their hubs |
-| optimizer | `ticket.submit`, `.replay` | ticket requests | factory | the routers of their hubs |
-| factory | `ticket.receipt`, `.update`, `.result` | ticket reports | the submitter | the routers of their hubs |
-| router, optimizer | `patch` | a `Candidate` | any coglet | the manage port, through the router |
+| router | `feature.request` | `FeatureRequest` | optimizer | their runtime's router |
+| router, optimizer | `feature.update` | `FeatureUpdate` | Face | their runtime's router |
+| optimizer | `ticket.submit`, `.answer`, `.amend`, `.cancel`, `.replay` | ticket requests | factory | the routers of their hubs |
+| factory | `ticket.receipt`, `.update`, `.result` | ticket reports | optimizer | the routers of their hubs |
+| optimizer | `patch` | a `Candidate` | any coglet | the manage port, through the router |
 | optimizer | `tail_log`, `read_state` | | its hub's router | the manage port |
 | router, optimizer | `memory.write`, `memory.query` | `MemoryWrite`, `MemoryQuery` | memory | the routers of their hubs |
 | memory | `memory.result` | `MemoryResult` | the asker | the routers of their hubs |
@@ -113,16 +113,18 @@ FeatureUpdate
   summary   str                 One or two plain sentences Face can say aloud.
 ```
 
-> **Not settled:** whether the router or the optimizer files tickets with
-> the factory and applies the patches. Both are written below as able to; only
-> one may end up doing it.
+> **Settled (2026-12-01):** The **optimizer** owns filing tickets with the
+> factory (`ticket.submit` / `.answer` / `.amend` / `.cancel` / `.replay`) and
+> applying or rolling back the resulting patches through the target coglet's
+> manage port. The **router** handles real-time fast-loop routing, presence, and
+> forwarding `feature.request`s and `feature.update`s.
 
 ## FactoryCoglet
 
 Takes tickets and produces artifacts: a new skill, a changed coglet. It tests
 its work, for example against a local simulator of the target app, before it
-reports. It does not apply its own output; it returns a patch and the router
-or the optimizer applies it. The scheduler that does the work is reached
+reports. It does not apply its own output; it returns a patch and the optimizer
+applies it. The scheduler that does the work is reached
 through a factory adapter, so it can be replaced.
 
 ### `FactoryCoglet`
@@ -322,24 +324,34 @@ WorkerDone
 ## OptimizerCoglet
 
 The other half of a hub. It watches how its hub's router routes and decides,
-files tickets with the factory to make it better, and patches the router's
-policy, and its own and other coglets' where it is granted. It has no messages
-of its own: it reads through the manage port and files ordinary tickets.
+receives forwarded feature requests that need new capabilities, **files tickets
+with the factory**, and **applies (or rolls back) the resulting patches** to the
+router's policy and any other coglets it is granted. It reads through the manage
+port, files ordinary tickets, and sends `FeatureUpdate` notices when shipped.
 
 ### `OptimizerCoglet`
 
 ```idl
 OptimizerCoglet
   subscribes  (nothing)
-  needs       llm.complete, ticket.submit, ticket.replay, memory.write, memory.query
+  needs       llm.complete, feature.update, ticket.submit, ticket.answer, ticket.amend,
+              ticket.cancel, ticket.replay, memory.write, memory.query
   owns        (nothing)
 
+  provides  feature.request     FeatureRequest  addressed
+            Receive feature requests forwarded by the router; file a ticket with the factory.
   provides  memory.result       MemoryResult    addressed
   provides  ticket.receipt      TicketReceipt   addressed
   provides  ticket.update       TicketUpdate    addressed
+            Pass progress on via FeatureUpdate.
   provides  ticket.result       TicketResult    addressed
-            On `done`, apply the candidate through the target coglet's manage port.
+            On `done`, apply the candidate through the target coglet's manage port (with probation
+            and rollback), then send a FeatureUpdate.
+  calls     feature.update      FeatureUpdate   addressed
   calls     ticket.submit       TicketSubmit    bound
+  calls     ticket.answer       TicketAnswer    bound
+  calls     ticket.amend        TicketAmend     bound
+  calls     ticket.cancel       TicketCancel    bound
   calls     ticket.replay       TicketReplay    bound
   calls     memory.write        MemoryWrite     bound
   calls     memory.query        MemoryQuery     bound
@@ -408,8 +420,8 @@ coglets on them, and carries messages and manage operations such as `patch`
 between coglets and to the routers of other hubs. It is also **smart**: it is
 the cogent's **fast loop** and **attention**
 ([ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)). It answers what
-present coglets send, takes feature requests from Face, checks memory, files
-tickets with the factory, applies the patches that come back, and tells Face.
+present coglets send, takes feature requests from Face, checks memory, forwards
+requests requiring new capabilities to its hub's **optimizer**, and tells Face.
 It holds presence: it decides where the cogent is present, holds what absent
 coglets send until their check-in, and reads those check-ins
 ([ADR-0036](../adr/0036-distributed-cogent-and-presence.md)).
@@ -423,25 +435,15 @@ messages, so one can replace another by patch.
 ```idl
 RouterCoglet
   subscribes  presence.changed
-  needs       llm.complete, deliver, install, feature.update, ticket.submit, ticket.answer, ticket.amend,
-              ticket.cancel, ticket.replay, memory.write, memory.query, presence.get,
-              presence.set
+  needs       llm.complete, deliver, install, feature.request, feature.update,
+              memory.write, memory.query, presence.get, presence.set
   owns        (nothing)
 
   provides  feature.request     FeatureRequest  bound
-            Ask memory. If the ability exists, patch it in. If not, file a ticket.
-  provides  ticket.receipt      TicketReceipt   addressed
-  provides  ticket.update       TicketUpdate    addressed
-            Pass progress on to Face.
-  provides  ticket.result       TicketResult    addressed
-            On `done`, apply the candidate to the target coglet through its manage port, then
-            send a FeatureUpdate.
+            Ask memory. If a new capability is needed, forward to the hub's optimizer.
+  calls     feature.request     FeatureRequest  addressed
+            Forward to the hub's optimizer to file a factory ticket.
   calls     feature.update      FeatureUpdate   addressed
-  calls     ticket.submit       TicketSubmit    bound
-  calls     ticket.answer       TicketAnswer    bound
-  calls     ticket.amend        TicketAmend     bound
-  calls     ticket.cancel       TicketCancel    bound
-  calls     ticket.replay       TicketReplay    bound
   provides  memory.result       MemoryResult    addressed
   calls     memory.write        MemoryWrite     bound
   calls     memory.query        MemoryQuery     bound
@@ -454,7 +456,8 @@ RouterCoglet
   calls     presence.set        PresenceChange  bound
 ```
 
-It also uses the manage port's `patch` on the coglets it is granted.
+The router carries manage-port `patch` operations issued by the optimizer (and
+never files factory tickets or initiates policy patches on its own).
 
 It is a coglet like the others: it has a policy, memory and a
 manage port, so it can be patched and watched the same way. What passes

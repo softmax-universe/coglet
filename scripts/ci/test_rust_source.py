@@ -321,15 +321,17 @@ class WorkflowBinding(unittest.TestCase):
             self.assertEqual(job.count("uses: actions/checkout@v4"), 1)
             self.assertIn("          ref: ${{ needs.source.outputs.sha }}", job)
         native = jobs["transform-native"]
-        self.assertNotRegex(native, r"(?m)^\s+if:")
+        self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", native)
+        self.assertEqual(len(re.findall(r"(?m)^\s+if:", native)), 1)
         self.assertEqual(re.findall(r"^            arch: (\w+)$", native, re.M), ["x86_64", "aarch64"])
         self.assertIn("check.py --native-leg", native)
         aggregate = jobs["rust-core"]
-        self.assertIn("    if: always()", aggregate)
+        self.assertIn("    if: always() && needs.source.outputs.run-rust == 'true'", aggregate)
         self.assertIn("test '${{ needs.source.result }}' = 'success'", aggregate)
         self.assertIn("test '${{ needs.transform-native.result }}' = 'success'", aggregate)
         for name in ("transform-publication", "transform-runtime-arm"):
-            self.assertNotRegex(jobs[name], r"(?m)^    if:")
+            self.assertIn("    if: needs.source.outputs.run-rust == 'true'\n", jobs[name])
+            self.assertEqual(len(re.findall(r"(?m)^    if:", jobs[name])), 1)
             self.assertIn(f"test '${{{{ needs.{name}.result }}}}' = 'success'", aggregate)
         self.assertIn("check_r3.py --publication", jobs["transform-publication"])
         self.assertIn("check_r3.py --runtime", jobs["transform-publication"])

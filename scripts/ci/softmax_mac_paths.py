@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Select PR changes that exercise the Swift/native runtime boundary.
+"""Select PR and merge-group changes that exercise the Swift/native runtime boundary.
 
-Rust implementation changes still get apple-check on every PR and the full Mac
-build on main pushes and merge groups. Keep this list aligned with the C header
+Rust implementation changes still get apple-check on every PR and merge group, and
+the full Mac build on main pushes. Keep this list aligned with the C header
 and xcframework producer, not every transitive Rust implementation dependency.
 """
 import sys

@@ -23,7 +23,9 @@ nativeMacTargets = [
             .product(name: "CogletSurface", package: "surface-swift"),
             .product(name: "CogletTypes", package: "surface-swift")
         ]
-    )
+    ),
+    .target(name: "SoftmaxOverlay", path: "Sources/SoftmaxApp/Overlay"),
+    .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay"], path: "Tests/OverlayCoreTests")
 ]
 #endif
 

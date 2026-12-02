@@ -200,7 +200,7 @@ struct SettingsView: View {
                                 failure: model.appControlFailure) { model.refreshPermissions() }
                         }
                     }
-                    if let message = model.message { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
+                    if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
                 }.padding(SoftmaxDesignTokens.spacing[4]).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
@@ -332,7 +332,7 @@ struct OnboardingView: View {
                         Text("Voice not set up · return to Settings to review permissions and connection.")
                     }
                 }
-                if let message = model.message { Text(message).modifier(SoftmaxErrorText()) }
+                if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()) }
                 }
             }
             HStack {
