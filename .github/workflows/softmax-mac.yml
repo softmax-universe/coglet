@@ -118,10 +118,10 @@ jobs:
             ${{ runner.temp }}/swift-cas
             apps/softmax-mac/build/CompilationCache.noindex
             apps/softmax-mac/build/SourcePackages
-          key: softmax-mac-swift-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
+          key: softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
           restore-keys: |
-            softmax-mac-swift-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
-            softmax-mac-swift-cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
+            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
       - name: Product app catalog differential and native registry tests
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/spec/tests/Gemfile
@@ -151,6 +151,7 @@ jobs:
           targets: ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip1,aarch64-apple-darwin' }}
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: macos14-v2
           workspaces: |
             . -> target
             apps/softmax-mac/HubTransport -> target
@@ -298,7 +299,7 @@ jobs:
           -enableCodeCoverage NO
           CODE_SIGNING_ALLOWED=NO
           COMPILATION_CACHE_ENABLE_CACHING=YES
-          COMPILATION_CACHE_LIMIT_SIZE=1536
+          COMPILATION_CACHE_LIMIT_SIZE=2147483648
       - name: Ordinary AppKit and Sparkle installer termination, actual kill/relaunch (real C ABI, isolated ledger)
         run: >-
           uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py
@@ -314,7 +315,7 @@ jobs:
           mkdir -p build-release/ReleaseEvidence
           xcodebuild build -project Softmax.xcodeproj -scheme Softmax -configuration Release \
             -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_LIMIT_SIZE=1536
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_LIMIT_SIZE=2147483648
           binary=build/Build/Products/Release/Softmax.app/Contents/MacOS/Softmax
           nm "$binary" > build-release/wire-proof-symbols.txt
           test -s build-release/wire-proof-symbols.txt
