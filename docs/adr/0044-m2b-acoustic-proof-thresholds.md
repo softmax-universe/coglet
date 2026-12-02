@@ -329,3 +329,18 @@ a NEW owner-signed binary and normal-path hardware verification. They are NOT
 AEC parity or acoustic acceptance. Both complete FAILED seed-203 attempts and
 all frozen thresholds remain unchanged; confirmation and merge clearance remain
 withheld.
+
+**Normal-path attempt (2026-12-02, run `4ef6253b`).** The new owner-signed
+`0e5ab531` bundle passes strict original identity, 37-section correspondence and
+fresh microphone status 3. Its two authorized SOUNDLESS normal-path cycles each
+captured 38,400 measured frames, retained aggregate 149/159 through start, and
+emitted native destroy status 0. Independent process-route rows are nevertheless
+EMPTY, with a path-matching defect in the observer; physical running LG/USB routing is
+NOT qualified. All 68 global inventories omit private aggregates even during
+active graphs, so their later absence is not independent lifecycle proof.
+Defaults/inventory and volume 35 remained unchanged; no playback was run. See
+`diagnostics/normal-path-attempt-run4ef6253b.md` and execute
+`diagnostics/normal-path-summary.py` in the follow-up directory. The observer is
+corrected with pure tests, but the two-cycle authorization is consumed; another
+hardware attempt needs an explicit owner decision, not new signing. Failed
+held-out proofs and all frozen limits remain unchanged; no merge clearance.
