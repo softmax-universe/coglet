@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 25)
-        self.assertEqual(len(pending), 44)
+        self.assertEqual(len(active), 32)
+        self.assertEqual(len(pending), 38)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -106,10 +106,33 @@ class Router2GateTests(unittest.TestCase):
             data = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             self.assertEqual(data["steps"][-1], {"expect_close": True, "within_ms": 2000})
 
+    def test_tail_inputs_are_reproducible_independent_jsonl(self):
+        import importlib.util
+        from unittest.mock import patch
+        path = ROOT / "crates/coglet-runtime/tools/generate_router2_tail_cases.py"
+        spec = importlib.util.spec_from_file_location("router2_tail_inputs", path)
+        assert spec is not None and spec.loader is not None
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        with tempfile.TemporaryDirectory(prefix="router2-tail-reproduce-") as directory:
+            destination = Path(directory)
+            with patch.object(generator, "ROOT", destination):
+                generator.generate()
+            for generated in destination.rglob("*.json"):
+                relative = generated.relative_to(destination)
+                self.assertEqual(generated.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
+        credit = json.loads((ROOT / "conformance/hub2/tail-cumulative-credit.json").read_text())
+        sends = [s["send"] for s in credit["steps"] if "send" in s]
+        self.assertEqual([s.get("bytes") for s in sends if s.get("type") == "credit"], [7, 41, 65536])
+        self.assertTrue(all(s.get("method") != "manage.tail_log" or "finish" not in step
+                            for step in credit["steps"] for s in [step.get("send", {})]))
+        deny = json.loads((ROOT / "conformance/hub2/tail-foreign-actor.json").read_text())
+        self.assertEqual(deny["steps"][-1]["match"]["error.code"], "permission_denied")
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name.startswith(("patch-", "receipt-")):
+            if name.startswith(("patch-", "receipt-", "tail-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

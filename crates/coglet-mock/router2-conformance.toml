@@ -82,6 +82,27 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.receipt-cross-actor".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+[implementations.fixtures."hub2.tail-identical-jsonl".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.tail-partial-cursor".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.tail-catch-up".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.tail-above-highwater".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.tail-foreign-actor".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.tail-cumulative-credit".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.tail-wal-reopen".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
@@ -163,4 +184,24 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.receipt-cross-actor".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+[implementations.fixtures."hub2.tail-identical-jsonl".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.tail-partial-cursor".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.tail-catch-up".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.tail-above-highwater".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.tail-foreign-actor".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.tail-cumulative-credit".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.tail-wal-reopen".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

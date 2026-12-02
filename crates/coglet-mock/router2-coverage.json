@@ -103,9 +103,10 @@
       "method": "hub.events"
     },
     "fetch-actor-isolation": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-foreign-actor",
       "method": "manage.tail_log",
-      "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
+      "requirement": "foreign hub actor permission_denied on real manage.tail_log; independently reopened WAL bytes undisclosed and unchanged"
     },
     "fetch-ended-ticket": {
       "status": "pending",
@@ -113,24 +114,28 @@
       "requirement": "real log export actor/ticket/path authority and no-disclosure oracle"
     },
     "fetch-logs-catch-up": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-catch-up",
       "method": "manage.tail_log",
-      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+      "requirement": "new committed JSONL append continues the cursor; independent reopened WAL highwater/bytes oracle"
     },
     "fetch-logs-equal-conflict": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-above-highwater",
       "method": "manage.tail_log",
-      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+      "requirement": "from_offset strictly above independently derived highwater is invalid_argument on both backends"
     },
     "fetch-logs-identical": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-identical-jsonl",
       "method": "manage.tail_log",
-      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+      "requirement": "real ordered compact JSONL including Unicode paths; independent reopened WAL bytes"
     },
     "fetch-logs-older": {
-      "status": "pending",
+      "status": "implemented",
+      "replacement": "tail-partial-cursor",
       "method": "manage.tail_log",
-      "requirement": "real ordered cursor/credit/resume and reopened log oracle"
+      "requirement": "resume inside the ordered stream; concatenate raw chunks; independent reopened WAL bytes"
     },
     "fetch-missing-ticket": {
       "status": "pending",
@@ -312,12 +317,13 @@
     "original-actor-ticket-receipt-reopen",
     "queued-revocation-and-crash-atomicity",
     "saturated-stream-control-fairness",
-    "tail-credit-and-restart",
     "signed-patch-build-provenance-replay",
     "removed-method-and-version-refusal"
   ],
   "supplemental_cases": [
     "patch-staging-retry",
-    "receipt-original-scope"
+    "receipt-original-scope",
+    "tail-cumulative-credit",
+    "tail-wal-reopen"
   ]
 }

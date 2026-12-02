@@ -112,3 +112,31 @@ expectation. All reads preserve the exact original staging/receipt/audit rows.
 These two negative identities migrate; `receipt-original-scope` is supplemental.
 This is not ticket-end/revocation/restart or all-method receipt qualification;
 `original-actor-ticket-receipt-reopen` remains an unfinished additional group.
+
+## Committed log tail tranche
+
+`router2_tail_peer` places the actual runtime `DeviceHandler` on the device side
+of either router's accepted, negotiated 2.0 encrypted connection. Trusted-local
+signed staging plus `hub.install` is a prerequisite so `manage.tail_log` has an
+installed identity; it is **not** `git-push-activate` or qualified publication.
+Log bytes are produced by a synthetic Engine through `RuntimeService::run_next`
+and the real committed WAL/log-stream boundary, not by expected-reply lookup.
+
+`generate_router2_tail_cases.py` independently constructs compact sorted-key
+JSONL (Unicode paths, stdout continuation offsets) and the wire schedule.
+Credits 7/41/65536 are cumulative relative to `from_offset`. Foreign-actor
+requests keep full original-method grants on the legitimate hub actor and
+expect current `permission_denied`, not a withheld-grant side effect.
+Handler/SQL/WAL reopen retires the original handler on the same authenticated
+link; it is not daemon SIGKILL or process restart.
+
+Before the final reply, an independently reopened `RuntimeService` checks exact
+highwater and stream bytes against the Python-constructed expected JSONL.
+`fetch-ended-ticket` / `fetch-missing-ticket` / scoped-path allow and native
+receiver cases remain pending. Ticket-end, all-method relay, saturation/crash,
+qualified build/replay, CI, exact-head review and merge remain.
+
+Additional narrow checks:
+
+    cargo test --locked -p coglet-runtime --example router2_tail_peer
+    cargo clippy --locked -p coglet-runtime --example router2_tail_peer -- -D warnings

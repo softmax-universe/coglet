@@ -65,7 +65,7 @@ def main():
     expected, pending = inventory()
     env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
     if not args.no_build:
-        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "-p", "coglet-runtime", "--features", "coglet-mock/test-controls", "--example", "router2_conformance_peer", "--example", "router2_patch_peer"], cwd=ROOT, env=env, check=True)
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "-p", "coglet-runtime", "--features", "coglet-mock/test-controls", "--example", "router2_conformance_peer", "--example", "router2_patch_peer", "--example", "router2_tail_peer"], cwd=ROOT, env=env, check=True)
     subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
     count = verify_report(args.junit, expected)
     print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)
