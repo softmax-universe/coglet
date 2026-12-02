@@ -1,43 +1,54 @@
 import Foundation
 import CogletTypes
 import SoftmaxCore
+#if canImport(SoftmaxBrowser)
+import SoftmaxBrowser
+#endif
+#if canImport(SoftmaxBrowserKit)
+import SoftmaxBrowserKit
+#endif
 
-/// Native executor that drains one `BrowserSurfaceMailbox` incarnation into
-/// `BrowserBridgeAdapter`. Lives in the app target (not SoftmaxBrowser) so protocol
-/// tests can keep compiling the adapter without SoftmaxCore.
-///
-/// The mailbox never executes anything and never consents. Every effect still goes
-/// through `BrowserBridgeAdapter.handle`, and `browser.commit` still cannot proceed
-/// unless `command.isCurrent` is true after the person returns from the card.
+/// Native executor for one browser mailbox incarnation. All begin/effect/end and
+/// event-handler replacement work shares a lane; Kill bypasses it immediately.
+/// The mailbox only fences authority. Consent stays in BrowserBridgeAdapter.
 final class BrowserSurfaceOwner: @unchecked Sendable {
     private let lock = NSLock()
+    private let lane = BrowserSurfaceExecutionLane()
     private var mailbox: BrowserSurfaceMailbox?
     private var adapter: BrowserBridgeAdapter?
     private var pump: Task<Void, Never>?
 
     func attach(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter) {
-        lock.lock()
-        let previous = pump
-        self.mailbox = mailbox
-        self.adapter = adapter
-        lock.unlock()
-        previous?.cancel()
+        detach()
+        lock.withLock {
+            self.mailbox = mailbox
+            self.adapter = adapter
+        }
         mailbox.setHandlers(.init(
             wake: { [weak self] in Task { await self?.drain() } },
-            fence: { [adapter] fence in
-                Task {
-                    switch fence {
-                    case .stopAll:
-                        await adapter.kill(reason: "runtime_kill")
-                    case .endTask(let owner):
-                        await adapter.endTask(cogletID: owner)
+            fence: { [adapter, lane, weak mailbox] fence in
+                switch fence {
+                case .stopAll:
+                    // Never queue Kill behind the action/consent it revokes.
+                    let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
+                    lane.submit { await killed.value }
+                case .endTask(let owner):
+                    lane.submit {
+                        // Failed cleanup retains custody and blocks a successor
+                        // begin. Reconnection may make cleanup possible again.
+                        while !(await adapter.endTask(cogletID: owner)) {
+                            try? await Task.sleep(for: .milliseconds(250))
+                        }
+                        mailbox?.didEndTask(owner: owner)
                     }
                 }
             }))
-        Task { [adapter, mailbox] in await adapter.setEventHandler { [weak mailbox] operation, payload in
-            guard let mailbox, let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
-            mailbox.observe(operation: operation, payload: bytes)
-        } }
+        lane.submit { [adapter, mailbox] in
+            await adapter.setEventHandler { [weak mailbox] operation, payload in
+                guard let mailbox, let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
+                mailbox.observe(operation: operation, payload: bytes)
+            }
+        }
         let newPump = Task.detached { [weak self] in
             while !Task.isCancelled {
                 await self?.drain()
@@ -51,17 +62,15 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     }
 
     func detach() {
-        lock.lock()
-        let mailbox = self.mailbox
-        let adapter = self.adapter
-        let pump = self.pump
-        self.mailbox = nil
-        self.adapter = nil
-        self.pump = nil
-        lock.unlock()
+        let (mailbox, adapter, pump) = lock.withLock {
+            let previous = (self.mailbox, self.adapter, self.pump)
+            self.mailbox = nil; self.adapter = nil; self.pump = nil
+            return previous
+        }
         pump?.cancel()
+        mailbox?.retire()
         mailbox?.setHandlers(nil)
-        if let adapter { Task { await adapter.setEventHandler(nil) } }
+        if let adapter { lane.submit { await adapter.setEventHandler(nil) } }
     }
 
     private func drain() async {
@@ -69,20 +78,24 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         guard let mailbox, let adapter, let next = mailbox.nextRunnable() else { return }
         let command = next.command
         let startsTask = next.startsTask
-        let task = Task {
+        let task = lane.submit {
             let result = await Self.execute(command, startsTask: startsTask, adapter: adapter)
+            // Do not retire the running slot until the final native read has
+            // returned: no later task may overtake this effect's bookkeeping.
+            if command.isCurrent, !Task.isCancelled {
+                await Self.publishTabs(adapter: adapter, mailbox: mailbox, owner: command.owner)
+            }
             mailbox.finish(command, result)
-            await Self.publishTabs(adapter: adapter, mailbox: mailbox, owner: command.owner)
         }
         mailbox.attach(task: task, to: command)
     }
 
     private static func execute(_ command: BrowserSurfaceCommand, startsTask: Bool,
                                 adapter: BrowserBridgeAdapter) async -> BrowserSurfaceResult {
-        guard command.isCurrent else { return .cancelled }
+        guard command.isCurrent, !Task.isCancelled else { return .cancelled }
         do {
             if startsTask { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel) }
-            guard command.isCurrent else { return .cancelled }
+            guard command.isCurrent, !Task.isCancelled else { return .cancelled }
             let args = try CogletTypes.CBORCodec.decodeProfile(command.args)
             let value = try await adapter.handle(command.operation, args: args, cogletID: command.owner,
                                                  taskLabel: command.taskLabel, authorized: { command.isCurrent })

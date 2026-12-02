@@ -387,11 +387,14 @@ final class BrowserBridgeProtocolTests: XCTestCase {
     }
 
     func testRevokedAuthorityAfterConsentNeverSendsCommit() async throws {
+        let current = LockedBox(true)
         let (adapter, transport) = await makeAdapter(consent: true) { request, ok in
-            request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON())] : []
+            guard request["operation"]?.stringValue == "browser.prepare_commit" else { return [] }
+            current.mutate { $0 = false }
+            return [ok(preparedJSON())]
         }
         await expectCode("cancelled") {
-            _ = try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1", authorized: { false })
+            _ = try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1", authorized: { current.value })
         }
         XCTAssertEqual(transport.operations, ["browser.prepare_commit"])
         XCTAssertFalse(transport.operations.contains("browser.commit"))

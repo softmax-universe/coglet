@@ -118,9 +118,11 @@ targets:
     sources:
       - path: BrowserHost/Sources/SoftmaxBrowserKit
       - path: Sources/SoftmaxApp/Browser
+      - path: Sources/SoftmaxApp/BrowserRuntime
       - path: Sources/SoftmaxApp/Screen
       - path: Tests/BrowserBridgeProtocolTests
     dependencies:
+      - target: SoftmaxCore
       - package: CogletSurfaceSDK
         product: CogletTypes
       - package: CogletSurfaceSDK

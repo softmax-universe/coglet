@@ -194,7 +194,56 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         mailbox.endTasks(); mailbox.endTasks()
         XCTAssertEqual(log.all, [.endTask(owner: owner)])
         try enqueue(mailbox, "b")
+        XCTAssertNil(mailbox.nextRunnable(), "a new begin must wait for acknowledged native cleanup")
+        mailbox.didEndTask(owner: "wrong-owner")
+        XCTAssertNil(mailbox.nextRunnable())
+        mailbox.didEndTask(owner: owner)
         XCTAssertTrue(try XCTUnwrap(mailbox.nextRunnable()).startsTask, "a later action begins a fresh task")
+    }
+
+    func testEndTasksRevokesRunningConsentBeforeCancellationAndFencesQueuedWork() async throws {
+        let (mailbox, _, _) = try make(operations: control.union(["browser.commit"]))
+        try enqueue(mailbox, "consent", "browser.commit")
+        try enqueue(mailbox, "old-queued")
+        let command = try XCTUnwrap(mailbox.nextRunnable()).command
+        let cancelled = expectation(description: "running task cancelled")
+        let task = Task {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+            XCTAssertFalse(command.isCurrent, "revocation must precede cancellation delivery")
+            cancelled.fulfill()
+        }
+        mailbox.attach(task: task, to: command)
+        mailbox.endTasks()
+        XCTAssertFalse(command.isCurrent)
+        mailbox.openTurn()
+        XCTAssertFalse(command.isCurrent, "a new turn cannot resurrect an old command")
+        await fulfillment(of: [cancelled], timeout: 2)
+        XCTAssertEqual(mailbox.drainReceipts().map(\.id), ["old-queued"])
+        try enqueue(mailbox, "new")
+        mailbox.didEndTask(owner: owner)
+        XCTAssertNil(mailbox.nextRunnable(), "a non-cooperative entered effect retains its slot until it reports")
+        mailbox.finish(command, .cancelled)
+        XCTAssertEqual(mailbox.drainReceipts().map(\.id), ["consent"])
+        XCTAssertEqual(try XCTUnwrap(mailbox.nextRunnable()).command.id, "new")
+    }
+
+    func testAttachAfterTaskEndCancelsAndAcknowledgementNeverReactivatesRetiredMailbox() async throws {
+        let (mailbox, _, _) = try make()
+        try enqueue(mailbox, "a")
+        let command = try XCTUnwrap(mailbox.nextRunnable()).command
+        mailbox.endTasks()
+        let cancelled = expectation(description: "late task cancelled")
+        let task = Task {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+            cancelled.fulfill()
+        }
+        mailbox.attach(task: task, to: command)
+        await fulfillment(of: [cancelled], timeout: 2)
+        mailbox.retire()
+        mailbox.didEndTask(owner: owner)
+        mailbox.openTurn()
+        XCTAssertFalse(command.isCurrent)
+        XCTAssertThrowsError(try enqueue(mailbox, "late"))
     }
 
     func testClockRollbackFencesFailClosed() throws {

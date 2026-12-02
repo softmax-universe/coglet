@@ -121,6 +121,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private struct Row {
         let command: BrowserSurfaceCommand
         let order: UInt64
+        let turn: UInt64
         var stage: Stage = .queued
         var result: BrowserSurfaceResult?
         var receiptDelivered = false
@@ -144,6 +145,10 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var rows: [UUID: Row] = [:]
     private var sequence: UInt64 = 0
     private var taskOwners: Set<String> = []
+    // A task-end boundary revokes authority synchronously. No new task may
+    // begin until native cleanup acknowledges this exact owner's end.
+    private var turn: UInt64 = 0
+    private var endingOwners: Set<String> = []
     /// Person pressed Stop / extension disconnected: no further browser action in
     /// this turn. Reopened ONLY by the host at the next user turn (`openTurn`),
     /// never by a wire message or the coglet.
@@ -179,7 +184,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// incarnation: call `adapter.beginTask` (best effort) before executing.
     public func nextRunnable() -> (command: BrowserSurfaceCommand, startsTask: Bool)? {
         lock.lock(); defer { lock.unlock() }
-        guard active, let now = sampleLocked() else { return nil }
+        guard active, let now = sampleLocked(), endingOwners.isEmpty else { return nil }
         if rows.values.contains(where: { $0.stage == .running }) { return nil }
         for row in rows.values.sorted(by: { $0.order < $1.order }) where row.stage == .queued && row.result == nil {
             let id = row.command.identity
@@ -197,7 +202,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// Custody for cancellation. A fence that already happened cancels at once.
     public func attach(task: Task<Void, Never>, to command: BrowserSurfaceCommand) {
         lock.lock()
-        let fenced = rows[command.identity].map { $0.result != nil || !active } ?? true
+        let fenced = rows[command.identity].map { $0.result != nil || !active || $0.turn != turn } ?? true
         if !fenced { rows[command.identity]?.task = task }
         lock.unlock()
         if fenced { task.cancel() }
@@ -284,7 +289,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
             let command = BrowserSurfaceCommand(owner: owner, id: id, operation: operation, epoch: epoch, deadline: deadline,
                                                 args: args, taskLabel: taskLabel, mailbox: self)
             sequence &+= 1
-            rows[command.identity] = Row(command: command, order: sequence)
+            rows[command.identity] = Row(command: command, order: sequence, turn: turn)
             wake = handlers?.wake
         }
         wake?()
@@ -341,14 +346,29 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     /// Host-only explicit task end (the surface protocol carries no turn-end signal):
     /// asks the native owner to close this incarnation's non-kept task tabs while
-    /// leaving control open. A later action starts a fresh task.
+    /// leaving control open. Revokes the old turn before cancelling; a late
+    /// consent callback cannot dispatch. New work waits for native cleanup.
     public func endTasks() {
         lock.lock()
         let owners = active ? taskOwners : []
+        turn &+= 1
+        let tasks = cancelAllLocked()
         taskOwners = []
+        endingOwners.formUnion(owners)
         let handlers = self.handlers
         lock.unlock()
+        for task in tasks { task.cancel() }
         for owner in owners.sorted() { handlers?.fence(.endTask(owner: owner)) }
+    }
+
+    /// Native-only acknowledgement after endTask has finished. A retired
+    /// mailbox stays retired; acknowledgement never grants authority.
+    public func didEndTask(owner: String) {
+        lock.lock()
+        endingOwners.remove(owner)
+        let wake = active && endingOwners.isEmpty ? handlers?.wake : nil
+        lock.unlock()
+        wake?()
     }
 
     /// SDK global stop (Kill, disconnect, grant replacement, runtime stop).
@@ -414,7 +434,8 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     /// nil = still authorised, otherwise the terminal result for this command.
     private func authorityLocked(_ command: BrowserSurfaceCommand, now: UInt64) -> BrowserSurfaceResult? {
-        guard active, epoch == command.epoch, let grant, grant.owner == command.owner,
+        guard rows[command.identity]?.turn == turn,
+              active, epoch == command.epoch, let grant, grant.owner == command.owner,
               grant.operations.contains(command.operation), grant.expires > now else { return .cancelled }
         if controlClosed { return .failed(code: "permission_denied") }
         if command.deadline <= now { return .failed(code: "deadline_exceeded") }

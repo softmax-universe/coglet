@@ -138,14 +138,19 @@ public actor BrowserBridgeAdapter {
 
     /// Kill semantics: cancel every in-flight action, dismiss consent, revoke commit authorization,
     /// tell the extension to stop, emit `browser.stopped`.
-    public func kill(reason: String, notifyExtension: Bool = true) async {
+    public func kill(reason: String, notifyExtension: Bool = true, emitEvent: Bool = true) async {
         killGeneration &+= 1
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         failAll(.cancelled)
         frames.removeAll()
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
-        emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
+        // Internal task cancellation already has a synchronous mailbox fence.
+        // It must not masquerade as a person/connection Stop delivered later
+        // into a newly opened turn (or a successor mailbox).
+        if emitEvent {
+            emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
+        }
     }
 
     public func shutdown() async {
@@ -161,10 +166,14 @@ public actor BrowserBridgeAdapter {
         _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label))
     }
 
-    public func endTask(cogletID: String) async {
-        guard activeTasks.remove(cogletID) != nil else { return }
-        _ = try? await request("task.end", args: .object([:]), context: context(cogletID, nil))
+    @discardableResult
+    public func endTask(cogletID: String) async -> Bool {
+        guard activeTasks.contains(cogletID) else { return true }
+        do { _ = try await request("task.end", args: .object([:]), context: context(cogletID, nil)) }
+        catch { return false } // Retain custody until cleanup is acknowledged.
+        activeTasks.remove(cogletID)
         _ = await frameStore.purgeOwner(cogletID)
+        return true
     }
 
     // MARK: CBOR control-wire dispatch
@@ -181,6 +190,7 @@ public actor BrowserBridgeAdapter {
 
     public func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String? = nil,
                         authorized: @escaping @Sendable () -> Bool = { true }) async throws -> BrowserJSON {
+        guard authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
         let validated = try BrowserOperationPolicy.validateGuest(operation: operation, args: args)
         let snapshot = policy()
@@ -364,7 +374,7 @@ public actor BrowserBridgeAdapter {
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        await kill(reason: "runtime_kill")
+        await kill(reason: "runtime_kill", emitEvent: false)
     }
 
     private func resume(_ id: String, _ result: Result<BrowserJSON, BrowserBridgeError>) {

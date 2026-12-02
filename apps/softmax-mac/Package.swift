@@ -37,9 +37,14 @@ nativeMacTargets = [
         ],
         path: "Sources/SoftmaxApp/Browser"
     ),
+    .target(
+        name: "SoftmaxBrowserRuntime",
+        dependencies: ["SoftmaxCore", "SoftmaxBrowser", "SoftmaxBrowserKit", .product(name: "CogletTypes", package: "surface-swift")],
+        path: "Sources/SoftmaxApp/BrowserRuntime"
+    ),
     .testTarget(
         name: "BrowserBridgeProtocolTests",
-        dependencies: ["SoftmaxBrowser", "SoftmaxBrowserKit", "SoftmaxScreen", .product(name: "CogletTypes", package: "surface-swift")],
+        dependencies: ["SoftmaxBrowserRuntime", "SoftmaxCore", "SoftmaxBrowser", "SoftmaxBrowserKit", "SoftmaxScreen", .product(name: "CogletTypes", package: "surface-swift")],
         path: "Tests/BrowserBridgeProtocolTests"
     ),
     .target(name: "SoftmaxOverlay", path: "Sources/SoftmaxApp/Overlay"),

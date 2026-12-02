@@ -1,0 +1,139 @@
+import XCTest
+import Foundation
+import CogletTypes
+import SoftmaxCore
+#if canImport(SoftmaxBrowserKit)
+import SoftmaxBrowserKit
+#endif
+#if canImport(SoftmaxBrowser)
+import SoftmaxBrowser
+#endif
+#if canImport(SoftmaxBrowserRuntime)
+@testable import SoftmaxBrowserRuntime
+#endif
+
+private struct LaneConsent: BrowserConsentPresenting {
+    func requestConsent(_ request: BrowserConsentRequest) async -> Bool { false }
+    func cancelAll() async {}
+}
+
+/// A native-wire fixture, not a real extension or authenticated browser.
+private final class LaneTransport: BrowserBridgeTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var messages: [BrowserJSON] = []
+    private var reply: (@Sendable (Data) -> Void)?
+    private var holdEnds = true
+    private var failEnd = false
+    private var holdFirstBegin = true
+
+    func connect(_ reply: @escaping @Sendable (Data) -> Void) { lock.withLock { self.reply = reply } }
+    func configure(failEnd: Bool = false) { lock.withLock { self.failEnd = failEnd } }
+    var all: [BrowserJSON] { lock.withLock { messages } }
+    var operations: [String] { all.compactMap { $0["operation"]?.stringValue } }
+    func close() {}
+    func send(_ data: Data) throws {
+        let message = try BrowserJSON.parse(data, maxBytes: BrowserLimits.maxToBrowserMessageBytes)
+        let decision = lock.withLock { () -> (Bool, Bool) in
+            messages.append(message)
+            let op = message["operation"]?.stringValue
+            if op == "task.begin", holdFirstBegin { holdFirstBegin = false; return (false, false) }
+            if op == "task.end", failEnd { failEnd = false; return (true, true) }
+            return (op != "task.end" || !holdEnds, false)
+        }
+        if decision.0 { respond(message, failure: decision.1) }
+    }
+    func releaseEnd() {
+        let pending = lock.withLock { () -> BrowserJSON? in
+            holdEnds = false
+            return messages.last { $0["operation"]?.stringValue == "task.end" }
+        }
+        if let pending { respond(pending) }
+    }
+    private func respond(_ message: BrowserJSON, failure: Bool = false) {
+        guard let id = message["id"] else { return }
+        let body: BrowserJSON
+        if failure { body = .object(["id": id, "error": .object(["code": .string("unavailable"), "message": .string("retry cleanup")])]) }
+        else {
+            let result: BrowserJSON = message["operation"]?.stringValue == "browser.tabs"
+                ? .object(["connected": .bool(true), "browser": .string("Fixture"), "tabs": .array([])])
+                : .object([:])
+            body = .object(["id": id, "result": result])
+        }
+        if let data = try? body.serialized(), let reply = lock.withLock({ self.reply }) { reply(data) }
+    }
+}
+
+@MainActor
+final class BrowserSurfaceOwnerTests: XCTestCase {
+    private func mailbox() throws -> BrowserSurfaceMailbox {
+        let box = BrowserSurfaceMailbox()
+        try box.activate(incarnation: 1, epoch: 7,
+            grant: .init(owner: "owner", operations: ["browser.snapshot"], expires: UInt64.max))
+        return box
+    }
+    private func enqueue(_ box: BrowserSurfaceMailbox, _ id: String) throws {
+        let args = try CBORCodec.encodeProfile(.map([.init("tab_id", .unsigned(1)), .init("max_nodes", .unsigned(32))]))
+        try box.enqueue(owner: "owner", id: id, operation: "browser.snapshot", args: args, taskLabel: nil,
+                        epoch: 7, deadline: UInt64.max)
+    }
+    private func eventually(_ description: String, _ predicate: () -> Bool) async {
+        for _ in 0..<300 {
+            if predicate() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail(description)
+    }
+    private func fixture() async -> (BrowserBridgeAdapter, LaneTransport) {
+        let adapter = BrowserBridgeAdapter(policy: { .init(allowedOrigins: ["https://example.com"]) }, consent: LaneConsent())
+        let transport = LaneTransport()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task { await adapter.receive(data, generation: generation) } }
+        return (adapter, transport)
+    }
+
+    func testEndCancelsBeginAndWaitsForRetriedCleanupBeforeSuccessorBegin() async throws {
+        let (adapter, transport) = await fixture()
+        transport.configure(failEnd: true)
+        let native = BrowserSurfaceOwner(), box = try mailbox()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(box, "old")
+        await eventually("first begin dispatched") { transport.operations.contains("task.begin") }
+        box.endTasks()
+        try enqueue(box, "successor")
+        await eventually("failed cleanup retried") { transport.operations.filter { $0 == "task.end" }.count == 2 }
+        XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 1)
+        XCTAssertFalse(transport.operations.contains("browser.snapshot"), "revoked begin never dispatches its effect")
+        transport.releaseEnd()
+        await eventually("successor dispatched only after cleanup ack") { transport.operations.contains("browser.snapshot") }
+        XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 2)
+        let ops = transport.operations
+        XCTAssertLessThan(try XCTUnwrap(ops.lastIndex(of: "task.end")), try XCTUnwrap(ops.lastIndex(of: "task.begin")))
+    }
+
+    func testReplacementMailboxDoesNotReceiveOldKillOrBeginBeforeOldCleanup() async throws {
+        let (adapter, transport) = await fixture()
+        let native = BrowserSurfaceOwner(), old = try mailbox(), successor = try mailbox()
+        native.attach(mailbox: old, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(old, "old")
+        await eventually("old begin dispatched") { transport.operations.contains("task.begin") }
+        native.attach(mailbox: successor, adapter: adapter)
+        try enqueue(successor, "new")
+        await eventually("old cleanup dispatched") { transport.operations.contains("task.end") }
+        XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 1)
+        transport.releaseEnd()
+        await eventually("new effect dispatched") { transport.operations.contains("browser.snapshot") }
+        XCTAssertFalse(successor.isControlClosed, "old incarnation Kill cannot close successor control")
+    }
+
+    func testRevokedOrdinaryActionDoesNotReachTransport() async throws {
+        let (adapter, transport) = await fixture()
+        do {
+            _ = try await adapter.perform("browser.snapshot", args: .object(["tab_id": .int(1), "max_nodes": .int(32)]),
+                                          cogletID: "owner", authorized: { false })
+            XCTFail("revoked action should fail")
+        } catch let error as BrowserBridgeError { XCTAssertEqual(error.code, "cancelled") }
+        XCTAssertTrue(transport.all.isEmpty)
+    }
+}
