@@ -102,16 +102,15 @@ pub fn check(state: &Value, expected: &Value) -> Result<(), Error> {
         )
         .into());
     }
-    if let Some(queue) = expected.get("router_queue") {
-        if &state["router"]["queue"] != queue
-            || state["router"]["next_ordinal"] != expected["router_next_ordinal"]
-        {
-            return Err(format!(
-                "original inbox wake queue/ordinal differs: actual {} expected queue {} ordinal {}",
-                state["router"], queue, expected["router_next_ordinal"]
-            )
-            .into());
-        }
+    if let Some(queue) = expected.get("router_queue")
+        && (&state["router"]["queue"] != queue
+            || state["router"]["next_ordinal"] != expected["router_next_ordinal"])
+    {
+        return Err(format!(
+            "original inbox wake queue/ordinal differs: actual {} expected queue {} ordinal {}",
+            state["router"], queue, expected["router_next_ordinal"]
+        )
+        .into());
     }
     let receiver = &state["receiver"];
     let operations = object(&receiver["operations"], "receiver.operations")?;
