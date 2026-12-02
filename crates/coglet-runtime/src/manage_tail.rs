@@ -57,6 +57,11 @@ impl DeviceHandler {
                                 return Err("permission_denied".into());
                             }
                         }
+                        // No retained per-log dependency classifier yet. Do
+                        // not export unknown guest-derived logs from a target
+                        // with any private history (even to a current owner).
+                        #[cfg(feature = "private-ownership-foundation")]
+                        locked.private_unclassified_export_gate()?;
                         let high = locked.log_highwater();
                         if offset > high {
                             return Err("invalid_argument".into());

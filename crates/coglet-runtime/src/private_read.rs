@@ -1,0 +1,320 @@
+//! ADR-0038 receiver read classification from RETAINED provenance only.
+//!
+//! `manage.read` already goes through the existing receiver, authority and path
+//! limits. When the foundation is on, a read whose bytes can contain private
+//! speech observations (the heard archive, or a step record carrying
+//! `speech.*` events / heard boundary changes) must additionally be classified
+//! from records the runtime retained itself:
+//!
+//! * heard archive: every `runtime.heard` materialization durably accumulates
+//!   the admission-time [`PrivateProvenance`] (source, owner, ownership epoch,
+//!   kind) of each contribution together with the digest of the resulting file.
+//!   The current file digest must be one the runtime itself produced under that
+//!   accumulation. A file that existed before any accumulation, or changed by
+//!   anything else, is `tainted` forever (legacy/unknown/mixed never become
+//!   public). Contributions keep their OWN epoch; today's binding is never
+//!   projected onto historical bytes, so an ownership transfer makes older
+//!   bytes unreadable to everyone (no inherited history).
+//! * step records: retain cumulative input provenance across turns, including
+//!   the heard snapshots. Unknown legacy history taints later records; a timer
+//!   turn cannot declassify an earlier private input. This is conservative
+//!   whole-target dependency tracking, not information-flow analysis.
+//!
+//! Every refusal is the bare `permission_denied`, checked BEFORE existence so an
+//! unknown and an inaccessible private item are indistinguishable.
+use super::*;
+#[cfg(feature = "private-ownership-foundation")]
+use crate::heard;
+use std::collections::BTreeSet;
+
+#[cfg(feature = "private-ownership-foundation")]
+const MAX_SOURCES: usize = 64;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileProvenance {
+    /// Unclassifiable bytes were (or may have been) mixed in. Never cleared.
+    #[serde(default)]
+    pub(super) tainted: bool,
+    /// Every contribution's admission-time classification.
+    #[serde(default)]
+    pub(super) sources: Vec<surface_events::PrivateProvenance>,
+    /// Digests of the file states the runtime itself produced: the committed
+    /// state plus each currently staged state.
+    #[serde(default)]
+    pub(super) hashes: BTreeSet<String>,
+}
+
+#[cfg(feature = "private-ownership-foundation")]
+fn deny() -> String {
+    "permission_denied".into()
+}
+
+#[cfg(feature = "private-ownership-foundation")]
+fn file_digest(encoded: &str) -> String {
+    digest(encoded.as_bytes())
+}
+
+impl RuntimeService {
+    /// Accumulate one materialized heard change. Call after `staged.changes`
+    /// includes the new change. `before` is the staged file before the change.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn private_file_note(
+        map: &mut BTreeMap<String, FileProvenance>,
+        committed: &Runtime,
+        staged: &StagedBoundary,
+        before: Option<&str>,
+        after: &str,
+        prov: &surface_events::PrivateProvenance,
+    ) {
+        let entry = map.entry(heard::PATH.to_owned()).or_default();
+        // Previous bytes must be absent or exactly a state we classified.
+        if before.is_some_and(|b| !entry.hashes.contains(&file_digest(b))) {
+            entry.tainted = true;
+        }
+        if !entry.sources.contains(prov) {
+            if entry.sources.len() == MAX_SOURCES {
+                entry.tainted = true;
+            } else {
+                entry.sources.push(prov.clone());
+            }
+        }
+        let mut keep: BTreeSet<String> = staged
+            .changes
+            .iter()
+            .filter(|c| c["method"] == "runtime.heard")
+            .filter_map(|c| c["after"].as_str().map(file_digest))
+            .collect();
+        if let Some(file) = committed.files.files().get(heard::PATH) {
+            keep.insert(file_digest(file));
+        }
+        keep.insert(file_digest(after));
+        entry.hashes = keep;
+    }
+
+    /// Receiver read with private classification for the authenticated actor.
+    /// `actor` is the authority-bound actor of this exact request.
+    #[cfg(feature = "device")]
+    pub(crate) fn receiver_read_for(
+        &self,
+        actor: &str,
+        path: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Value> {
+        #[cfg(feature = "private-ownership-foundation")]
+        self.private_read_gate(actor, path)?;
+        #[cfg(not(feature = "private-ownership-foundation"))]
+        let _ = actor;
+        self.receiver_read(path, offset, limit)
+    }
+
+    /// Fresh classification only. Does not bind a request; callers hold the
+    /// per-target export fence and re-run this immediately before replying.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn private_read_gate(&self, actor: &str, path: &str) -> Result<()> {
+        if path == heard::PATH {
+            return self.private_file_authorized(actor, path);
+        }
+        if let Some(step) = path.strip_prefix("@step/") {
+            // Missing, malformed and legacy records share the private refusal:
+            // probing an authorized prefix must not reveal record existence.
+            let step = step.parse::<u64>().map_err(|_| deny())?;
+            let entry = self
+                .state
+                .private_step_provenance
+                .get(&step)
+                .ok_or_else(deny)?;
+            if !self
+                .store
+                .records()
+                .iter()
+                .any(|r| r["step"].as_u64() == Some(step))
+            {
+                return Err(deny());
+            }
+            return self.private_sources_authorized(actor, entry);
+        }
+        // Arbitrary guest-derived files have no path-specific retained
+        // provenance in this slice. A private-bearing target must not launder
+        // its observations through a copied /data or /logs file. Deny the
+        // whole unknown export, including nonexistent paths, even for an owner.
+        self.private_unclassified_export_gate()
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn private_unclassified_export_gate(&self) -> Result<()> {
+        if !self.state.private_bindings.is_empty()
+            || !self.state.private_file_provenance.is_empty()
+            || self
+                .state
+                .private_step_provenance
+                .values()
+                .any(|p| p.tainted || !p.sources.is_empty())
+            || self
+                .store
+                .records()
+                .iter()
+                .any(Self::record_has_private_content)
+            || self
+                .receiver_snapshot()
+                .files
+                .files()
+                .contains_key(heard::PATH)
+        {
+            Err(deny())
+        } else {
+            Ok(())
+        }
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    fn private_sources_authorized(&self, actor: &str, entry: &FileProvenance) -> Result<()> {
+        if entry.tainted {
+            return Err(deny());
+        }
+        for p in &entry.sources {
+            // Exact current owner/kind/actor binding AND the contribution's own
+            // epoch: never today's epoch applied to older bytes.
+            let (epoch, _) = self.private_check(&p.source, &p.kind, actor)?;
+            if epoch != p.ownership_epoch || p.owner != self.heard_owner() {
+                return Err(deny());
+            }
+        }
+        Ok(())
+    }
+
+    /// Conservative per-step accumulation, run while building the step inputs:
+    /// every delivered `speech.*` event must match a classified lease and every
+    /// consumed heard change its staged classification; anything else taints.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn private_step_note(&self, next: &mut ServiceState, events: &[Value]) {
+        // Every journal includes full input/output file snapshots. Carry all
+        // earlier dependencies, even when this turn only receives a timer.
+        let mut entry = if let Some(previous) = self.store.records().last() {
+            previous["step"]
+                .as_u64()
+                .and_then(|step| self.state.private_step_provenance.get(&step))
+                .cloned()
+                .unwrap_or(FileProvenance {
+                    tainted: true,
+                    ..Default::default()
+                })
+        } else {
+            FileProvenance::default()
+        };
+        // Initial arbitrary data/log files have unknown origin. Only code and
+        // the runtime-produced, hash-checked heard file can be classified here.
+        for (path, file) in self.receiver_snapshot().files.files() {
+            if path.starts_with("/code/") {
+                continue;
+            }
+            if path == heard::PATH {
+                if let Some(file_prov) = self.state.private_file_provenance.get(path) {
+                    entry.tainted |=
+                        file_prov.tainted || !file_prov.hashes.contains(&file_digest(file));
+                    for p in &file_prov.sources {
+                        if !entry.sources.contains(p) {
+                            if entry.sources.len() == MAX_SOURCES {
+                                entry.tainted = true;
+                            } else {
+                                entry.sources.push(p.clone());
+                            }
+                        }
+                    }
+                } else {
+                    entry.tainted = true;
+                }
+            } else if self.store.records().is_empty() {
+                entry.tainted = true;
+            }
+        }
+        let mut add = |prov: Option<&surface_events::PrivateProvenance>| match prov {
+            Some(p) if !entry.sources.contains(p) => {
+                if entry.sources.len() == MAX_SOURCES {
+                    entry.tainted = true;
+                } else {
+                    entry.sources.push(p.clone());
+                }
+            }
+            Some(_) => {}
+            None => entry.tainted = true,
+        };
+        for event in events {
+            if event["kind"]
+                .as_str()
+                .is_some_and(|k| k.starts_with("speech."))
+            {
+                add(self
+                    .state
+                    .private_events
+                    .values()
+                    .find(|lease| lease.event == *event)
+                    .and_then(|lease| lease.provenance.as_ref()));
+            }
+        }
+        if let Some(staged) = &next.staged_boundary {
+            for change in staged
+                .changes
+                .iter()
+                .filter(|c| c["method"] == "runtime.heard")
+            {
+                add(change["audit_id"]
+                    .as_str()
+                    .and_then(|id| next.staged_heard_provenance.get(id)));
+            }
+        }
+        if entry.sources.len() > MAX_SOURCES {
+            entry.tainted = true;
+        }
+        next.private_step_provenance
+            .insert(next.runtime.step, entry);
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn record_has_private_content(record: &Value) -> bool {
+        let speech = |v: &Value| {
+            v.as_array().is_some_and(|events| {
+                events
+                    .iter()
+                    .any(|e| e["kind"].as_str().is_some_and(|k| k.starts_with("speech.")))
+            })
+        };
+        speech(&record["events"])
+            || record["boundary"].as_array().is_some_and(|changes| {
+                changes
+                    .iter()
+                    .any(|c| c["method"] == "runtime.heard" || c["path"] == heard::PATH)
+            })
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    fn private_file_authorized(&self, actor: &str, path: &str) -> Result<()> {
+        let entry = self
+            .state
+            .private_file_provenance
+            .get(path)
+            .ok_or_else(deny)?;
+        if entry.tainted || entry.sources.is_empty() {
+            return Err(deny());
+        }
+        let file = self
+            .receiver_snapshot()
+            .files
+            .files()
+            .get(path)
+            .ok_or_else(deny)?;
+        if !entry.hashes.contains(&file_digest(file)) {
+            return Err(deny());
+        }
+        for p in &entry.sources {
+            // Exact current owner/kind/actor binding AND the contribution's own
+            // epoch: never today's epoch applied to older bytes.
+            let (epoch, _) = self.private_check(&p.source, &p.kind, actor)?;
+            if epoch != p.ownership_epoch || p.owner != self.heard_owner() {
+                return Err(deny());
+            }
+        }
+        Ok(())
+    }
+}

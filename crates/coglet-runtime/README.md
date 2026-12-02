@@ -115,11 +115,27 @@ both participants' pending private observations; entered attempts and historical
 journals remain unchanged. Mixed-source unentered heard changes are retired as a
 whole, never rewritten by guessed payload filtering.
 
-The existing authenticated manage receiver/transport and historical result/file/
-log/receipt classification are NOT yet joined to this policy. Action/provider
-paths and all archive/sealing consumers still need the full private-observation
-provenance/export review. No component test qualifies those missing paths or the
-seven ADR-0038 acceptance cases. Do not enable it in a product.
+The existing authenticated `manage.read` receiver now classifies heard files and
+step records from retained source/owner/epoch provenance. Step dependencies are
+cumulative because every journal includes full file snapshots: a later timer turn
+cannot declassify an earlier private archive. Legacy/unknown/mixed provenance and
+missing step IDs are refused uniformly. Unknown guest-derived file/log exports
+from private-bearing targets are refused as a whole, even to a current owner.
+`private_read_receiver_authenticated_owner_slice` exercises a real encrypted iroh
+owner-positive step read, unbound/revoked/wrong-ticket/wrong-target/foreign-actor
+correlation negatives, WAL reopen and an actual prepared-owner read refusal.
+`receiver_read_classifies_private_artifacts_from_retained_provenance_only` covers
+later non-speech snapshot dependencies, legacy history, stale epochs and tampered
+heard bytes. The binary heard archive itself is still not a UTF-8 read positive.
+
+This is receiver admission proof, NOT final transport publication proof. The
+handler's final check/fence ends before `Session::respond` writes its returned
+value. A blocked write, queued response, or revoke/rebind between those phases is
+NOT fenced by this slice. Do not use the returned value as an export lease.
+Status/step-result/receipt/error publication, general log positives, action/provider
+paths and archive/sealing consumers still need the full private-observation
+provenance/export review. No test above qualifies those missing paths or the seven
+ADR-0038 acceptance cases. Do not enable it in a product.
 
 The ADR-0038 local sequence is initial owner/observer provisioning, then explicit
 `DeviceHandler::pin_private_transfer` on each participant, followed by prepare,

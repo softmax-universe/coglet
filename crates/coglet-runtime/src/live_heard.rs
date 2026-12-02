@@ -160,6 +160,17 @@ impl RuntimeService {
                 pending.provenance.clone().ok_or("permission_denied")?,
             );
             staged.changes.push(change);
+            #[cfg(feature = "private-ownership-foundation")]
+            if let Some(prov) = pending.provenance.as_ref() {
+                Self::private_file_note(
+                    &mut next.private_file_provenance,
+                    &next.runtime,
+                    &staged,
+                    before.as_deref(),
+                    &after,
+                    prov,
+                );
+            }
         }
         next.staged_boundary = Some(staged);
         next.heard_pending.remove(id);

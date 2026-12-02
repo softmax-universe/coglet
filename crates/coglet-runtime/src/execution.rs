@@ -65,12 +65,16 @@ mod managed;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
 #[path = "private_admission_tests.rs"]
 mod private_admission_tests;
+#[path = "private_read.rs"]
+mod private_read;
 pub(crate) use managed::CodeRevision;
 pub(crate) use managed::ReceiptScope;
 #[cfg(feature = "device")]
 pub(crate) use managed::StartRecovery;
 #[cfg(feature = "private-ownership-foundation")]
 pub use managed::{PrivateState, PrivateStatus};
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+pub(crate) use private_admission_tests::seed_classified_heard;
 #[cfg(feature = "native-engine")]
 #[path = "detached.rs"]
 mod detached;
@@ -233,6 +237,14 @@ struct ServiceState {
     /// Missing legacy classification is never guest-entry authority.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     staged_heard_provenance: BTreeMap<String, surface_events::PrivateProvenance>,
+    /// Retained classification of artifacts that can hold private observations
+    /// (ADR-0038 receiver reads). Absent/legacy never classifies as public.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    private_file_provenance: BTreeMap<String, private_read::FileProvenance>,
+    /// Per-step classification of the private content a step record retains.
+    /// No entry for a record with private content (legacy) is never public.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    private_step_provenance: BTreeMap<u64, private_read::FileProvenance>,
     /// Exact staged prefix included in the fenced input, not a value-based guess.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fenced_staged_prefix: Option<usize>,
@@ -625,6 +637,8 @@ impl RuntimeService {
                 surface_epochs: BTreeMap::new(),
                 staged_boundary: None,
                 staged_heard_provenance: BTreeMap::new(),
+                private_file_provenance: BTreeMap::new(),
+                private_step_provenance: BTreeMap::new(),
                 fenced_staged_prefix: None,
                 surface_sequences: BTreeMap::new(),
                 private_events: BTreeMap::new(),
@@ -854,6 +868,8 @@ impl RuntimeService {
         }
         let mut next = self.state.clone();
         let mut inputs = context.clone();
+        #[cfg(feature = "private-ownership-foundation")]
+        self.private_step_note(&mut next, &events);
         if let Some(staged) = next.staged_boundary.take() {
             next.staged_heard_provenance.clear();
             let mut changes = staged.changes;

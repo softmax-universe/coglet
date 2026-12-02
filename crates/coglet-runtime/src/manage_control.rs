@@ -294,6 +294,27 @@ impl DeviceHandler {
                 }
             }
             let scope = receiver_scope(&request);
+            // ADR-0038: private-capable reads hold the per-target export fence
+            // (blocks a transfer ack) and never wait: uniform bare refusal.
+            #[cfg(feature = "private-ownership-foundation")]
+            let _export_fence = if method == "manage.read"
+                && request["params"]["path"]
+                    .as_str()
+                    .is_some_and(|p| p == crate::heard::PATH || p.starts_with("@step/"))
+            {
+                Some(
+                    handler
+                        .inner
+                        .private_fences
+                        .get(&coglet)
+                        .cloned()
+                        .ok_or("permission_denied")?
+                        .try_read_owned()
+                        .map_err(|_| "permission_denied")?,
+                )
+            } else {
+                None
+            };
             let grant = Self::grant(method, &coglet, pin.grant_generation);
             handler.inner.authority.runtime_boundary_operation(
                 handler.inner.config.hub,
@@ -339,7 +360,8 @@ impl DeviceHandler {
                         return Err("permission_denied".into());
                     }
                     let mut result = match method {
-                        "manage.read" => locked.receiver_read(
+                        "manage.read" => locked.receiver_read_for(
+                            &scope.actor,
                             request["params"]["path"]
                                 .as_str()
                                 .ok_or("invalid_argument")?,
@@ -380,6 +402,19 @@ impl DeviceHandler {
                         result = locked.receiver_admit(&request)?;
                     }
                     gate()?;
+                    // Recheck before returning the sampled value. This is NOT
+                    // a transport publication fence: Session writes later, after
+                    // this lock/fence is dropped. Feature remains default-off
+                    // until that per-poll/reset boundary is implemented/proven.
+                    #[cfg(feature = "private-ownership-foundation")]
+                    if method == "manage.read" {
+                        locked.private_read_gate(
+                            &scope.actor,
+                            request["params"]["path"]
+                                .as_str()
+                                .ok_or("invalid_argument")?,
+                        )?;
+                    }
                     if method == "manage.step" && result["state"] != "queued" {
                         return locked.receiver_step_result(
                             request["correlation_id"]

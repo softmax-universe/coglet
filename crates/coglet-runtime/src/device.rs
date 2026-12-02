@@ -55,6 +55,9 @@ pub use manage_control::ManageLimits;
 #[cfg(test)]
 #[path = "manage_control_tests.rs"]
 mod manage_control_tests;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_read_tests.rs"]
+mod private_read_tests;
 
 #[cfg(test)]
 #[path = "managed_catalog_tests.rs"]

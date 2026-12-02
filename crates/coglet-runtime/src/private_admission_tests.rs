@@ -788,3 +788,5 @@ fn recovered_provenance_must_match_source_owner_kind_and_binding() {
     forged["private_bindings"] = json!({});
     check(forged).unwrap_err();
 }
+
+include!("private_read_component_tests.rs");
