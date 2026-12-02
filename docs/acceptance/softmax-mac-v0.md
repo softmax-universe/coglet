@@ -1,6 +1,7 @@
 # Softmax for Mac v0 — real-Mac acceptance
 
-Observed on the **Mac mini**, 2026-11-28 through 2026-11-30 UTC, under acceptance
+Observed on the **Mac mini**, 2026-11-28 through 2026-11-30 UTC (plus a read-only
+launch-at-login readback on 2026-12-01), under acceptance
 card `t_01a206030d60a354`. All seven checks below have passing evidence, **scoped
 to the candidates named in each row**. This is an incremental acceptance record,
 not a general production-readiness certification. The November 30 RC7 rerun
@@ -28,9 +29,10 @@ retains the scope and caveats of each row.
 | Onboarding | PASS retained grants; native RC7 Privacy UI shows Microphone and Input Monitoring granted. No reset or bypass. | [Permissions readback](softmax-mac-v0/rc7-update-recovery.json). |
 | Menu | PASS bounded spot check requested by review, **not a new seven-state matrix**. Actual light error/listening/thinking/speaking and dark error/listening/speaking crops; dark Thinking was not captured (the AX label raced the image). Historical full matrix below retained. | [Light observations](softmax-mac-v0/rc7-light-icons.json), [dark observations](softmax-mac-v0/rc7-dark-icons.json), [restoration](softmax-mac-v0/rc7-menu-restoration.json). |
 | Acoustic PTT / Face reply / barge-in | PASS with physical LG output to USB mic and AEC retained. HUD peak 0.8146, matching known-hello committed speech, independent microphone reply energy. Matched longer natural control demonstrates truncation, unlike the inconclusive initial short hello. | [HUD timeline](softmax-mac-v0/rc7-natural-result.json), [known-test checks](softmax-mac-v0/rc7-sanitized-checks.json), [natural control](softmax-mac-v0/rc7-long-natural-result.json), [natural waveform](softmax-mac-v0/rc7-long-natural-metrics.log), [barge timeline](softmax-mac-v0/rc7-long-barge-result.json), [barge waveform](softmax-mac-v0/rc7-long-barge-metrics.log). |
-| Hub | PASS native dev-router enrollment, isolated endpoint pause → menu offline, resume → connected; finite endpoint exited zero. | [Timeline](softmax-mac-v0/rc7-hub-result.json). During offline observation the popover still said connected while the menu correctly said offline; the proof is specifically of the menu transition. |
+| Hub | PASS native dev-router enrollment, isolated endpoint pause → menu offline, resume → connected; finite endpoint exited zero. | [Timeline](softmax-mac-v0/rc7-hub-result.json). During offline observation the popover still said connected while the menu correctly said offline; the proof is specifically of the menu transition. Popover defect: fix card `t_18f3867c8a7f4065`. |
 | Sparkle previous → latest | PASS installed RC6/build201 → RC7/build251, **with explicit runtime reconciliation**, not a clean runtime handoff. Actual offer, download, Install and Relaunch replaced the process and executable. | [Offer](softmax-mac-v0/rc7-update-offer.out), [ready](softmax-mac-v0/rc7-update-ready.out), [installed successor](softmax-mac-v0/rc7-sparkle-installed.json), [reconciliation](softmax-mac-v0/rc7-update-recovery.json), [later healthy readback](softmax-mac-v0/rc7-final-native-readback.json). |
 | Actual login | PASS existing RC7 post-fix actual login. No new logout/login requested. | [Post-fix login](#post-fix-login). |
+| Launch at login registration (`SMAppService`) | PASS read-only on December 1: the installed RC7/build251 process (PID 60914, `/Applications`, started after the RC7 reinstall) shows Settings › General **`Launch at login: enabled`**. That label is the app's `SMAppService.mainApp.status`. | [SMAppService readback](softmax-mac-v0/rc7-smappservice-readback.json) (SHA-256 `290c8e6fc2508b2b9de315b3defda3bdb413b1f45a61eb9b12e3d3a57fad05c3`). See [below](#smappservice-readback). |
 
 The acoustic control's reply energy spans recording-relative 11.75–13.5 seconds;
 the interrupted sample has reply energy at 11.75–12.0 seconds and returns to
@@ -49,6 +51,19 @@ snapshot still showed `Runtime: stopped` and the unclean-restart message; indepe
 `Local runtime: running`. `SUFeedURL` was restored absent while quit; the stable
 feed and production verification key were unchanged. This does not claim the
 old candidate's shutdown defect was repaired retroactively.
+
+Cause (`t_9765cac4eda5408c`): Sparkle 2.10.1 terminates the host from its
+out-of-process progress agent with `NSRunningApplication.terminate` (a
+`kAEQuitApplication` Apple Event, resent on a repeated stage-2 request, never a
+signal) and relaunches only after the host has exited. That event is handled by
+the **terminating** build's `applicationShouldTerminate`. RC6 (tag commit
+`78b3a48b`) predates PR #250's surface close (RC7 is `0367b83e`, the #250 merge), so
+RC6 exited with the ledger still marked running; RC7 and later close it on this
+path. `scripts/test-runtime-termination.py` now sends the same agent quit (twice)
+to the real Debug app in CI and requires a clean ledger, a preserved WAL and a
+running successor, while SIGKILL stays fail-closed. A clean installed handoff is
+first observable on an update **from** RC7 (or later) to a newer signed successor;
+that real-Mac confirmation is still outstanding.
 
 | RC7 spot check | Light | Dark |
 |---|---|---|
@@ -86,7 +101,7 @@ The separate later healthy-readback JSON resolves the stale Settings snapshot.
 | Acoustic hello → moving HUD → Face reply → barge-in | **PASS, RC6, bounded acoustic instrumentation**. Independent physical LG output → USB mic with AEC retained; actual HUD level changed `0.01297 → 0.86374 → 0.00275`. Checksum-valid original WAL yielded known-test `speech.speak_chunk` / `contains_hello=true`. Physical microphone measurement found reply energy after stimulus ended, and a Right Option press during Speaking changed the native Face to Listening and cut the output. | [HUD samples](softmax-mac-v0/rc6-actual-meter.log), [known-test checks](softmax-mac-v0/rc6-sanitized-checks.json), [reply waveform statistics](softmax-mac-v0/rc6-acoustic-metrics.log), [barge timeline](softmax-mac-v0/rc6-barge2-result.json), [barge waveform statistics](softmax-mac-v0/rc6-barge2-metrics.log). No synthetic mic frames, file transcription or loopback-only evidence. Not a subjective intelligibility or sub-frame latency claim. |
 | Dev hub enrollment / offline / recovery | **PASS, RC6**. Real signed app enrolled against a task-only encrypted dev router. Pausing that endpoint produced Router offline; resuming produced Router connected. | [Native timeline](softmax-mac-v0/rc6-hub-result.json). Only the endpoint was paused, not the shared network. Finite server exited successfully; remaining task pairing is intentionally offline. |
 | Installed Sparkle previous → latest | **PASS at execution, RC2 → RC4, RC4 → RC5, RC5 → RC6**. Actual offer/download/Ready to Install/Install and Relaunch; new `/Applications` executable and successor version/signature verified. | [RC5 → RC6 menu/update timeline](softmax-mac-v0/update-menu-result.json), plus card RC4/RC5 receipts. RC6 was newest at that test. Only the acceptance user's `SUFeedURL` was temporarily routed to an immutable RC appcast and restored **absent** while quit. Production key verification retained; stable feed unchanged. RC7 archive verification is **not** an installed Sparkle RC7 pass. |
-| Launch at login / healthy actual relogin | **PASS, repaired RC7**. Registration enabled; post-fix user-assisted logout/login produced a new loginwindow, automatically running exact product/helper and successful runtime initialization, without a manual product open/reset/restart by the verifier. | [Post-fix login evidence](softmax-mac-v0/postfix-login-evidence.log) and [details below](#post-fix-login). This closes the previously failing RC6 startup row, not a fresh speech/hub-connectivity test. |
+| Launch at login / healthy actual relogin | **PASS, repaired RC7**. Registration enabled (current status read back on December 1, [SMAppService readback](softmax-mac-v0/rc7-smappservice-readback.json)); post-fix user-assisted logout/login produced a new loginwindow, automatically running exact product/helper and successful runtime initialization, without a manual product open/reset/restart by the verifier. | [Post-fix login evidence](softmax-mac-v0/postfix-login-evidence.log) and [details below](#post-fix-login). This closes the previously failing RC6 startup row, not a fresh speech/hub-connectivity test. |
 
 ## Menu-state crops
 
@@ -99,6 +114,24 @@ The separate later healthy-readback JSON resolves the stale Settings snapshot.
 | Hub disconnected (RC6) | ![Offline, light](softmax-mac-v0/rc6-light-Hub-disconnected-icon.png) | ![Offline, dark](softmax-mac-v0/rc6-dark-Hub-disconnected-icon.png) |
 | Needs attention (RC6) | ![Error, light](softmax-mac-v0/rc6-light-error-icon.png) | ![Error, dark](softmax-mac-v0/rc6-dark-error-icon.png) |
 | Update available (RC5) | ![Update, light](softmax-mac-v0/rc5-update-light-icon.png) | ![Update, dark](softmax-mac-v0/rc5-update-dark-icon.png) |
+
+## SMAppService readback
+
+Read-only on **December 1, 2026 07:08 UTC**, on the Mac mini, against the
+installed `/Applications/Softmax.app` **0.0.1-rc7 / build 251**
+(`com.softmax.app`, PID `60914`). The process started 2026-11-30 01:38:27 PST
+(09:38:27 UTC), after the RC7→RC6→RC7 reinstall/Sparkle sequence, so this
+status postdates the [post-fix login](#post-fix-login) evidence. Its launchd
+application job is `application.com.softmax.app.…`.
+
+The existing Settings window was switched to its **General** tab, which only
+changes navigation. The AX tree then read `Launch at login: enabled`. The
+app sets that label (`LoginItemControls` in `Windows.swift`) from
+`LoginItemStatus(serviceRawValue: SMAppService.mainApp.status.rawValue)`,
+refreshed at process start and on app activation (`ShellModel.refreshPermissions`). No register,
+unregister or Login Item Settings button was pressed. `sfltool dumpbtm`
+needs administrator authorization, which was not requested, so this readback
+uses the app's own status. `SUFeedURL` remained absent.
 
 ## Post-fix login
 
@@ -139,10 +172,42 @@ current acoustic round trip or exclusion of every possible later silent stall.
   delivered signed RC7. Real ordinary AppKit quit/plain relaunch passed before
   the actual post-fix login above. Crash/SIGKILL remains fail-closed; no automatic
   ledger reset was introduced. The first historical dirty event's cause is unknown.
+- RC7 hub popover said `Router connected` while the menu said offline
+  (RC6 was correct): fix card `t_18f3867c8a7f4065`.
+- After the RC6→RC7 Sparkle Install and Relaunch, the RC7 runtime started in the
+  `Unclean surface restart` refusal and needed the **Restart runtime** UI action:
+  fix card `t_9765cac4eda5408c`.
+- After each RC7 voice reply the Face returned to Idle but the menu showed
+  **Needs attention** (in the barge-in run, while the Face still showed Thinking): fix card `t_29d2170e74aa4939`. See Known anomalies.
 - [PR #251](https://github.com/softmax-universe/coglet/pull/251) repaired the native
   termination test's cleanup-observer join, not a new installed RC7 regression;
   independent review and required/native queue checks passed. No new release was
   inferred necessary for that test-only correction.
+
+**Known anomalies:**
+
+- **Needs attention after replies (RC7).** In the natural run the Face went
+  Listening → Thinking → Speaking → `Face, Idle`, and the menu item then
+  changed to `Softmax, Needs attention, Router offline` and stayed there
+  through the final observation. In the barge-in run (Speaking → Listening →
+  Thinking → Idle) Needs attention appeared while the Face still showed
+  Thinking, and it also persisted
+  ([natural](softmax-mac-v0/rc7-long-natural-result.json),
+  [barge-in](softmax-mac-v0/rc7-long-barge-result.json)). The dev router was
+  intentionally offline. The cause has not been determined, and the reply and
+  barge-in results above do not depend on it. Owner: `t_29d2170e74aa4939`.
+- **Runtime pane copy.** The Runtime settings pane has a fixed sentence
+  (`RuntimeSettings.swift`): "Speech output is currently an unavailable Face
+  sink, not a playback-success claim." It is shown regardless of state, so it
+  does not show that playback failed. Playback is shown instead by the
+  independent physical microphone. The control run recorded reply energy at
+  11.75–13.5 s, after the stimulus ended, and the barge-in run shows the
+  truncated reply. The copy appears to be out of date. Confirming that and fixing it is part of
+  `t_29d2170e74aa4939`.
+- **Dark Thinking evidence.** `rc7-final-ledger.json` says dark Thinking was
+  captured in RC7. That claim is superseded: `rc7-dark-Thinking-icon.png`
+  shows Speaking. Dark Thinking is covered by the RC6
+  [crop](softmax-mac-v0/rc6-dark-Thinking-icon.png).
 
 **Known limitation:** nine historical local `FaceRuntimeWorkerTests` failures
 were disclosed by the diagnostic producers and are **not claimed fixed here**.

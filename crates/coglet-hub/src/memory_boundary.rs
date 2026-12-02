@@ -65,6 +65,16 @@ pub struct Record {
     pub source: SourceBinding,
     pub text_digest: String,
 }
+/// One trusted-local administrator write, bound to an original operation ID.
+/// `record.source` must equal the PROVISIONED source binding exactly; caller or
+/// guest provenance strings are compared against it, never adopted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalWrite {
+    pub id: String,
+    pub record: Record,
+    pub expected_revision: Option<u64>,
+}
 /// Exact pins, not bytes or a renewable permission token.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Observation {
@@ -98,6 +108,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS scoped_memory_intents(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_records(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_record_bindings(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
+      CREATE TABLE IF NOT EXISTS scoped_memory_writes(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_runtime(target TEXT NOT NULL,sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,sequence));
       CREATE TABLE IF NOT EXISTS scoped_memory_clock(id INTEGER PRIMARY KEY CHECK(id=1),high TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS scoped_memory_clock_i BEFORE INSERT ON scoped_memory_clock WHEN EXISTS(SELECT 1 FROM scoped_memory_clock) BEGIN SELECT RAISE(ABORT,'clock custody'); END;
@@ -127,6 +138,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             "scoped_memory_record_bindings",
             "target=NEW.target AND key=NEW.key",
         ),
+        ("scoped_memory_writes", "target=NEW.target AND key=NEW.key"),
     ] {
         for (op, suffix) in [("UPDATE", "u"), ("DELETE", "d")] {
             db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_{suffix} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'immutable memory custody'); END;"))?;
@@ -568,8 +580,131 @@ impl Store {
         tx.commit()?;
         Ok(result)
     }
+    /// Trusted-local administrator write admission (the outer runner requires its
+    /// non-serializable local capability; Store additionally requires exact current
+    /// Authority, the exact provisioned source binding and a current actor grant).
+    /// Commits the record metadata and dependency union BEFORE any guest-readable
+    /// write bytes exist, and only while the target has no runtime custody. Original
+    /// operation ID is immutable: identical retry re-authorizes without new rows;
+    /// any changed field, actor or witness is refused.
+    pub fn memory_write_admit(
+        &mut self,
+        w: &Witness,
+        write: &LocalWrite,
+        now: Option<u64>,
+    ) -> Result<Observation> {
+        let r = &write.record;
+        if !valid("correlation-id", &write.id)
+            || !opaque(&r.id)
+            || r.revision == 0
+            || !valid("hub-hash", &r.text_digest)
+            || write.expected_revision == Some(0)
+        {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Exact provisioned binding + current grant for this actor/target.
+        let o = observe(
+            &tx,
+            w,
+            &Purpose::Query,
+            now,
+            std::slice::from_ref(&r.source),
+        )?;
+        let mut witness = json!({"hub":w.hub.to_string(),"device":w.device.to_string(),"target":w.target,"actor":w.scope.actor,"grant":w.grant,"delegation_generation":w.delegation_generation});
+        if let Some(ticket) = &w.scope.ticket {
+            witness["ticket"] = json!(ticket);
+        }
+        let body = encode(&json!({"write":write,"witness":witness}))?;
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT body FROM scoped_memory_writes WHERE target=?1 AND key=?2",
+                params![w.target, write.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match old {
+            Some(old) if old != body => return Err(Error::Denied),
+            Some(_) => {
+                audit(
+                    &tx,
+                    json!({"method":"memory.write.admit","target":w.target,"operation_id":write.id,"outcome":"retained"}),
+                )?;
+                tx.commit()?;
+                return Ok(o);
+            }
+            None => {}
+        }
+        // Writes are installed with the initial runtime bytes only.
+        let custody: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scoped_memory_runtime WHERE target=?1)",
+            [&w.target],
+            |row| row.get(0),
+        )?;
+        if custody {
+            return Err(Error::Denied);
+        }
+        // Provenance is immutable per record ID (imported records included).
+        let binding: Option<String> = tx
+            .query_row(
+                "SELECT body FROM scoped_memory_record_bindings WHERE target=?1 AND key=?2",
+                params![w.target, r.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let source = encode(&r.source)?;
+        if binding.as_ref().is_some_and(|b| *b != source) {
+            return Err(Error::Denied);
+        }
+        let mut latest: Option<u64> = None;
+        {
+            let mut q = tx.prepare("SELECT body FROM scoped_memory_records WHERE target=?1")?;
+            for row in q.query_map([&w.target], |row| row.get::<_, String>(0))? {
+                let old: Record = decode(&row?)?;
+                if old.id == r.id {
+                    latest = Some(latest.map_or(old.revision, |l| l.max(old.revision)));
+                }
+            }
+        }
+        let next = match latest {
+            None => 1,
+            Some(l) => l.checked_add(1).ok_or(Error::Denied)?,
+        };
+        if write.expected_revision != latest || r.revision != next {
+            return Err(Error::Denied);
+        }
+        if binding.is_none() {
+            tx.execute(
+                "INSERT INTO scoped_memory_record_bindings VALUES(?1,?2,?3)",
+                params![w.target, r.id, source],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO scoped_memory_records VALUES(?1,?2,?3)",
+            params![w.target, encode(&json!([r.id, r.revision]))?, encode(r)?],
+        )?;
+        let old = dependencies(&tx, &w.target)?;
+        if !old.contains(&r.source) {
+            tx.execute(
+                "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
+                params![w.target, r.source.source, source],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO scoped_memory_writes VALUES(?1,?2,?3)",
+            params![w.target, write.id, body],
+        )?;
+        audit(
+            &tx,
+            json!({"method":"memory.write.admit","target":w.target,"operation_id":write.id,"outcome":"admitted"}),
+        )?;
+        tx.commit()?;
+        Ok(o)
+    }
     /// Immutable imported record metadata only; no text is stored or disclosed.
-    /// Local-write/revision execution is deliberately not exposed in this slice.
+    /// Local writes use `memory_write_admit`.
     pub fn memory_retain_record(
         &mut self,
         w: &Witness,

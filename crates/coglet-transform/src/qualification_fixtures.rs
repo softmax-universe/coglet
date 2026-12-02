@@ -124,6 +124,106 @@ pub fn qualified() -> CiQualification {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_live_client_is_diagnosed_without_secrets_or_retry() {
+        const CHILD: &str = "COGLET_TEST_FAILED_CI_CLIENT_CHILD";
+        const NAME: &str = "qualification::test_fixtures::tests::failed_live_client_is_diagnosed_without_secrets_or_retry";
+        const OPERATIONS: [&str; 4] = ["run", "jobs", "artifacts", "archive"];
+        if std::env::var_os(CHILD).is_none() {
+            for operation in OPERATIONS {
+                let output = Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", NAME, "--nocapture"])
+                    .env(CHILD, operation)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "child failed: {output:?}");
+                let stderr = String::from_utf8(output.stderr).unwrap();
+                assert!(
+                    stderr.contains(&format!("r3-ci acquisition operation={operation} exit=1")),
+                    "{stderr}"
+                );
+                for bytes in [output.stdout.as_slice(), stderr.as_bytes()] {
+                    assert!(!String::from_utf8_lossy(bytes).contains("PRIVATE_CLIENT_SENTINEL"));
+                }
+            }
+            return;
+        }
+        let operation = std::env::var(CHILD).unwrap();
+        assert!(OPERATIONS.contains(&operation.as_str()));
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        struct PrivateDir(PathBuf);
+        impl Drop for PrivateDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let path =
+            std::env::temp_dir().join(format!("coglet-ci-client-test-{}", std::process::id()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
+        let dir = PrivateDir(path);
+        let client = dir.0.join("client");
+        let calls = dir.0.join("calls");
+        let (raw, mut trust) = fixture();
+        std::fs::write(
+            dir.0.join("run.json"),
+            serde_json::to_vec(&raw.run).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.0.join("jobs.json"),
+            serde_json::to_vec(&json!({"total_count": raw.jobs.len(), "jobs": raw.jobs})).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.0.join("artifacts.json"),
+            serde_json::to_vec(
+                &json!({"total_count": raw.artifacts.len(), "artifacts": raw.artifacts}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        // The client is hermetic. Only valid preceding pages are served; the
+        // selected request always fails, before any archive can be accepted.
+        std::fs::write(
+            &client,
+            format!(
+                r#"#!/bin/sh
+cd -- "${{0%/*}}" || exit 99
+for path do :; done
+case "$path" in
+  */attempts/2) op=run ;;
+  */jobs\?*) op=jobs ;;
+  */artifacts\?*) op=artifacts ;;
+  */zip) op=archive ;;
+  *) exit 99 ;;
+esac
+printf '%s\n' "$op" >> calls
+if [ "$op" = '{operation}' ]; then
+  printf 'PRIVATE_CLIENT_SENTINEL_STDOUT'
+  printf 'PRIVATE_CLIENT_SENTINEL_STDERR' >&2
+  exit 1
+fi
+cat "$op.json"
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o500)).unwrap();
+        trust.github_client = client;
+        assert!(matches!(
+            RawCiEvidence::fetch(&trust, 7, 2),
+            Err(QualificationError::Transport)
+        ));
+        let index = OPERATIONS.iter().position(|op| *op == operation).unwrap();
+        let expected = OPERATIONS[..=index].join("\n") + "\n";
+        assert_eq!(std::fs::read_to_string(calls).unwrap(), expected);
+    }
+
     #[test]
     fn ci_qualification_bridge_accepts_trusted_exact_run() {
         let (raw, trust) = fixture();

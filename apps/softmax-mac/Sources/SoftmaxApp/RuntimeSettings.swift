@@ -28,7 +28,7 @@ struct RuntimeSettings: View {
                 CogletButton("Open logs", id: "settings.coglets.open_logs", registry: registry, window: window,
                     route: route, failure: failure, action: openLogs)
             }
-            Text("Restart reconciles the local surface ledger and establishes fresh grants. Process-fatal faults are not isolated. Speech output is currently an unavailable Face sink, not a playback-success claim.")
+            Text("Restart reconciles the local surface ledger and establishes fresh grants. Process-fatal faults are not isolated. Spoken replies play through the Face; a reply counts as delivered only when the Face reports playback finished.")
         }
     }
 }

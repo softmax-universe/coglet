@@ -128,7 +128,8 @@ struct SoftmaxApp: App {
             SoftmaxWindowRoot {
                 SoftmaxMenuView(model: delegate.model, showFace: { delegate.showFace() },
                     showChat: { delegate.showConversation(voice: $0) }, settings: { delegate.showSettings() },
-                    about: { delegate.showAbout() }, quit: { delegate.quit() }, searchCommands: { delegate.showCommands() })
+                    about: { delegate.showAbout() }, quit: { delegate.quit() }, searchCommands: { delegate.showCommands() },
+                    dismissOverlay: { delegate.dismissOverlay() })
             }
             .onAppear { delegate.model.menuBarOpen = true }
             .onDisappear { delegate.model.menuBarOpen = false }
@@ -281,9 +282,15 @@ final class ShellModel: ObservableObject {
                     let text = try await recognizer.transcribe(utterance)
                     guard ptt.operationID == utterance.operationID, ptt.state == .thinking else { continue }
                     await runtime.submitTranscript(text, generation: generation)
-                    if runtime.state == .error { message = runtime.errorMessage }
+                    // Per-turn outcome only; never the sticky shell `message`.
+                    // A live runtime fault still drives the menu via runtime.state.
+                    if runtime.state == .error { voiceTurn.turnFailed(runtime.errorMessage ?? "Local runtime error") }
+                    else { voiceTurn.turnDelivered() }
                     finishSpeechInput(operation: utterance.operationID)
-                } catch { message = error.localizedDescription; finishSpeechInput(operation: utterance.operationID) }
+                } catch {
+                    voiceTurn.turnFailed(error.localizedDescription)
+                    finishSpeechInput(operation: utterance.operationID)
+                }
             }
         }
     }
@@ -297,7 +304,11 @@ final class ShellModel: ObservableObject {
     }
     @Published var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown)
     @Published var loginItem: LoginItemStatus = .unknown
+    /// Sticky shell failure from an explicit user command (login item, link, copy).
     @Published var message: String?
+    /// Failure of the most recent voice turn; cleared when the next turn starts.
+    @Published private(set) var voiceTurn = VoiceTurnAttention()
+    var attentionMessage: String? { message ?? voiceTurn.failure }
     @Published var selectedTab: SettingsTab = .general {
         didSet {
             SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
@@ -370,6 +381,7 @@ final class ShellModel: ObservableObject {
                 if ptt.state == .thinking && talkState == .listening { cues.play(.submit) }
                 if ptt.state == .error { cues.play(.error) }
             }
+            if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
             talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
             onTalkChange?()
         }
@@ -396,6 +408,21 @@ final class ShellModel: ObservableObject {
     }
     @Published var orbEnabled: Bool = false {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
+    }
+    @Published var overlayVisible: Bool = false
+    private var overlayAdapterStorage: OverlayAdapter?
+    var overlayAdapter: OverlayAdapter {
+        if let existing = overlayAdapterStorage { return existing }
+        let adapter = OverlayAdapter()
+        adapter.onVisibilityChanged = { [weak self] visible in
+            if self?.overlayVisible != visible { self?.overlayVisible = visible }
+        }
+        overlayAdapterStorage = adapter
+        return adapter
+    }
+    func shutdownOverlayIfInitialized() {
+        overlayAdapterStorage?.shutdown()
+        overlayVisible = false
     }
     private let orbPreferences = OrbPreferences()
     private var updateSubscription: AnyCancellable?
@@ -590,6 +617,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// Logout, restart, Apple-Event quit and installer quit reach here, not `quit()`.
     /// Close the runtime surface (ledger) before AppKit proceeds; crash/kill still fail closed.
+    /// Sparkle 2.10.1 "Install and Relaunch": its out-of-process progress agent calls
+    /// `NSRunningApplication.terminate` (kAEQuitApplication, possibly resent), never a
+    /// signal, and relaunches only after this process has exited. The clean handoff is
+    /// therefore decided by the OLD (terminating) build; requalify on a Sparkle upgrade.
     private lazy var runtimeTermination = RuntimeTerminationCoordinator(
         host: model.runtime,
         quiesce: { [weak self] in self?.model.ptt.shutdown() },
@@ -603,7 +634,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #endif
         if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
         model.hubConnection?.stop()
+        model.shutdownOverlayIfInitialized()
         face.hide(); model.ptt.shutdown()
+    }
+    func dismissOverlay() {
+        model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
