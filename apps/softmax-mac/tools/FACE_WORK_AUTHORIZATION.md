@@ -1,4 +1,24 @@
-# Face work authorization: execution remains blocked
+# Face work authorization: unavailable until a consumer is installed
+
+## Current S1 disposition
+
+The historical investigation below identified an unsafe speculative path. S1 now
+removes it: valid `do`, `ask` and `remember` calls return a single terminal
+`unavailable` error using the existing speech result contract. Invalid arguments
+return `invalid_argument`. Face emits no `intent.request`, subscribes to no
+`intent.report`, and cannot turn unverified reports into provider results.
+Legacy pending mappings are discarded without claiming external cancellation.
+
+ADR-0051 PR #292 was independently approved at `c950dec1`; approval is not an
+installed binding or consumer. Real work remains deferred behind that contract,
+its catalog, durable admission/provenance, and a registered authorized consumer.
+No instant `started` function result or later injected system message is used.
+
+Verification for this disposition: `cargo test --locked --manifest-path
+coglets/face/Cargo.toml` passed 16 controller and 8 tool tests. This is guest
+qualification, not installed consumer, native provider, or acoustic proof.
+
+## Historical investigation (before fail-closed correction)
 
 Investigation: 2026-12-01, S1 `1402f9e5`, main `3f2203e8` (including PR #286's
 companion catalogs). This is an implementation inventory, not a new protocol.

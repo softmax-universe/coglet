@@ -45,13 +45,14 @@ second result after a started acknowledgment.
 
 ## Remaining blockers: not end-to-end completion proof
 
-- Face's pre-existing `intent.request` / `intent.report` application work route
-  has no binding in `spec/`, and the installed RuntimeHost has no implementation
-  connecting that proposed action to an authorized router executor and returning
-  reports. ADR-0010 defines the speech handoff but does not define this application
-  protocol. Do not advertise successful background execution or invent an
-  adapter-to-agent bypass. Resolve the ordinary authorized work route (and any
-  required ADR) before enabling real background tools.
+- The proposed `intent.request` / `intent.report` application work route has no
+  installed spec binding or authorized consumer. Face therefore returns terminal
+  `unavailable` for all well-formed `do`/`ask`/`remember` requests; malformed calls
+  return `invalid_argument`. The former speculative intent dispatch and report
+  subscription have been removed. No `started` function acknowledgment, injected
+  message, real work execution or memory write is claimed. ADR-0051 and its
+  separately qualified catalog/consumer path remain prerequisites for enabling
+  tools. See `FACE_WORK_AUTHORIZATION.md` and `coglets/face/README.md`.
 - Native macOS RuntimeHost/app compilation, real provider calls, acoustics,
   capture streaming and full interruption/cancellation ordering still require
   integration verification. These changes are not speech-profile conformance.
