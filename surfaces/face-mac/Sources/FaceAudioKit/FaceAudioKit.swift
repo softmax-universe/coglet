@@ -162,29 +162,40 @@ enum AudioCallbacks {
 // RAII owns hardware/observer cleanup even if the caller releases the kit
 // without explicitly stopping. Queue/converter captures outlive in-flight calls.
 private final class GraphLifetime: @unchecked Sendable {
-    let engine = AVAudioEngine()
+    var engine: AVAudioEngine? = AVAudioEngine()
+    var diagnosticRoute: DiagnosticDuplexRoute?
     var observer: NSObjectProtocol?
     var tapped = false
     func stop() {
         if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
-        engine.stop()
-        if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
-        engine.reset()
+        if let engine {
+            engine.stop()
+            if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
+            engine.reset()
+        }
+        // Release every node/unit reference before destroying our private device.
+        engine = nil
+        diagnosticRoute = nil
     }
     deinit { stop() }
 }
 
 @MainActor private final class AVDuplexEngine: DuplexEngine {
     private let lifetime = GraphLifetime()
-    private var engine: AVAudioEngine { lifetime.engine }
+    private var engine: AVAudioEngine { lifetime.engine! }
     func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
                changed: @escaping @MainActor @Sendable () -> Void) throws {
-        try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
+        lifetime.diagnosticRoute = try DiagnosticDuplexRoute.make(configuration: configuration)
+        if lifetime.diagnosticRoute == nil {
+            try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
+        }
         // Do not access inputNode for tracing when the nil-input path has not
         // materialized it yet: that would change the very order under diagnosis.
         RouteStageTrace.emit("after-input-selection", running: engine.isRunning,
                              input: { configuration.inputUID == nil ? nil : self.engine.inputNode.audioUnit })
-        try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
+        if lifetime.diagnosticRoute == nil {
+            try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
+        }
         RouteStageTrace.emit("after-output-selection", running: engine.isRunning,
                              output: { configuration.outputUID == nil ? nil : self.engine.outputNode.audioUnit })
         let input = engine.inputNode
@@ -195,6 +206,10 @@ private final class GraphLifetime: @unchecked Sendable {
         trace("after-input-node")
         try input.setVoiceProcessingEnabled(configuration.echoCancellation)
         trace("after-voice-processing")
+        if let route = lifetime.diagnosticRoute {
+            try route.bind(engine: engine)
+            trace("after-diagnostic-exact-pair-binding")
+        }
         if configuration.echoCancellation && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable
         }
@@ -216,11 +231,13 @@ private final class GraphLifetime: @unchecked Sendable {
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true
         trace("after-input-tap")
+        try lifetime.diagnosticRoute?.validate(engine: engine)
         engine.prepare()
         trace("after-prepare")
         do { try engine.start() }
         catch { trace("start-threw"); throw error }
         trace("after-start")
+        try lifetime.diagnosticRoute?.validate(engine: engine)
         lifetime.observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
                                                           object: engine, queue: nil) { _ in
             Task { @MainActor in changed() }

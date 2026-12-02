@@ -1,0 +1,22 @@
+[
+  "open",
+  "-n",
+  "-W",
+  "--env",
+  "FACE_AUDIO_ROUTE_TRACE=1",
+  "--stdout",
+  "/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/route-stage-run3cfe8ab9/stdout.txt",
+  "--stderr",
+  "/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/route-stage-run3cfe8ab9/stderr.txt",
+  "/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/route-stage-signed-3805e4a3/FaceAcoustic.app",
+  "--args",
+  "--diagnose-reused-host-lifecycle",
+  "--cycles",
+  "2",
+  "--default-input-uid",
+  "AppleUSBAudioEngine:Unknown Manufacturer:Unknown USB Audio Device:9EDD88D0:3",
+  "--output-uid",
+  "1E6DE476-0000-0000-0A1D-0104B5502278",
+  "--out",
+  "/Users/daveey/.bb-hermes/kanban/workspaces/t_01a21f98abd81602/route-stage-run3cfe8ab9/diagnostic"
+]
