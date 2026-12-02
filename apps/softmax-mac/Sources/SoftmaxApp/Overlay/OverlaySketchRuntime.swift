@@ -847,6 +847,9 @@ public struct OverlaySketchEditResult: Equatable, Sendable {
     public let addedPartIDs: [String]
     public let removedPartIDs: [String]
     public let undoDepth: Int
+    /// Seconds the surface needs to play the reverse-draw of an `erase` (0 for every other op,
+    /// for an erase of a part that was never revealed, under Reduce Motion, or without a surface).
+    public internal(set) var eraseDuration: TimeInterval = 0
 }
 
 public struct OverlaySketchReveal: Equatable, Sendable {
@@ -1418,7 +1421,16 @@ public protocol OverlaySketchSurface: AnyObject {
     func sync(marks: [OverlaySketchMark], revealedPartIDs: Set<String>)
     /// Shows `markIDs` (in order), animating the stroke/fade-in when `animated`. Returns seconds animated.
     func reveal(markIDs: [String], animated: Bool) -> TimeInterval
+    /// Plays the reverse of `reveal` for `markIDs` (last mark first, each stroke un-drawing back to
+    /// its start) and detaches them so the next `sync` does not resurrect them. Returns seconds animated.
+    /// Called BEFORE the `sync` that reflects the erase; marks that are not visible are dropped instantly.
+    func erase(markIDs: [String], animated: Bool) -> TimeInterval
     func removeAll()
+}
+
+extension OverlaySketchSurface {
+    /// Surfaces without an erase animation just let the following `sync` drop the marks.
+    public func erase(markIDs: [String], animated: Bool) -> TimeInterval { 0 }
 }
 
 /// Native 2D sketch engine: validated `marks_v1` data in, native CALayers out, live transactional edits.
@@ -1512,6 +1524,20 @@ public final class OverlaySketchRuntime {
         return ids[...target].filter { !model.revealedParts.contains($0) }.map { reveal(part: $0) }
     }
 
+    /// Reveals exactly the listed parts that are still hidden (document order), leaving every other
+    /// hidden part hidden. Empty while paused. This is what per-part speech pacing drives.
+    @discardableResult
+    public func reveal(parts partIDs: [String]) -> [OverlaySketchReveal] {
+        guard !isPaused else { return [] }
+        let wanted = Set(partIDs)
+        return model.document.partIDs
+            .filter { wanted.contains($0) && !model.revealedParts.contains($0) }
+            .map { reveal(part: $0) }
+    }
+
+    /// Parts that exist but are not revealed yet, document order.
+    public var unrevealedPartIDs: [String] { partIDs.filter { !model.revealedParts.contains($0) } }
+
     /// Reveals everything that is still hidden. Empty while paused.
     @discardableResult
     public func revealAll() -> [OverlaySketchReveal] {
@@ -1536,10 +1562,18 @@ public final class OverlaySketchRuntime {
     /// Applies one `overlay.edit` transactionally: on throw nothing (state, undo stack, layers) changed.
     /// A successful edit resumes a paused sketch. New parts from `add` / `highlight` start hidden —
     /// call `revealNext()` / `revealAll()`; `redraw` hides the target part again so it replays.
+    /// `erase` of a visible part plays the reverse draw (`OverlaySketchEditResult.eraseDuration`).
     @discardableResult
     public func apply(_ edit: OverlaySketchEdit) throws -> OverlaySketchEditResult {
-        let result = try model.apply(edit)
+        let erasedMarkIDs: [String] = {
+            guard edit.op == .erase, let part = edit.targetPart, model.revealedParts.contains(part) else { return [] }
+            return model.document.markIDs(inPart: part)
+        }()
+        var result = try model.apply(edit)
         isPaused = false
+        if !erasedMarkIDs.isEmpty {
+            result.eraseDuration = surface?.erase(markIDs: erasedMarkIDs, animated: true) ?? 0
+        }
         surface?.sync(marks: model.document.marks, revealedPartIDs: model.revealedParts)
         return result
     }
@@ -1595,6 +1629,9 @@ public final class OverlaySketchLayerSurface: OverlaySketchSurface {
     }
 
     private var entries: [String: Entry] = [:]
+    /// Layers playing their erase animation; removed lazily once `departingDeadline` has passed.
+    private var departing: [CALayer] = []
+    private var departingDeadline: CFTimeInterval = 0
     private let reduceMotionProvider: @MainActor () -> Bool
     private let contentsScale: CGFloat
 
@@ -1619,6 +1656,7 @@ public final class OverlaySketchLayerSurface: OverlaySketchSurface {
     // MARK: OverlaySketchSurface
 
     public func sync(marks: [OverlaySketchMark], revealedPartIDs: Set<String>) {
+        purgeDeparted()
         let reduceMotion = reduceMotionProvider()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1666,13 +1704,46 @@ public final class OverlaySketchLayerSurface: OverlaySketchSurface {
         return offset
     }
 
+    public func erase(markIDs: [String], animated: Bool) -> TimeInterval {
+        purgeDeparted(force: false)
+        let reduceMotion = reduceMotionProvider()
+        var offset: TimeInterval = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for id in markIDs.reversed() {
+            guard let entry = entries.removeValue(forKey: id) else { continue }
+            guard animated, !reduceMotion, !entry.reduceMotion, !entry.layer.isHidden else {
+                entry.layer.removeFromSuperlayer()
+                continue
+            }
+            animateErase(entry, delay: offset)
+            offset += entry.drawSeconds
+            departing.append(entry.layer)
+        }
+        CATransaction.commit()
+        if !departing.isEmpty { departingDeadline = max(departingDeadline, CACurrentMediaTime() + offset + 0.1) }
+        return offset
+    }
+
     public func removeAll() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for entry in entries.values { entry.layer.removeFromSuperlayer() }
         entries = [:]
+        purgeDeparted(force: true)
         CATransaction.commit()
     }
+
+    /// Erased layers finish invisible (model values are already at the erased state); drop them from
+    /// the tree once their animations are over, or immediately when `force`.
+    private func purgeDeparted(force: Bool = false) {
+        guard !departing.isEmpty, force || CACurrentMediaTime() >= departingDeadline else { return }
+        for layer in departing { layer.removeFromSuperlayer() }
+        departing = []
+    }
+
+    /// Names of mark layers still playing an erase animation (tests).
+    public var departingLayerCount: Int { departing.count }
 
     // MARK: Introspection (tests)
 
@@ -1702,6 +1773,35 @@ public final class OverlaySketchLayerSurface: OverlaySketchSurface {
             if sub.name == "stroke" {
                 add(to: sub, keyPath: "strokeEnd")
             } else {
+                add(to: sub, keyPath: "opacity")
+            }
+        }
+    }
+
+    /// Mirror of `animateReveal`: the model value jumps to the erased state, the animation plays
+    /// 1 -> 0 (`.both` keeps the start value visible through the delay behind earlier erases).
+    private func animateErase(_ entry: Entry, delay: TimeInterval) {
+        let duration = entry.drawSeconds
+        func add(to target: CALayer, keyPath: String) {
+            let animation = CABasicAnimation(keyPath: keyPath)
+            animation.fromValue = 1.0
+            animation.toValue = 0.0
+            animation.duration = duration
+            animation.beginTime = target.convertTime(CACurrentMediaTime(), from: nil) + delay
+            animation.fillMode = .both
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            target.add(animation, forKey: "sketch.erase")
+        }
+        if let mask = entry.layer.mask as? CAShapeLayer {
+            mask.strokeEnd = 0
+            add(to: mask, keyPath: "strokeEnd")
+        }
+        for sub in entry.layer.sublayers ?? [] {
+            if sub.name == "stroke", let shape = sub as? CAShapeLayer {
+                shape.strokeEnd = 0
+                add(to: shape, keyPath: "strokeEnd")
+            } else {
+                sub.opacity = 0
                 add(to: sub, keyPath: "opacity")
             }
         }

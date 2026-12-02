@@ -72,12 +72,21 @@ private enum ProceduralWire {
 }
 
 extension OverlayAdapter {
-    /// Async entry for script/figure builds. The main actor remains available for instant Escape.
-    /// No result may install after a clear, ownership release or replacement invalidates its ticket.
-    public func performOverlayOperation(_ operation: String, payload: OverlayWireValue, owner: String) async throws -> OverlayOperationResult {
+    /// Single async entry a runtime router calls for EVERY `overlay.*` operation. Script/figure builds
+    /// suspend (the main actor stays free for instant Escape); everything else forwards to
+    /// `handleWireOperation` with the caller's pending-action hooks. No result may install after a
+    /// clear, ownership release or replacement invalidates its ticket.
+    public func performOverlayOperation(
+        _ operation: String,
+        payload: OverlayWireValue,
+        owner: String,
+        actionID: String? = nil,
+        completion: (@MainActor (OverlayActionOutcome) -> Void)? = nil
+    ) async throws -> OverlayOperationResult {
         if operation == "overlay.edit" { return try editSketch(payload, owner: owner) }
         guard operation == "overlay.sketch" || operation == "overlay.figure" else {
-            if let state = try handleWireOperation(operation, payload: payload, owner: owner) { return .state(state) }
+            if let state = try handleWireOperation(operation, payload: payload, owner: owner,
+                                                   actionID: actionID, completion: completion) { return .state(state) }
             return .succeeded
         }
         let isFigure = operation == "overlay.figure"
@@ -100,12 +109,12 @@ extension OverlayAdapter {
         guard buildTickets[id] == nil, buildTickets.count < 2 else {
             throw OverlayError.resourceExhausted("overlay builds already in flight")
         }
+        if isFigure { try ensureStageCapacity(id: id) }
         guard let display = windowManager.descriptor(for: displayID) else { throw OverlayError.notFound("display") }
-        let ticket = UUID()
-        buildTickets[id] = ticket
+        let ticket = beginBuild(id: id, kind: isFigure ? .figure : .sketch)
         syncEscapeMonitorAndVisibility()
         defer {
-            if buildTickets[id] == ticket { buildTickets[id] = nil }
+            endBuild(id: id, ticket: ticket)
             syncEscapeMonitorAndVisibility()
         }
         let scene: OverlayThreeScene?
@@ -144,29 +153,43 @@ extension OverlayAdapter {
         let partIDs: [String]
         if let scene {
             // Store replacement validates/allocates first, so a failed new stage preserves the old.
+            let previousStage = metalStages.stage(for: id)
             let stage = try metalStages.install(id: id, scene: scene, frame: frame, interactive: interactive)
+            if let previousStage, previousStage !== stage { detachStage(previousStage) }
             cleanupPreviousKindIfChanged(id: id, newKind: .figure)
+            speechPacer.clear(id: id)
             stage.isHidden = stream != nil
             panel.canvasView.addSubview(stage)
+            if interactive { panel.canvasView.registerInteractiveView(stage) }
+            interactiveStageDisplays[id] = interactive ? displayID : nil
             partIDs = scene.parts.map(\.part_id)
-            windowManager.setInteractiveCardCount(interactive ? 1 : 0, for: displayID)
         } else if let document {
             let runtime = OverlaySketchRuntime.layerBacked(canvasSize: frame.size)
             partIDs = runtime.load(document: document)
             cleanupPreviousKindIfChanged(id: id, newKind: .sketch)
-            sketches[id]?.rootLayer?.removeFromSuperlayer()
-            sketches[id]?.clear()
+            teardownSketch(id) // same-kind replacement
+            speechPacer.clear(id: id)
             sketches[id] = runtime
+            if cues { soundCueSketches.insert(id) }
             runtime.rootLayer?.frame = frame
             runtime.rootLayer?.masksToBounds = true
             if let layer = runtime.rootLayer { panel.canvasView.layer?.addSublayer(layer) }
-            if stream == nil { runtime.revealAll() }
-            if cues && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { onDrawingCue?() }
         } else { throw OverlayError.invalidArgument("empty helper output") }
         proceduralItems[id] = OverlayItemSummary(id: id, kind: isFigure ? .figure : .sketch, displayID: displayID,
                                                 bounds: bounds.displayRect(in: display), partCount: UInt64(partIDs.count))
         recordLiveItem(id: id, kind: isFigure ? .figure : .sketch)
-        if let stream { _ = speechPacer.register(overlayID: id, paceStream: stream, sayIndex: sayIndex) }
+        reconcileInteractiveCounts()
+        if let stream {
+            if isFigure {
+                _ = speechPacer.register(overlayID: id, paceStream: stream, sayIndex: sayIndex)
+            } else {
+                // One beat per part (`say_index + k`); the first parts may release synchronously and
+                // draw (and cue) right here, never earlier than their beat.
+                speechPacer.registerParts(overlayID: id, paceStream: stream, sayIndex: sayIndex, partIDs: partIDs)
+            }
+        } else if !isFigure {
+            revealSketchParts(id: id, parts: nil)
+        }
         syncEscapeMonitorAndVisibility()
         return .parts(id: id, partIDs: partIDs)
     }
@@ -192,17 +215,57 @@ extension OverlayAdapter {
             }
         }
         let result = try runtime.apply(OverlaySketchEdit(op: op, targetPart: target, params: decoded, marks: marks))
-        speechPacer.resume(id: id)
-        runtime.revealAll()
+        // An edit resumes drawing (spec: until `overlay.resume`, `overlay.edit` or `overlay.clear`).
+        if speechPacer.isPaused { speechPacer.resume(id: nil) } else { speechPacer.resume(id: id) }
+        // Erased parts no longer wait for a beat; parts still waiting for theirs stay hidden. Everything
+        // else the edit left hidden (added/highlighted/redrawn parts) is a live action and draws now.
+        speechPacer.dropParts(overlayID: id, partIDs: result.removedPartIDs)
+        let waiting = Set(speechPacer.pendingPartIDs(for: id))
+        let revealed = runtime.reveal(parts: runtime.unrevealedPartIDs.filter { !waiting.contains($0) })
+        emitDrawingCue(id: id, revealed: !revealed.isEmpty)
         return .parts(id: id, partIDs: result.partIDs)
+    }
+
+    /// Reveals `parts` (or every hidden part when nil) of a live sketch and plays the opt-in drawing
+    /// cue only when something actually became visible, i.e. strictly after the reveal it accompanies.
+    func revealSketchParts(id: String, parts: [String]?) {
+        guard let runtime = sketches[id] else { return }
+        let revealed = parts.map { runtime.reveal(parts: $0) } ?? runtime.revealAll()
+        emitDrawingCue(id: id, revealed: !revealed.isEmpty)
+    }
+
+    func emitDrawingCue(id: String, revealed: Bool) {
+        guard revealed, soundCueSketches.contains(id), !drawingCueReduceMotion() else { return }
+        onDrawingCue?()
+    }
+
+    func teardownSketch(_ id: String) {
+        sketches[id]?.rootLayer?.removeFromSuperlayer()
+        sketches.removeValue(forKey: id)?.clear()
+        soundCueSketches.remove(id)
+    }
+
+    /// Unregisters the stage from hit testing, clears its GPU resources and removes the view
+    /// (the store only clears; the view would otherwise stay mounted on the canvas).
+    func detachStage(_ stage: OverlayMetalStageView) {
+        (stage.superview as? OverlayCanvasView)?.unregisterInteractiveView(stage)
+        stage.removeFromSuperview() // clears
+    }
+
+    func teardownStage(_ id: String) {
+        interactiveStageDisplays[id] = nil
+        guard let stage = metalStages.stage(for: id) else { return }
+        detachStage(stage)
+        metalStages.clear(id: id)
     }
 
     func clearProceduralItem(_ id: String) {
         buildTickets[id] = nil
-        sketches[id]?.rootLayer?.removeFromSuperlayer()
-        sketches.removeValue(forKey: id)?.clear()
-        metalStages.clear(id: id)
+        buildKinds[id] = nil
+        teardownSketch(id)
+        teardownStage(id)
         proceduralItems[id] = nil
+        reconcileInteractiveCounts()
     }
     func pauseSketches(id: String?) {
         for (key, runtime) in sketches where id == nil || id == key { runtime.pause() }
