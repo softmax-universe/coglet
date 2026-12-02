@@ -62,6 +62,9 @@ mod heard_deadline_tests;
 mod live_heard;
 #[path = "managed.rs"]
 mod managed;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_admission_tests.rs"]
+mod private_admission_tests;
 pub(crate) use managed::CodeRevision;
 pub(crate) use managed::ReceiptScope;
 #[cfg(feature = "device")]
@@ -226,6 +229,10 @@ struct ServiceState {
     surface_epochs: BTreeMap<String, u64>,
     #[serde(default)]
     staged_boundary: Option<StagedBoundary>,
+    /// Local classification of unentered runtime.heard changes by audit ID.
+    /// Missing legacy classification is never guest-entry authority.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    staged_heard_provenance: BTreeMap<String, surface_events::PrivateProvenance>,
     /// Exact staged prefix included in the fenced input, not a value-based guess.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fenced_staged_prefix: Option<usize>,
@@ -617,6 +624,7 @@ impl RuntimeService {
                 dispatches: BTreeMap::new(),
                 surface_epochs: BTreeMap::new(),
                 staged_boundary: None,
+                staged_heard_provenance: BTreeMap::new(),
                 fenced_staged_prefix: None,
                 surface_sequences: BTreeMap::new(),
                 private_events: BTreeMap::new(),
@@ -847,6 +855,7 @@ impl RuntimeService {
         let mut next = self.state.clone();
         let mut inputs = context.clone();
         if let Some(staged) = next.staged_boundary.take() {
+            next.staged_heard_provenance.clear();
             let mut changes = staged.changes;
             changes.extend(
                 inputs["boundary"]

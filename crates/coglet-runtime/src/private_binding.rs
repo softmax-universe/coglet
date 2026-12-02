@@ -12,6 +12,7 @@
 //! Absent, pending, Observer and Revoked all deny private export. Epochs only
 //! increase. A retained pending preparation is never aborted or timed out.
 use super::*;
+use crate::execution::surface_events::PrivateProvenance;
 use coglet_proto::private_ownership::{Ack, Commit, Preparation, Role};
 use std::collections::BTreeSet;
 
@@ -301,8 +302,8 @@ impl RuntimeService {
     }
 
     /// Durably install the pending deny-all binding for this local `role` and
-    /// retain the exact preparation and our ack. For the old owner the same
-    /// transaction purges private queued/leased state and invalidates the
+    /// retain the exact preparation and our ack. For BOTH participants the same
+    /// transaction purges private queued/leased/heard state and invalidates the
     /// source's live adapter sessions. Idempotent for identical bytes.
     pub(crate) fn private_prepare(&mut self, role: Role, preparation: &Preparation) -> Result<()> {
         let terms = preparation.terms();
@@ -344,9 +345,9 @@ impl RuntimeService {
             _ => return Err("conflict: private owner or epoch mismatch".into()),
         }
         let mut next = self.state.clone();
-        if role == Role::Old {
-            Self::purge_source_private_state(&mut next, source)?;
-        }
+        // Both participants: a stale observer/new-owner queue is as private as
+        // the old owner's. Journals/history and attempted ordinals are kept.
+        Self::purge_source_private_state(&mut next, source)?;
         let entry = next
             .private_bindings
             .get_mut(source)
@@ -362,6 +363,98 @@ impl RuntimeService {
         });
         self.commit_managed(next)?;
         Ok(())
+    }
+
+    /// Admission fence for one `speech.*` event: an explicit, current, unfenced
+    /// OWNER binding naming this exact kind. Actor bindings are export-only and
+    /// irrelevant here; the adapter grant epoch can never substitute. Returns the
+    /// classification persisted with the queued lease / heard barrier.
+    pub(in crate::execution) fn private_classify(
+        &self,
+        source: &str,
+        kind: &str,
+    ) -> Result<Option<PrivateProvenance>> {
+        if !kind.starts_with("speech.") {
+            return Ok(None);
+        }
+        let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
+        match (&binding.role, &binding.pending) {
+            (PrivateRole::Owner { kinds, .. }, None) if kinds.iter().any(|k| k == kind) => {
+                Ok(Some(PrivateProvenance {
+                    source: source.to_owned(),
+                    owner: self.heard_owner(),
+                    ownership_epoch: binding.epoch,
+                    kind: kind.to_owned(),
+                }))
+            }
+            _ => Err(deny()),
+        }
+    }
+
+    /// True only if `prov` is present and still EXACTLY the current unfenced
+    /// owner binding (same source, this manifest, same ownership epoch/kind).
+    pub(in crate::execution) fn private_provenance_ok(
+        &self,
+        surface: &str,
+        prov: Option<&PrivateProvenance>,
+    ) -> bool {
+        let Some(p) = prov else { return false };
+        p.source == surface
+            && p.owner == self.heard_owner()
+            && self
+                .private_classify(surface, &p.kind)
+                .ok()
+                .flatten()
+                .is_some_and(|current| &current == p)
+    }
+
+    /// Recovery check for a stored lease. Absent provenance (legacy) is accepted
+    /// here only because restart purges it; it is never deliverable.
+    pub(in crate::execution) fn validate_private_provenance(
+        state: &ServiceState,
+        source: &str,
+        kind: Option<&str>,
+        prov: Option<&PrivateProvenance>,
+    ) -> Result<()> {
+        let speech = kind.is_some_and(|k| k.starts_with("speech."));
+        let Some(p) = prov else {
+            return Ok(());
+        };
+        if !speech
+            || Some(p.kind.as_str()) != kind
+            || p.source != source
+            || p.owner != state.runtime.manifest["id"].as_str().unwrap_or_default()
+            || p.ownership_epoch == 0
+            || state
+                .private_bindings
+                .get(source)
+                .is_none_or(|b| b.epoch < p.ownership_epoch)
+        {
+            return Err("invalid recovered private ownership provenance".into());
+        }
+        Ok(())
+    }
+
+    /// Queued `speech.*` router entries of adapter sources that have no lease
+    /// (so no classification). Optionally limited to one source.
+    pub(in crate::execution) fn private_unleased_speech(
+        state: &ServiceState,
+        only: Option<&str>,
+    ) -> Vec<u64> {
+        state
+            .router
+            .entries()
+            .filter(|(ordinal, event)| {
+                !state.private_events.contains_key(ordinal)
+                    && event["kind"]
+                        .as_str()
+                        .is_some_and(|k| k.starts_with("speech."))
+                    && event["source"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("surface:") && only.is_none_or(|o| o == s))
+            })
+            .map(|(ordinal, _)| *ordinal)
+            .collect()
     }
 
     /// Called ONLY through the local administrator API. Retains exact intent

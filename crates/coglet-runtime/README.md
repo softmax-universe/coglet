@@ -107,10 +107,19 @@ operation, private disclosure, whole-suite, or deployed service qualification.
 ## Experimental private ownership foundation
 
 `private-ownership-foundation` is default-off and is NOT H-private
-qualification or a safe product mode. It currently provides local configuration,
-WAL custody and publication-fence primitives only. The existing authenticated
-manage receiver/transport, retained-record classification and guest observation
-admission are not yet joined to this policy. Do not enable it in a product.
+qualification or a safe product mode. It provides local configuration, WAL
+custody and publication-fence primitives. Speech event admission, queued leases,
+heard barriers and unentered heard boundary changes now retain and recheck local
+ownership provenance independently of adapter grant epochs. Preparation retires
+both participants' pending private observations; entered attempts and historical
+journals remain unchanged. Mixed-source unentered heard changes are retired as a
+whole, never rewritten by guessed payload filtering.
+
+The existing authenticated manage receiver/transport and historical result/file/
+log/receipt classification are NOT yet joined to this policy. Action/provider
+paths and all archive/sealing consumers still need the full private-observation
+provenance/export review. No component test qualifies those missing paths or the
+seven ADR-0038 acceptance cases. Do not enable it in a product.
 
 The ADR-0038 local sequence is initial owner/observer provisioning, then explicit
 `DeviceHandler::pin_private_transfer` on each participant, followed by prepare,
