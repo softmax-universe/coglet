@@ -75,6 +75,10 @@ jobs:
     # snapshot parity.
     runs-on: macos-latest
     timeout-minutes: 90
+    env:
+      # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
+      # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
