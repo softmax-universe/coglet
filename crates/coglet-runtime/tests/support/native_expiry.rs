@@ -41,7 +41,11 @@ fn native_dispatch_rechecks_clock_after_guest_outlives_grant() {
     let after = service.lock().unwrap().supervised_now().unwrap();
     assert!(after > now + 250_000, "initializer did not outlive lease");
     assert!(after > start);
-    assert!(session.pop().is_none(), "expired lease exposed a fresh act");
+    let exposed = session.pop().map(|raw| decode(&raw));
+    assert!(
+        exposed.is_none(),
+        "expired lease exposed output: {exposed:?}; lease_sample={now} before={before} after={after}"
+    );
     let guard = service.lock().unwrap();
     assert_eq!(guard.records().len(), 1);
     assert_eq!(guard.records()[0]["status"], "committed");
