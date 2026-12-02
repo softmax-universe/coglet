@@ -9,6 +9,56 @@ private func diagnosticPair() throws -> DiagnosticDuplexRoute.Pair {
 }
 
 @Suite struct DiagnosticDuplexRouteTests {
+    @Test func normalAECOFFDefaultInputExplicitOutputUsesExactPairWithoutEnvironmentFlag() throws {
+        let pair = try diagnosticPair(); var creates = 0; var destroys = 0
+        var route = try DiagnosticDuplexRoute.make(
+            configuration: .init(outputUID: "lg-output", echoCancellation: false), environment: [:], arguments: [],
+            input: { pair.input }, output: { uid in #expect(uid == "lg-output"); return pair.output },
+            create: { p in
+                creates += 1
+                return try .init(pair: p, create: { _, id in id = 303; return noErr },
+                                 destroy: { _ in destroys += 1; return noErr }, validate: { _, _ in })
+            })
+        #expect(creates == 1 && route?.device == 303 && destroys == 0)
+        route = nil
+        #expect(destroys == 1)
+    }
+    @Test func defaultAECAndExplicitInputModesDoNotReadOrCreateAggregate() throws {
+        for c in [AudioConfiguration(), AudioConfiguration(echoCancellation: false),
+                  AudioConfiguration(outputUID: "lg-output"),
+                  AudioConfiguration(inputUID: "usb-input", outputUID: "lg-output", echoCancellation: false)] {
+            let route = try DiagnosticDuplexRoute.make(configuration: c, environment: [:], arguments: [],
+                input: { Issue.record("unexpected default input read"); throw FaceAudioError.invalidFormat },
+                output: { _ in Issue.record("unexpected output read"); throw FaceAudioError.invalidFormat },
+                create: { _ in Issue.record("unexpected aggregate creation"); throw FaceAudioError.invalidFormat })
+            #expect(route == nil)
+        }
+    }
+    @Test func normalModeRejectsAmbiguousPairBeforeCreatingAggregate() throws {
+        let pair = try diagnosticPair(); var creates = 0
+        #expect(throws: (any Error).self) {
+            try DiagnosticDuplexRoute.make(configuration: .init(outputUID: "lg-output", echoCancellation: false),
+                environment: [:], arguments: [],
+                input: { .init(id: 94, uid: "usb-input", hasInput: true, hasOutput: true) },
+                output: { _ in pair.output }, create: { _ in creates += 1; throw FaceAudioError.invalidFormat })
+        }
+        #expect(creates == 0)
+    }
+    @Test func retentionGuardIsLazyForNilAndAcceptsOnlyExactValidReadback() throws {
+        try AudioDevices.requireRetained(nil, input: false,
+            resolve: { _, _ in Issue.record("nil UID resolved"); return 0 },
+            read: { _, _ in Issue.record("nil UID materialized unit"); return noErr })
+        try AudioDevices.requireRetained("lg-output", input: false,
+            resolve: { uid, input in #expect(uid == "lg-output" && !input); return 79 },
+            read: { current, _ in current = 79; return noErr })
+        let cases: [(AudioDeviceID, UInt32, OSStatus)] = [(153, 4, 0), (79, 0, 0), (79, 4, -1), (0, 4, 0)]
+        for (device, bytes, status) in cases {
+            #expect(throws: (any Error).self) {
+                try AudioDevices.requireRetained("lg-output", input: false, resolve: { _, _ in 79 },
+                    read: { current, n in current = device; n = bytes; return status })
+            }
+        }
+    }
     @Test func optInIsSoundlessOnlyAndRejectsAECOrExplicitInput() throws {
         let config = AudioConfiguration(outputUID: "lg-output", echoCancellation: false)
         let args = ["face-acoustic", "--diagnose-reused-host-lifecycle"]

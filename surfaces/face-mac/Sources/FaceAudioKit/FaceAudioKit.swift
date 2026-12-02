@@ -231,17 +231,21 @@ private final class GraphLifetime: @unchecked Sendable {
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true
         trace("after-input-tap")
-        try lifetime.diagnosticRoute?.validate(engine: engine)
+        try validateRoute(configuration)
         engine.prepare()
         trace("after-prepare")
         do { try engine.start() }
         catch { trace("start-threw"); throw error }
         trace("after-start")
-        try lifetime.diagnosticRoute?.validate(engine: engine)
+        try validateRoute(configuration)
         lifetime.observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
                                                           object: engine, queue: nil) { _ in
             Task { @MainActor in changed() }
         }
+    }
+    private func validateRoute(_ configuration: AudioConfiguration) throws {
+        if let route = lifetime.diagnosticRoute { try route.validate(engine: engine) }
+        else { try AudioDevices.requireRetained(configuration, engine: engine) }
     }
     func stop() { lifetime.stop() }
 }

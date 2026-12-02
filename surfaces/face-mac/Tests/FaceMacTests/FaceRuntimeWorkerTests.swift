@@ -131,6 +131,26 @@ private func workerReply(_ id: UInt64) throws -> [UInt8] {
         ("ok", .boolean(true)), ("value", .record([])), ("snapshot", .unsigned(0))])), from: .surface)
 }
 final class FaceRuntimeWorkerTests: XCTestCase {
+    func testOnePumpDrainsBoundedOutboundBurstWithoutInboundAndYieldsOnWouldBlock() async throws {
+        let f = WorkerFixture()
+        WorkerFixture.lock.withLock { WorkerFixture.current = f }
+        let worker = FaceRuntimeWorker(abi: functions())
+        try await worker.start(binding: [0x7b, 0x7d], configuration: [0x7b, 0x7d], automaticPump: false)
+        let frames = try (0..<20).map { try workerEvent(UInt64($0)) }
+        for frame in frames { XCTAssertTrue(try worker.send(frame)) }
+        await worker.pumpOnce()
+        XCTAssertEqual(f.lock.withLock { f.attempts }, [frames[0]])
+        XCTAssertEqual(f.lock.withLock { f.messages.count }, 0)
+        f.lock.withLock { f.blocked = false }
+        await worker.pumpOnce()
+        XCTAssertEqual(f.lock.withLock { f.messages }, Array(frames.prefix(16)))
+        XCTAssertEqual(f.lock.withLock { Array(f.attempts.prefix(2)) }, [frames[0], frames[0]])
+        XCTAssertFalse(try worker.flush())
+        await worker.pumpOnce()
+        XCTAssertEqual(f.lock.withLock { f.messages }, frames)
+        XCTAssertTrue(try worker.flush())
+        try await worker.shutdown()
+    }
     @MainActor private static func waitForDrain(_ link: FaceEmbeddedRuntimeLink) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         while !(try link.flush()) && ContinuousClock.now < deadline {

@@ -2,10 +2,11 @@ import AVFoundation
 import AudioToolbox
 import CoreAudio
 
-/// Bounded opt-in experiment, NOT the production route selector. AVAudioEngine
-/// creates a default aggregate when inputNode is materialized after outputNode.
-/// Test an owned exact pair only in the soundless reused-host diagnostic. Do not
-/// silently generalize input-only/output-only hardware to arbitrary duplex rigs.
+/// Owned route for the bounded AEC-off, default-input/explicit-output rig.
+/// AVAudioEngine otherwise substitutes its default aggregate at inputNode access.
+/// The original soundless opt-in remains a strict compatibility guard, but this
+/// route now also serves normal AEC-off harness runs without that environment flag.
+/// Do not generalize input-only/output-only hardware to arbitrary duplex/AEC rigs.
 final class DiagnosticDuplexRoute {
     struct Endpoint: Equatable {
         let id: AudioDeviceID
@@ -62,7 +63,19 @@ final class DiagnosticDuplexRoute {
         }
         self.pair = pair; self.device = id; self.destroy = destroy
     }
-    deinit { Self.reportDestroy(destroy(device)) }
+    deinit {
+        let status = destroy(device)
+        Self.reportDestroy(status)
+        if ProcessInfo.processInfo.environment["FACE_AUDIO_ROUTE_TRACE"] == "1" {
+            // Per-graph destroy receipt, not proof of disappearance. Pair this
+            // with the independent between-cycle device inventory observer.
+            let receipt: [String: Any] = ["kind": "face-audio-owned-route-destroy", "device": device,
+                                          "status": status, "wallSeconds": Date().timeIntervalSince1970]
+            if let data = try? JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys]) {
+                FileHandle.standardError.write(data + Data([10]))
+            }
+        }
+    }
     private static func reportDestroy(_ status: OSStatus) {
         if status != noErr {
             // Preserve cleanup failures without converting them into route success.
@@ -115,14 +128,24 @@ final class DiagnosticDuplexRoute {
         }
         return true
     }
-    static func make(configuration: AudioConfiguration) throws -> DiagnosticDuplexRoute? {
-        guard try requested(configuration: configuration, environment: ProcessInfo.processInfo.environment,
-                            arguments: CommandLine.arguments) else { return nil }
-        guard let outputUID = configuration.outputUID else { throw FaceAudioError.invalidFormat }
-        let inputID = try defaultInput()
-        let outputID = try AudioDevices.resolve(outputUID, input: false)
-        let pair = try Pair(input: endpoint(inputID), output: endpoint(outputID))
-        return try DiagnosticDuplexRoute(pair: pair)
+    /// The verified rig has distinct input-only/output-only endpoints. Do not
+    /// infer routing/AEC support for other endpoint shapes from that experiment.
+    static func usesExactPair(_ configuration: AudioConfiguration) -> Bool {
+        !configuration.echoCancellation && configuration.inputUID == nil && configuration.outputUID != nil
+    }
+    static func make(configuration: AudioConfiguration,
+                     environment: [String: String] = ProcessInfo.processInfo.environment,
+                     arguments: [String] = CommandLine.arguments,
+                     input: () throws -> Endpoint = { try endpoint(defaultInput()) },
+                     output: (String) throws -> Endpoint = { try endpoint(AudioDevices.resolve($0, input: false)) },
+                     create: (Pair) throws -> DiagnosticDuplexRoute = { try .init(pair: $0) }) throws -> DiagnosticDuplexRoute? {
+        // Preserve the old experiment's strict restrictions when explicitly set.
+        _ = try requested(configuration: configuration, environment: environment, arguments: arguments)
+        guard usesExactPair(configuration), let outputUID = configuration.outputUID else { return nil }
+        // Unsupported directional pairs fail closed, never fall back to the
+        // default aggregate that silently routed output to another speaker.
+        let pair = try Pair(input: input(), output: output(outputUID))
+        return try create(pair)
     }
     private static func validateMembership(_ id: AudioDeviceID, _ pair: Pair) throws {
         var a = address(kAudioAggregateDevicePropertyFullSubDeviceList)

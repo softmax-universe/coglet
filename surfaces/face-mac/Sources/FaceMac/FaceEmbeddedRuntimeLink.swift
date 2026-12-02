@@ -76,7 +76,7 @@ private final class FaceRuntimeLease: @unchecked Sendable {
 /// Lock covers bounded copied mailboxes only, NEVER an ABI call or disk access.
 /// The serial queue owns every pointer, the timer, and runtime teardown. This
 /// unchecked conformance does not make EmbeddedSurfaceTransport thread-safe.
-private final class FaceRuntimeWorker: @unchecked Sendable {
+final class FaceRuntimeWorker: @unchecked Sendable {
     let id = UUID()
     let abi: FaceRuntimeABI
     private let queue = DispatchQueue(label: "org.coglet.face.runtime", qos: .userInitiated)
@@ -104,7 +104,7 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
     private var cleaned = false
     private static let byteLimit = 8 * 1024 * 1024
     init(abi: FaceRuntimeABI) { self.abi = abi }
-    func start(binding: [UInt8], configuration: [UInt8]) async throws {
+    func start(binding: [UInt8], configuration: [UInt8], automaticPump: Bool = true) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Swift.Error>) in
             queue.async { [self] in
                 do {
@@ -123,10 +123,12 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
                     do { transport = try EmbeddedSurfaceTransport(abi: abi.surface) }
                     catch { throw FaceRuntimeDiagnostic(phase: .open, error: error) }
                     guard !lock.withLock({ closed }) else { throw FaceRuntimeFailure.closed }
-                    let source = DispatchSource.makeTimerSource(queue: queue)
-                    source.schedule(deadline: .now(), repeating: .milliseconds(5))
-                    source.setEventHandler { [weak self] in self?.pump() }
-                    timer = source; source.resume()
+                    if automaticPump {
+                        let source = DispatchSource.makeTimerSource(queue: queue)
+                        source.schedule(deadline: .now(), repeating: .milliseconds(5))
+                        source.setEventHandler { [weak self] in self?.pump() }
+                        timer = source; source.resume()
+                    }
                     continuation.resume()
                 } catch {
                     lock.withLock { failure = error as? FaceRuntimeDiagnostic; closed = true }
@@ -184,12 +186,20 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
         }
         guard success else { throw lock.withLock { stopFailure.map { $0 as any Swift.Error } ?? FaceRuntimeFailure.runtime } }
     }
+    // Internal deterministic scheduling seam. Still executes only on the owning
+    // queue; tests disable the timer rather than using wall time as their oracle.
+    func pumpOnce() async {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in pump(); continuation.resume() }
+        }
+    }
     private func pump() {
         guard !lock.withLock({ closed }), let transport else { cleanup(); return }
         var phase = FaceRuntimeDiagnostic.Phase.send
         do {
             for _ in 0..<16 {
                 guard !lock.withLock({ closed }) else { cleanup(); return }
+                var sent = false
                 if let first = lock.withLock({ () -> OutgoingFrame? in
                     guard !closed, let first = outgoing.first else { return nil }
                     outgoingHeadPinned = true
@@ -197,6 +207,7 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
                 }) {
                     phase = .send
                     if try transport.send(first.bytes) {
+                        sent = true
                         lock.withLock {
                             // Insertion cannot move the pinned head. close may
                             // have erased it while ABI send ran; never pop then.
@@ -224,7 +235,9 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
                     received = true
                     lock.withLock { if !closed { incoming.append(next); incomingBytes += next.count } }
                 }
-                if !received { break }
+                // Empty inbound must not throttle an outgoing backlog to one
+                // frame per timer tick. Would-block + no inbound still yields.
+                if !sent && !received { break }
             }
         } catch {
             let diagnostic = FaceRuntimeDiagnostic(phase: phase, error: error)

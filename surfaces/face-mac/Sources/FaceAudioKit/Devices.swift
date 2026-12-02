@@ -176,6 +176,32 @@ public enum AudioDevices {
                                      kAudioUnitScope_Global, 0, &current, &bytes)
             })
     }
+    /// Conservative AU retention guard, not independent physical-route proof.
+    /// A default aggregate that happens to include the requested device is still
+    /// rejected: its membership/direction has not been validated by this path.
+    static func requireRetained(_ uid: String?, input: Bool,
+                                resolve: (String, Bool) throws -> AudioDeviceID,
+                                read: (inout AudioDeviceID, inout UInt32) throws -> OSStatus) throws {
+        guard let uid else { return } // never materialize a node for a nil UID
+        let expected = try resolve(uid, input)
+        var current = AudioDeviceID(kAudioObjectUnknown)
+        var bytes = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = try read(&current, &bytes)
+        guard status == noErr, bytes == UInt32(MemoryLayout<AudioDeviceID>.size),
+              current == expected, current != kAudioObjectUnknown else {
+            throw FaceAudioError.deviceUnavailable("explicit route not retained [\(uid)]: requested=\(expected) observed=\(current) status=\(status) bytes=\(bytes); aggregate/AEC routing unvalidated")
+        }
+    }
+    @MainActor static func requireRetained(_ configuration: AudioConfiguration, engine: AVAudioEngine) throws {
+        for (uid, input) in [(configuration.inputUID, true), (configuration.outputUID, false)] {
+            try requireRetained(uid, input: input, resolve: { try resolve($0, input: $1) }) { current, bytes in
+                let unit = input ? engine.inputNode.audioUnit : engine.outputNode.audioUnit
+                guard let unit else { throw FaceAudioError.deviceUnavailable("missing explicit-route unit") }
+                return AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                            kAudioUnitScope_Global, 0, &current, &bytes)
+            }
+        }
+    }
     private static func check(_ status: OSStatus) throws {
         if status != noErr { throw FaceAudioError.coreAudio(status) }
     }
