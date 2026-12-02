@@ -31,14 +31,14 @@ export class BrowserBridge {
     this.epoch = 0; this.stopped = false; this.pending = new Set();
     this.store = store; this.writes = Promise.resolve(); this.storageFailed = false;
     this.viewEpoch = 0;
-    this.joins = new Map();
+    this.joins = new Map(); this.commits = new Map();
   }
   // session storage survives worker suspension, not a browser-session restart.
   // Tab IDs are unique within that session; never infer ownership from a URL,
   // group title, persistent local storage, or a page-provided message.
   persist() {
     if (!this.store) return Promise.resolve();
-    const value = {version: 1, tasks: [...this.tasks.values()].map(({id, label, group}) => ({id, label, group})),
+    const value = {version: 1, tasks: [...this.tasks.values()].map(({id, label, group, ended}) => ({id, label, group, ended: !!ended})),
       intents: [...this.intents].map(([token, s]) => ({token, ...s})),
       tabs: [...this.tabs].map(([id, s]) => ({id, task: s.task, owned: s.owned,
         nav: s.nav, keep: s.keep || false, window: s.window, group: s.group,
@@ -63,7 +63,7 @@ export class BrowserBridge {
       if (!(t && typeof t.id === 'string' && t.id.length > 0 && t.id.length <= 256 &&
         typeof t.label === 'string' && t.label.length <= 64 &&
         (t.group === null || Number.isSafeInteger(t.group)))) continue;
-      this.tasks.set(t.id, {id: t.id, label: t.label, group: t.group});
+      this.tasks.set(t.id, {id: t.id, label: t.label, group: t.group, ended: t.ended === true, suspended: true});
     }
     for (const s of saved.tabs) {
       if (!(s && Number.isSafeInteger(s.id) && s.id >= 0 && this.tasks.has(s.task) &&
@@ -95,15 +95,20 @@ export class BrowserBridge {
         await this.fenceMutating(tab.id, false);
       }
     }
+    // An ended task must only resume cleanup, never regain execution authority.
+    const cleanup = await Promise.allSettled([...this.tasks.values()].filter(t => t.ended).map(t => this.finish(t)));
+    assert(cleanup.every(r => r.status === 'fulfilled'), 'unavailable', 'recovered cleanup incomplete');
     await this.persist();
   }
   viewChanged() { this.viewEpoch++; }
   async removed(id) {
-    this.viewChanged(); this.tabs.delete(id); this.nonces.clear(); await this.persist();
+    this.viewChanged(); this.tabs.delete(id); this.nonces.clear();
+    await this.fenceMutating(id, true); await this.persist();
   }
   async stop(reason = 'user_toolbar_stop', notify = true) {
     // Synchronous revocation precedes every await, including an outstanding consent.
     this.stopped = true; this.epoch++; this.nonces.clear();
+    for (const t of this.tasks.values()) t.suspended = true;
     for (const s of this.tabs.values()) s.suspended = true;
     for (const abort of this.pending) abort();
     this.pending.clear();
@@ -132,7 +137,7 @@ export class BrowserBridge {
   }
   live(epoch) { assert(epoch === this.epoch && !this.stopped && !this.storageFailed, 'cancelled'); }
   liveTask(task, epoch) {
-    this.live(epoch); assert(this.tasks.get(task.id) === task && !task.ended, 'cancelled', 'task ended');
+    this.live(epoch); assert(this.tasks.get(task.id) === task && !task.ended && !task.suspended, 'cancelled', 'task ended');
   }
   pruneTask(task) {
     if (task.ended && this.tasks.get(task.id) === task &&
@@ -167,7 +172,7 @@ export class BrowserBridge {
   task(ctx) {
     assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
     let t = this.tasks.get(ctx.task_id);
-    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null}; this.tasks.set(t.id, t); }
+    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null, suspended: this.stopped}; this.tasks.set(t.id, t); }
     return t;
   }
   async tab(id, task, ctx, resuming = false) {
@@ -194,8 +199,42 @@ export class BrowserBridge {
     catch { await this.dom(id, {op: 'stop'}, documentId).catch(() => {}); return; }
     this.send({type: 'event', operation: 'browser.navigated', payload: {tab_id: id, nav_seq: state.nav, url: cleanURL(url)}});
   }
-  async finish(task) {
-    task.ended = true;
+  async groupTab(id, task, epoch) {
+    this.liveTask(task, epoch);
+    try { return await this.api.tabs.group({tabIds: [id], ...(task.group !== null ? {groupId: task.group} : {})}); }
+    catch (e) {
+      // Chromium destroys an empty group immediately. A vanished group can be
+      // replaced, but never use an error as permission to group after task end.
+      this.liveTask(task, epoch);
+      if (task.group === null) throw e;
+      let exists = true;
+      try { await this.api.tabGroups.get(task.group); } catch { exists = false; }
+      if (exists) throw e;
+      this.liveTask(task, epoch); task.group = null;
+      return this.api.tabs.group({tabIds: [id]});
+    }
+  }
+  async cleanupAll() {
+    // Disconnect/worker loss ends the native turn. No authenticated reconnect
+    // may inherit orphaned control or leave a user's joined tab POST-blocked.
+    const cleanup = await Promise.allSettled([...this.tasks.values()].map(task => this.finish(task)));
+    assert(cleanup.every(r => r.status === 'fulfilled'), 'unavailable', 'task cleanup incomplete');
+  }
+  finish(task) {
+    // Multiple task.end/disconnect/recovery paths share one cleanup operation.
+    if (task.finishing) return task.finishing;
+    const finishing = this.finishTask(task);
+    task.finishing = finishing;
+    return finishing.finally(() => { if (task.finishing === finishing) delete task.finishing; });
+  }
+  async finishTask(task) {
+    task.ended = true; task.suspended = true;
+    // Write the terminal intent BEFORE any cleanup that a worker death can cut short.
+    await this.persist();
+    await Promise.allSettled([...this.tabs].filter(([, s]) => s.task === task.id)
+      .map(([id]) => this.dom(id, {op: 'stop'})));
+    // A late commit must restore its network fence before final cleanup releases it.
+    await Promise.allSettled([...(this.commits.get(task) || [])]);
     // Once grouping starts, wait for its browser callback before restoring the
     // original user group. It must never complete after restoration/retirement.
     await Promise.allSettled([...(this.joins.get(task) || [])]);
@@ -226,17 +265,26 @@ export class BrowserBridge {
     if (op === 'task.end') return this.finish(task);
     if (op === 'task.begin') {
       assert(!task.ended, 'cancelled', 'previous turn is still cleaning up');
-      // Only the trusted native app can begin a NEW turn after Stop.
-      for (const [id, state] of this.tabs) {
-        if (state.task !== task.id) continue;
-        await this.tab(id, task, ctx, true);
-        state.policy = ctx; // Fresh host policy is required by the document executor.
-        await this.dom(id, {op: 'resume'});
-        assert(epoch === this.epoch && !this.storageFailed, 'cancelled');
-        state.suspended = false; state.policy = ctx;
+      // Begin is atomic per task: another task's begin cannot publish a partial
+      // resume after a later tab fails validation or content-script injection.
+      task.suspended = true;
+      const states = [...this.tabs].filter(([, state]) => state.task === task.id);
+      const current = () => assert(epoch === this.epoch && !this.storageFailed &&
+        this.tasks.get(task.id) === task && !task.ended, 'cancelled');
+      try {
+        for (const [id] of states) { await this.tab(id, task, ctx, true); current(); }
+        for (const [id, state] of states) {
+          state.policy = ctx;
+          await this.dom(id, {op: 'resume'}); current();
+        }
+        await this.persist(); current();
+        for (const [, state] of states) state.suspended = false;
+        task.suspended = false; this.stopped = false; return {};
+      } catch (e) {
+        for (const [, state] of states) state.suspended = true;
+        await Promise.allSettled(states.map(([id]) => this.dom(id, {op: 'stop'})));
+        throw e;
       }
-      assert(epoch === this.epoch && !this.storageFailed, 'cancelled');
-      this.stopped = false; await this.persist(); return {};
     }
     this.liveTask(task, epoch);
     if (op === 'browser.tabs') {
@@ -284,7 +332,7 @@ export class BrowserBridge {
         await this.fenceMutating(tab.id, false);
         try {
           this.liveTask(task, epoch);
-          task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
+          task.group = await this.groupTab(tab.id, task, epoch);
           this.tabs.get(tab.id).group = task.group; await this.persist();
           await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue', collapsed: false});
           this.liveTask(task, epoch);
@@ -314,7 +362,7 @@ export class BrowserBridge {
       try {
         await this.persist(); this.liveTask(task, epoch);
         await this.fenceMutating(tab.id, false); this.liveTask(task, epoch);
-        task.group = await this.api.tabs.group({tabIds: [tab.id], ...(task.group !== null ? {groupId: task.group} : {})});
+        task.group = await this.groupTab(tab.id, task, epoch);
         state.group = task.group; state.joining = false; await this.persist(); this.liveTask(task, epoch);
         await this.api.tabGroups.update(task.group, {title: task.label, color: 'blue'}); this.liveTask(task, epoch);
         return {};
@@ -376,12 +424,21 @@ export class BrowserBridge {
       const n = this.nonces.get(a.authorization_nonce); this.nonces.delete(a.authorization_nonce);
       assert(n && n.task === task.id && n.tab === tab.id && n.nav === state.nav && n.nav === a.nav_seq &&
         n.epoch === epoch && n.expires > Date.now() && n.step === JSON.stringify(a.step), 'permission_denied', 'native consent required');
-      await this.fenceMutating(tab.id, true);
+      let complete;
+      const committing = new Promise(resolve => { complete = resolve; });
+      if (!this.commits.has(task)) this.commits.set(task, new Set());
+      this.commits.get(task).add(committing);
       try {
+        await this.fenceMutating(tab.id, true);
         this.liveTask(task, epoch);
         await this.dom(tab.id, {op: 'commit', step: a.step, nav_seq: state.nav, resolved: n.resolved});
       } finally {
-        await this.fenceMutating(tab.id, false);
+        try { await this.fenceMutating(tab.id, false); }
+        finally {
+          this.commits.get(task)?.delete(committing);
+          if (this.commits.get(task)?.size === 0) this.commits.delete(task);
+          complete();
+        }
       }
       this.liveTask(task, epoch);
       const current = await this.api.tabs.get(tab.id); allowedURL(current.url, ctx);

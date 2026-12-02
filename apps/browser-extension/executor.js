@@ -8,10 +8,14 @@ export function createDOMExecutor(api, policyForTab) {
     if (!frame?.documentId || documentId && frame.documentId !== documentId) throw new BridgeError('conflict');
     if (message.op !== 'stop') allowedURL(frame.url, policyForTab(tabId) || {});
     const target = {tabId, documentIds: [documentId || frame.documentId]};
-    await api.scripting.executeScript({target, world: 'MAIN', files: ['intercept.js']});
-    await api.scripting.executeScript({target, world: 'ISOLATED', files: ['content.js']});
+    if (message.op !== 'stop') {
+      await api.scripting.executeScript({target, world: 'MAIN', files: ['intercept.js']});
+      await api.scripting.executeScript({target, world: 'ISOLATED', files: ['content.js']});
+    }
+    // Revocation may reach a now-blocked origin. Only stop an existing executor;
+    // never install page-world interception or a new DOM executor there.
     const [response] = await api.scripting.executeScript({target, world: 'ISOLATED',
-      func: async m => globalThis.SoftmaxDOM(m), args: [message]});
+      func: async m => m.op === 'stop' ? (globalThis.SoftmaxDOM ? globalThis.SoftmaxDOM(m) : {result: {}}) : globalThis.SoftmaxDOM(m), args: [message]});
     if (response?.result?.error) throw new BridgeError(response.result.error.code, response.result.error.message);
     if (!response?.result || !('result' in response.result)) throw new BridgeError('unavailable');
     return response.result.result;

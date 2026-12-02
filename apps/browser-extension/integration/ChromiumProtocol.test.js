@@ -31,10 +31,11 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
     manifest.host_permissions=['http://127.0.0.1/*'];
     await writeFile(join(extension,'manifest.json'),JSON.stringify(manifest));
     const background=join(extension,'background.js');
-    await writeFile(background,(await readFile(background,'utf8'))+'\nglobalThis.__testTypes={BrowserBridge,createDOMExecutor};\n');
+    await writeFile(background,(await readFile(background,'utf8')).replace('function connect() {', 'function connect() { return; // No native host in unpacked test fixture.\n')+
+      '\nglobalThis.__testTypes={BrowserBridge,createDOMExecutor}; globalThis.__testProduction={bridge,ready,instance:crypto.randomUUID()};\n');
     browser=await chromium.launchPersistentContext(join(root,'profile'),{headless:true,channel:'chromium',
       args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
-    const worker=browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker',{timeout:15000});
+    let worker=browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker',{timeout:15000});
     const user=browser.pages()[0] || await browser.newPage();await user.goto(origin);await user.bringToFront();
     await worker.evaluate(async()=>{
       const {BrowserBridge,createDOMExecutor}=globalThis.__testTypes;
@@ -87,6 +88,60 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.ok((await dispatch('browser.snapshot',{tab_id:opened.tab_id,max_nodes:32})).result);
       const r=await dispatch('task.end');assert.ok(r.result,JSON.stringify(r));
       const tabs=await worker.evaluate(()=>chrome.tabs.query({}));assert.equal(tabs.length,1);assert.equal(tabs[0].url,origin+'/');
+    });
+    await t.test('actual MV3 worker termination restores cleanup only and returns the real user tab',async()=>{
+      // Unlike the in-memory fixture above, use production background.js's bridge,
+      // trusted session key, restore promise and browser event listeners.
+      const before=await worker.evaluate(async ctx=>{
+        const {bridge,ready}=__testProduction;await ready;
+        await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+        await bridge.dispatch('task.join_active',{},ctx,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/restart'},ctx,bridge.epoch);
+        return {id:tab.tab_id,nav:tab.nav_seq,instance:__testProduction.instance};
+      },ctx);
+      const cdp=await browser.newCDPSession(user);const versions=new Map();
+      cdp.on('ServiceWorker.workerVersionUpdated',({versions:list})=>{for(const v of list)versions.set(v.versionId,v);});
+      await cdp.send('ServiceWorker.enable');
+      const script=worker.url();
+      for(let i=0;i<100 && ![...versions.values()].some(v=>v.scriptURL===script && v.runningStatus==='running');i++)await new Promise(r=>setTimeout(r,20));
+      const version=[...versions.values()].find(v=>v.scriptURL===script && v.runningStatus==='running');assert.ok(version,'live extension service worker version');
+      await cdp.send('ServiceWorker.stopWorker',{versionId:version.versionId});
+      for(let i=0;i<100 && versions.get(version.versionId)?.runningStatus!=='stopped';i++)await new Promise(r=>setTimeout(r,20));
+      assert.equal(versions.get(version.versionId)?.runningStatus,'stopped','CDP confirms the worker is terminated');
+      await cdp.send('ServiceWorker.startWorker',{scopeURL:new URL('/',script).href});
+      for(let i=0;i<100 && versions.get(version.versionId)?.runningStatus!=='running';i++)await new Promise(r=>setTimeout(r,20));
+      assert.equal(versions.get(version.versionId)?.runningStatus,'running');
+      const state=await worker.evaluate(async({ctx,before})=>{
+        const {bridge,ready}=__testProduction;await ready;
+        let error;try{await bridge.dispatch('browser.snapshot',{tab_id:before.id,max_nodes:32},ctx,bridge.epoch);}catch(e){error=e.code;}
+        const owned=bridge.tabs.size;
+        await bridge.dispatch('task.end',{},ctx,bridge.epoch);
+        return {error,owned,instance:__testProduction.instance,tabs:await chrome.tabs.query({}),rules:await chrome.declarativeNetRequest.getSessionRules()};
+      },{ctx,before});
+      assert.equal(state.error,'cancelled');assert.equal(state.owned,0);assert.notEqual(state.instance,before.instance);
+      assert.equal(state.tabs.length,1);assert.equal(state.tabs[0].url,origin+'/');assert.equal(state.tabs[0].groupId,-1);
+      assert.equal(state.rules.length,0);await cdp.detach();
+    });
+    await t.test('real alarm retries interrupted cleanup without stranding an unrelated user tab',async()=>{
+      const failure=await worker.evaluate(async ctx=>{
+        const {bridge}=__testProduction;await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/retry'},ctx,bridge.epoch);
+        const other={...ctx,task_id:'other-task'};
+        await bridge.dispatch('task.join_active',{},other,bridge.epoch);
+        const remove=chrome.tabs.remove;
+        chrome.tabs.remove=async id=>{if(id===tab.tab_id)throw new Error('injected transient failure');return remove(id);};
+        await bridge.stop('extension_disconnected');
+        let error;try{await bridge.cleanupAll();}catch(e){error=e.code;}
+        const tabs=await chrome.tabs.query({});
+        chrome.tabs.remove=remove;
+        // Use the production persisted alarm handler, not an in-memory bridge replacement.
+        await chrome.alarms.create('softmax.cleanup-reconnect',{when:Date.now()+100});
+        return {error,user:tabs.find(t=>t.id!==tab.tab_id),owned:bridge.tabs.size};
+      },ctx);
+      assert.equal(failure.error,'unavailable');assert.equal(failure.user.groupId,-1);assert.equal(failure.owned,1);
+      for(let i=0;i<100 && await worker.evaluate(()=>__testProduction.bridge.tabs.size)>0;i++)await new Promise(r=>setTimeout(r,50));
+      const result=await worker.evaluate(async()=>({owned:__testProduction.bridge.tabs.size,tabs:await chrome.tabs.query({}),rules:await chrome.declarativeNetRequest.getSessionRules()}));
+      assert.equal(result.owned,0);assert.equal(result.tabs.length,1);assert.equal(result.rules.length,0);
     });
   } finally {
     await browser?.close();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});

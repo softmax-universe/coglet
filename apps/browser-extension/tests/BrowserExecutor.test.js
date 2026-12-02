@@ -22,6 +22,12 @@ test('BrowserBridgeProtocolTests: origin change after tab validation is rechecke
 test('BrowserBridgeProtocolTests: delayed navigation Stop cannot stop a replacement document',async()=>{
   const f=fixture();await assert.rejects(f.execute(7,{op:'stop'},'old-document'),{code:'conflict'});assert.equal(f.calls.length,0);
 });
+test('BrowserBridgeProtocolTests: Stop on a newly blocked origin never installs either executor',async()=>{
+  const f=fixture('https://bank.example');await f.execute(7,{op:'stop'});
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].world,'ISOLATED');assert.equal(f.calls[0].files,undefined);
+  // The fixed stop function must safely no-op on a document we never controlled.
+  assert.deepEqual(await f.calls[0].func({op:'stop'}),{result:{}});
+});
 test('BrowserBridgeProtocolTests: navigation during injection never retargets subsequent phases',async()=>{
   const f=fixture();let current='document-a';
   f.api.scripting.executeScript=async injection=>{

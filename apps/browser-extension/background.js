@@ -18,21 +18,37 @@ const store = {
   save: value => chrome.storage.session.set({[ownershipKey]: value})
 };
 const bridge = new BrowserBridge(chrome, send, dom, store);
-// Recovery restores cleanup ownership only, never authority or consent. Native
-// task.begin is mandatory before a recovered task can act again.
-const ready = bridge.restore();
+// A lost worker means the native turn was interrupted. Recover cleanup ownership
+// then finish all interrupted tasks BEFORE connecting; never restore authority or
+// consent, and never rely on a task.end that a disconnected native host may lose.
+let ready;
+let recovering = false;
+const recoveryAlarm = 'softmax.cleanup-reconnect';
+function retryRecovery() { void chrome.alarms.create(recoveryAlarm, {delayInMinutes: 1}); }
 const failed = () => {
   void bridge.stop('extension_disconnected');
   void chrome.action.setBadgeText({text: 'ERR'});
+  retryRecovery();
 };
-ready.catch(failed);
+function recover() {
+  if (recovering || port) return;
+  recovering = true;
+  ready = bridge.restore().then(() => bridge.cleanupAll());
+  void ready.then(() => {
+    recovering = false; void chrome.alarms.clear(recoveryAlarm); connect();
+  }).catch(() => { recovering = false; failed(); });
+}
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === recoveryAlarm) recover(); });
 function connect() {
   if (port) return;
   port = chrome.runtime.connectNative('com.softmax.browser');
   port.onMessage.addListener(m => { void ready.then(() => bridge.run(m)).catch(failed); });
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
-    port = null; void bridge.stop('extension_disconnected');
+    port = null;
+    const stopped = bridge.stop('extension_disconnected');
+    void ready.then(async () => { await stopped; await bridge.cleanupAll(); }).catch(failed);
+    retryRecovery();
     chrome.action.setBadgeText({text: 'OFF'});
   });
 }
@@ -57,7 +73,7 @@ chrome.tabs.onReplaced.addListener((_added, removed) => {
 chrome.tabs.onRemoved.addListener(id => {
   bridge.viewChanged(); void ready.then(() => bridge.removed(id)).catch(failed);
 });
-const connectWhenReady = () => { void ready.then(connect).catch(failed); };
+const connectWhenReady = () => recover();
 chrome.runtime.onStartup.addListener(connectWhenReady);
 chrome.runtime.onInstalled.addListener(connectWhenReady);
 connectWhenReady();

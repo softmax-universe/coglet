@@ -8,19 +8,20 @@ function fake() {
   const tabs=new Map([[1,{id:1,url:'https://example.com',active:true,windowId:1,index:0,groupId:-1}]]);
   const removed=[]; let next=2, group=8, value;
   const store={load:async()=>structuredClone(value),save:async v=>{value=structuredClone(v);}};
-  const api={declarativeNetRequest:{updateSessionRules:async()=>{}},runtime:{getURL:path=>`chrome-extension://softmax/${path}`},tabs:{
+  const rules=new Map();
+  const api={declarativeNetRequest:{updateSessionRules:async({removeRuleIds=[],addRules=[]})=>{for(const id of removeRuleIds)rules.delete(id);for(const r of addRules)rules.set(r.id,r);}},runtime:{getURL:path=>`chrome-extension://softmax/${path}`},tabs:{
     get:async id=>{assert.ok(tabs.has(id)); return {...tabs.get(id)};},
     query:async q=>[...tabs.values()].filter(t=>(!q.active||t.active)&&(!q.windowId||q.windowId===t.windowId)).map(t=>({...t})),
     create:async a=>{const t={...a,id:next++,groupId:-1};tabs.set(t.id,t);return {...t};},
     update:async(id,a)=>{Object.assign(tabs.get(id),a);return {...tabs.get(id)};},
     remove:async id=>{removed.push(id);tabs.delete(id);},
-    group:async a=>{const id=a.groupId??group++;for(const t of a.tabIds)tabs.get(t).groupId=id;return id;},
+    group:async a=>{if(a.groupId!==undefined && ![...tabs.values()].some(t=>t.groupId===a.groupId))throw new Error('No group with id '+a.groupId);const id=a.groupId??group++;for(const t of a.tabIds)tabs.get(t).groupId=id;return id;},
     ungroup:async ids=>{for(const id of ids)tabs.get(id).groupId=-1;},
     captureVisibleTab:async()=> 'data:image/png;base64,PRIVATE'
-  },tabGroups:{update:async()=>{}}};
+  },tabGroups:{update:async()=>{},get:async id=>{if(![...tabs.values()].some(t=>t.groupId===id))throw new Error('No group');return {id};}}};
   const sent=[];
   const dom=async(_id,m)=>m.op==='snapshot'?{nodes:[],truncated:false}:m.op==='prepare'?{target:'button: Send'}:{token:'document:0'};
-  const f={tabs,removed,sent,store,api,value:()=>value};
+  const f={tabs,removed,sent,store,api,rules,value:()=>value};
   f.bridge=new BrowserBridge(api,m=>sent.push(m),dom,store);
   f.restart=async()=>{const b=new BrowserBridge(api,m=>sent.push(m),f.bridge.dom,store);await b.restore();f.bridge=b;};
   return f;
@@ -40,7 +41,7 @@ test('BrowserBridgeProtocolTests: MV3 restart restores cleanup ownership but no 
 test('BrowserBridgeProtocolTests: recovery retains kept tabs and returns joined user tabs',async()=>{
   const f=fake(),t=await open(f);
   await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
-  f.tabs.get(1).groupId=22;await f.bridge.dispatch('task.join_active',{},context,0);
+  f.tabs.get(1).groupId=22;f.tabs.set(99,{id:99,url:'https://example.com',windowId:1,index:10,groupId:22});await f.bridge.dispatch('task.join_active',{},context,0);
   await f.restart();await f.bridge.dispatch('task.end',{},context,0);
   assert.deepEqual(f.removed,[]);assert.equal(f.tabs.get(1).groupId,22);assert.equal(f.value().tabs.length,0);
 });
@@ -67,6 +68,67 @@ test('BrowserBridgeProtocolTests: Stop during recovered begin cannot reenable ex
   const begin=f.bridge.dispatch('task.begin',{},context,0);
   await new Promise(r=>setTimeout(r,0));await f.bridge.stop();release({});
   await assert.rejects(begin,{code:'cancelled'});assert.equal(f.bridge.stopped,true);
+});
+test('BrowserBridgeProtocolTests: disconnect cleanup needs no native task.end and never closes the user tab',async()=>{
+  const f=fake(),a=await open(f);await f.bridge.dispatch('task.join_active',{},context,0);
+  await f.bridge.stop('extension_disconnected');await f.bridge.cleanupAll();
+  assert.deepEqual(f.removed,[a.tab_id]);assert.equal(f.tabs.get(1).groupId,-1);
+  assert.equal(f.rules.size,0);assert.equal(f.value().tasks.length,0);
+});
+test('BrowserBridgeProtocolTests: one failed cleanup cannot strand another task and retry keeps custody',async()=>{
+  const f=fake(),a=await open(f),other={...context,task_id:'other'};
+  await f.bridge.dispatch('task.join_active',{},other,0);
+  const remove=f.api.tabs.remove;f.api.tabs.remove=async()=>{throw new Error('transient remove failure');};
+  await f.bridge.stop('extension_disconnected');await assert.rejects(f.bridge.cleanupAll(),{code:'unavailable'});
+  assert.equal(f.tabs.get(1).groupId,-1);assert.equal(f.rules.has(2),false);
+  assert.equal(f.bridge.tasks.has(other.task_id),false);assert.equal(f.bridge.tabs.has(a.tab_id),true);
+  f.api.tabs.remove=remove;await f.bridge.cleanupAll();assert.equal(f.rules.size,0);assert.equal(f.bridge.tabs.size,0);
+});
+test('BrowserBridgeProtocolTests: ended recovery attempts every task despite an unrelated cleanup failure',async()=>{
+  const f=fake(),a=await open(f),other={...context,task_id:'other'};
+  await f.bridge.dispatch('task.join_active',{},other,0);
+  for(const t of f.bridge.tasks.values())t.ended=true;await f.bridge.persist();
+  const remove=f.api.tabs.remove;f.api.tabs.remove=async()=>{throw new Error('transient remove failure');};
+  const recovered=new BrowserBridge(f.api,()=>{},f.bridge.dom,f.store);
+  await assert.rejects(recovered.restore(),{code:'unavailable'});
+  assert.equal(f.tabs.get(1).groupId,-1);assert.equal(f.rules.has(2),false);
+  assert.equal(recovered.tabs.has(a.tab_id),true);f.api.tabs.remove=remove;
+  await recovered.cleanupAll();assert.equal(f.rules.size,0);assert.equal(recovered.tabs.size,0);
+});
+test('BrowserBridgeProtocolTests: failed begin never resumes part of a task through another task',async()=>{
+  const f=fake(),a=await open(f),b=await open(f);await f.bridge.stop();
+  f.tabs.get(b.tab_id).url='https://denied.example';
+  await assert.rejects(f.bridge.dispatch('task.begin',{},context,f.bridge.epoch),{code:'permission_denied'});
+  await f.bridge.dispatch('task.begin',{}, {...context,task_id:'other'},f.bridge.epoch);
+  await assert.rejects(f.bridge.dispatch('browser.snapshot',{tab_id:a.tab_id,max_nodes:32},context,f.bridge.epoch),{code:'cancelled'});
+});
+test('BrowserBridgeProtocolTests: close final group member permits a fresh group on next open',async()=>{
+  const f=fake(),a=await open(f);await f.bridge.dispatch('browser.close',{tab_id:a.tab_id},context,0);
+  assert.ok((await open(f)).tab_id);
+});
+test('BrowserBridgeProtocolTests: removed tab releases its network rule',async()=>{
+  const f=fake(),a=await open(f);assert.equal(f.rules.size,1);
+  f.tabs.delete(a.tab_id);await f.bridge.removed(a.tab_id);assert.equal(f.rules.size,0);
+});
+test('BrowserBridgeProtocolTests: ending task drains commit before releasing user network barrier',async()=>{
+  const f=fake();await f.bridge.dispatch('task.join_active',{},context,0);
+  const a={tab_id:1,nav_seq:0,step:{kind:'click',ref:'e1'}};
+  const p=await f.bridge.dispatch('browser.prepare_commit',a,context,0);
+  let release,entered;const started=new Promise(r=>{entered=r;});
+  f.bridge.dom=async(_id,m)=>{if(m.op==='commit'){entered();await new Promise(r=>{release=r;});}};
+  const commit=f.bridge.dispatch('browser.commit',{...a,authorization_nonce:p.nonce},context,0);
+  await started;const ending=f.bridge.dispatch('task.end',{},context,0);await new Promise(r=>setTimeout(r,0));release();
+  await assert.rejects(commit,{code:'cancelled'});await ending;
+  assert.equal(f.rules.size,0);assert.equal(f.tabs.get(1).groupId,-1);assert.equal(f.bridge.tabs.size,0);
+});
+test('BrowserBridgeProtocolTests: worker death during task.end cannot restore task authority',async()=>{
+  const f=fake(),a=await open(f);let entered;const started=new Promise(r=>{entered=r;});
+  f.bridge.dom=async(_id,m)=>{if(m.op==='stop'){entered();return new Promise(()=>{});}return {};};
+  void f.bridge.dispatch('task.end',{},context,0);await started;
+  const saved=f.value();assert.equal(saved.tasks[0].ended,true);
+  // Simulate a successor worker with a working document executor.
+  f.bridge.dom=async()=>({});await f.restart();
+  assert.equal(f.tabs.has(a.tab_id),false);assert.equal(f.rules.size,0);assert.ok(f.tabs.has(1));
 });
 function activate(f,t){f.tabs.get(1).active=false;f.tabs.get(t.tab_id).active=true;}
 test('BrowserBridgeProtocolTests: successful screenshot uses private frame route only',async()=>{
@@ -151,7 +213,7 @@ for(const cancellation of ['Stop','task.end'])test(`BrowserBridgeProtocolTests: 
   assert.equal(f.bridge.tabs.size,0);assert.equal(f.tabs.get(1).groupId,-1);assert.deepEqual(f.removed,[]);
 });
 test('BrowserBridgeProtocolTests: task.end waits for in-flight user grouping before restoring original group',async()=>{
-  const f=fake();f.tabs.get(1).groupId=22;let release,entered;const original=f.api.tabs.group;
+  const f=fake();f.tabs.get(1).groupId=22;f.tabs.set(99,{id:99,url:'https://example.com',windowId:1,index:10,groupId:22});let release,entered;const original=f.api.tabs.group;
   const started=new Promise(r=>{entered=r;});
   f.api.tabs.group=async a=>{
     if(a.groupId===22)return original(a);
