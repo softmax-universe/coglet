@@ -74,7 +74,9 @@ fn setup_authorized_store(
         })
         .unwrap();
     for layer in AuthorityLayer::ALL {
-        store.peering_set_layer_grant(layer, capability, true).unwrap();
+        store
+            .peering_set_layer_grant(layer, capability, true)
+            .unwrap();
     }
     (store, route)
 }
@@ -344,7 +346,9 @@ fn peering_revocation_blocked_io_fencing_privacy_nondisclosure_and_catalog() {
         };
         store.peering_pin_route(&bad_route).unwrap();
         for layer in AuthorityLayer::ALL {
-            store.peering_set_layer_grant(layer, forbidden, true).unwrap();
+            store
+                .peering_set_layer_grant(layer, forbidden, true)
+                .unwrap();
         }
         let bad_req = json!({
             "method": "peer.route",
@@ -505,7 +509,9 @@ fn peering_outbound_once_mapped_deadline_dedup_capacity_and_audit_rollback() {
     assert_eq!(recv_store.peering_receipt_count().unwrap(), 0);
 
     // Remove injected audit fault: the SAME correlation ID succeeds cleanly!
-    raw_conn.execute_batch("DROP TRIGGER fail_audit_once;").unwrap();
+    raw_conn
+        .execute_batch("DROP TRIGGER fail_audit_once;")
+        .unwrap();
     assert_eq!(
         recv_store.peering_admit_route(&input, &p1.request).unwrap()["method"],
         "peer.accepted"
@@ -537,7 +543,11 @@ fn peering_outbound_once_mapped_deadline_dedup_capacity_and_audit_rollback() {
         Err(Error::Full)
     ));
     // Tombstones are immutable & non-deletable even at SQLite level!
-    assert!(raw_conn.execute("DELETE FROM peering_receipts", []).is_err());
+    assert!(
+        raw_conn
+            .execute("DELETE FROM peering_receipts", [])
+            .is_err()
+    );
 }
 
 #[test]
@@ -590,8 +600,10 @@ fn peering_outage_local_direct_calls_and_local_kill_isolation() {
         .unwrap();
 
     // Provision independent mini-local low-risk direct call (room-voice).
-    mini.peering_set_local_risk("speech.room_voice", true).unwrap();
-    mini.peering_set_local_risk("admin.high_risk", false).unwrap();
+    mini.peering_set_local_risk("speech.room_voice", true)
+        .unwrap();
+    mini.peering_set_local_risk("admin.high_risk", false)
+        .unwrap();
     let local_grant = LocalDirectGrant {
         actor: actor.clone(),
         coglet: target.clone(),
@@ -751,8 +763,16 @@ async fn peering_end_to_end_real_iroh_mutual_enrollment_route_and_revocation() {
 
     let sess_a = PeeringSession::new(conn_a, ep_a.id()).unwrap();
     let sess_b = PeeringSession::new(conn_b, ep_b.id()).unwrap();
-    let serve_a = tokio::spawn(sess_a.clone().serve(router_a.clone() as Arc<dyn PeeringHandler>));
-    let serve_b = tokio::spawn(sess_b.clone().serve(router_b.clone() as Arc<dyn PeeringHandler>));
+    let serve_a = tokio::spawn(
+        sess_a
+            .clone()
+            .serve(router_a.clone() as Arc<dyn PeeringHandler>),
+    );
+    let serve_b = tokio::spawn(
+        sess_b
+            .clone()
+            .serve(router_b.clone() as Arc<dyn PeeringHandler>),
+    );
 
     // Mutual bilateral enrollment (both directions!) succeeds with version 0.1.
     let e_ab = sess_a
@@ -803,7 +823,12 @@ async fn peering_end_to_end_real_iroh_mutual_enrollment_route_and_revocation() {
     let reply = sess_a.route(req.clone()).await.unwrap();
     assert_eq!(reply["method"], "peer.accepted");
     assert_eq!(
-        router_b.store().lock().unwrap().peering_inbox_len().unwrap(),
+        router_b
+            .store()
+            .lock()
+            .unwrap()
+            .peering_inbox_len()
+            .unwrap(),
         1
     );
 

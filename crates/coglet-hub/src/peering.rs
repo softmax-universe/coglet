@@ -380,7 +380,8 @@ fn check_private_gate(
     target: &str,
     claimed_private: Option<&Value>,
 ) -> Result<()> {
-    let row: Option<(String, Option<String>, Option<String>, Option<String>, i64)> = tx
+    type PrivateRecordRow = (String, Option<String>, Option<String>, Option<String>, i64);
+    let row: Option<PrivateRecordRow> = tx
         .query_row(
             "SELECT classification, source, owner, epoch, active FROM peering_private_records WHERE route_key=?1",
             [rkey],
@@ -787,22 +788,13 @@ impl Store {
             .as_str()
             .ok_or(Error::Invalid)?
             .to_owned();
-        let sender = request["sender"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
+        let sender = request["sender"].as_str().ok_or(Error::Invalid)?.to_owned();
         let receiver = request["receiver"]
             .as_str()
             .ok_or(Error::Invalid)?
             .to_owned();
-        let origin = request["origin"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
-        let target = request["target"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
+        let origin = request["origin"].as_str().ok_or(Error::Invalid)?.to_owned();
+        let target = request["target"].as_str().ok_or(Error::Invalid)?.to_owned();
         let capability = request["capability"]
             .as_str()
             .ok_or(Error::Invalid)?
@@ -1017,9 +1009,7 @@ impl Store {
         }
 
         // 6. Receiver-logical deadline (missing clock map or now >= deadline fails).
-        let now = input
-            .receiver_logical_now
-            .ok_or(Error::DeadlineExceeded)?;
+        let now = input.receiver_logical_now.ok_or(Error::DeadlineExceeded)?;
         if deadline == 0 || now >= deadline {
             return Err(Error::DeadlineExceeded);
         }
@@ -1213,7 +1203,14 @@ impl Store {
             .as_deref()
             .map(serde_json::from_str)
             .transpose()?;
-        let rkey = route_key(&household, &sender, &receiver, &origin, &target, &capability);
+        let rkey = route_key(
+            &household,
+            &sender,
+            &receiver,
+            &origin,
+            &target,
+            &capability,
+        );
         check_private_gate(&tx, &rkey, &actor, &target, private_val.as_ref())?;
 
         tx.execute("DELETE FROM peering_inbox WHERE id=?1", [id])?;
@@ -1417,11 +1414,11 @@ impl Store {
     }
 
     pub fn peering_is_locally_killed(&self) -> Result<bool> {
-        let killed: i64 =
-            self.db
-                .query_row("SELECT killed FROM peering_kill_state WHERE id=1", [], |r| {
-                    r.get(0)
-                })?;
+        let killed: i64 = self.db.query_row(
+            "SELECT killed FROM peering_kill_state WHERE id=1",
+            [],
+            |r| r.get(0),
+        )?;
         Ok(killed != 0)
     }
 

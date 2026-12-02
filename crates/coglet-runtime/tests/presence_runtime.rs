@@ -72,7 +72,10 @@ fn presence_runtime_rejects_non_router_notifications_and_deduplicates() {
 
     // Non-router sender is rejected for changed, check_in, and forwarded request!
     let chg = changed_frame(&"10".repeat(16), &hub, &att, &[&worker], 1);
-    assert_eq!(tracker.apply_changed(&impostor, &chg).unwrap_err(), "permission_denied");
+    assert_eq!(
+        tracker.apply_changed(&impostor, &chg).unwrap_err(),
+        "permission_denied"
+    );
 
     let ci = json!({
         "method": "presence.check_in",
@@ -95,7 +98,10 @@ fn presence_runtime_rejects_non_router_notifications_and_deduplicates() {
         },
         "context": {"actor": hub}
     });
-    assert_eq!(tracker.apply_check_in(&impostor, &ci).unwrap_err(), "permission_denied");
+    assert_eq!(
+        tracker.apply_check_in(&impostor, &ci).unwrap_err(),
+        "permission_denied"
+    );
 
     // Valid check_in applies once; identical retry deduplicates cleanly!
     assert_eq!(tracker.apply_check_in(&hub, &ci).unwrap(), json!({}));
@@ -105,7 +111,10 @@ fn presence_runtime_rejects_non_router_notifications_and_deduplicates() {
     // Conflicting reuse of same correlation_id fails conflict!
     let mut conflicting = ci.clone();
     conflicting["params"]["dropped"] = json!(5);
-    assert_eq!(tracker.apply_check_in(&hub, &conflicting).unwrap_err(), "conflict");
+    assert_eq!(
+        tracker.apply_check_in(&hub, &conflicting).unwrap_err(),
+        "conflict"
+    );
 
     // Forwarded presence.request from router applies once and deduplicates!
     let fwd = json!({
@@ -122,11 +131,19 @@ fn presence_runtime_rejects_non_router_notifications_and_deduplicates() {
         "context": {"actor": worker}
     });
     assert_eq!(
-        tracker.apply_forwarded_request(&impostor, &fwd).unwrap_err(),
+        tracker
+            .apply_forwarded_request(&impostor, &fwd)
+            .unwrap_err(),
         "permission_denied"
     );
-    assert_eq!(tracker.apply_forwarded_request(&hub, &fwd).unwrap(), json!({}));
-    assert_eq!(tracker.apply_forwarded_request(&hub, &fwd).unwrap(), json!({}));
+    assert_eq!(
+        tracker.apply_forwarded_request(&hub, &fwd).unwrap(),
+        json!({})
+    );
+    assert_eq!(
+        tracker.apply_forwarded_request(&hub, &fwd).unwrap(),
+        json!({})
+    );
     assert_eq!(tracker.forwarded_requests().len(), 1);
 }
 
@@ -138,7 +155,14 @@ fn presence_runtime_stamps_request_strictly_from_hosted_binding() {
     let tracker = PresenceTracker::new(hub.clone(), [hosted.clone()]);
 
     let req = tracker
-        .build_stamped_request(&hosted, "low", &"é".repeat(512), &"20".repeat(16), 5000, None)
+        .build_stamped_request(
+            &hosted,
+            "low",
+            &"é".repeat(512),
+            &"20".repeat(16),
+            5000,
+            None,
+        )
         .unwrap();
     assert_eq!(req["params"]["coglet"], hosted);
     assert_eq!(req["context"]["actor"], hosted);
@@ -155,7 +179,14 @@ fn presence_runtime_stamps_request_strictly_from_hosted_binding() {
     // > 1024 UTF-8 bytes rejected fail-closed.
     assert!(
         tracker
-            .build_stamped_request(&hosted, "low", &"é".repeat(513), &"22".repeat(16), 5000, None)
+            .build_stamped_request(
+                &hosted,
+                "low",
+                &"é".repeat(513),
+                &"22".repeat(16),
+                5000,
+                None
+            )
             .unwrap_err()
             .starts_with("invalid_argument")
     );

@@ -20,13 +20,7 @@ use coglet_proto::{
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
 use iroh::{Endpoint, EndpointAddr, endpoint::presets};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    net::SocketAddr,
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 const EPOCH: &str = "durable-epoch-01";
 
@@ -144,7 +138,10 @@ fn presence_temporal_fixture_outcomes_match_spec() {
             let snap = store
                 .presence_get(&json!({"cogent": cogent}), &members[0], None)
                 .unwrap();
-            assert_eq!(snap["revision"], 0, "failed set mutated revision in `{name}`");
+            assert_eq!(
+                snap["revision"], 0,
+                "failed set mutated revision in `{name}`"
+            );
         } else {
             let snap = res.expect(&format!("case `{name}` must succeed"));
             assert_eq!(snap["revision"], case["revision"], "case `{name}`");
@@ -177,13 +174,15 @@ fn presence_set_grants_cas_validation_utf8_bounds_idempotency_and_overflow() {
 
     // Multibyte UTF-8 reason boundary: 1024 ASCII bytes and 512 2-byte 'é' (1024 bytes) pass;
     // 513 'é' (1026 bytes) fails invalid_argument.
-    let ok_utf8 = json!({"cogent": cogent, "base": 0, "add": [], "remove": [], "reason": "é".repeat(512)});
+    let ok_utf8 =
+        json!({"cogent": cogent, "base": 0, "add": [], "remove": [], "reason": "é".repeat(512)});
     assert!(
         store
             .presence_set(&"03".repeat(16), &ok_utf8, &members[0], None)
             .is_ok()
     );
-    let bad_utf8 = json!({"cogent": cogent, "base": 0, "add": [], "remove": [], "reason": "é".repeat(513)});
+    let bad_utf8 =
+        json!({"cogent": cogent, "base": 0, "add": [], "remove": [], "reason": "é".repeat(513)});
     assert!(matches!(
         store.presence_set(&"04".repeat(16), &bad_utf8, &members[0], None),
         Err(Error::Invalid)
@@ -226,7 +225,10 @@ fn presence_set_grants_cas_validation_utf8_bounds_idempotency_and_overflow() {
     for (i, bad) in invalid_cases.iter().enumerate() {
         let corr = format!("{:032x}", 100 + i);
         assert!(
-            matches!(store.presence_set(&corr, bad, &owner, None), Err(Error::Invalid)),
+            matches!(
+                store.presence_set(&corr, bad, &owner, None),
+                Err(Error::Invalid)
+            ),
             "case {i} must fail invalid_argument"
         );
     }
@@ -290,7 +292,10 @@ fn presence_holds_early_checkin_10s_boundary_oldest_drops_and_overflow() {
             .unwrap();
         assert_eq!(out, MessageRouteOutcome::Held);
     }
-    assert_eq!(store.presence_hold_counts(&cogent, sender).unwrap(), (63, 0));
+    assert_eq!(
+        store.presence_hold_counts(&cogent, sender).unwrap(),
+        (63, 0)
+    );
 
     // 64th message at t=0 triggers early check-in draining all 64 oldest-first.
     let first = store
@@ -332,7 +337,10 @@ fn presence_holds_early_checkin_10s_boundary_oldest_drops_and_overflow() {
             .unwrap();
         assert_eq!(out, MessageRouteOutcome::Held);
     }
-    assert_eq!(store.presence_hold_counts(&cogent, sender).unwrap(), (64, 2));
+    assert_eq!(
+        store.presence_hold_counts(&cogent, sender).unwrap(),
+        (64, 2)
+    );
 
     // Exact 10000 ms boundary: drains old 64 (seq 66..130, dropped=2) and retains
     // incoming seq 130 as the 1st message of the next batch (NEVER emits 65 entries!).
@@ -386,7 +394,10 @@ fn presence_correlation_bypass_retirement_handoff_and_present_delivery() {
             .unwrap(),
         MessageRouteOutcome::Held
     );
-    assert_eq!(store.presence_hold_counts(&cogent, &members[1]).unwrap(), (1, 0));
+    assert_eq!(
+        store.presence_hold_counts(&cogent, &members[1]).unwrap(),
+        (1, 0)
+    );
 
     // 2. Non-attention destination is unaffected (delivered immediately).
     assert!(matches!(
@@ -422,7 +433,10 @@ fn presence_correlation_bypass_retirement_handoff_and_present_delivery() {
             MessageRouteOutcome::DeliveredImmediately(_)
         ));
     }
-    assert_eq!(store.presence_hold_counts(&cogent, &members[1]).unwrap(), (1, 0));
+    assert_eq!(
+        store.presence_hold_counts(&cogent, &members[1]).unwrap(),
+        (1, 0)
+    );
 
     // 4. Handoff attention to members[2]: holds move to new attention, AND old
     // attention's call is NOT bypass authority for the new attention!
@@ -438,8 +452,17 @@ fn presence_correlation_bypass_retirement_handoff_and_present_delivery() {
         .presence_check_in(&cogent, &members[1], Some(&ok_status()), Some(&sample(1)))
         .unwrap();
     assert_eq!(handoff_check_in.len(), 1);
-    assert_eq!(handoff_check_in[0].recipient_coglet.as_deref(), Some(members[2].as_str()));
-    assert_eq!(handoff_check_in[0].request["params"]["held"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        handoff_check_in[0].recipient_coglet.as_deref(),
+        Some(members[2].as_str())
+    );
+    assert_eq!(
+        handoff_check_in[0].request["params"]["held"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 
     // Sending to new attention with old attention's correlation is HELD.
     assert_eq!(
@@ -518,7 +541,10 @@ fn presence_correlation_bypass_retirement_handoff_and_present_delivery() {
         .iter()
         .find(|e| e.method == "presence.check_in")
         .expect("final check-in");
-    assert_eq!(final_ci.request["params"]["held"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        final_ci.request["params"]["held"].as_array().unwrap().len(),
+        2
+    );
 }
 
 #[test]
@@ -632,7 +658,8 @@ fn presence_size_caps_frame_splitting_oversized_status_and_clock_continuity() {
 
     // 5. presence.request 60000 ms rate limit, exact retry, and durable clock
     // continuity across Store reopen!
-    let req_params = json!({"cogent": cogent, "coglet": sender, "urgency": "high", "reason": "need attention"});
+    let req_params =
+        json!({"cogent": cogent, "coglet": sender, "urgency": "high", "reason": "need attention"});
     // Forged source rejected!
     assert!(matches!(
         store.presence_request(
@@ -844,7 +871,8 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
     // Set up real DeviceHandler on the device side to receive router-pushed
     // presence.changed and forwarded presence.request notifications!
     let dev_dir = tempfile::tempdir().unwrap();
-    let dev_auth = coglet_proto::authority::Authority::open(dev_dir.path().join("auth.db")).unwrap();
+    let dev_auth =
+        coglet_proto::authority::Authority::open(dev_dir.path().join("auth.db")).unwrap();
     let mut targets = BTreeMap::new();
     for c in [&attention, &worker] {
         targets.insert(
@@ -879,8 +907,8 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
         .unwrap(),
     );
 
-    let hub_addr = EndpointAddr::new(hub_id)
-        .with_ip_addr(hub_ep.bound_sockets().into_iter().next().unwrap());
+    let hub_addr =
+        EndpointAddr::new(hub_id).with_ip_addr(hub_ep.bound_sockets().into_iter().next().unwrap());
 
     // 1. Negotiate 2.0 session: presence.get MUST be rejected with unsupported_version.
     let hub_accept = hub_ep.clone();
@@ -889,7 +917,11 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
     let conn_20_hub = accept_20.await.unwrap();
     let hub_sess_20 = Session::new(conn_20_hub, hub_id, Role::Hub).unwrap();
     let dev_sess_20 = Session::new(conn_20_dev, dev_id, Role::Device).unwrap();
-    let serve_20 = tokio::spawn(hub_sess_20.clone().serve(kernel.clone() as Arc<dyn OperationHandler>));
+    let serve_20 = tokio::spawn(
+        hub_sess_20
+            .clone()
+            .serve(kernel.clone() as Arc<dyn OperationHandler>),
+    );
     let enrolled_20 = dev_sess_20
         .request(json!({
             "method": "hub.enroll",
@@ -924,7 +956,11 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
     let conn_21_hub = accept_21.await.unwrap();
     let hub_sess_21 = Session::new(conn_21_hub, hub_id, Role::Hub).unwrap();
     let dev_sess_21 = Session::new(conn_21_dev, dev_id, Role::Device).unwrap();
-    let serve_hub_21 = tokio::spawn(hub_sess_21.clone().serve(kernel.clone() as Arc<dyn OperationHandler>));
+    let serve_hub_21 = tokio::spawn(
+        hub_sess_21
+            .clone()
+            .serve(kernel.clone() as Arc<dyn OperationHandler>),
+    );
     let serve_dev_21 = tokio::spawn(
         dev_sess_21
             .clone()
@@ -976,7 +1012,14 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
 
     // Runtime-stamped presence.request succeeds and enqueues forwarded request!
     let stamped = device_handler
-        .build_presence_request(&worker, "high", "urgent update", &"23".repeat(16), 5000, None)
+        .build_presence_request(
+            &worker,
+            "high",
+            "urgent update",
+            &"23".repeat(16),
+            5000,
+            None,
+        )
         .unwrap();
     let req_reply = dev_sess_21.request(stamped).await.unwrap();
     assert_eq!(req_reply["type"], "reply");
@@ -998,7 +1041,10 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
     assert_eq!(snap.present, vec![worker.clone()]);
     assert!(!device_handler.should_forward_to_router(&worker, &attention));
     assert_eq!(device_handler.received_presence_requests().len(), 1);
-    assert_eq!(device_handler.received_presence_requests()[0].coglet, worker);
+    assert_eq!(
+        device_handler.received_presence_requests()[0].coglet,
+        worker
+    );
 
     // Revoking peer immediately fences subsequent presence calls!
     kernel.revoke_peer(dev_id).await.unwrap();

@@ -671,7 +671,11 @@ fn save_hold_meta(
     Ok(())
 }
 
-fn load_holds(tx: &Transaction<'_>, cogent: &str, coglet: &str) -> Result<Vec<(i64, usize, Value)>> {
+fn load_holds(
+    tx: &Transaction<'_>,
+    cogent: &str,
+    coglet: &str,
+) -> Result<Vec<(i64, usize, Value)>> {
     let mut stmt = tx.prepare(
         "SELECT id, length(cbor_bytes), delivery_json FROM presence_holds
          WHERE cogent=?1 AND coglet=?2 ORDER BY id ASC",
@@ -714,7 +718,12 @@ fn check_reason_utf8(params: &Value) -> Result<()> {
     Ok(())
 }
 
-fn intent_digest(method: &str, params: &Value, actor: &str, ticket: Option<&str>) -> Result<String> {
+fn intent_digest(
+    method: &str,
+    params: &Value,
+    actor: &str,
+    ticket: Option<&str>,
+) -> Result<String> {
     let bytes = encode(&json!({
         "method": method,
         "params": params,
@@ -731,6 +740,7 @@ impl Store {
     /// - `owner_actor` gets `presence.get`, `presence.set`, `presence.attention`
     /// - `attention` gets `presence.get`, `presence.set`
     /// - Every member coglet gets `presence.request` as itself
+    ///
     /// Never inferred from transport peer or claimed actor.
     pub fn presence_init_cogent(
         &mut self,
@@ -918,12 +928,7 @@ impl Store {
     }
 
     /// Execute `presence.get` under explicit authenticated actor/ticket scope.
-    pub fn presence_get(
-        &self,
-        params: &Value,
-        actor: &str,
-        ticket: Option<&str>,
-    ) -> Result<Value> {
+    pub fn presence_get(&self, params: &Value, actor: &str, ticket: Option<&str>) -> Result<Value> {
         if !valid("presence-get-params", params) {
             return Err(Error::Invalid);
         }
@@ -1006,9 +1011,7 @@ impl Store {
         let mut remove_set = BTreeSet::new();
         for item in remove_arr {
             let id = item.as_str().ok_or(Error::Invalid)?.to_owned();
-            if !remove_set.insert(id.clone())
-                || add_set.contains(&id)
-                || !members.contains_key(&id)
+            if !remove_set.insert(id.clone()) || add_set.contains(&id) || !members.contains_key(&id)
             {
                 return Err(Error::Invalid);
             }
@@ -1023,7 +1026,9 @@ impl Store {
             return Err(Error::Invalid);
         }
         let next_limit = match params.get("limit") {
-            Some(v) => u8::try_from(v.as_u64().ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?,
+            Some(v) => {
+                u8::try_from(v.as_u64().ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?
+            }
             None => state.limit,
         };
 
@@ -1367,7 +1372,8 @@ impl Store {
         let hold_cap = state.hold_cap;
 
         let early_eligible = holds.len() >= hold_cap - 1
-            && last_early_ms.is_none_or(|prev| now_ms.saturating_sub(prev) >= EARLY_CHECK_IN_INTERVAL_MS);
+            && last_early_ms
+                .is_none_or(|prev| now_ms.saturating_sub(prev) >= EARLY_CHECK_IN_INTERVAL_MS);
 
         if early_eligible {
             let status_val = status_provider(sender);
@@ -1804,25 +1810,53 @@ mod overflow_tests {
         };
         assert_eq!(
             store
-                .presence_route_message(&cogent, &worker, &att, msg(0), |_| Some(status()), Some(&sample(0)))
+                .presence_route_message(
+                    &cogent,
+                    &worker,
+                    &att,
+                    msg(0),
+                    |_| Some(status()),
+                    Some(&sample(0))
+                )
                 .unwrap(),
             MessageRouteOutcome::Held
         );
         assert!(matches!(
             store
-                .presence_route_message(&cogent, &worker, &att, msg(1), |_| Some(status()), Some(&sample(0)))
+                .presence_route_message(
+                    &cogent,
+                    &worker,
+                    &att,
+                    msg(1),
+                    |_| Some(status()),
+                    Some(&sample(0))
+                )
                 .unwrap(),
             MessageRouteOutcome::CheckInQueued(_)
         ));
         assert_eq!(
             store
-                .presence_route_message(&cogent, &worker, &att, msg(2), |_| Some(status()), Some(&sample(1)))
+                .presence_route_message(
+                    &cogent,
+                    &worker,
+                    &att,
+                    msg(2),
+                    |_| Some(status()),
+                    Some(&sample(1))
+                )
                 .unwrap(),
             MessageRouteOutcome::Held
         );
         assert_eq!(
             store
-                .presence_route_message(&cogent, &worker, &att, msg(3), |_| Some(status()), Some(&sample(1)))
+                .presence_route_message(
+                    &cogent,
+                    &worker,
+                    &att,
+                    msg(3),
+                    |_| Some(status()),
+                    Some(&sample(1))
+                )
                 .unwrap(),
             MessageRouteOutcome::Held
         );

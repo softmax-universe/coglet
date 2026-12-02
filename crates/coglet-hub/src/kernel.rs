@@ -182,15 +182,11 @@ impl State {
             }
             "presence.get" | "presence.set" | "presence.request" => {
                 let expected_cogent = format!("hub:{}", self.hub);
-                let cogent = request["params"]["cogent"]
-                    .as_str()
-                    .ok_or(Error::Invalid)?;
+                let cogent = request["params"]["cogent"].as_str().ok_or(Error::Invalid)?;
                 if cogent != expected_cogent {
                     return Err(Error::Denied);
                 }
-                let actor = request["context"]["actor"]
-                    .as_str()
-                    .ok_or(Error::Invalid)?;
+                let actor = request["context"]["actor"].as_str().ok_or(Error::Invalid)?;
                 let ticket = request["context"]["ticket"].as_str();
                 let generation: String = self
                     .store
@@ -215,27 +211,19 @@ impl State {
                 };
                 self.authority
                     .authorize_scope(peer, &scope, &grant, (self.clock)())?;
-                let corr = request["correlation_id"]
-                    .as_str()
-                    .ok_or(Error::Invalid)?;
+                let corr = request["correlation_id"].as_str().ok_or(Error::Invalid)?;
                 match method {
-                    "presence.get" => {
-                        self.store
-                            .presence_get(&request["params"], actor, ticket)
-                    }
+                    "presence.get" => self.store.presence_get(&request["params"], actor, ticket),
                     "presence.set" => {
                         self.store
                             .presence_set(corr, &request["params"], actor, ticket)
                     }
                     "presence.request" => {
-                        let claimed = request["params"]["coglet"]
-                            .as_str()
-                            .ok_or(Error::Invalid)?;
+                        let claimed = request["params"]["coglet"].as_str().ok_or(Error::Invalid)?;
                         // Enforce runtime-stamped hosted-source binding: the
                         // requested coglet must be hosted on THIS authenticated
                         // peer AND match the authenticated source actor.
-                        let hosted_device =
-                            self.store.presence_member_device(cogent, claimed)?;
+                        let hosted_device = self.store.presence_member_device(cogent, claimed)?;
                         if hosted_device.as_deref() != Some(&peer.to_string()) || actor != claimed {
                             return Err(Error::Denied);
                         }
@@ -756,7 +744,9 @@ impl Kernel {
         .await
     }
 
-    pub async fn presence_pending_outbox(&self) -> Result<Vec<crate::presence::PresenceOutboxEntry>> {
+    pub async fn presence_pending_outbox(
+        &self,
+    ) -> Result<Vec<crate::presence::PresenceOutboxEntry>> {
         self.work(|s| {
             let cogent = format!("hub:{}", s.hub);
             s.store.presence_pending_outbox(&cogent)

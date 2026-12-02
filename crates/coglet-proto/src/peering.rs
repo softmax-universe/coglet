@@ -244,6 +244,8 @@ impl Drop for StreamGuard {
     }
 }
 
+type EnrollHistory = Arc<Mutex<HashMap<String, (Vec<u8>, Value)>>>;
+
 /// Authenticated bidirectional peering session on `coglet/peering/0`.
 ///
 /// Tracks enrollment independently in both directions (`inbound_enrolled` and
@@ -256,7 +258,7 @@ pub struct PeeringSession {
     inbound_enrolled: Arc<AtomicBool>,
     outbound_enrolled: Arc<AtomicBool>,
     revoked: Arc<AtomicBool>,
-    enroll_history: Arc<Mutex<HashMap<String, (Vec<u8>, Value)>>>,
+    enroll_history: EnrollHistory,
 }
 
 impl PeeringSession {
@@ -433,7 +435,10 @@ impl PeeringSession {
                 peer_failure(&corr, "unauthenticated", false)
             } else {
                 match method.as_str() {
-                    "peer.enroll" => self.handle_enroll_frame(request, received_at, &handler).await?,
+                    "peer.enroll" => {
+                        self.handle_enroll_frame(request, received_at, &handler)
+                            .await?
+                    }
                     "peer.route" => {
                         if !self.is_mutually_enrolled() {
                             peer_failure(&corr, "unauthenticated", false)
