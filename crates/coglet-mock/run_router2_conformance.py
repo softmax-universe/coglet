@@ -70,7 +70,7 @@ def main():
         if "COGLET_COUNTER_WASM" not in env:
             subprocess.run(["bash", "sdk/guest-rust/build-guests.sh"], cwd=ROOT, env=env, check=True)
         # Native WAMR needs an explicit feature, independent of device-only peers.
-        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer"], cwd=ROOT, env=env, check=True)
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer", "--example", "router2_action_peer", "--example", "router2_caps_peer"], cwd=ROOT, env=env, check=True)
     counter = Path(os.environ.get("COGLET_COUNTER_WASM", ROOT / "target/guests/wasm32-wasip1/release/coglet_counter.wasm"))
     if not counter.is_file():
         raise SystemExit(f"qualified coglet-counter wasm missing ({counter}); run sdk/guest-rust/build-guests.sh or set COGLET_COUNTER_WASM")

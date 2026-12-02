@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 69)
-        self.assertEqual(len(pending), 14)
+        self.assertEqual(len(active), 71)
+        self.assertEqual(len(pending), 13)
         for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
             self.assertNotIn(migrated, pending)
         self.assertIn("git-push-activate", pending)
@@ -335,10 +335,45 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(state["receiver"]["pending"], [])
             self.assertEqual(state["managed"]["operations"].keys() & state["receiver"]["operations"].keys(), set())
 
+    def test_action_and_caps_inputs_reproduce_without_hiding_error_contract_gap(self):
+        import importlib.util
+        from unittest.mock import patch
+        for kind in ('action', 'caps'):
+            path = ROOT / f'crates/coglet-runtime/tools/generate_router2_{kind}_cases.py'
+            spec = importlib.util.spec_from_file_location(f'router2_{kind}_inputs', path)
+            assert spec is not None and spec.loader is not None
+            generator = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(generator)
+            with tempfile.TemporaryDirectory(prefix=f'router2-{kind}-reproduce-') as directory:
+                destination = Path(directory)
+                root = generator if kind == 'action' else generator.native
+                with patch.object(root, 'ROOT', destination):
+                    generator.generate()
+                outputs = list(destination.rglob('*.json'))
+                self.assertEqual(len(outputs), 1)
+                for generated in outputs:
+                    self.assertEqual(generated.read_bytes(), (ROOT / generated.relative_to(destination)).read_bytes())
+        active, pending = gate.inventory()
+        self.assertIn('action-expired-current', active)
+        self.assertNotIn('action-expired', pending)
+        self.assertIn('native-start-missing-capability', active)
+        self.assertIn('start-missing-capability', pending)  # unavailable != permission_denied
+        path = ROOT / 'crates/coglet-runtime/tools/generate_router2_action_cases.py'
+        spec = importlib.util.spec_from_file_location('action_model', path)
+        assert spec is not None and spec.loader is not None
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        want = model.expected(b'\0asm\x01\0\0\0')
+        self.assertEqual(len(want['receiver']['rejected_actions']), 2)
+        for row in want['receiver']['rejected_actions'].values():
+            self.assertEqual(row['accept']['error']['message'], 'Runtime deadline expired before admission')
+        self.assertLess(want['live_deadline'], want['router_wall_seconds'])
+        self.assertEqual(len(want['checkpoints']), 5)
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-")):
+            if name == "action-expired-current" or name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

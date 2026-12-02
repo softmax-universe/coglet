@@ -268,3 +268,29 @@ SQL is opened read-only and original WAL is checked unchanged after controls.
 
 This remains a partial integration gate (exit 2 while any manifest entry is
 pending), not the full both-backend zero-skipped acceptance or final ship review.
+
+## Receiver action expiry and capability-withdrawal controls
+
+`router2_action_peer` runs the real native counter before and after authorized
+`hub.actions` expiry rejections. Deadlines 0 and 1 are receiving-runtime logical
+microseconds, not Unix authority-expiry seconds. The whole original strict WAL
+must match independent counter, ledger, rejection and clock-anchor expectations
+before the live-deadline control and before the healing native step. Original
+requests and complete terminal accepts (including fixed implementation wording)
+are retained exactly. Retry, changed-ID-envelope conflict, foreign-actor and real
+grant-expiry probes cannot add dispatches, journal actions or unrelated custody.
+The live deadline is numerically below Unix seconds and returns `unavailable`:
+this rejection-only fixture has no adapter and does not qualify positive action
+admission, Kernel clock mapping or sender policy. Those groups remain pending.
+
+`router2_caps_peer` installs an actual signed patch requiring `test.echo` under
+capable policy, retires the stopped handler, and withdraws only its local catalog
+entry. Refused `hub.start` must preserve exact original WAL bytes, install identity
+and every original authority SQL table/schema immediately. A separate capable
+receiver starts and executes a real native counter step. This case remains
+SUPPLEMENTAL: current policy validation returns retryable `unavailable`, whereas
+the original `start-missing-capability` acceptance requires `permission_denied`.
+The legacy identity stays pending; passing this control cannot hide that gap.
+
+    cargo test --locked -p coglet-runtime --features native-engine --example router2_action_peer --example router2_caps_peer
+    cargo clippy --locked -p coglet-runtime --features native-engine --example router2_action_peer --example router2_caps_peer -- -D warnings

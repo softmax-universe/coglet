@@ -2,9 +2,10 @@
   "protocol": "2.0",
   "legacy_cases": {
     "action-expired": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "action-expired-current",
+      "method": "hub.actions",
+      "requirement": "Actual DeviceHandler receiver-epoch expiry at deadlines 0/1 under valid grants, exact original request and terminal rejection in strict original WAL before live-deadline and native counter healing controls; retries/conflicting ID and real grant expiry distinguished on both backends. Trusted-local raw sender seam; live control is unavailable, not qualified adapter dispatch or Kernel clock mapping."
     },
     "cross-owner-receipt": {
       "status": "implemented",
@@ -293,7 +294,7 @@
     "start-missing-capability": {
       "status": "pending",
       "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "requirement": "PENDING normative permission_denied contract. Supplemental native-start-missing-capability proves actual catalog-withdrawal refusal/no effect plus capable native positive control, but current runtime returns retryable unavailable rather than the original acceptance permission_denied. Do not silently retire this discrepancy."
     },
     "status-actor-isolation": {
       "status": "implemented",
@@ -357,6 +358,7 @@
     "refusal-version-obsolete-not-consumed",
     "refusal-version-obsolete-then-2-0-control",
     "refusal-version-reenroll-obsolete",
-    "manage-step-requires-pause"
+    "manage-step-requires-pause",
+    "native-start-missing-capability"
   ]
 }

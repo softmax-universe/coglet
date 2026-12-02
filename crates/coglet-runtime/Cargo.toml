@@ -88,6 +88,14 @@ name = "router2_manage_peer"
 required-features = ["device"]
 
 [[example]]
+name = "router2_action_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
+name = "router2_caps_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
 name = "router2_native_peer"
 required-features = ["device", "native-engine"]
 
