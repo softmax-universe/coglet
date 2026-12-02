@@ -2,7 +2,7 @@
 use super::*;
 use coglet_runtime::{NativeEngine, Runtime, Snapshot};
 
-fn initial_setup(trace: &Value) -> Value {
+pub(super) fn initial_setup(trace: &Value) -> Value {
     let manifest_bytes = hex::decode(
         trace["blobs"][trace["manifest_hash"].as_str().unwrap()]
             .as_str()
@@ -27,7 +27,7 @@ fn initial_setup(trace: &Value) -> Value {
     setup
 }
 
-async fn final_trace(shadow: &Shadow, step: u64) -> Value {
+pub(super) async fn final_trace(shadow: &Shadow, step: u64) -> Value {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     loop {
         // The writer publishes by atomic rename. Use the latest complete receipt,

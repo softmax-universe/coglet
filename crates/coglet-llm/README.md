@@ -70,6 +70,37 @@ This card supplies reusable adapters and the gateway, not a deployment of the hu
 or a new daemon. The embedding product supplies real authority, secret-store and
 outbox/delivery plumbing; no claim of a live hub rollout or production credentials.
 
+## Trusted-local current-Authority pool embedding
+
+Enable `runtime-authority` on the router host. `runtime_authority::RuntimeAuthority`
+accepts the receiving DeviceHandler's exact administrator-owned peer/target/scope,
+generation pins and immutable ABI operations policy, plus an independent connection
+to that receiver's Authority file and a fresh trusted Unix clock. It intersects
+`llm.complete` in local operations with current enrollment, exact `hub.inbox`
+actor/ticket grant and signed delegation under `Authority::runtime_boundary`.
+Current inbox permission is an additional prerequisite for spending, NOT an
+invented proto grant called `llm.complete`. Invalid/missing time, changed generations,
+ended tickets and independent revocation deny each new check.
+
+Use `authority.receiver(authenticated_transport)` with `Gateway::bind_step/pump`
+and `authority.pool(http_config, AwsSecretStore, versioned_provider_identity)` as
+the Provider. Only a literal-loopback HTTP subscription pool is admitted; there is
+no direct-provider fallback. The provider rechecks before AWS access and again
+after that blocking lookup immediately before HTTP send. A post-claim denial
+stays uncertain; it cannot invent an unbilled receipt or authorize a resend. The
+receiver rechecks before append/readback; only the receiving runtime allocates
+the inbox index. Its ordinary authenticated `hub.inbox` remains the final fence.
+
+No database/State lock crosses a network wait. A send authorized just before
+revocation may finish and be billed; its outcome is retained but subsequent
+reply disclosure is refused. This is not transport cancellation or distributed
+atomic authorization. The embedder must protect the local Authority file/config,
+serialize source sequence ownership, authenticate the transport and run bounded
+blocking workers. It is not a remote file-sharing protocol or an installed daemon.
+The runtime's provider dependency stays dev-only; no HTTP/AWS client is added to
+its production library or Apple consumers. Native process qualification selectors
+and remaining acceptance gaps are in `docs/m1b2-slice-c-retention.md`.
+
 ## Provider safety and accounting
 
 - HTTPS is required, except **literal loopback HTTP** for a local fake/pool proxy.

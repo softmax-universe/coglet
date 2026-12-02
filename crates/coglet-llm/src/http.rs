@@ -103,6 +103,19 @@ impl<S: SecretStore> HttpProvider<S> {
 }
 impl<S: SecretStore> Provider for HttpProvider<S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_checked(call, || Ok(()))
+    }
+}
+impl<S: SecretStore> HttpProvider<S> {
+    /// Host-authorized dispatch. Recheck after the potentially blocking secret
+    /// lookup and immediately before send; never hold an Authority lock over I/O.
+    /// A denial after claim is uncertain, not an invented provider receipt.
+    pub fn complete_checked(
+        &mut self,
+        call: &Call,
+        mut authorize: impl FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        authorize().map_err(|_| "permission_denied".to_owned())?;
         let id = call.request["id"]
             .as_str()
             .ok_or("missing request identity")?;
@@ -154,6 +167,7 @@ impl<S: SecretStore> Provider for HttpProvider<S> {
                     .header("anthropic-version", "2023-06-01");
             }
         }
+        authorize().map_err(|_| "permission_denied".to_owned())?;
         let response = builder
             .json(&body)
             .send()
