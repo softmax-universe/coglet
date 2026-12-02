@@ -45,7 +45,9 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
     }
 
     private func workerLocations() throws -> (helper: URL, resources: URL) {
-        var location = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        // On macOS CommandLine.arguments[0] is Apple's xctest runner, not the test
+        // bundle. SwiftPM places helper products beside the .xctest bundle.
+        var location = Bundle(for: OverlaySandboxTests.self).bundleURL
         var executable: URL?
         for _ in 0..<7 {
             let candidate = location.appendingPathComponent("SoftmaxOverlayWorker")
