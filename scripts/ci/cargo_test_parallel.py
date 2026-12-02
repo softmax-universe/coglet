@@ -46,6 +46,23 @@ def parse_terse_list(output):
     return tests
 
 
+def rustc_lib_dirs(cwd=ROOT):
+    """Return Rust sysroot and target lib dirs so proc-macro test binaries find libstd."""
+    sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], cwd=cwd, text=True).strip()
+    target_libdir = subprocess.check_output(["rustc", "--print", "target-libdir"], cwd=cwd, text=True).strip()
+    return [target_libdir, str(Path(sysroot) / "lib")]
+
+
+def test_env(manifest_dir, lib_dirs):
+    env = dict(os.environ)
+    env["CARGO_MANIFEST_DIR"] = str(manifest_dir)
+    var = "DYLD_FALLBACK_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+    existing = env.get(var, "")
+    parts = [*lib_dirs, existing] if existing else list(lib_dirs)
+    env[var] = ":".join(parts)
+    return env
+
+
 def discover_executables(cargo_args, cwd=ROOT):
     """Build test binaries once and collect exact Cargo compiler-artifact paths."""
     cmd = ["cargo", "test", "--no-run", "--message-format=json", *cargo_args]
@@ -68,20 +85,22 @@ def discover_executables(cargo_args, cwd=ROOT):
             continue
         seen.add(exe)
         target = msg.get("target", {}).get("name", Path(exe).name)
-        executables.append((target, exe))
+        manifest_path = msg.get("manifest_path")
+        manifest_dir = Path(manifest_path).parent if manifest_path else Path(cwd)
+        executables.append((target, exe, manifest_dir))
     if not executables:
         raise RuntimeError("cargo test --no-run produced no test executables")
     return executables
 
 
-def list_tests(exe, extra_libtest_args=(), cwd=ROOT):
+def list_tests(exe, extra_libtest_args=(), cwd=ROOT, env=None):
     """Discover non-ignored tests in one executable, honoring skip arguments."""
     cmd = [exe, "--list", "--format=terse", *extra_libtest_args]
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"{exe} --list failed (exit {proc.returncode}): {proc.stderr}")
     ign_cmd = [exe, "--list", "--format=terse", "--ignored", *extra_libtest_args]
-    ign_proc = subprocess.run(ign_cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    ign_proc = subprocess.run(ign_cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if ign_proc.returncode != 0:
         raise RuntimeError(f"{exe} --list --ignored failed (exit {ign_proc.returncode}): {ign_proc.stderr}")
     ignored = set(parse_terse_list(ign_proc.stdout))
@@ -95,14 +114,14 @@ def partition_round_robin(tests, shard_count):
     return [ordered[i::count] for i in range(count)]
 
 
-def run_task(label, exe, selected_tests, expected_count, extra_libtest_args=(), cwd=ROOT):
+def run_task(label, exe, selected_tests, expected_count, extra_libtest_args=(), cwd=ROOT, env=None):
     """Execute one binary or --exact shard in an isolated single-threaded process."""
     start = time.monotonic()
     if selected_tests is not None:
         cmd = [exe, "--exact", *selected_tests, "--test-threads=1"]
     else:
         cmd = [exe, "--test-threads=1", *extra_libtest_args]
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     elapsed = time.monotonic() - start
     matches = RESULT_RE.findall(proc.stdout)
     passed = int(matches[-1][0]) if matches else -1
@@ -118,12 +137,14 @@ def has_target_filter(cargo_args):
 
 def run_parallel(cargo_args, extra_libtest_args=(), workers=None, cwd=ROOT, include_doc=True):
     started = time.monotonic()
+    lib_dirs = rustc_lib_dirs(cwd=cwd)
     executables = discover_executables(cargo_args, cwd=cwd)
     max_workers = workers or min(os.cpu_count() or 1, 8)
     tasks = []
     total_discovered = 0
-    for target, exe in executables:
-        tests = list_tests(exe, extra_libtest_args=extra_libtest_args, cwd=cwd)
+    for target, exe, manifest_dir in executables:
+        env = test_env(manifest_dir, lib_dirs)
+        tests = list_tests(exe, extra_libtest_args=extra_libtest_args, cwd=manifest_dir, env=env)
         if not tests:
             continue
         total_discovered += len(tests)
@@ -131,10 +152,10 @@ def run_parallel(cargo_args, extra_libtest_args=(), workers=None, cwd=ROOT, incl
             priority, shard_cap = SHARD_CONFIG[target]
             shards = partition_round_robin(tests, min(shard_cap, max_workers))
             for idx, shard in enumerate(shards):
-                tasks.append((priority, f"{target}[{idx + 1}/{len(shards)}]", exe, shard, len(shard)))
+                tasks.append((priority, f"{target}[{idx + 1}/{len(shards)}]", exe, shard, len(shard), manifest_dir, env))
         else:
             priority = PRIORITY_BINARIES.get(target, 4)
-            tasks.append((priority, target, exe, None, len(tests)))
+            tasks.append((priority, target, exe, None, len(tests), manifest_dir, env))
     if not tasks:
         raise RuntimeError("discovered 0 tests across compiled executables")
     tasks.sort(key=lambda item: (item[0], -item[4], item[1]))
@@ -147,8 +168,8 @@ def run_parallel(cargo_args, extra_libtest_args=(), workers=None, cwd=ROOT, incl
     total_passed = 0
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = [
-            pool.submit(run_task, label, exe, selected, expected, extra_libtest_args, cwd)
-            for _, label, exe, selected, expected in tasks
+            pool.submit(run_task, label, exe, selected, expected, extra_libtest_args, manifest_dir, env)
+            for _, label, exe, selected, expected, manifest_dir, env in tasks
         ]
         for fut in as_completed(futures):
             label, expected, passed, ok, elapsed, rc, out, err = fut.result()
