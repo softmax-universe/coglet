@@ -35,8 +35,10 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
     public static func bundled() throws -> OverlayWorkerSupervisor {
         var code: SecCode?
         var info: CFDictionary?
+        var staticCode: SecStaticCode?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, [], &info) == errSecSuccess,
               let info, let team = (info as NSDictionary)[kSecCodeInfoTeamIdentifier] as? String,
               team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
             throw OverlayWorkerFailure.permissionDenied

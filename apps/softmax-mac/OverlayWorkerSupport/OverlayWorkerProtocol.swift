@@ -134,8 +134,12 @@ public enum OverlayWorkerProtocol {
                   SecCodeCopyGuestWithAttributes(nil, attrs, [], &peer) == errSecSuccess,
                   let own, let peer else { throw OverlayWorkerFailure.permissionDenied }
             for code in [own, peer] {
+                var staticCode: SecStaticCode?
+                guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+                    throw OverlayWorkerFailure.permissionDenied
+                }
                 var info: CFDictionary?
-                let status = SecCodeCopySigningInformation(code, [], &info)
+                let status = SecCodeCopySigningInformation(staticCode, [], &info)
                 if status == errSecCSUnsigned { continue }
                 guard status == errSecSuccess,
                       let info, (info as NSDictionary)[kSecCodeInfoTeamIdentifier] == nil else {

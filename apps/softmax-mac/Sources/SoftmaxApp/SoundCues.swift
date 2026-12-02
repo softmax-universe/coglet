@@ -3,7 +3,7 @@ import AppKit
 /// Short synthesized cues; retained for playback, system volume/mute are respected.
 /// The controller invokes start only after audio.start succeeds, never on a render.
 @MainActor final class SoundCues {
-    enum Cue { case start, submit, error, agentLaunch, agentDone, agentNeedsYou }
+    enum Cue { case start, submit, error, agentLaunch, agentDone, agentNeedsYou, drawing }
     private var current: NSSound?
     /// Async work cues are optional (Audio settings) and subtle.
     var workCuesEnabled = true
@@ -27,7 +27,10 @@ import AppKit
             let fraction = Double(i) / Double(count)
             let frequency = cue == .start ? 420 + 320 * fraction : cue == .submit ? (fraction < 0.5 ? 520.0 : 380.0) : 220.0
             let envelope = sin(.pi * fraction)
-            var sample = Int16(sin(2 * .pi * frequency * t) * envelope * 1800).littleEndian
+            // Quiet pencil-like double-frequency rustle, not a notification tone.
+            let wave = cue == .drawing ? sin(2 * .pi * 1700 * t) * sin(2 * .pi * 2399 * t) : sin(2 * .pi * frequency * t)
+            let amplitude = cue == .drawing ? 300.0 : 1800.0
+            var sample = Int16(wave * envelope * amplitude).littleEndian
             withUnsafeBytes(of: &sample) { samples.append(contentsOf: $0) }
         }
         var wav = Data("RIFF".utf8)
