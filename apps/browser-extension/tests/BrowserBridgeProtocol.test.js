@@ -36,14 +36,40 @@ test('BrowserBridgeProtocolTests: tabs read cannot resume Stop or disclose anoth
   assert.deepEqual((await f.bridge.dispatch('browser.tabs',{},other,0)).tabs,[]);
   assert.equal(f.bridge.tasks.has('other'),false);
   await f.bridge.stop();
-  await assert.rejects(f.bridge.dispatch('browser.tabs',{},context,f.bridge.epoch),{code:'cancelled'});
+  assert.deepEqual((await f.bridge.dispatch('browser.tabs',{},context,f.bridge.epoch)).tabs,[]);
   assert.equal(f.bridge.stopped,true);
+});
+test('BrowserBridgeProtocolTests: post-kill task-end initial read is empty without resuming', async () => {
+  const f=fake();await open(f);
+  await f.bridge.run({type:'kill'});
+  await f.bridge.run({id:'end',operation:'task.end',args:{},context});
+  assert.ok(f.sent.find(m=>m.id==='end')?.result);
+  await f.bridge.run({id:'read',operation:'browser.tabs',args:{},context});
+  assert.deepEqual(f.sent.find(m=>m.id==='read')?.result?.tabs,[]);
+  assert.equal(f.bridge.stopped,true);assert.equal(f.bridge.tasks.size,0);
+  await assert.rejects(f.bridge.dispatch('browser.open',{url:'https://example.com'},context,f.bridge.epoch),{code:'cancelled'});
 });
 test('BrowserBridgeProtocolTests: tabs read of ended task does not recreate task', async () => {
   const f=fake();await open(f);
   await f.bridge.dispatch('task.end',{},context,0);
   assert.deepEqual((await f.bridge.dispatch('browser.tabs',{},context,0)).tabs,[]);
   assert.equal(f.bridge.tasks.size,0);
+});
+test('BrowserBridgeProtocolTests: task end during tab enumeration discards the partial list', async () => {
+  const f=fake(), first=await open(f);await open(f);
+  const get=f.bridge.api.tabs.get;let release,entered;
+  const waiting=new Promise(r=>entered=r);
+  f.bridge.api.tabs.get=async id=>{
+    if(id!==first.tab_id){entered();await new Promise(r=>release=r);}
+    return get(id);
+  };
+  const read=f.bridge.dispatch('browser.tabs',{},context,0);
+  await waiting;
+  // End marks its authority synchronously, before asynchronous tab cleanup.
+  const ending=f.bridge.dispatch('task.end',{},context,0);
+  release();
+  await assert.rejects(read,{code:'cancelled'});
+  await ending;
 });
 test('BrowserBridgeProtocolTests: task group beside user tab; scratch cleanup never closes user', async () => {
   const f=fake(); const t=await open(f);

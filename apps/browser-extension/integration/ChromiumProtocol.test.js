@@ -51,6 +51,11 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       try{return {result:await fixture.bridge.dispatch(op,args,ctx,fixture.bridge.epoch)};}
       catch(e){return {error:e.code||String(e)};}
     },{op,args,ctx});
+    await t.test('initial fixed read returns empty tabs without task creation or user-tab adoption',async()=>{
+      const r=await dispatch('browser.tabs');assert.ok(r.result,JSON.stringify(r));assert.deepEqual(r.result.tabs,[]);
+      const state=await worker.evaluate(async()=>({tasks:fixture.bridge.tasks.size,tabs:await chrome.tabs.query({})}));
+      assert.equal(state.tasks,0);assert.equal(state.tabs.length,1);assert.equal(state.tabs[0].groupId,-1);
+    });
     await dispatch('task.begin');
     let opened;
     await t.test('open creates named group beside user tab and settles document',async()=>{
@@ -89,6 +94,14 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.ok((await dispatch('browser.snapshot',{tab_id:opened.tab_id,max_nodes:32})).result);
       const r=await dispatch('task.end');assert.ok(r.result,JSON.stringify(r));
       const tabs=await worker.evaluate(()=>chrome.tabs.query({}));assert.equal(tabs.length,1);assert.equal(tabs[0].url,origin+'/');
+    });
+    await t.test('fixed read after native Kill and task-end remains empty without resuming control',async()=>{
+      await worker.evaluate(()=>fixture.bridge.run({type:'kill'}));
+      const end=await dispatch('task.end');assert.ok(end.result,JSON.stringify(end));
+      const r=await dispatch('browser.tabs');assert.ok(r.result,JSON.stringify(r));assert.deepEqual(r.result.tabs,[]);
+      const state=await worker.evaluate(async()=>({tasks:fixture.bridge.tasks.size,stopped:fixture.bridge.stopped,tabs:await chrome.tabs.query({})}));
+      assert.equal(state.tasks,0);assert.equal(state.stopped,true);assert.equal(state.tabs.length,1);assert.equal(state.tabs[0].groupId,-1);
+      assert.equal((await dispatch('browser.open',{url:origin+'/unadmitted'})).error,'cancelled');
     });
     await t.test('actual MV3 worker termination restores cleanup only and returns the real user tab',async()=>{
       // Unlike the in-memory fixture above, use production background.js's bridge,

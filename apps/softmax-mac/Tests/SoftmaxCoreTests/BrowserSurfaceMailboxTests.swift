@@ -231,6 +231,22 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertNotNil(mailbox.nextTabsRefresh(), "stale cache schedules a fresh fixed read")
     }
 
+    func testTabsRefreshSupersededTurnCannotBlockOrPopulateNewTurn() throws {
+        let (mailbox, clock, _) = try make(operations: ["browser.tabs"], expires: UInt64.max)
+        let old = try XCTUnwrap(mailbox.nextTabsRefresh())
+        mailbox.endTasks()
+        XCTAssertFalse(old.isCurrent)
+        XCTAssertNil(mailbox.nextTabsRefresh(), "retain one reservation until native completion")
+        mailbox.finishTabsRefresh(old, bytes: [1])
+        clock.advance(BrowserSurfaceMailbox.tabsRefreshRetryMicros)
+        let next = try XCTUnwrap(mailbox.nextTabsRefresh())
+        XCTAssertTrue(next.isCurrent)
+        mailbox.finishTabsRefresh(old, bytes: [2])
+        XCTAssertTrue(next.isCurrent, "old completion must not clear the current reservation")
+        mailbox.finishTabsRefresh(next, bytes: [3])
+        XCTAssertEqual(try mailbox.readTabs(owner: owner), [3])
+    }
+
     func testTabsRefreshCannotPublishAcrossEndStopExpiryOrRetirement() throws {
         for fence in ["end", "stop", "expiry", "retire"] {
             let (mailbox, clock, _) = try make(operations: ["browser.tabs"], expires: 2_000_000)

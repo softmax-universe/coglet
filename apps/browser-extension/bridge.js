@@ -265,11 +265,16 @@ export class BrowserBridge {
     // A fixed read must not create/resume a task or undo toolbar Stop. An
     // initial read has no task tabs, and ended tasks have no control custody.
     if (op === 'browser.tabs') {
-      this.live(epoch);
+      assert(epoch === this.epoch && !this.storageFailed, 'cancelled');
       assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
+      // Native task-end revokes with Kill before cleanup. Reading the next
+      // turn's empty list must not require task.begin or undo that revocation.
+      if (this.stopped) return {connected: true, browser: 'Chromium', tabs: []};
+      this.live(epoch);
       const task = this.tasks.get(ctx.task_id);
       const result = [];
-      if (task && !task.ended && !task.suspended) {
+      const observing = task && !task.ended && !task.suspended;
+      if (observing) {
         for (const [id, s] of this.tabs) {
           if (s.task !== task.id) continue;
           try {
@@ -281,6 +286,7 @@ export class BrowserBridge {
         }
       }
       this.live(epoch);
+      if (observing) this.liveTask(task, epoch);
       return {connected: true, browser: 'Chromium', tabs: result.slice(0, 128)};
     }
     const task = this.task(ctx);
