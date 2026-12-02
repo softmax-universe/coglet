@@ -22,6 +22,7 @@ Build the coglet framework as cleanly factored pieces in the right repos:
    - Every protocol has a spec in `spec/`, golden fixtures and a conformance suite.
    - Every real implementation and every mock passes the **same** suite.
    - The suite is a language-neutral black-box harness that drives an implementation over the wire. It is not Rust unit tests.
+   - When an already-merged normative spec or ADR on `main` supersedes an older card body by tightening security/isolation or aligning with the current supported protocol (without adding spend, weakening test/CI gates, or silently dropping user-facing deliverables), follow the merged spec by default and note the alignment in the PR description and card comment; still stop and ask if the conflict weakens security, changes user-facing scope, increases spend, or requires a new ADR/spec change.
 3. **Boundary rule.** Product-neutral pieces used by two or more products go in `coglet`. Anything tied to one product's world, data or hardware stays in that product.
    - **coglet:** Face (Mac adapter and face coglet), SDKs used by two or more products (Rust, Python, Swift, Go), the simulator and the visualizer.
    - **mindister:** the game adapter, the Java adapter SDK and Java codegen (which pin coglet releases), the avatar coglet and Mindister's router config.
