@@ -635,7 +635,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let search = palette.textFields["Search commands and settings"]
         let command = { (id: String) in "command_palette.command." + id }
         let rows = ["settings-General", "settings-Hotkey", "settings-Audio", "settings-Hub", "settings-Coglets",
-                    "settings-Updates", "settings-Privacy", "face", "chat", "voice", "about"]
+                    "settings-Updates", "settings-Privacy", "settings-Connected Apps", "face", "chat", "voice", "about"]
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "default",
             sentinel: search, anchors: ["command_palette.search"] + rows.map(command),
             expecting: ["command_palette.search": (role: "text_field", verbs: ["type_text"], sensitive: false),

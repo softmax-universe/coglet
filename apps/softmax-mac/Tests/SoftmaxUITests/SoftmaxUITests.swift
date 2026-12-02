@@ -155,6 +155,50 @@ final class SoftmaxUITests: XCTestCase {
             ["unregistered:onboarding.continue"])
     }
 
+    @MainActor
+    func testConnectedAppsNativePolicyControlsAndIsolation() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
+        app.launch()
+        defer { app.terminate() }
+        let welcome = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        welcome.buttons["onboarding.continue"].click()
+        welcome.buttons["onboarding.continue"].click()
+        welcome.buttons["onboarding.open_settings"].click()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.buttons["settings.tab.privacy"].click()
+        XCTAssertFalse(settings.staticTexts["Browsers"].exists)
+        settings.buttons["settings.tab.connectedapps"].click()
+        XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
+        for kind in ["chrome", "arc", "brave", "edge", "vivaldi"] {
+            let toggle = settings.checkBoxes["settings.connectedapps.browser." + kind]
+            XCTAssertTrue(toggle.exists, kind)
+            // Release identities remain unconfigured, never fake an enabled bridge.
+            XCTAssertFalse(toggle.isEnabled, kind)
+        }
+        let origin = settings.textFields["settings.connectedapps.origin"]
+        origin.click(); origin.typeText("https://example.com")
+        settings.buttons["settings.connectedapps.origin.add"].click()
+        XCTAssertTrue(settings.staticTexts["https://example.com"].waitForExistence(timeout: 3))
+        settings.buttons["settings.connectedapps.origin.remove.0"].click()
+        XCTAssertFalse(settings.staticTexts["https://example.com"].exists)
+        // A fresh app instance gets a fresh policy fixture, not the person's defaults.
+        origin.click(); origin.typeText("https://example.org")
+        settings.buttons["settings.connectedapps.origin.add"].click()
+        XCTAssertTrue(settings.staticTexts["https://example.org"].exists)
+        app.terminate(); app.launch()
+        let nextWelcome = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(nextWelcome.waitForExistence(timeout: 10))
+        nextWelcome.buttons["onboarding.continue"].click()
+        nextWelcome.buttons["onboarding.continue"].click()
+        nextWelcome.buttons["onboarding.open_settings"].click()
+        settings.buttons["settings.tab.connectedapps"].click()
+        XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
+        XCTAssertFalse(settings.staticTexts["https://example.org"].exists)
+    }
+
     /// Bounded default-state census, not all presentation/state coverage. Keep
     /// the welcome omission control above unchanged and use its SAME comparator.
     @MainActor
@@ -257,14 +301,15 @@ final class SoftmaxUITests: XCTestCase {
             ("hub", settings.buttons["settings.hub.pair"]),
             ("coglets", settings.staticTexts["runtimeStatus"]),
             ("updates", settings.buttons["settings.updates.check"]),
-            ("privacy", settings.buttons["settings.privacy.refresh_permissions"])]
+            ("privacy", settings.buttons["settings.privacy.refresh_permissions"]),
+            ("connectedapps", settings.staticTexts["Browsers"])]
         for (route, sentinel) in routes {
             settings.buttons["settings.tab." + route].click()
             try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
         }
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
             "settings.general", "settings.hotkey", "settings.audio", "settings.hub", "settings.coglets",
-            "settings.updates", "settings.privacy"], "all ten route captures must execute")
+            "settings.updates", "settings.privacy", "settings.connectedapps"], "all eleven route captures must execute")
     }
 
     @MainActor
@@ -362,7 +407,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy"] {
+        for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons[section].click()
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
@@ -810,7 +855,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy"] {
+        for tab in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
             XCTAssertTrue(settings.buttons[tab].exists, "Missing settings tab: \(tab)")
         }
         settings.buttons["Updates"].click()

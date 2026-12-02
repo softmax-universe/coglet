@@ -431,11 +431,21 @@ final class ShellModel: ObservableObject {
         overlayVisible = false
     }
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
-    // person opts a browser in under Settings > Privacy (or already had at launch).
+    // person opts a browser in under Settings > Connected Apps (or already had at launch).
     private var browserServiceStorage: BrowserBridgeService?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
-        let service = BrowserBridgeService()
+        // Render the real controls in tests without reading/writing the person's
+        // policy or ever installing a manifest / starting a socket.
+        let service: BrowserBridgeService
+        if testing {
+            let name = "com.softmax.browser.settings-preview.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defaults.removePersistentDomain(forName: name)
+            service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), permitsConnections: false)
+        } else {
+            service = BrowserBridgeService()
+        }
         browserServiceStorage = service
         return service
     }
@@ -827,7 +837,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
                 switch window {
                 case "settings":
-                    guard let tab = SettingsTab.allCases.first(where: { $0.rawValue.lowercased() == route }) else {
+                    guard let tab = SettingsTab.allCases.first(where: { $0.route == route }) else {
                         throw AppSurfaceFailure.unsupported
                     }
                     self.showSettings(tab: tab)
@@ -1089,7 +1099,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard let native = appWindow(window), native.isVisible, !native.isMiniaturized else { return nil }
         switch window {
-        case "settings": return model.selectedTab.rawValue.lowercased()
+        case "settings": return model.selectedTab.route
         case "onboarding":
             guard (0...2).contains(model.onboardingStep) else { return nil }
             return ["welcome", "permissions", "hub"][model.onboardingStep]

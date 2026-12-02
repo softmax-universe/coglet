@@ -10,7 +10,7 @@ internal enum GeneratedSchema {
         "app-text": .intersection([.text, .size(0, 4096)]),
         "app-revision": .range(.unsigned(0), .unsigned(18446744073709551615)),
         "app-window": .union([.literal(.text("main")), .literal(.text("menu_bar")), .literal(.text("settings")), .literal(.text("onboarding")), .literal(.text("face")), .literal(.text("chat")), .literal(.text("orb")), .literal(.text("hud")), .literal(.text("command_palette")), .literal(.text("about")), .literal(.text("keyboard_shortcuts")), .literal(.text("hub_pairing")), .literal(.text("sign_out_confirmation")), .literal(.text("quit_confirmation"))]),
-        "app-settings-route": .union([.literal(.text("general")), .literal(.text("hotkey")), .literal(.text("audio")), .literal(.text("hub")), .literal(.text("coglets")), .literal(.text("updates")), .literal(.text("privacy"))]),
+        "app-settings-route": .union([.literal(.text("general")), .literal(.text("hotkey")), .literal(.text("audio")), .literal(.text("hub")), .literal(.text("coglets")), .literal(.text("updates")), .literal(.text("privacy")), .literal(.text("connectedapps"))]),
         "app-onboarding-route": .union([.literal(.text("welcome")), .literal(.text("permissions")), .literal(.text("hub"))]),
         "app-location": .union([.record([.init(name: "window", optional: false, node: .literal(.text("main"))), .init(name: "route", optional: false, node: .literal(.text("main")))]), .record([.init(name: "window", optional: false, node: .literal(.text("menu_bar"))), .init(name: "route", optional: false, node: .literal(.text("menu")))]), .record([.init(name: "window", optional: false, node: .literal(.text("settings"))), .init(name: "route", optional: false, node: .reference("app-settings-route"))]), .record([.init(name: "window", optional: false, node: .literal(.text("onboarding"))), .init(name: "route", optional: false, node: .reference("app-onboarding-route"))]), .record([.init(name: "window", optional: false, node: .literal(.text("face"))), .init(name: "route", optional: false, node: .literal(.text("face")))]), .record([.init(name: "window", optional: false, node: .literal(.text("chat"))), .init(name: "route", optional: false, node: .union([.literal(.text("chat")), .literal(.text("voice"))]))]), .record([.init(name: "window", optional: false, node: .literal(.text("orb"))), .init(name: "route", optional: false, node: .literal(.text("orb")))]), .record([.init(name: "window", optional: false, node: .literal(.text("hud"))), .init(name: "route", optional: false, node: .literal(.text("hud")))]), .record([.init(name: "window", optional: false, node: .literal(.text("command_palette"))), .init(name: "route", optional: false, node: .literal(.text("commands")))]), .record([.init(name: "window", optional: false, node: .literal(.text("about"))), .init(name: "route", optional: false, node: .literal(.text("about")))]), .record([.init(name: "window", optional: false, node: .literal(.text("keyboard_shortcuts"))), .init(name: "route", optional: false, node: .literal(.text("shortcuts")))]), .record([.init(name: "window", optional: false, node: .literal(.text("hub_pairing"))), .init(name: "route", optional: false, node: .union([.literal(.text("code")), .literal(.text("manual"))]))]), .record([.init(name: "window", optional: false, node: .literal(.text("sign_out_confirmation"))), .init(name: "route", optional: false, node: .literal(.text("sign_out")))]), .record([.init(name: "window", optional: false, node: .literal(.text("quit_confirmation"))), .init(name: "route", optional: false, node: .literal(.text("quit")))])]),
         "app-appearance": .union([.literal(.text("System")), .literal(.text("Light")), .literal(.text("Dark"))]),
@@ -356,6 +356,7 @@ public indirect enum AppSettingsRoute: CBORMessage, Sendable {
     case variant5(Swift.String)
     case variant6(Swift.String)
     case variant7(Swift.String)
+    case variant8(Swift.String)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.literal(.text("general")), cborValue)) != nil {
@@ -386,6 +387,10 @@ public indirect enum AppSettingsRoute: CBORMessage, Sendable {
             self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
             return
         }
+        if (try? CBORCodec.validateNode(.literal(.text("connectedapps")), cborValue)) != nil {
+            self = .variant8(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
         throw CBORFailure.invalid("no union branch matched")
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -413,6 +418,9 @@ public indirect enum AppSettingsRoute: CBORMessage, Sendable {
         case .variant7(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("privacy")), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("connectedapps")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value

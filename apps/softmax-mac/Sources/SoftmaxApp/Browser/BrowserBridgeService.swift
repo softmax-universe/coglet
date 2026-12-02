@@ -101,6 +101,7 @@ public final class BrowserBridgeService: ObservableObject {
     private let runDirectory: BrowserRunDirectory
     private var server: BrowserSocketServer?
     private var current: BrowserBridgeConnection?
+    private let permitsConnections: Bool
 
     public init(
         store: BrowserPolicyStore = BrowserPolicyStore(),
@@ -109,9 +110,11 @@ public final class BrowserBridgeService: ObservableObject {
         runDirectory: BrowserRunDirectory = .defaultDirectory(),
         hostExecutable: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SoftmaxBrowserHost"),
         consent: any BrowserConsentPresenting = NativeBrowserConsentPresenter(),
-        eventHandler: BrowserEventHandler? = nil
+        eventHandler: BrowserEventHandler? = nil,
+        permitsConnections: Bool = true
     ) {
         self.store = store
+        self.permitsConnections = permitsConnections
         self.trust = trust
         self.verifier = verifier
         self.runDirectory = runDirectory
@@ -127,6 +130,7 @@ public final class BrowserBridgeService: ObservableObject {
 
     /// Explicit user opt-in from Settings.
     public func enable(_ kind: BrowserKind) {
+        guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         guard let entry = trust.entry(for: kind), entry.unavailableReason == nil else {
             message = unavailableReason(kind); return
         }
@@ -144,6 +148,7 @@ public final class BrowserBridgeService: ObservableObject {
     }
 
     public func disable(_ kind: BrowserKind) {
+        guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         if let entry = trust.entry(for: kind) { installer.remove(entry) }
         enabled.remove(kind); store.enabledBrowsers = enabled
         if connectedBrowser == kind { current?.close() }
@@ -166,11 +171,12 @@ public final class BrowserBridgeService: ObservableObject {
 
     /// Launch path: the token/socket exist only if the person already opted in.
     public func resumeIfEnabled() {
-        guard !enabled.isEmpty else { return }
+        guard permitsConnections, !enabled.isEmpty else { return }
         do { try startServerIfNeeded() } catch { message = "Browser bridge is off: \((error as? BrowserBridgeError)?.message ?? "failed")" }
     }
 
     private func startServerIfNeeded() throws {
+        guard permitsConnections else { throw BrowserBridgeError.unavailable("Connections disabled in preview") }
         guard server == nil else { return }
         let token = try BrowserRunDirectory.newToken()
         let store = self.store
@@ -211,45 +217,5 @@ public final class BrowserBridgeService: ObservableObject {
         server?.stop(); server = nil
         current?.close(); current = nil
         connectedBrowser = nil
-    }
-}
-
-/// Settings > Privacy → Connected apps. Opt-in per browser; honest when a browser cannot be enabled yet.
-struct BrowserSettingsView: View {
-    @ObservedObject var service: BrowserBridgeService
-    @State private var origin = ""
-    @State private var allowed: [String] = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Connected apps").fontWeight(.semibold)
-            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
-            ForEach(BrowserKind.allCases, id: \.self) { kind in
-                let entry = service.trust.entry(for: kind)
-                let reason = service.unavailableReason(kind)
-                HStack {
-                    Toggle(entry?.displayName ?? kind.rawValue, isOn: Binding(
-                        get: { service.enabled.contains(kind) },
-                        set: { $0 ? service.enable(kind) : service.disable(kind) }))
-                        .disabled(reason != nil && !service.enabled.contains(kind))
-                        .accessibilityIdentifier("settings.privacy.browser.\(kind.rawValue)")
-                    if let reason, !service.enabled.contains(kind) { Text(reason).foregroundStyle(.secondary) }
-                    if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
-                }
-            }
-            Text("Allowed sites (default: none)").fontWeight(.semibold)
-            ForEach(allowed, id: \.self) { item in
-                HStack { Text(item); Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins } }
-            }
-            HStack {
-                TextField("https://example.com", text: $origin).textFieldStyle(.roundedBorder)
-                Button("Allow site") {
-                    if service.store.addAllowedOrigin(origin) { origin = ""; allowed = service.store.allowedOrigins }
-                }
-            }
-            Button("Stop browser control now") { service.kill(reason: "user_toolbar_stop") }
-            if let message = service.message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
-        }
-        .onAppear { allowed = service.store.allowedOrigins }
     }
 }

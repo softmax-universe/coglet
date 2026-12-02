@@ -337,7 +337,7 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
 `BrowserHost/Sources/SoftmaxBrowserKit` (framing, trust, private socket, host relay) is compiled into the
 app and into `Contents/Helpers/SoftmaxBrowserHost`, the native messaging helper Chromium spawns.
 `Sources/SoftmaxApp/Browser` holds the adapter (`BrowserBridgeAdapter`), unconditional native consent
-(`NativeBrowserConsentPresenter`), the opt-in manifest installer and the Settings > Privacy section.
+(`NativeBrowserConsentPresenter`), the opt-in manifest installer and the Settings > Connected Apps tab.
 The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 
 - Transport: 0600 Unix socket plus 0600 per-session token in the 0700

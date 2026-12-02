@@ -15,7 +15,7 @@ def expected_keys():
     names = [f'onboarding-{i}' for i in range(3)]
     names += ['onboarding-voice-' + s for s in ['notDetermined', 'restricted', 'denied', 'granted', 'notGranted', 'unknown']]
     names += ['onboarding-login-' + s for s in ['disabled', 'enabled', 'requiresApproval', 'unavailable', 'unknown']]
-    for tab in ['general', 'hotkey', 'audio', 'hub', 'coglets', 'updates', 'privacy']:
+    for tab in ['general', 'hotkey', 'audio', 'hub', 'coglets', 'updates', 'privacy', 'connectedapps']:
         names += [f'settings-{tab}', f'settings-{tab}-large']
     names += ['hud-' + s for s in ['idle', 'listening', 'thinking', 'speaking', 'cancelled', 'microphone-denied', 'offline', 'error']]
     for state in ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error']:

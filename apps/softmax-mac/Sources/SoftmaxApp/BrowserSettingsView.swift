@@ -1,0 +1,73 @@
+import SwiftUI
+import SoftmaxAppSurface
+#if canImport(SoftmaxBrowserKit)
+import SoftmaxBrowserKit
+#endif
+
+// Observe these native controls in the app catalog, but never turn app grants
+// into permission to modify the browser's trust/origin policy. Even a sensitive
+// app invocation is unsupported; only a direct native person gesture can act.
+private extension View {
+    func nativeBrowserSetting(id: String, registry: ControlRegistry, role: String, label: String,
+                              verbs: Set<String>, failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
+        coglet(id: id, registry: registry, window: "settings", route: "connectedapps", role: role,
+            label: label, sensitive: true, verbs: verbs,
+            value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
+            invoke: { _ in throw ControlRegistryFailure.unsupported })
+    }
+}
+
+/// Settings > Connected Apps tab. Opt-in per browser; honest when a browser cannot be enabled yet.
+struct BrowserSettingsView: View {
+    @ObservedObject var service: BrowserBridgeService
+    let registry: ControlRegistry
+    let failure: (ControlRegistryFailure) -> Void
+    @State private var origin = ""
+    @State private var allowed: [String] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Browsers").fontWeight(.semibold)
+            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
+            ForEach(BrowserKind.allCases, id: \.self) { kind in
+                let entry = service.trust.entry(for: kind)
+                let reason = service.unavailableReason(kind)
+                HStack {
+                    Toggle(entry?.displayName ?? kind.rawValue, isOn: Binding(
+                        get: { service.enabled.contains(kind) },
+                        set: { $0 ? service.enable(kind) : service.disable(kind) }))
+                        .disabled(reason != nil && !service.enabled.contains(kind))
+                        .nativeBrowserSetting(id: "settings.connectedapps.browser.\(kind.rawValue)",
+                            registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
+                            verbs: ["toggle"], failure: failure)
+                    if let reason, !service.enabled.contains(kind) { Text(reason).foregroundStyle(.secondary) }
+                    if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
+                }
+            }
+            Text("Allowed sites (default: none)").fontWeight(.semibold)
+            ForEach(Array(allowed.enumerated()), id: \.element) { index, item in
+                HStack {
+                    Text(item)
+                    Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
+                        .nativeBrowserSetting(id: "settings.connectedapps.origin.remove.\(index)", registry: registry,
+                            role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
+                }
+            }
+            HStack {
+                TextField("https://example.com", text: $origin).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Allowed site origin")
+                    .nativeBrowserSetting(id: "settings.connectedapps.origin", registry: registry,
+                        role: "text_field", label: "Allowed site origin", verbs: ["type_text"], failure: failure)
+                Button("Allow site") {
+                    if service.store.addAllowedOrigin(origin) { origin = ""; allowed = service.store.allowedOrigins }
+                }.nativeBrowserSetting(id: "settings.connectedapps.origin.add", registry: registry,
+                    role: "button", label: "Allow site", verbs: ["press"], failure: failure)
+            }
+            Button("Stop browser control now") { service.kill(reason: "user_toolbar_stop") }
+                .nativeBrowserSetting(id: "settings.connectedapps.stop", registry: registry,
+                    role: "button", label: "Stop browser control now", verbs: ["press"], failure: failure)
+            if let message = service.message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
+        .onAppear { allowed = service.store.allowedOrigins }
+    }
+}
