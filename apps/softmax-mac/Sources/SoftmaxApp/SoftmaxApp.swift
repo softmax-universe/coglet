@@ -439,7 +439,17 @@ final class ShellModel: ObservableObject {
     private var overlayAdapterStorage: OverlayAdapter?
     var overlayAdapter: OverlayAdapter {
         if let existing = overlayAdapterStorage { return existing }
-        let adapter = OverlayAdapter()
+        // Register every overlay panel's window number with the screen-capture
+        // exclusion registry so `screen.perception` never sees our own overlay,
+        // matching CommandPalette / FacePanel / OrbOverlay registration.
+        let manager = OverlayWindowManager(onWindowNumberChanged: { windowNumber, registered in
+            if registered {
+                SoftmaxWindowExclusionRegistry.shared.register(windowNumber: windowNumber)
+            } else {
+                SoftmaxWindowExclusionRegistry.shared.unregister(windowNumber: windowNumber)
+            }
+        })
+        let adapter = OverlayAdapter(windowManager: manager)
         adapter.onVisibilityChanged = { [weak self] visible in
             if self?.overlayVisible != visible { self?.overlayVisible = visible }
         }
