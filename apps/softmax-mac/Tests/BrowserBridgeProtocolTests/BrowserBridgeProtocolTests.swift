@@ -45,6 +45,40 @@ private func tempDirectory() throws -> URL {
 private func obj(_ fields: [String: BrowserJSON]) -> BrowserJSON { .object(fields) }
 
 final class BrowserBridgeProtocolTests: XCTestCase {
+    @MainActor
+    func testSettingsPreviewNeverInstallsOrRemovesManifestsOrStartsSocket() throws {
+        let directory = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let name = "browser-preview-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BrowserPolicyStore(defaults: defaults)
+        let installer = BrowserManifestInstaller(applicationSupport: directory,
+            hostExecutable: directory.appendingPathComponent("SoftmaxBrowserHost"))
+        let entry = try XCTUnwrap(fixtureTrust.entry(for: .chrome))
+        let manifest = installer.manifestURL(for: entry)
+        let run = BrowserRunDirectory(url: directory.appendingPathComponent("run"))
+        let service = BrowserBridgeService(store: store, trust: fixtureTrust, verifier: FakeVerifier(),
+            runDirectory: run, permitsConnections: false, manifestInstaller: installer)
+        service.enable(.chrome)
+        XCTAssertTrue(service.enabled.isEmpty)
+        XCTAssertTrue(store.enabledBrowsers.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifest.path))
+        // Even an inherited opt-in must not resume network/manifest effects in a preview.
+        store.enabledBrowsers = [.chrome]
+        let inherited = BrowserBridgeService(store: store, trust: fixtureTrust, verifier: FakeVerifier(),
+            runDirectory: run, permitsConnections: false, manifestInstaller: installer)
+        try FileManager.default.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let sentinel = Data("untouched preview sentinel".utf8)
+        try sentinel.write(to: manifest)
+        inherited.disable(.chrome)
+        inherited.resumeIfEnabled()
+        XCTAssertEqual(try Data(contentsOf: manifest), sentinel)
+        XCTAssertEqual(store.enabledBrowsers, [.chrome])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: run.url.path))
+        inherited.shutdown(); service.shutdown()
+    }
+
     // MARK: Operation allowlist / schema
 
     func testEvalAndInternalOperationsAreUnreachableForGuests() {

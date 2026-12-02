@@ -52,6 +52,19 @@ class ProductTests(unittest.TestCase):
         for node in catalog['rules'].values(): closed(node)
         print(f'catalog: {len(raw)} bytes, {len(catalog["rules"])} closed rules, 13 bindings, pin {pin}')
 
+    def test_all_embedded_catalog_pins_match_distribution(self):
+        pin = (HERE / 'catalog.v1.sha256').read_text().strip()
+        consumers = [
+            HERE / 'Sources/SoftmaxAppSurface/AppSurfaceProvisioning.swift',
+            HERE / 'conformance/behavioral_mock.py',
+            ROOT / 'crates/coglet-mock/examples/app_surface_peer.rs',
+            ROOT / 'conformance/softmax_app_views_focus/impls.toml',
+        ]
+        for path in consumers:
+            self.assertIn(pin, path.read_text(), str(path))
+        native = (HERE.parent / 'Sources/SoftmaxApp/DesignSnapshots.swift').read_text()
+        self.assertIn('manifest.count == 368, Set(manifest).count == 368', native)
+
     def test_actual_cddl_json_schema_ir_differential(self):
         corpus = json.loads((HERE / 'fixtures.json').read_text())
         source = (HERE / 'softmax-app.cddl').read_text()

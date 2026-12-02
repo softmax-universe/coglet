@@ -51,6 +51,9 @@ struct BrowserSettingsView: View {
                     Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
                         .nativeBrowserSetting(id: "settings.connectedapps.origin.remove.\(index)", registry: registry,
                             role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
+                        // Position-derived control id must remount after removing
+                        // an earlier row, even when the origin identity survives.
+                        .id(index)
                 }
             }
             HStack {

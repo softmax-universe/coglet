@@ -310,6 +310,23 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
             "settings.general", "settings.hotkey", "settings.audio", "settings.hub", "settings.coglets",
             "settings.updates", "settings.privacy", "settings.connectedapps"], "all eleven route captures must execute")
+        // Exercise actual SwiftUI row identity / registry remounts, not just a
+        // single-row fixture: the second Remove id changes after removing first.
+        let origin = settings.textFields["settings.connectedapps.origin"]
+        func addOrigin(_ value: String) {
+            origin.click(); origin.typeText(value)
+            settings.buttons["settings.connectedapps.origin.add"].click()
+        }
+        addOrigin("https://first.example")
+        addOrigin("https://second.example")
+        try capture(window: settings, owner: "settings", route: "connectedapps",
+            sentinel: settings.buttons["settings.connectedapps.origin.remove.1"])
+        settings.buttons["settings.connectedapps.origin.remove.0"].click()
+        try capture(window: settings, owner: "settings", route: "connectedapps",
+            sentinel: settings.buttons["settings.connectedapps.origin.remove.0"])
+        addOrigin("https://third.example")
+        try capture(window: settings, owner: "settings", route: "connectedapps",
+            sentinel: settings.buttons["settings.connectedapps.origin.remove.1"])
     }
 
     @MainActor

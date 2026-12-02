@@ -111,14 +111,15 @@ public final class BrowserBridgeService: ObservableObject {
         hostExecutable: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SoftmaxBrowserHost"),
         consent: any BrowserConsentPresenting = NativeBrowserConsentPresenter(),
         eventHandler: BrowserEventHandler? = nil,
-        permitsConnections: Bool = true
+        permitsConnections: Bool = true,
+        manifestInstaller: BrowserManifestInstaller? = nil
     ) {
         self.store = store
         self.permitsConnections = permitsConnections
         self.trust = trust
         self.verifier = verifier
         self.runDirectory = runDirectory
-        self.installer = BrowserManifestInstaller(hostExecutable: hostExecutable)
+        self.installer = manifestInstaller ?? BrowserManifestInstaller(hostExecutable: hostExecutable)
         self.enabled = store.enabledBrowsers
         let policy = store
         self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler)

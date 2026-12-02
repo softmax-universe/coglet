@@ -40,7 +40,7 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            guard manifest.count == 360, Set(manifest).count == 360 else { throw CocoaError(.fileReadCorruptFile) }
+            guard manifest.count == 368, Set(manifest).count == 368 else { throw CocoaError(.fileReadCorruptFile) }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
