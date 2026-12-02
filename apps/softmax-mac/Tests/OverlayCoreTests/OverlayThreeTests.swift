@@ -204,6 +204,22 @@ final class OverlayThreeTests: XCTestCase {
         XCTAssertEqual(adapter.metalStages.count, 0)
     }
 
+    func testEraseAddCyclesRetainOnlyBoundedLiveFigureGeometry() throws {
+        var model = OverlayFigureModel()
+        try model.replace(with: [OverlayFigurePartState(spec: OverlayFigureSpec(partID: "start", kind: "box"),
+                                                       geometry: triangle(id: "start"))])
+        for i in 0..<40 {
+            let id = model.partIDs[0]
+            _ = try model.apply(OverlayFigureEdit(op: .erase, targetPart: id))
+            let next = "part\(i)"
+            _ = try model.apply(OverlayFigureEdit(op: .add, added: [
+                OverlayFigurePartState(spec: OverlayFigureSpec(partID: next, kind: "box"), geometry: triangle(id: next))
+            ]))
+            XCTAssertEqual(model.parts.count, 1, "erased parts belong to bounded undo snapshots only")
+            XCTAssertLessThanOrEqual(model.undoDepth, 32)
+        }
+    }
+
     @MainActor
     func testEqualTopologyRedrawUndoAndUploadFailureAreTransactional() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }

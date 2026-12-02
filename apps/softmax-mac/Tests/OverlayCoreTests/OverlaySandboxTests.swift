@@ -74,9 +74,10 @@ final class OverlaySandboxTests: XCTestCase, @unchecked Sendable {
         return root
     }
 
-    func testRealOSFileNetworkAndSpawnDenialsBeforeReadiness() async throws {
-        // main.swift issues real open(O_RDONLY/O_WRONLY), loopback connect and
-        // posix_spawn calls after sandbox entry. Only EPERM/EACCES permits readiness.
+    func testRealOSFileNetworkSpawnSignalAndMachDenialsBeforeReadiness() async throws {
+        // main.swift probes actual file open, TCP connect, UDP send, spawn, parent
+        // signal authorization and Mach-service lookup after sandbox entry. Readiness
+        // fails closed unless the forbidden operations are denied.
         let data = try await supervisor().build(.sketch, input: "d.line(0,0,100,100);")
         XCTAssertEqual(try OverlaySketchDocument.decodeScriptOutput(data).partIDs, ["p1"])
     }

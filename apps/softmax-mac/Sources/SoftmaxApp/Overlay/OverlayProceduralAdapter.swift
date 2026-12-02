@@ -158,6 +158,9 @@ extension OverlayAdapter {
         let panel = try windowManager.ensurePanel(for: displayID, show: true)
         let partIDs: [String]
         if let scene {
+            // Reject mismatched helper output before changing any installed view.
+            let runtime = OverlayFigureRuntime()
+            try runtime.load(scene: scene, specs: figureSpecs)
             // Same-id install reuses the live MTKView (never a third physical stage).
             let previousStage = metalStages.stage(for: id)
             let stage = try metalStages.install(id: id, scene: scene, frame: frame, interactive: interactive)
@@ -182,8 +185,6 @@ extension OverlayAdapter {
             panel.canvasView.addSubview(card)
             panel.canvasView.registerInteractiveView(card)
             interactiveStageDisplays[id] = displayID
-            let runtime = OverlayFigureRuntime()
-            try runtime.load(scene: scene, specs: figureSpecs)
             try runtime.attach(stage)
             figures[id] = runtime
             partIDs = runtime.partIDs
@@ -283,6 +284,9 @@ extension OverlayAdapter {
                 throw CancellationError()
             }
             let scene = try OverlayThreeKernel.decode(data)
+            guard scene.parts.count == decodedParts.specs.count else {
+                throw OverlayError.invalidArgument("figure spec/geometry part count mismatch")
+            }
             added = try zip(decodedParts.specs, scene.parts).map { spec, geometry in
                 guard spec.partID == geometry.part_id else {
                     throw OverlayError.invalidArgument("figure spec/geometry part_id mismatch")
