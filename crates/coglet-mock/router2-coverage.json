@@ -206,14 +206,16 @@
       "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
     },
     "inbox-conflicting-id": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-inbox-conflicting-id",
+      "method": "hub.inbox",
+      "requirement": "Actual receiver on both encrypted router backends; independent original-WAL complete receipt/intent/message/audit/staged bytes and exactly one queued wake; handler+authority+WAL reopen for dedup. Not daemon crash or native guest proof."
     },
     "inbox-durable-dedup": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "manage-inbox-durable-dedup",
+      "method": "hub.inbox",
+      "requirement": "Actual receiver on both encrypted router backends; independent original-WAL complete receipt/intent/message/audit/staged bytes and exactly one queued wake; handler+authority+WAL reopen for dedup. Not daemon crash or native guest proof."
     },
     "lifecycle-start-stop": {
       "status": "pending",

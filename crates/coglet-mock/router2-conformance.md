@@ -164,7 +164,7 @@ native guest execution or daemon restart.
 
 `generate_router2_manage_cases.py` is neutral Python. It assembles the ABI wasm
 and provenance, recomputes the ABI Git SHA-256 snapshot hash (`manage.read`
-`snapshot_hash`, `manage.write.expected_hash`), and writes both the 15 cases and
+`snapshot_hash`, `manage.write.expected_hash`), and writes both the 17 cases and
 `router2-manage-expected.json`. The peer refuses to run if its Rust code-tree hash
 disagrees. Fixed identities and hub-write-path limits (`/data/[a-zA-Z0-9_./-]`)
 come from the schema; `manage.write` carries actor/ticket in params, never context.
@@ -191,6 +191,21 @@ pressure, action expiry, durable queued/revocation crash atomicity, start-missin
 native receiver, all-method relay, CI, exact-head review and merge. The gate remains
 INCOMPLETE (exit 2).
 
+
+## Durable inbox identity
+
+`manage-inbox-durable-dedup` and `manage-inbox-conflicting-id` use actual
+`hub.inbox` with actor in params. A stopped installed runtime stages the original
+message atomically. Python independently serializes the exact indexed UTF-8 JSONL,
+computes the message CBOR digest, snapshot hash, original request intent and
+expected queued/applied audit. The original-WAL observer also requires exactly
+one runtime.inbox wake and the reserved arrival ordinal. Own-source producer
+seq=0 reserves source sequence 1 for that wake. Exact retry after handler,
+authority and WAL reopen keeps the original receipt; changed intent under either
+the original operation ID or a new operation with the original message ID is
+conflict. Six new mutation controls remove/change/duplicate message and wake
+custody. This is not a running native guest boundary, daemon SIGKILL or
+queued-revocation/crash-atomicity proof; those groups remain pending.
 
 ## Reserved namespaces and traversal
 

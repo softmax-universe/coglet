@@ -41,17 +41,20 @@ const CASES: &[&str] = &[
     "manage-write-wal-reopen",
     "manage-write-inbox-protected",
     "manage-write-traversal",
+    "manage-inbox-durable-dedup",
+    "manage-inbox-conflicting-id",
 ];
 const TICKET_66: &str = "66666666666666666666666666666666";
 const TICKET_77: &str = "77777777777777777777777777777777";
 const TICKET_88: &str = "88888888888888888888888888888888";
-const METHODS: [&str; 6] = [
+const METHODS: [&str; 7] = [
     "manage.patch",
     "hub.install",
     "hub.receipt",
     "hub.status",
     "manage.read",
     "manage.write",
+    "hub.inbox",
 ];
 
 /// Synthetic state producer through the real committed WAL boundary.
@@ -292,7 +295,11 @@ async fn main() -> Result<(), Error> {
             }
             active.take();
             completed += 1;
-            if case == "manage-write-wal-reopen" && completed == 1 {
+            if matches!(
+                case.as_str(),
+                "manage-write-wal-reopen" | "manage-inbox-durable-dedup"
+            ) && completed == 1
+            {
                 // Retire the original handler; reopen from SQL authority + WAL on
                 // the same authenticated encrypted link (not daemon SIGKILL).
                 serving.abort();

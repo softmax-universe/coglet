@@ -12,6 +12,7 @@ from pathlib import Path
 import hashlib
 import importlib.util
 import json
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / 'crates/coglet-runtime/tools/manage-preinstall-conformance.py'
@@ -127,7 +128,7 @@ def generate():
     hexed = lambda files: {p: raw.hex() for p, raw in sorted(files.items())}
     scope = lambda actor, method: dict(actor=actor, ticket=None, method=method)
 
-    def state(files, operations=None, audit=None, changes=None):
+    def state(files, operations=None, audit=None, changes=None) -> dict[str, Any]:
         return dict(files=hexed(files), hash=snapshot_tree(files), operations=operations or {},
                     audit=audit or [], changes=changes or [], pending=[])
 
@@ -222,6 +223,41 @@ def generate():
          match({'correlation_id': cid(67), 'type': 'reply', 'result.text': NOTE_TEXT, 'result.snapshot_hash': h1}),
          send(write_req), applied_match], applied)
 
+    # Runtime-owned inbox bytes are independently serialized, not read from replies.
+    message: dict[str, Any] = dict(id='ff' * 16, sender=ACTOR,
+                   event=dict(source=ACTOR, kind='hub.note', seq=0, logical_time=0,
+                              payload=dict(text='hello\nworld λ'), correlation_id='ff' * 16))
+    def inbox(op, msg=message):
+        return dict(correlation_id=cid(op), method='hub.inbox', target=TARGET,
+                    params=dict(message=msg, actor=ACTOR), timeout_ms=2000)
+    line = json.dumps(dict(message, index=0), sort_keys=True, ensure_ascii=False, separators=(',', ':')) + '\n'
+    inbox_files = {**s0, '/data/inbox.jsonl': line.encode()}
+    inbox_hash = snapshot_tree(inbox_files)
+    inbox_ops = {cid(80): dict(receipt=receipt(80, 'applied', STEP), scope=scope(ACTOR, 'hub.inbox'), params=inbox(80)['params'])}
+    inbox_audit = [dict(audit(80, 'queued', h0, h0), method='hub.inbox'),
+                   dict(audit(80, 'applied', h0, inbox_hash), method='hub.inbox')]
+    inbox_change = dict(actor=ACTOR, ticket=None, target=TARGET, audit_id=cid(80), method='hub.inbox',
+                        path='/data/inbox.jsonl', before=None, after=line.encode().hex())
+    delivered = state(inbox_files, inbox_ops, inbox_audit, [inbox_change])
+    delivered['messages'] = {message['id']: hashlib.sha256(wire.encode(message)).hexdigest()}
+    # The synthetic producer event comes from TARGET at seq=0. The committed
+    # execution reserves max(own-event seq + 1), so inbox wake starts at seq=1.
+    delivered['router_queue'] = [[1, dict(source=TARGET, kind='runtime.inbox', seq=1, logical_time=1800000000000000,
+                                         payload=dict(index=0, id=message['id']), correlation_id=message['event']['correlation_id'])]]
+    delivered['router_next_ordinal'] = 2
+    inbox_applied = match({'correlation_id': cid(80), 'type': 'reply', 'result': receipt(80, 'applied', STEP)})
+    read_inbox = [send(read(81, ACTOR, path='/data/inbox.jsonl', limit=4096)),
+                  match({'correlation_id': cid(81), 'type': 'reply', 'result.text': line,
+                         'result.snapshot_hash': inbox_hash, 'result.eof': True})]
+    add('manage-inbox-durable-dedup',
+        'Inbox exact retry after handler/authority/WAL reopen preserves one original message, wake and immutable receipt.',
+        [send(inbox(80)), inbox_applied, send(inbox(80)), inbox_applied] + read_inbox, delivered)
+    changed_message = dict(message, event=dict(message['event'], payload=dict(text='changed')))
+    add('manage-inbox-conflicting-id',
+        'Changed intent under an admitted operation or message ID conflicts; exactly one original message and wake remain.',
+        [send(inbox(80)), inbox_applied, send(inbox(80, changed_message)), match(error(80, 'conflict')),
+         send(inbox(82, changed_message)), match(error(82, 'conflict'))] + read_inbox, delivered)
+
     for name, (body, want) in cases.items():
         want['base_files'] = hexed(s0)
         want['has_staged_boundary'] = bool(want['changes'])
@@ -234,7 +270,7 @@ def generate():
             operations[op_id] = dict(request=req, intent=hashlib.sha256(wire.encode(intent)).hexdigest(),
                                      scope=saved_scope, receipt=op['receipt'], response=None)
         want['receiver'] = dict(active_step=None, retired_wakes=[], cancellations={}, rejected_actions={},
-                                operations=operations, pending=[], messages={}, audit=want['audit'])
+                                operations=operations, pending=[], messages=want.get('messages', {}), audit=want['audit'])
         dump(ROOT / 'conformance/hub2' / f'{name}.json', body)
     dump(ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json', dict(
         target=TARGET, actor=ACTOR, foreign_actor=FOREIGN, code_revision=h_code,

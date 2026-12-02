@@ -41,8 +41,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 50)
-        self.assertEqual(len(pending), 23)
+        self.assertEqual(len(active), 52)
+        self.assertEqual(len(pending), 21)
         self.assertIn("git-push-activate", pending)
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
@@ -142,7 +142,7 @@ class Router2GateTests(unittest.TestCase):
             with patch.object(generator, "ROOT", destination):
                 generator.generate()
             generated = sorted(destination.rglob("*.json"))
-            self.assertEqual(len(generated), 16)  # 15 cases + expected state
+            self.assertEqual(len(generated), 18)  # 17 cases + expected state
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
@@ -151,15 +151,15 @@ class Router2GateTests(unittest.TestCase):
         self.assertNotEqual(expected["hashes"]["initial"], expected["hashes"]["written"])
         for name, state in expected["cases"].items():
             applied = bool(state["operations"])
-            self.assertEqual(state["hash"] == expected["hashes"]["written"], applied, name)
+            self.assertEqual(state["hash"] != expected["hashes"]["initial"], applied, name)
             self.assertEqual(state["pending"], [], name)
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             methods = {s["send"]["method"] for s in body["steps"] if "send" in s}
-            self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status"}, name)
+            self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status", "hub.inbox"}, name)
             self.assertFalse(any("debug" in m for m in methods), name)
             for step in body["steps"]:
                 request = step.get("send")
-                if request and request["method"] == "manage.write":
+                if request and request["method"] in ("manage.write", "hub.inbox"):
                     self.assertNotIn("context", request, name)  # actor/ticket belong in params
                     self.assertIn("actor", request["params"], name)
                 elif request:
@@ -172,6 +172,23 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual([m["error.code"] for m in (s["match"] for s in json.loads(
             (ROOT / "conformance/hub2/manage-write-path-limits.json").read_text())["steps"] if "match" in s)
             if "error.code" in m], ["permission_denied"] * 3)
+
+    def test_inbox_original_identity_and_wake_are_independently_expected(self):
+        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        for name in ("manage-inbox-durable-dedup", "manage-inbox-conflicting-id"):
+            want = expected["cases"][name]
+            self.assertEqual(len(want["operations"]), 1)
+            self.assertEqual(len(want["messages"]), 1)
+            self.assertEqual(len(want["router_queue"]), 1)
+            self.assertEqual(want["router_next_ordinal"], 2)
+            wake = want["router_queue"][0][1]
+            self.assertEqual(wake["seq"], 1)
+            self.assertEqual(wake["payload"], {"index": 0, "id": "ff" * 16})
+            line = bytes.fromhex(want["files"]["/data/inbox.jsonl"]).decode()
+            self.assertEqual(len(line.splitlines()), 1)
+            msg = json.loads(line)
+            self.assertEqual(msg["event"]["payload"]["text"], "hello\nworld λ")
+            self.assertEqual(msg["index"], 0)
 
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()

@@ -102,6 +102,17 @@ pub fn check(state: &Value, expected: &Value) -> Result<(), Error> {
         )
         .into());
     }
+    if let Some(queue) = expected.get("router_queue") {
+        if &state["router"]["queue"] != queue
+            || state["router"]["next_ordinal"] != expected["router_next_ordinal"]
+        {
+            return Err(format!(
+                "original inbox wake queue/ordinal differs: actual {} expected queue {} ordinal {}",
+                state["router"], queue, expected["router_next_ordinal"]
+            )
+            .into());
+        }
+    }
     let receiver = &state["receiver"];
     let operations = object(&receiver["operations"], "receiver.operations")?;
     let wanted = object(&expected["operations"], "expected.operations")?;
@@ -177,7 +188,40 @@ mod tests {
             Value::Null
         };
         json!({"runtime":{"files":expected["base_files"]},"staged_boundary":staged,
-            "receiver":expected["receiver"]})
+            "receiver":expected["receiver"], "router":{"queue":expected["router_queue"],"next_ordinal":expected["router_next_ordinal"]}})
+    }
+
+    #[test]
+    fn inbox_oracle_rejects_message_and_wake_corruption() {
+        let want = case("manage-inbox-durable-dedup");
+        let original = state_of(&want);
+        check(&original, &want).unwrap();
+        let mut mutants = Vec::new();
+        let mut changed = original.clone();
+        changed["receiver"]["messages"] = json!({});
+        mutants.push(changed);
+        let mut changed = original.clone();
+        changed["router"]["queue"] = json!([]);
+        mutants.push(changed);
+        let mut changed = original.clone();
+        changed["router"]["queue"][0][1]["payload"]["index"] = json!(1);
+        mutants.push(changed);
+        let mut changed = original.clone();
+        let duplicate = changed["router"]["queue"][0].clone();
+        changed["router"]["queue"]
+            .as_array_mut()
+            .unwrap()
+            .push(duplicate);
+        mutants.push(changed);
+        let mut changed = original.clone();
+        changed["router"]["next_ordinal"] = json!(3);
+        mutants.push(changed);
+        let mut changed = original;
+        changed["staged_boundary"]["runtime"]["files"]["/data/inbox.jsonl"] = json!("00");
+        mutants.push(changed);
+        for mutant in mutants {
+            assert!(check(&mutant, &want).is_err());
+        }
     }
 
     #[test]
