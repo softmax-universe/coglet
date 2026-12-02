@@ -1,0 +1,147 @@
+import AppKit
+import MetalKit
+import XCTest
+@testable import SoftmaxOverlay
+
+final class OverlayThreeTests: XCTestCase {
+    private func triangle(id: String = "p1", vertices: Int = 3, indices: [UInt32] = [0, 1, 2],
+                          positions: [Float] = [0,0,0, 1,0,0, 0,1,0],
+                          normals: [Float] = [0,0,1, 0,0,1, 0,0,1],
+                          uvs: [Float] = [0,0, 1,0, 0,1], header: Int? = nil,
+                          primitive: String = "triangles") -> OverlayThreePart {
+        OverlayThreePart(part_id: id, primitive: primitive, vertex_count: vertices,
+                         index_count: header ?? indices.count, positions: positions,
+                         normals: normals, uvs: uvs, indices: indices)
+    }
+
+    func testTypedBuffersDecodeAndValidate() throws {
+        let scene = OverlayThreeScene(parts: [triangle()])
+        let encoded = try JSONEncoder().encode(scene)
+        XCTAssertEqual(try OverlayThreeKernel.decode(encoded), scene)
+    }
+
+    func testHostileHeadersLengthsPrimitivesAndIndicesRejected() {
+        let bad = [triangle(vertices: Int.max), triangle(vertices: -1), triangle(vertices: 120_001),
+                   triangle(indices: [0,1,3]), triangle(indices: [0,1,UInt32.max]),
+                   triangle(header: Int.max), triangle(header: 720_001),
+                   triangle(positions: [0,0,0]), triangle(normals: []), triangle(uvs: []),
+                   triangle(indices: [0,1]), triangle(primitive: "patch"), triangle(id: "")]
+        for part in bad {
+            XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: [part])))
+        }
+    }
+
+    func testNonfiniteAndUnrepresentableBuffersRejected() {
+        for value in [Float.nan, .infinity, -.infinity, .greatestFiniteMagnitude] {
+            XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: [
+                triangle(positions: [value,0,0, 1,0,0, 0,1,0])
+            ])))
+            XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: [
+                triangle(normals: [value,0,1, 0,0,1, 0,0,1])
+            ])))
+        }
+        XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: [triangle(uvs: [.nan,0,1,0,0,1])])))
+        let negativeIndex = #"{"parts":[{"part_id":"p1","primitive":"triangles","vertex_count":3,"index_count":3,"positions":[0,0,0,1,0,0,0,1,0],"normals":[0,0,1,0,0,1,0,0,1],"uvs":[0,0,1,0,0,1],"indices":[-1,1,2]}]}"#
+        XCTAssertThrowsError(try OverlayThreeKernel.decode(Data(negativeIndex.utf8)))
+    }
+
+    func testSceneAndVertexCapsAtBoundary() throws {
+        let parts = (0..<32).map { triangle(id: "p\($0)") }
+        try OverlayThreeKernel.validate(OverlayThreeScene(parts: parts))
+        XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: parts + [triangle(id: "extra")])))
+        XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: [triangle(), triangle()])))
+        XCTAssertThrowsError(try OverlayThreeKernel.validate(OverlayThreeScene(parts: [])))
+        let cap = OverlayThreePart(part_id: "cap", vertex_count: 120_000, index_count: 3,
+                                   positions: Array(repeating: 0, count: 360_000),
+                                   normals: Array(repeating: 0, count: 360_000),
+                                   uvs: Array(repeating: 0, count: 240_000), indices: [0,1,119_999])
+        try OverlayThreeKernel.validate(OverlayThreeScene(parts: [cap]))
+    }
+
+    @MainActor
+    func testTwoStageCapTransactionalReplacementAndDeterministicClear() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let store = OverlayMetalStageStore()
+        let scene = OverlayThreeScene(parts: [triangle()])
+        let frame = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let first = try store.install(id: "one", scene: scene, frame: frame)
+        _ = try store.install(id: "two", scene: scene, frame: frame)
+        XCTAssertEqual(first.allocatedBufferCount, 4)
+        XCTAssertThrowsError(try store.install(id: "three", scene: scene, frame: frame))
+        XCTAssertEqual(store.count, 2)
+        XCTAssertThrowsError(try store.install(id: "one", scene: OverlayThreeScene(parts: []), frame: frame))
+        XCTAssertTrue(store.stage(for: "one") === first)
+        XCTAssertFalse(first.isCleared)
+        _ = try store.install(id: "one", scene: scene, frame: frame)
+        XCTAssertTrue(first.isCleared)
+        XCTAssertEqual(first.allocatedBufferCount, 0)
+        XCTAssertNil(first.device)
+        XCTAssertNil(first.delegate)
+        let second = try XCTUnwrap(store.stage(for: "two"))
+        // Exercise a submitted draw if a drawable is available before testing the drain.
+        second.draw(in: second)
+        store.clear()
+        store.clear()
+        XCTAssertEqual(store.count, 0)
+        XCTAssertTrue(second.isCleared)
+        XCTAssertNil(second.device)
+        XCTAssertNil(second.delegate)
+        XCTAssertEqual(second.allocatedBufferCount, 0)
+    }
+
+    /// Also runnable on Linux by extracting this raw JS literal and invoking node.
+    func testActualPinnedThreeGeometryWithNode() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let resources = root.appendingPathComponent("Resources/Overlay")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["node", "-e", Self.nodeTests, resources.path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0, String(decoding: data, as: UTF8.self))
+    }
+
+    private static let nodeTests = #"""
+    const fs=require('fs'),vm=require('vm'),assert=require('assert');
+    const root=process.argv[1];
+    const context=vm.createContext({});
+    vm.runInContext(fs.readFileSync(root+'/three-core.js','utf8'),context);
+    vm.runInContext(fs.readFileSync(root+'/three-parts.js','utf8'),context);
+    const build=parts=>context.OverlayThree.build(parts);
+    const kinds=['box','sphere','cylinder','cone','torus','extrude','lathe','tube','grid','axes','label'];
+    let checks=0;
+    for(const kind of kinds){
+      const p=build([{part_id:kind,kind,params:[]}]).parts[0];
+      assert(p.vertex_count>0&&p.vertex_count<=120000);
+      assert.equal(p.positions.length,p.vertex_count*3);
+      assert.equal(p.normals.length,p.vertex_count*3);
+      assert.equal(p.uvs.length,p.vertex_count*2);
+      assert.equal(p.indices.length,p.index_count);
+      assert(p.positions.concat(p.normals,p.uvs).every(Number.isFinite));
+      assert(p.indices.every(i=>Number.isInteger(i)&&i>=0&&i<p.vertex_count));
+      assert.equal(p.index_count%(p.primitive==='lines'?2:3),0);
+      assert.equal(JSON.stringify(p),JSON.stringify(build([{part_id:kind,kind,params:[]}]).parts[0]));
+      checks++;
+    }
+    const box=build([{part_id:'box',kind:'box',params:[]}]).parts[0];
+    assert.equal(box.vertex_count,24);assert.equal(box.index_count,36);
+    const part={part_id:'p1',kind:'sphere',params:[]};
+    assert.equal(build(Array.from({length:32},(_,i)=>({...part,part_id:'p'+i}))).parts.length,32);
+    for(const input of [[],Array(33).fill(part),[part,part],[{...part,recipe_json:'{}'}],
+      [{...part,kind:'eval'}],[{...part,params:[{name:'segments',value:2147483647}]}],
+      [{...part,params:[{name:'radius',value:NaN}]}],[{...part,params:[{name:'radius',value:{x:1}}]}],
+      [{...part,params:[{name:'radius',value:1},{name:'radius',value:2}]}],
+      [{...part,params:[{name:'segments',value:'32'}]}],[{...part,params:[{name:'__proto__',value:3}]}],
+      [{...part,params:[{name:'radius',value:null}]}],[{...part,params:[{name:'radius',value:1,extra:1}]}]]){
+      assert.throws(()=>build(input));checks++;
+    }
+    const peak=build([{...part,params:[{name:'segments',value:128},{name:'rings',value:128}]}]).parts[0];
+    assert(peak.vertex_count<=120000);checks++;
+    console.log('PASS '+checks+' geometry/determinism/hostile cases; genuine Three r170, 11 kinds');
+    """#
+}
