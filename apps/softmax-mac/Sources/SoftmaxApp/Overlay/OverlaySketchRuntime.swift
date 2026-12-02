@@ -785,11 +785,11 @@ public struct OverlaySketchParam: Equatable, Sendable {
     public static func int(_ name: String, _ value: Int) -> OverlaySketchParam { .init(name, .int(value)) }
     public static func string(_ name: String, _ value: String) -> OverlaySketchParam { .init(name, .string(value)) }
 
-    /// Parses a wire `params: [0*16 OverlayParam]` array.
-    public static func parse(wire: OverlayWireValue) throws -> [OverlaySketchParam] {
+    /// Parses a wire `params` array. Overlay edits are capped at 16; figure geometry admits 32.
+    public static func parse(wire: OverlayWireValue, limit: Int = OverlaySketchLimits.maxEditParams) throws -> [OverlaySketchParam] {
         let items = try SketchWire.array(wire, "params")
-        guard items.count <= OverlaySketchLimits.maxEditParams else {
-            throw OverlayError.invalidArgument("params has more than \(OverlaySketchLimits.maxEditParams) entries")
+        guard items.count <= limit else {
+            throw OverlayError.invalidArgument("params has more than \(limit) entries")
         }
         return try items.enumerated().map { entry in
             let what = "params[\(entry.offset)]"
@@ -805,6 +805,11 @@ public struct OverlaySketchParam: Equatable, Sendable {
             case .bool(let b)?: value = .bool(b)
             case .int(let raw)?:
                 guard raw >= Int64(Int32.min), raw <= Int64(Int32.max) else {
+                    throw OverlayError.invalidArgument("\(what).value must fit a 32-bit integer")
+                }
+                value = .int(Int(raw))
+            case .uint(let raw)?:
+                guard raw <= UInt64(Int32.max) else {
                     throw OverlayError.invalidArgument("\(what).value must fit a 32-bit integer")
                 }
                 value = .int(Int(raw))

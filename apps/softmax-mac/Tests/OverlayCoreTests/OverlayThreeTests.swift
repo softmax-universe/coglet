@@ -71,12 +71,12 @@ final class OverlayThreeTests: XCTestCase {
         XCTAssertEqual(store.count, 2)
         XCTAssertThrowsError(try store.install(id: "one", scene: OverlayThreeScene(parts: []), frame: frame))
         XCTAssertTrue(store.stage(for: "one") === first)
+        XCTAssertFalse(first.isCleared, "failed replacement must not tear down the live stage")
+        let replaced = try store.install(id: "one", scene: scene, frame: frame)
+        XCTAssertTrue(replaced === first, "same-id replacement reuses the MTKView so a third stage is never allocated")
         XCTAssertFalse(first.isCleared)
-        _ = try store.install(id: "one", scene: scene, frame: frame)
-        XCTAssertTrue(first.isCleared)
-        XCTAssertEqual(first.allocatedBufferCount, 0)
-        XCTAssertNil(first.device)
-        XCTAssertNil(first.delegate)
+        XCTAssertEqual(store.count, 2)
+        XCTAssertEqual(first.allocatedBufferCount, 4)
         let second = try XCTUnwrap(store.stage(for: "two"))
         // Exercise a submitted draw if a drawable is available before testing the drain.
         second.draw(in: second)
@@ -112,6 +112,95 @@ final class OverlayThreeTests: XCTestCase {
         adapter.recordLiveItem(id: "again", kind: .figure)
         try adapter.clear(OverlayTargetPayload(), owner: "face")
         XCTAssertTrue(second.isCleared)
+        XCTAssertEqual(adapter.metalStages.count, 0)
+    }
+
+    func testFigureEditsPreserveWirePartIDsAndUndo() throws {
+        let a = triangle(id: "limb")
+        let b = triangle(id: "torso", positions: [2,0,0, 3,0,0, 2,1,0])
+        var model = OverlayFigureModel()
+        try model.replace(with: [
+            OverlayFigurePartState(spec: OverlayFigureSpec(partID: "limb", kind: "box"), geometry: a),
+            OverlayFigurePartState(spec: OverlayFigureSpec(partID: "torso", kind: "box"), geometry: b)
+        ])
+        XCTAssertEqual(model.partIDs, ["limb", "torso"])
+        _ = try model.apply(OverlayFigureEdit(op: .recolor, targetPart: "limb", params: [.string("tone", "coral")]))
+        XCTAssertEqual(model.parts[0].tone, .coral)
+        XCTAssertEqual(model.parts[1].tone, .mint)
+        _ = try model.apply(OverlayFigureEdit(op: .move, targetPart: "torso", params: [.int("dx", 500), .int("dz", -200)]))
+        XCTAssertEqual(model.parts[1].dx, 500)
+        XCTAssertEqual(model.parts[1].dz, -200)
+        _ = try model.apply(OverlayFigureEdit(op: .scale, targetPart: "limb", params: [.int("factor_milli", 2_000)]))
+        XCTAssertEqual(model.parts[0].scaleMilli, 2_000)
+        _ = try model.apply(OverlayFigureEdit(op: .highlight, targetPart: "torso"))
+        XCTAssertTrue(model.parts[1].highlighted)
+        let erased = try model.apply(OverlayFigureEdit(op: .erase, targetPart: "limb"))
+        XCTAssertEqual(erased.partIDs, ["torso"])
+        XCTAssertEqual(erased.removedPartIDs, ["limb"])
+        XCTAssertEqual(model.partIDs, ["torso"])
+        _ = try model.apply(OverlayFigureEdit(op: .undo))
+        XCTAssertEqual(model.partIDs, ["limb", "torso"])
+        XCTAssertEqual(model.parts[0].tone, .coral)
+        XCTAssertEqual(model.undoDepth, 4)
+        XCTAssertThrowsError(try model.apply(OverlayFigureEdit(op: .reverse, targetPart: "limb")))
+        XCTAssertThrowsError(try model.apply(OverlayFigureEdit(op: .erase)))
+        XCTAssertThrowsError(try model.apply(OverlayFigureEdit(op: .recolor, targetPart: "missing", params: [.string("tone", "sky")])))
+        let extra = OverlayFigurePartState(spec: OverlayFigureSpec(partID: "head", kind: "sphere"), geometry: triangle(id: "head"))
+        let added = try model.apply(OverlayFigureEdit(op: .add, added: [extra]))
+        XCTAssertEqual(added.addedPartIDs, ["head"])
+        XCTAssertEqual(model.partIDs, ["limb", "torso", "head"])
+        _ = try model.apply(OverlayFigureEdit(op: .redraw, targetPart: "head"))
+        XCTAssertEqual(model.parts[2].scaleMilli, 1_000)
+        XCTAssertFalse(model.parts[2].highlighted)
+    }
+
+    @MainActor
+    func testFigureRuntimeEditsReuseTheSameMetalStage() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let geometry = triangle(id: "axis")
+        let scene = OverlayThreeScene(parts: [geometry])
+        let stage = try OverlayMetalStageView(frame: CGRect(x: 0, y: 0, width: 200, height: 160), scene: scene)
+        let runtime = OverlayFigureRuntime()
+        try runtime.load(scene: scene, specs: [OverlayFigureSpec(partID: "axis", kind: "axes")])
+        try runtime.attach(stage)
+        XCTAssertEqual(runtime.partIDs, ["axis"])
+        _ = try runtime.apply(OverlayFigureEdit(op: .recolor, targetPart: "axis", params: [.string("tone", "amber")]))
+        _ = try runtime.apply(OverlayFigureEdit(op: .move, params: [.int("dy", -250)]))
+        XCTAssertEqual(runtime.parts[0].tone, .amber)
+        XCTAssertEqual(runtime.parts[0].dy, -250)
+        XCTAssertFalse(stage.isCleared)
+        XCTAssertEqual(stage.allocatedBufferCount, 4)
+        _ = try runtime.apply(OverlayFigureEdit(op: .erase, targetPart: "axis"))
+        XCTAssertEqual(runtime.partIDs, [])
+        _ = try runtime.apply(OverlayFigureEdit(op: .undo))
+        XCTAssertEqual(runtime.partIDs, ["axis"])
+        XCTAssertTrue(runtime.stage === stage)
+        stage.clear()
+        XCTAssertTrue(stage.isCleared)
+    }
+
+    @MainActor
+    func testAdapterFigureEditUndoAndEscape() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal GPU unavailable") }
+        let adapter = OverlayAdapter()
+        defer { adapter.shutdown() }
+        let scene = OverlayThreeScene(parts: [triangle(id: "axis")])
+        let stage = try adapter.metalStages.install(id: "fig", scene: scene,
+                                                   frame: CGRect(x: 0, y: 0, width: 200, height: 160))
+        let runtime = OverlayFigureRuntime()
+        try runtime.load(scene: scene, specs: [OverlayFigureSpec(partID: "axis", kind: "axes")])
+        try runtime.attach(stage)
+        adapter.figures["fig"] = runtime
+        adapter.recordLiveItem(id: "fig", kind: .figure)
+        let recolor = try OverlayWireValue.parseJSON(#"{"id":"fig","op":"recolor","target_part":"axis","params":[{"name":"tone","value":"coral"}]}"#)
+        _ = try await adapter.editOverlay(recolor, owner: "face")
+        XCTAssertEqual(runtime.parts[0].tone, .coral)
+        XCTAssertEqual(runtime.partIDs, ["axis"])
+        _ = try await adapter.editOverlay(try OverlayWireValue.parseJSON(#"{"id":"fig","op":"undo","params":[]}"#), owner: "face")
+        XCTAssertEqual(runtime.parts[0].tone, .mint)
+        XCTAssertTrue(adapter.triggerEscapeKillSwitch())
+        XCTAssertTrue(adapter.figures.isEmpty)
+        XCTAssertTrue(stage.isCleared)
         XCTAssertEqual(adapter.metalStages.count, 0)
     }
 

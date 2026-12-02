@@ -53,11 +53,12 @@ private enum ProceduralWire {
             return ["name": name, "value": native]
         }
     }
-    static func figure(_ value: OverlayWireValue) throws -> String {
+    static func figure(_ value: OverlayWireValue) throws -> (json: String, specs: [OverlayFigureSpec]) {
         guard case .array(let parts) = value, !parts.isEmpty else { throw OverlayError.invalidArgument("parts required") }
         guard parts.count <= 32 else { throw OverlayError.resourceExhausted("32 parts per scene") }
         let kinds: Set<String> = ["box", "sphere", "cylinder", "cone", "torus", "extrude", "lathe", "tube", "grid", "axes", "label"]
         var ids = Set<String>()
+        var specs: [OverlayFigureSpec] = []
         let result: [[String: Any]] = try parts.map {
             let p = try map($0, keys: ["part_id", "kind", "params"])
             let id = try string(p["part_id"]), kind = try string(p["kind"])
@@ -65,9 +66,12 @@ private enum ProceduralWire {
             guard kinds.contains(kind), ids.insert(id).inserted, let params = p["params"] else {
                 throw OverlayError.invalidArgument("invalid geometry part")
             }
-            return ["part_id": id, "kind": kind, "params": try self.params(params, limit: 32)]
+            let native = try self.params(params, limit: 32)
+            specs.append(OverlayFigureSpec(partID: id, kind: kind, params: try OverlaySketchParam.parse(wire: params, limit: 32)))
+            return ["part_id": id, "kind": kind, "params": native]
         }
-        return String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self)
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self)
+        return (json, specs)
     }
 }
 
@@ -83,7 +87,7 @@ extension OverlayAdapter {
         actionID: String? = nil,
         completion: (@MainActor (OverlayActionOutcome) -> Void)? = nil
     ) async throws -> OverlayOperationResult {
-        if operation == "overlay.edit" { return try editSketch(payload, owner: owner) }
+        if operation == "overlay.edit" { return try await editOverlay(payload, owner: owner) }
         guard operation == "overlay.sketch" || operation == "overlay.figure" else {
             if let state = try handleWireOperation(operation, payload: payload, owner: owner,
                                                    actionID: actionID, completion: completion) { return .state(state) }
@@ -119,15 +123,17 @@ extension OverlayAdapter {
         }
         let scene: OverlayThreeScene?
         let document: OverlaySketchDocument?
+        var figureSpecs: [OverlayFigureSpec] = []
         var cues = false
         var interactive = false
         if isFigure {
             interactive = try ProceduralWire.bool(values["interactive"])
             guard let parts = values["parts"] else { throw OverlayError.invalidArgument("parts required") }
-            let source = try ProceduralWire.figure(parts)
+            let decoded = try ProceduralWire.figure(parts)
             guard let workerSupervisor else { throw OverlayError.unsupported("overlay helper unavailable") }
-            let data = try await workerSupervisor.build(.figure, input: source)
+            let data = try await workerSupervisor.build(.figure, input: decoded.json)
             scene = try OverlayThreeKernel.decode(data); document = nil
+            figureSpecs = decoded.specs
         } else {
             let format = try ProceduralWire.string(values["format"])
             let source = try ProceduralWire.string(values["source"])
@@ -152,10 +158,11 @@ extension OverlayAdapter {
         let panel = try windowManager.ensurePanel(for: displayID, show: true)
         let partIDs: [String]
         if let scene {
-            // Store replacement validates/allocates first, so a failed new stage preserves the old.
+            // Same-id install reuses the live MTKView (never a third physical stage).
             let previousStage = metalStages.stage(for: id)
             let stage = try metalStages.install(id: id, scene: scene, frame: frame, interactive: interactive)
             if let previousStage, previousStage !== stage { detachStage(previousStage) }
+            if stage.superview != nil { unparentStage(stage) }
             cleanupPreviousKindIfChanged(id: id, newKind: .figure)
             speechPacer.clear(id: id)
             let title = try values["title"].map { try ProceduralWire.string($0) } ?? "Figure"
@@ -175,7 +182,11 @@ extension OverlayAdapter {
             panel.canvasView.addSubview(card)
             panel.canvasView.registerInteractiveView(card)
             interactiveStageDisplays[id] = displayID
-            partIDs = scene.parts.map(\.part_id)
+            let runtime = OverlayFigureRuntime()
+            try runtime.load(scene: scene, specs: figureSpecs)
+            try runtime.attach(stage)
+            figures[id] = runtime
+            partIDs = runtime.partIDs
         } else if let document {
             let runtime = OverlaySketchRuntime.layerBacked(canvasSize: frame.size)
             partIDs = runtime.load(document: document)
@@ -205,6 +216,15 @@ extension OverlayAdapter {
         }
         syncEscapeMonitorAndVisibility()
         return .parts(id: id, partIDs: partIDs)
+    }
+
+    public func editOverlay(_ payload: OverlayWireValue, owner: String) async throws -> OverlayOperationResult {
+        let values = try ProceduralWire.map(payload, keys: ["id", "op", "target_part", "params"])
+        let id = try ProceduralWire.string(values["id"])
+        try OverlayValidation.validateID(id, field: "id")
+        if sketches[id] != nil { return try editSketch(payload, owner: owner) }
+        if figures[id] != nil { return try await editFigure(values, id: id, owner: owner) }
+        throw OverlayError.notFound("live sketch or figure not found")
     }
 
     public func editSketch(_ payload: OverlayWireValue, owner: String) throws -> OverlayOperationResult {
@@ -239,6 +259,46 @@ extension OverlayAdapter {
         return .parts(id: id, partIDs: result.partIDs)
     }
 
+    func editFigure(_ values: [String: OverlayWireValue], id: String, owner: String) async throws -> OverlayOperationResult {
+        try enforceOwnership(owner: owner)
+        guard let runtime = figures[id] else { throw OverlayError.notFound("live figure not found") }
+        let name = try ProceduralWire.string(values["op"])
+        guard name != "reverse", let op = OverlaySketchEditOp(rawValue: name), let params = values["params"] else {
+            throw OverlayError.invalidArgument("unknown edit operation or missing params")
+        }
+        let target = try values["target_part"].map { try ProceduralWire.string($0) }
+        if let target { try OverlayValidation.validateID(target, field: "target_part") }
+        var decoded = try OverlaySketchParam.parse(wire: params)
+        var added: [OverlayFigurePartState] = []
+        if op == .add || op == .redraw, let index = decoded.firstIndex(where: { $0.name == "source" }),
+           case .string(let source) = decoded[index].value {
+            decoded.remove(at: index)
+            let wire = try OverlayWireValue.parseJSON(source)
+            let decodedParts = try ProceduralWire.figure(wire)
+            guard let workerSupervisor else { throw OverlayError.unsupported("overlay helper unavailable") }
+            let ticket = beginBuild(id: id, kind: .figure)
+            defer { endBuild(id: id, ticket: ticket) }
+            let data = try await workerSupervisor.build(.figure, input: decodedParts.json)
+            guard buildTickets[id] == ticket, currentOwner == owner, figures[id] === runtime else {
+                throw CancellationError()
+            }
+            let scene = try OverlayThreeKernel.decode(data)
+            added = try zip(decodedParts.specs, scene.parts).map { spec, geometry in
+                guard spec.partID == geometry.part_id else {
+                    throw OverlayError.invalidArgument("figure spec/geometry part_id mismatch")
+                }
+                return OverlayFigurePartState(spec: spec, geometry: geometry)
+            }
+        }
+        let result = try runtime.apply(OverlayFigureEdit(op: op, targetPart: target, params: decoded, added: added))
+        if speechPacer.isPaused { speechPacer.resume(id: nil) } else { speechPacer.resume(id: id) }
+        if let summary = proceduralItems[id] {
+            proceduralItems[id] = OverlayItemSummary(id: summary.id, kind: .figure, displayID: summary.displayID,
+                                                     bounds: summary.bounds, partCount: UInt64(result.partIDs.count))
+        }
+        return .parts(id: id, partIDs: result.partIDs)
+    }
+
     /// Reveals `parts` (or every hidden part when nil) of a live sketch and plays the opt-in drawing
     /// cue only when something actually became visible, i.e. strictly after the reveal it accompanies.
     func revealSketchParts(id: String, parts: [String]?) {
@@ -261,6 +321,12 @@ extension OverlayAdapter {
     /// Unregisters the stage from hit testing, clears its GPU resources and removes the view
     /// (the store only clears; the view would otherwise stay mounted on the canvas).
     func detachStage(_ stage: OverlayMetalStageView) {
+        unparentStage(stage)
+        stage.clear()
+    }
+
+    /// Reparent without releasing GPU resources so same-id replacement can reuse the MTKView.
+    func unparentStage(_ stage: OverlayMetalStageView) {
         if let card = stage.superview as? OverlayFigureCardView {
             (card.superview as? OverlayCanvasView)?.unregisterInteractiveView(card)
             card.onClose = nil; card.onMove = nil
@@ -274,6 +340,7 @@ extension OverlayAdapter {
 
     func teardownStage(_ id: String) {
         interactiveStageDisplays[id] = nil
+        figures.removeValue(forKey: id)?.clear()
         guard let stage = metalStages.stage(for: id) else { return }
         detachStage(stage)
         metalStages.clear(id: id)

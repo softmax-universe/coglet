@@ -7,12 +7,18 @@ import simd
 @MainActor
 public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelegate {
     private struct Mesh {
+        let partID: String
         let positions: MTLBuffer
         let normals: MTLBuffer
         let uvs: MTLBuffer
         let indices: MTLBuffer
         let count: Int
         let primitive: MTLPrimitiveType
+        var color: SIMD3<Float>
+        var highlight: Float
+        var translation: SIMD3<Float>
+        var scale: Float
+        var visible: Bool
     }
     private var meshes: [Mesh] = []
     private var queue: MTLCommandQueue?
@@ -53,42 +59,7 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
             depthDescriptor.depthCompareFunction = .less
             depthDescriptor.isDepthWriteEnabled = true
             depth = gpu.makeDepthStencilState(descriptor: depthDescriptor)
-            var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
-            var high = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
-            for part in scene.parts {
-                for i in stride(from: 0, to: part.positions.count, by: 3) {
-                    let v = SIMD3(part.positions[i], part.positions[i+1], part.positions[i+2])
-                    low = simd_min(low, v); high = simd_max(high, v)
-                }
-            }
-            let center = (low + high) / 2
-            let scale = max(simd_length(high - low), 0.001) / 2
-            func buffer<T>(_ values: [T]) throws -> MTLBuffer {
-                let result = values.withUnsafeBytes { bytes in
-                    gpu.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)
-                }
-                guard let result else { throw OverlayThreeError.resourceExhausted }
-                return result
-            }
-            for part in scene.parts {
-                var positions = part.positions
-                for i in stride(from: 0, to: positions.count, by: 3) {
-                    let v = (SIMD3(positions[i], positions[i+1], positions[i+2]) - center) / scale
-                    positions[i] = v.x; positions[i+1] = v.y; positions[i+2] = v.z
-                }
-                meshes.append(try Mesh(positions: buffer(positions), normals: buffer(part.normals),
-                                       uvs: buffer(part.uvs), indices: buffer(part.indices),
-                                       count: part.index_count, primitive: part.primitive == "lines" ? .line : .triangle))
-                if let text = part.label {
-                    let label = CATextLayer()
-                    label.string = text; label.fontSize = 13
-                    label.foregroundColor = NSColor.white.cgColor
-                    label.alignmentMode = .center
-                    label.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-                    self.layer?.addSublayer(label)
-                    labels.append((label, (SIMD3(part.positions[0], part.positions[1], part.positions[2]) - center) / scale))
-                }
-            }
+            try upload(scene, gpu: gpu)
             delegate = self
             needsDisplay = true
         } catch {
@@ -98,6 +69,50 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
     }
 
     required init(coder: NSCoder) { fatalError("Use init(frame:scene:interactive:)") }
+
+    /// Rebuild meshes on this same MTKView. Throws before mutating GPU state.
+    public func replaceScene(_ scene: OverlayThreeScene, frame: CGRect? = nil, interactive: Bool? = nil) throws {
+        guard !isCleared, let gpu = device else { throw OverlayThreeError.metalUnavailable }
+        try OverlayThreeKernel.validate(scene)
+        let built = try Self.makeMeshes(scene: scene, gpu: gpu)
+        lastCommand?.waitUntilCompleted()
+        lastCommand = nil
+        for (label, _) in labels { label.removeFromSuperlayer() }
+        labels.removeAll()
+        meshes = built.meshes
+        labels = built.labels
+        for (label, _) in labels { layer?.addSublayer(label) }
+        if let frame { self.frame = frame }
+        if let interactive { self.interactive = interactive }
+        needsDisplay = true
+    }
+
+    /// Pushes transactional figure edits onto existing meshes. Geometry identity changes
+    /// (`add` / `redraw`) rebuild buffers; appearance/transform edits stay on this view.
+    public func apply(_ parts: [OverlayFigurePartState]) throws {
+        guard !isCleared, device != nil else { throw OverlayThreeError.metalUnavailable }
+        let visible = parts.filter(\.visible)
+        let needsRebuild = visible.contains { part in
+            guard let mesh = meshes.first(where: { $0.partID == part.partID }) else { return true }
+            return mesh.count != part.geometry.index_count
+        }
+        if needsRebuild {
+            try replaceScene(OverlayThreeScene(parts: visible.map(\.geometry)))
+        }
+        let visibleIDs = Set(visible.map(\.partID))
+        var next = meshes
+        for index in next.indices {
+            let id = next[index].partID
+            next[index].visible = visibleIDs.contains(id)
+            guard let part = parts.first(where: { $0.partID == id }) else { continue }
+            next[index].color = part.tone.metalRGB
+            next[index].highlight = part.highlighted ? 1 : 0
+            next[index].translation = part.translation
+            next[index].scale = part.scale
+        }
+        meshes = next
+        needsDisplay = true
+    }
 
     public func clear() {
         guard !isCleared else { return }
@@ -112,11 +127,6 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
         pipeline = nil; depth = nil; queue = nil
         releaseDrawables()
         device = nil
-    }
-
-    public override func removeFromSuperview() {
-        clear()
-        super.removeFromSuperview()
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -143,10 +153,14 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depth)
         encoder.setVertexBytes(&camera, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
-        for mesh in meshes {
+        for mesh in meshes where mesh.visible {
+            var part = SIMD4<Float>(mesh.color.x, mesh.color.y, mesh.color.z, mesh.highlight)
+            var extra = SIMD4<Float>(mesh.translation.x, mesh.translation.y, mesh.translation.z, mesh.scale)
             encoder.setVertexBuffer(mesh.positions, offset: 0, index: 0)
             encoder.setVertexBuffer(mesh.normals, offset: 0, index: 1)
             encoder.setVertexBuffer(mesh.uvs, offset: 0, index: 2)
+            encoder.setVertexBytes(&part, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
+            encoder.setVertexBytes(&extra, length: MemoryLayout<SIMD4<Float>>.stride, index: 5)
             encoder.drawIndexedPrimitives(type: mesh.primitive, indexCount: mesh.count,
                                           indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0)
         }
@@ -168,29 +182,106 @@ public final class OverlayMetalStageView: MTKView, @preconcurrency MTKViewDelega
         CATransaction.commit()
     }
 
+    private func upload(_ scene: OverlayThreeScene, gpu: MTLDevice) throws {
+        let built = try Self.makeMeshes(scene: scene, gpu: gpu)
+        meshes = built.meshes
+        labels = built.labels
+        for (label, _) in labels { layer?.addSublayer(label) }
+    }
+
+    private static func makeMeshes(scene: OverlayThreeScene, gpu: MTLDevice) throws -> (meshes: [Mesh], labels: [(CATextLayer, SIMD3<Float>)]) {
+        var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+        var high = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+        for part in scene.parts {
+            for i in stride(from: 0, to: part.positions.count, by: 3) {
+                let v = SIMD3(part.positions[i], part.positions[i+1], part.positions[i+2])
+                low = simd_min(low, v); high = simd_max(high, v)
+            }
+        }
+        let center = (low + high) / 2
+        let scale = max(simd_length(high - low), 0.001) / 2
+        func buffer<T>(_ values: [T]) throws -> MTLBuffer {
+            let result = values.withUnsafeBytes { bytes in
+                gpu.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)
+            }
+            guard let result else { throw OverlayThreeError.resourceExhausted }
+            return result
+        }
+        var meshes: [Mesh] = []
+        var labels: [(CATextLayer, SIMD3<Float>)] = []
+        for part in scene.parts {
+            var positions = part.positions
+            for i in stride(from: 0, to: positions.count, by: 3) {
+                let v = (SIMD3(positions[i], positions[i+1], positions[i+2]) - center) / scale
+                positions[i] = v.x; positions[i+1] = v.y; positions[i+2] = v.z
+            }
+            meshes.append(Mesh(
+                partID: part.part_id,
+                positions: try buffer(positions),
+                normals: try buffer(part.normals),
+                uvs: try buffer(part.uvs),
+                indices: try buffer(part.indices),
+                count: part.index_count,
+                primitive: part.primitive == "lines" ? .line : .triangle,
+                color: OverlayToneToken.mint.metalRGB,
+                highlight: 0,
+                translation: .zero,
+                scale: 1,
+                visible: true
+            ))
+            if let text = part.label {
+                let label = CATextLayer()
+                label.string = text; label.fontSize = 13
+                label.foregroundColor = NSColor.white.cgColor
+                label.alignmentMode = .center
+                label.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+                labels.append((label, (SIMD3(part.positions[0], part.positions[1], part.positions[2]) - center) / scale))
+            }
+        }
+        return (meshes, labels)
+    }
+
     private static let shader = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Out { float4 position [[position]]; float3 normal; float2 uv; };
+    struct Out { float4 position [[position]]; float3 normal; float2 uv; float3 color; float highlight; };
     float3 rotate(float3 v, float4 c) {
         float3 a = float3(cos(c.x)*v.x+sin(c.x)*v.z,v.y,-sin(c.x)*v.x+cos(c.x)*v.z);
         return float3(a.x,cos(c.y)*a.y-sin(c.y)*a.z,sin(c.y)*a.y+cos(c.y)*a.z);
     }
     vertex Out overlay_vertex(uint id [[vertex_id]], const device packed_float3 *p [[buffer(0)]],
       const device packed_float3 *n [[buffer(1)]], const device packed_float2 *uv [[buffer(2)]],
-      constant float4 &c [[buffer(3)]]) {
-        float3 v = rotate(float3(p[id]),c); float w = c.z-v.z;
+      constant float4 &c [[buffer(3)]], constant float4 &part [[buffer(4)]], constant float4 &extra [[buffer(5)]]) {
+        float3 local = float3(p[id]) * extra.w + extra.xyz;
+        float3 v = rotate(local,c); float w = c.z-v.z;
         Out o; o.position=float4(v.x*1.8/c.w,v.y*1.8,(w-0.1)*100.0/99.9,w);
-        o.normal=rotate(float3(n[id]),c); o.uv=float2(uv[id]); return o;
+        o.normal=rotate(float3(n[id]),c); o.uv=float2(uv[id]);
+        o.color=part.xyz; o.highlight=part.w; return o;
     }
     fragment float4 overlay_fragment(Out in [[stage_in]]) {
         float light=0.3+0.7*abs(dot(normalize(in.normal),normalize(float3(0.4,0.7,1))));
-        return float4(float3(0.35,0.8,0.72)*light,1);
+        float3 color = mix(in.color, float3(1.0), in.highlight * 0.25);
+        if (in.highlight > 0.5) color *= 1.12;
+        return float4(color*light,1);
     }
     """
 }
 
-/// No caller can admit a third live stage through this store. Replacement is transactional.
+extension OverlayToneToken {
+    public var metalRGB: SIMD3<Float> {
+        switch self {
+        case .ink: return SIMD3(0.09, 0.14, 0.11)
+        case .mint: return SIMD3(0.35, 0.80, 0.72)
+        case .amber: return SIMD3(0.92, 0.64, 0.10)
+        case .coral: return SIMD3(0.91, 0.34, 0.30)
+        case .sky: return SIMD3(0.16, 0.56, 0.92)
+        case .violet: return SIMD3(0.53, 0.35, 0.88)
+        case .grey: return SIMD3(0.42, 0.47, 0.45)
+        }
+    }
+}
+
+/// No caller can admit a third live stage through this store. Same-id replacement reuses the view.
 @MainActor
 public final class OverlayMetalStageStore {
     public static let maximumStages = 2
@@ -206,8 +297,11 @@ public final class OverlayMetalStageStore {
         guard stages[id] != nil || stages.count < Self.maximumStages else {
             throw OverlayThreeError.resourceExhausted
         }
+        if let existing = stages[id] {
+            try existing.replaceScene(scene, frame: frame, interactive: interactive)
+            return existing
+        }
         let stage = try OverlayMetalStageView(frame: frame, scene: scene, interactive: interactive)
-        stages.removeValue(forKey: id)?.clear()
         stages[id] = stage
         return stage
     }

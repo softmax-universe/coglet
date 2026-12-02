@@ -764,6 +764,7 @@ public final class OverlayAdapter {
     public var workerSupervisor: OverlayWorkerSupervisor?
     public let metalStages = OverlayMetalStageStore()
     var sketches: [String: OverlaySketchRuntime] = [:]
+    var figures: [String: OverlayFigureRuntime] = [:]
     var proceduralItems: [String: OverlayItemSummary] = [:]
     var buildTickets: [String: UUID] = [:]
     /// Kind of every in-flight build (same keys as `buildTickets`): in-flight builds hold a
