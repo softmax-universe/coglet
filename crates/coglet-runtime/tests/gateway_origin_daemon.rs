@@ -33,6 +33,9 @@ use std::{
 mod support;
 use support::{Daemon, correlation, hash, identity, patch_at, session};
 
+#[path = "support/gateway_configured_host.rs"]
+mod configured_host;
+
 const TICKET: &str = "abababababababababababababababab";
 const METHODS: [&str; 9] = [
     "manage.patch",
@@ -259,10 +262,14 @@ impl Rig {
     }
     /// Terminal `hub.receipt` of an original operation (never a new operation).
     async fn terminal(&mut self, s: &Session, id: &str) -> Value {
+        let actor = format!("hub:{}", self.hub_key.public());
+        self.terminal_as(s, id, &actor).await
+    }
+    async fn terminal_as(&mut self, s: &Session, id: &str, actor: &str) -> Value {
         for _ in 0..600 {
-            let r = self
-                .call(s, "hub.receipt", json!({"operation_id":id}))
-                .await;
+            let mut request = self.request("hub.receipt", json!({"operation_id":id}));
+            request["context"]["actor"] = json!(actor);
+            let r = s.request(request).await.unwrap();
             assert_eq!(r["type"], "reply", "{r}");
             if r["result"]["state"] != "queued" {
                 return r["result"].clone();
@@ -352,6 +359,17 @@ struct Started {
     tree: String,
 }
 async fn bring_up(rig: &mut Rig, s: &Session, files: BTreeMap<String, String>) -> Started {
+    let actor = format!("hub:{}", rig.hub_key.public());
+    let message = json!({"id":correlation(0x900),"sender":actor,"event":{"source":actor,
+        "kind":"test.message","seq":1,"logical_time":1,"payload":{},"correlation_id":correlation(0x901)}});
+    bring_up_message(rig, s, files, message).await
+}
+async fn bring_up_message(
+    rig: &mut Rig,
+    s: &Session,
+    files: BTreeMap<String, String>,
+    message: Value,
+) -> Started {
     let tree = code_tree_hash(&files).unwrap();
     let bytes = patch_at(&rig.hub_key, &rig.coglet, &files, &tree, None, 5);
     let patch = rig.patch(s, &bytes).await;
@@ -371,9 +389,7 @@ async fn bring_up(rig: &mut Rig, s: &Session, files: BTreeMap<String, String>) -
     let paused = rig.call(s, "manage.pause", json!({})).await;
     assert_eq!(paused["result"]["state"], "applied", "{paused}");
     // Ordinary frozen inbox admission, then one explicit step of the real guest.
-    let actor = format!("hub:{}", rig.hub_key.public());
-    let message = json!({"id":correlation(0x900),"sender":actor,"event":{"source":actor,
-        "kind":"test.message","seq":1,"logical_time":1,"payload":{},"correlation_id":correlation(0x901)}});
+    let actor = message["sender"].as_str().unwrap().to_owned();
     let mut inbox = rig.request(
         "hub.inbox",
         json!({"message":message,"actor":actor,"ticket":TICKET}),
@@ -384,7 +400,7 @@ async fn bring_up(rig: &mut Rig, s: &Session, files: BTreeMap<String, String>) -
         .as_str()
         .unwrap_or_else(|| panic!("{inbox_reply}"))
         .to_owned();
-    assert_eq!(rig.terminal(s, &id).await["state"], "applied");
+    assert_eq!(rig.terminal_as(s, &id, &actor).await["state"], "applied");
     let stepped = rig.call(s, "manage.step", json!({})).await;
     assert_eq!(
         stepped["result"]["receipt"]["state"], "applied",

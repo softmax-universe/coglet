@@ -118,6 +118,27 @@ impl Daemon {
             );
         }
     }
+    /// A configured host deliberately exits after an uncertain provider call.
+    /// Qualify the native peer's actual terminal close separately from SIGKILL.
+    #[allow(dead_code)] // Shared helper also compiles in the tail-only target.
+    pub async fn finish_peer_close(&mut self) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(status) = self.child.try_wait().unwrap() {
+                    assert_eq!(status.code(), Some(1));
+                    assert!(
+                        std::fs::read_to_string(&self.log)
+                            .unwrap()
+                            .contains("hub transport: closed by peer: 0")
+                    );
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("native peer observes configured host terminal close");
+    }
     pub fn kill(&mut self) {
         use std::os::unix::process::ExitStatusExt;
         self.child.kill().unwrap();

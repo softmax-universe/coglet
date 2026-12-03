@@ -248,6 +248,8 @@ pub struct RuntimeService {
     execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
     #[cfg(feature = "device")]
     manage_executing: bool,
+    #[cfg(feature = "device")]
+    receiver_record_cache: std::sync::Mutex<Option<receiver::RecordReadCache>>,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
     #[cfg(all(test, feature = "native-engine"))]
@@ -627,6 +629,8 @@ impl RuntimeService {
             test_native_prepared: None,
             #[cfg(feature = "device")]
             manage_executing: false,
+            #[cfg(feature = "device")]
+            receiver_record_cache: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_clock_sample: None,
             state,

@@ -231,6 +231,14 @@ cargo +1.100.0 clippy --offline --locked -p coglet-hub --all-targets -- -D warni
 Native-engine-only dependency builds currently emit pre-existing runtime dead-code/
 unused-import warnings; runner/hub strict Clippy selectors do not suppress these
 and pass for selected packages. Do not claim dependency-wide `-D warnings` coverage.
+
+The `brain_sync_retention_fixture` example is synthetic-only test support for the
+runtime's explicit `configured_compiled_product_with_current_memory_git_retention`
+selector (see `crates/coglet-hub/README.md` for the two-binary setup). It uses a
+fixed public local corpus, exercises this production fetch-only adapter, and scans
+all raw/decompressed Git bytes before/after packing with the gateway's synthetic
+canary supplied on stdin. It is not an authenticated administrator CLI, a real
+brain sync, a memory export lease, or native product log qualification.
 Full memory authority/privacy is not implied by the following finite gate.
 
 ### Required hosted standalone native gate

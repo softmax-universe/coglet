@@ -262,6 +262,100 @@ directory per case. Never translate incoming tokens or provision via SQLite.
 cargo test --locked -p coglet-hub --features test-controls --test test_controls
 ```
 
+## Opt-in fixed-origin local gateway (qualification incomplete)
+
+`serve` accepts an optional closed `gateway` object (typed fields are documented
+by `gateway_worker::Settings`). Absence creates no gateway task/database. This
+supports one current ordinary ABI 1.0 origin, one enrolled device and one dedicated
+non-ticket sender actor. The operator must already own/run the receiving daemon,
+provision its exact grants/delegation and supply its existing private Authority
+file, readiness Unix socket/UID, immutable origin tuple, generations, explicit
+budget/route/pricing/output bounds and exact AWS secret mapping. No daemon is
+launched. The pool is literal-loopback HTTP only, OpenAI-compatible text API;
+there is no fallback/retry/cache policy enabled.
+
+One blocking worker waits for actual Service enrollment/selection, pins that
+Session/token, queries readiness with channel binding, reads bounded paged
+`@step/N` committed records in chain order, durably binds requests, and pumps the
+existing driver. An absent next step is idle; unsupported records, authority loss,
+replacement, uncertain claims or conflicts stop the worker for operator recovery.
+Restart revalidates from step zero and never automatically resends uncertain work.
+SIGINT and operator listener failure stop/join the worker. Worker failure also
+stops the daemon with a static error, rather than leaving a silently inactive
+configured gateway. The dedicated actor must differ from the router's ordinary
+`hub:<node-id>` sender and have no other sequence producer. The local operator
+must preserve that exclusive assignment across other processes; StateLock only
+serializes this host state directory. This host owns its durable driver sequence.
+A stopped former producer may have admitted that actor's messages before startup:
+validated committed inbox snapshots provide a sequence floor for those messages.
+This does not discover later/uncommitted inbox appends: the operator must quiesce
+that producer and commit its final input before activation. No concurrent transcript
+producer or second sequence owner is authorized by this fixture or API.
+
+The entire versioned host configuration and hub identity are permanently pinned
+in the same gateway SQLite ledger before waiting for enrollment. Identical
+restart is allowed; a changed origin, sender, provider, secret reference, pricing
+or budget refuses. Retained unpinned ledgers refuse adoption. There is no policy
+migration or reset command here. UPDATE, DELETE and INSERT OR REPLACE cannot
+replace the retained pin. The policy contains opaque references, never fetched
+secret values. Startup validates pool URL, pricing and secret-reference policy
+without constructing a blocking HTTP client or accessing a secret. Record reads
+recheck the boundary for each page, cap each page at 64 KiB and the whole record
+at 16 MiB with a sixty-second aggregate read allowance (including per-page
+readiness work) and a three-second per-page transport timeout. The receiver
+reuses one immutable committed record's JSON allocation across pages, retaining
+at most 16 MiB of allocation capacity; larger records retain the prior uncached
+read semantics. This cache contains no authority or current snapshot metadata
+and starts empty on reopen. Every page still checks the live boundary.
+
+The provider now checks live Session/token, channel-bound readiness and current
+SQL authority inside the actual pre- and post-secret callbacks, in that order.
+`gateway_dispatch_guard` exercises the callback seam against real local TCP and
+independent SQL revocation. The two `actual_host_pool_fences_*` controls run the
+production Boundary/Pool with a real encrypted selected Session and synthetic
+Unix readiness: detach and a changed readiness process pin during a held secret
+both refuse before HTTP. These remain component controls, not native configured
+worker qualification. `gateway_startup` exercises actual
+serve-process idle wait, socket responsiveness, SIGINT/join, same-policy restart,
+policy-refusal process exit and invalid startup policy.
+
+The explicitly selected runtime selector
+`configured_host::product::configured_compiled_product_retention_success_error_timeout_restart`
+requires a separately built `COGLET_GATEWAY_HOST_BIN`. It uses the pinned compiled
+Baby Bear shadow guest, production `serve` and `cogletd`, fake dispatch-time AWS
+and real local TCP. Its finite scope is a stopped-producer handoff, success/401/
+partial-response timeout, retained original inbox receipt, two-process reopen and
+provider-disabled native replay after explicit operator-driven reply consumption.
+Timeout requires a reconciliation exit, never a fabricated terminal reply; the
+native peer's corresponding transport-close exit is distinct from SIGKILL.
+Raw/decoded retained-file controls do not establish natural product `/logs`
+content, a Git store, concurrent transcript ingress or live deployment. The
+separate `configured_host_native_success_restart_exact_inbox` WAT control uses
+its existing real `Host::log` call as a nonempty `/logs/events.jsonl` positive
+control, scans decoded committed trace-record files and stable retained raw/hex
+streams, and checks identical logs/record after restart. It does not manufacture
+product logs or claim a settled trace receipt for a pending WAT step.
+
+The additional explicit selector
+`configured_host::product::configured_compiled_product_with_current_memory_git_retention`
+requires `COGLET_MEMORY_SYNC_FIXTURE_BIN`, built with
+`cargo build --locked -j2 --manifest-path coglets/memory/runner/Cargo.toml --example brain_sync_retention_fixture`
+into a separate private target. That synthetic helper uses the production
+`brain_sync::sync_read_only` file transport. Its fetched public seed is the exact
+seed installed in the pinned product before the committed request. Before and
+after gateway/runtime restart, the same in-memory dispatch canary is passed over
+stdin (never argv) to fresh helper processes: scan raw Git files and every
+uncompressed object before/after local repacking, with same-stream raw/hex
+positive detection probes, public seed/blob coverage, unchanged upstream
+refs/object inventory and a separately rejected push instrumentation control.
+This is the current external memory Git mirror, not the removed runtime GitStore.
+No natural product `/logs` content or production import/export authority is claimed.
+
+This is not shipping-qualified: actual configured-worker -> native runtime ->
+synthetic pool success/revoke/restart, held-secret real Session/readiness loss,
+product log coverage, composed canary, independent review and CI remain gates.
+Do not enable with private data until qualified.
+
 ## Build and tests
 
 ```sh

@@ -45,8 +45,10 @@ pub struct HttpProvider<S> {
     secrets: S,
     ceiling: i64,
 }
-impl<S: SecretStore> HttpProvider<S> {
-    pub fn new(config: HttpConfig, secrets: S) -> Result<Self> {
+impl HttpConfig {
+    /// Pure startup validation: no secret lookup, client construction or I/O.
+    fn validated(&self) -> Result<(Url, i64)> {
+        let config = self;
         let endpoint = Url::parse(&config.endpoint).map_err(|_| "invalid provider endpoint")?;
         let loopback = endpoint
             .host_str()
@@ -79,6 +81,21 @@ impl<S: SecretStore> HttpProvider<S> {
                     .and_then(|y| x.checked_add(y))
             })
             .ok_or("pricing overflow")?;
+        Ok((endpoint, ceiling))
+    }
+    /// Validate the trusted local subscription-pool profile before starting work.
+    pub fn validate_loopback(&self) -> Result<i64> {
+        let (url, ceiling) = self.validated()?;
+        if url.scheme() != "http" || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "::1"))
+        {
+            return Err("subscription pool must be literal loopback".into());
+        }
+        Ok(ceiling)
+    }
+}
+impl<S: SecretStore> HttpProvider<S> {
+    pub fn new(config: HttpConfig, secrets: S) -> Result<Self> {
+        let (endpoint, ceiling) = config.validated()?;
         // Share the process provider with iroh; an existing installation wins.
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
