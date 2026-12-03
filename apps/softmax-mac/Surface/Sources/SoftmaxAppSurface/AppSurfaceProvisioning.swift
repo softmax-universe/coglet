@@ -6,6 +6,8 @@ import CogletSurface
 /// Selecting a catalog/profile does not add manifest operations or resource leases.
 public struct AppSurfaceProvisioning {
     public static let catalogPin = "3b2ad502dd3d111b9f6fcf832a51fccff2b8582348de8f9e354e75f2019354f9"
+    public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
+    public static let overlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"
     public let faceWork: FaceWorkProvisioning?
     public let profile: SurfaceContractProfile
     public let catalog: TrustedExtensionCatalog?
@@ -13,6 +15,8 @@ public struct AppSurfaceProvisioning {
     public let operationNames: Set<String>
     public let resources: Set<String>
     public var enablesApp: Bool { operations.contains { $0.name.hasPrefix("softmax.app.") } }
+    public var enablesScreen: Bool { operations.contains { $0.name.hasPrefix("screen.") } }
+    public var enablesOverlay: Bool { operations.contains { $0.name.hasPrefix("overlay.") } }
 
     public init(configuration: Data) throws {
         guard let root = try JSONSerialization.jsonObject(with: configuration) as? [String: Any],
@@ -25,29 +29,69 @@ public struct AppSurfaceProvisioning {
             guard let raw = selector as? String, let parsed = SurfaceContractProfile(rawValue: raw) else { throw AppSurfaceFailure.invalidArguments }
             profile = parsed
         } else { profile = .surface01 }
+        if root["trusted_extension_catalog"] != nil && root["trusted_extension_catalogs"] != nil {
+            throw AppSurfaceFailure.invalidArguments
+        }
+        let rawCatalogRecords: [[String: Any]]
         if let provision = root["trusted_extension_catalog"] {
-            guard let record = provision as? [String: Any], Set(record.keys) == ["json", "sha256"],
+            guard let record = provision as? [String: Any] else { throw AppSurfaceFailure.permissionDenied }
+            rawCatalogRecords = [record]
+        } else if let provisions = root["trusted_extension_catalogs"] {
+            guard let array = provisions as? [[String: Any]], !array.isEmpty else {
+                throw AppSurfaceFailure.permissionDenied
+            }
+            rawCatalogRecords = array
+        } else {
+            rawCatalogRecords = []
+        }
+        let allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin]
+        var loadedCatalogs: [TrustedExtensionCatalog] = []
+        var loadedPins: Set<String> = []
+        for record in rawCatalogRecords {
+            guard Set(record.keys) == ["json", "sha256"],
                   let json = record["json"] as? String, let pin = record["sha256"] as? String,
-                  pin == (faceWork?.catalogSHA256 ?? Self.catalogPin) else { throw AppSurfaceFailure.permissionDenied }
-            catalog = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
-        } else { catalog = nil }
+                  allowedPins.contains(pin) else { throw AppSurfaceFailure.permissionDenied }
+            if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
+               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin].contains(pin)) {
+                throw AppSurfaceFailure.permissionDenied
+            }
+            let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
+            loadedCatalogs.append(parsed)
+            loadedPins.insert(pin)
+        }
+        if loadedCatalogs.isEmpty {
+            catalog = nil
+        } else if loadedCatalogs.count == 1 {
+            catalog = loadedCatalogs[0]
+        } else {
+            catalog = try TrustedExtensionCatalog(combining: loadedCatalogs)
+        }
         // Preserve the existing production speech subset, not every SDK builtin.
         let builtins = SurfaceOperation.builtins.filter {
             ["speech.start", "speech.partial", "speech.end", "speech.position", "speech.barge_in",
              "speech.speak_chunk", "expression.set_expression", "speech.session_open", "speech.session_close",
              "speech.tool_result", "speech.work_intent", "speech.work_done", "speech.work_result", "speech.work_state"].contains($0.name)
         }
-        // The bundled ADR-0030 catalog is immutable and remains the persistence
-        // identity. The finite qualified operation set does not infer grants:
+        // The bundled ADR-0030 and ADR-0049 catalogs are immutable and remain the
+        // persistence identity. Finite qualified operation sets never infer grants:
         // every manifest operation and resource must still be selected explicitly.
-        let foundation: Set<String> = ["softmax.app.state", "softmax.app.controls",
+        let foundation: Set<String> = loadedPins.contains(Self.catalogPin) ? ["softmax.app.state", "softmax.app.controls",
             "softmax.app.view_changed", "softmax.app.focus_changed", "softmax.app.window_changed",
             "softmax.app.navigate", "softmax.app.open_window", "softmax.app.close_window", "softmax.app.set_focus",
             "softmax.app.invoke", "softmax.app.control_changed",
-            "softmax.app.set_setting", "softmax.app.invoke_sensitive"]
-        if faceWork != nil && catalog == nil { throw AppSurfaceFailure.permissionDenied }
-        let intent: Set<String> = faceWork == nil ? [] : ["intent.request", "intent.cancel", "intent.report"]
-        let available = builtins + (catalog?.operations.filter { foundation.union(intent).contains($0.name) } ?? [])
+            "softmax.app.set_setting", "softmax.app.invoke_sensitive"] : []
+        if let work = faceWork, !loadedPins.contains(work.catalogSHA256) { throw AppSurfaceFailure.permissionDenied }
+        let intent: Set<String> = (faceWork != nil && loadedPins.contains(faceWork!.catalogSHA256))
+            ? ["intent.request", "intent.cancel", "intent.report"] : []
+        let screen: Set<String> = loadedPins.contains(Self.screenCatalogPin)
+            ? ["screen.active_window", "screen.capture", "screen.document", "screen.frame_ready", "screen.revoked"] : []
+        let overlay: Set<String> = loadedPins.contains(Self.overlayCatalogPin)
+            ? ["overlay.state", "overlay.point", "overlay.highlight", "overlay.card",
+               "overlay.sketch", "overlay.figure", "overlay.edit",
+               "overlay.pause", "overlay.resume", "overlay.clear",
+               "overlay.action", "overlay.dismissed"] : []
+        let permitted = foundation.union(intent).union(screen).union(overlay)
+        let available = builtins + (catalog?.operations.filter { permitted.contains($0.name) } ?? [])
         // Hub and runtime observations are not adapter capabilities.
         // Capture a local value, not partially initialized self, in the filter.
         let hasFaceWork = faceWork != nil
@@ -56,9 +100,11 @@ public struct AppSurfaceProvisioning {
         let selected = requested.union(["speech.start", "speech.end"])
         operationNames = selected
         operations = available.filter { selected.contains($0.name) }
-        // Existing audio permissions remain unchanged. App resources are NEVER
-        // inferred from the catalog or operation request (especially sensitive).
+        // Existing audio permissions remain unchanged. App/overlay/screen resources
+        // are NEVER inferred from the catalog or operation request.
         resources = Set(exclusive).union(["audio.mic", "audio.speaker"])
-        guard !enablesApp || profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
+        guard !foundation.intersection(selected).isEmpty ? (profile == .surface02) : true else {
+            throw AppSurfaceFailure.permissionDenied
+        }
     }
 }

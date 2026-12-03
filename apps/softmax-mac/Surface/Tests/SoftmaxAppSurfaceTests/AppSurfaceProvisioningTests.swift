@@ -77,4 +77,39 @@ final class AppSurfaceProvisioningTests: XCTestCase {
         XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config(profile: "surface-0.2", catalog: true, pin: String(repeating: "0", count: 64))))
         XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config(profile: "surface-0.2", catalog: true, names: ["softmax.app.unknown"])))
     }
+
+    func testMultiCatalogCompositionCoversScreenAndOverlayWithoutInferringGrantsOrResources() throws {
+        let surfaceDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let catalogsDir = surfaceDir.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+        let screenJSON = try String(contentsOf: catalogsDir.appendingPathComponent("screen.catalog.v1.json"), encoding: .utf8)
+        let overlayJSON = try String(contentsOf: catalogsDir.appendingPathComponent("overlay.catalog.v1.json"), encoding: .utf8)
+        let appJSON = try String(contentsOf: surfaceDir.appendingPathComponent("catalog.v1.json"), encoding: .utf8)
+
+        let catalogs: [[String: Any]] = [
+            ["json": appJSON, "sha256": AppSurfaceProvisioning.catalogPin],
+            ["json": screenJSON, "sha256": AppSurfaceProvisioning.screenCatalogPin],
+            ["json": overlayJSON, "sha256": AppSurfaceProvisioning.overlayCatalogPin],
+        ]
+        let manifest: [String: Any] = [
+            "subscriptions": ["screen.frame_ready", "screen.revoked", "overlay.action", "overlay.dismissed"],
+            "required_capabilities": ["softmax.app.state", "screen.active_window", "screen.capture", "overlay.state", "overlay.point"],
+            "exclusive_outputs": ["softmax.app_control"], // intentionally omit overlay.surface
+        ]
+        let root: [String: Any] = [
+            "setup": ["contract_profile": "surface-0.2", "manifest": manifest],
+            "trusted_extension_catalogs": catalogs,
+        ]
+        let provision = try AppSurfaceProvisioning(configuration: try JSONSerialization.data(withJSONObject: root))
+        XCTAssertTrue(provision.enablesApp)
+        XCTAssertTrue(provision.enablesScreen)
+        XCTAssertTrue(provision.enablesOverlay)
+        XCTAssertTrue(provision.operationNames.contains("screen.capture"))
+        XCTAssertTrue(provision.operationNames.contains("overlay.point"))
+        XCTAssertFalse(provision.resources.contains("overlay.surface"), "overlay.surface must never be inferred")
+
+        // Mixing both singular and plural keys fails closed.
+        var duplicate = root
+        duplicate["trusted_extension_catalog"] = catalogs[0]
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: try JSONSerialization.data(withJSONObject: duplicate)))
+    }
 }

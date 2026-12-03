@@ -168,7 +168,13 @@ pub(crate) struct Daemon {
 }
 impl Daemon {
     pub(crate) fn start(coglet: &str, setup: &Value) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let base = std::env::temp_dir()
+            .canonicalize()
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let dir = tempfile::Builder::new()
+            .prefix("coglet-d-")
+            .tempdir_in(base)
+            .unwrap();
         let p = |n: &str| dir.path().join(n);
         std::fs::create_dir_all(p("sock")).unwrap();
         std::fs::set_permissions(

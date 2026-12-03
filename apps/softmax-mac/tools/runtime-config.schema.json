@@ -10,6 +10,14 @@
       "type": "object", "additionalProperties": false, "required": ["json", "sha256"],
       "properties": {"json": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
     },
+    "trusted_extension_catalogs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["json", "sha256"],
+        "properties": {"json": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      }
+    },
     "setup": {
       "type": "object",
       "additionalProperties": false,

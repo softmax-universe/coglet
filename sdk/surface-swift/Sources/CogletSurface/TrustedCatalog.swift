@@ -7,13 +7,20 @@ import CryptoKit
 /// Supervisor-provisioned authority. The digest covers the exact distribution bytes;
 /// neither peer advertisements nor the artifact itself can select a contract profile.
 public struct TrustedExtensionCatalog: Sendable {
+    fileprivate struct Unit: Sendable {
+        let namespace: String
+        let pin: String
+        let entries: [String: [String]]
+        let operations: [SurfaceOperation]
+        let rules: [String: CatalogNode]
+        let bindings: [String: CatalogBinding]
+        let schemas: [String: String]
+    }
     public let pin: String
     public let contractProfile: SurfaceContractProfile
     public var profile: SurfaceContractProfile { contractProfile }
     public let operations: [SurfaceOperation]
-    private let rules: [String: CatalogNode]
-    private let bindings: [String: CatalogBinding]
-    private let schemas: [String: String]
+    private let units: [Unit]
 
     public init(json: [UInt8], sha256: String, contractProfile: SurfaceContractProfile = .surface01) throws {
         guard json.count <= 1_048_576 else { throw catalogError("catalog byte limit") }
@@ -117,33 +124,88 @@ public struct TrustedExtensionCatalog: Sendable {
             }
         }
         if let observation = localBindings["game.observation"], observation.selection == nil { throw catalogError("game.observation requires selected read") }
+        let sortedOperations = localOperations.sorted { $0.name < $1.name }
         self.pin = sha256; self.contractProfile = contractProfile
-        self.operations = localOperations.sorted { $0.name < $1.name }
-        self.rules = nodes; self.bindings = localBindings; self.schemas = localSchemas
+        self.operations = sortedOperations
+        self.units = [Unit(namespace: namespace, pin: sha256, entries: entries, operations: sortedOperations,
+                           rules: nodes, bindings: localBindings, schemas: localSchemas)]
+    }
+
+    /// Compose multiple individually verified single-namespace catalogs for a
+    /// shared WAL/session (ADR-0049), preserving exact single-catalog pin
+    /// identity when `catalogs.count == 1`.
+    public init(combining catalogs: [TrustedExtensionCatalog]) throws {
+        guard let first = catalogs.first else { throw catalogError("empty catalog set") }
+        let profile = first.contractProfile
+        var collected: [Unit] = []
+        var namespaces: Set<String> = []
+        var entries: Set<String> = []
+        var resources: Set<String> = []
+        var operations: Set<String> = []
+        var schemas: Set<String> = []
+        for catalog in catalogs {
+            guard catalog.contractProfile == profile else { throw catalogError("catalog profile mismatch") }
+            for unit in catalog.units {
+                guard namespaces.insert(unit.namespace).inserted else { throw catalogError("duplicate catalog namespace") }
+                for (entry, entryResources) in unit.entries {
+                    guard entries.insert(entry).inserted else { throw catalogError("duplicate catalog entry") }
+                    for resource in entryResources {
+                        guard resources.insert(resource).inserted else { throw catalogError("duplicate catalog resource") }
+                    }
+                }
+                for operation in unit.operations {
+                    guard operations.insert(operation.name).inserted else { throw catalogError("duplicate catalog operation") }
+                }
+                for uri in unit.schemas.keys {
+                    guard schemas.insert(uri).inserted else { throw catalogError("duplicate catalog schema") }
+                }
+                collected.append(unit)
+            }
+        }
+        collected.sort { $0.namespace < $1.namespace }
+        self.contractProfile = profile
+        self.units = collected
+        self.operations = collected.flatMap(\.operations).sorted { $0.name < $1.name }
+        if collected.count == 1 {
+            self.pin = collected[0].pin
+        } else {
+            let joined = collected.map(\.pin).joined(separator: ",")
+            self.pin = catalogDigest(Array("coglet-catalog-set-v1:\(joined)".utf8))
+        }
+    }
+
+    private func unit(for operation: String) -> (Unit, CatalogBinding)? {
+        for unit in units {
+            if let binding = unit.bindings[operation] { return (unit, binding) }
+        }
+        return nil
     }
 
     /// Exact operation-selected schema, never a product root union or callback.
     func check(operation: String, output: Bool, value: CBORValue) throws {
-        guard let binding = bindings[operation], let uri = output ? binding.output : binding.input,
-              let rule = catalogLookup(schemas, uri), let node = catalogLookup(rules, rule) else { throw catalogError("unknown operation/output") }
+        guard let (unit, binding) = unit(for: operation), let uri = output ? binding.output : binding.input,
+              let rule = catalogLookup(unit.schemas, uri), let node = catalogLookup(unit.rules, rule) else {
+            throw catalogError("unknown operation/output")
+        }
         _ = try CBORCodec.encodeProfile(value)
         var work = 1_000_000
-        try node.check(value, rules: rules, work: &work)
+        try node.check(value, rules: unit.rules, work: &work)
         if !output { _ = try selectedRead(operation: operation, value: value) }
     }
 
     /// Reads advertise their output URI; events/actions advertise their input URI.
     func schemaURI(operation: String) -> String {
-        guard let binding = bindings[operation] else { return "" }
+        guard let (_, binding) = unit(for: operation) else { return "" }
         return binding.direction == "read" ? (binding.output ?? "") : binding.input
     }
 
     /// The caller must intersect both the enclosing event grant and this read grant.
     func selectedRead(operation: String, value: CBORValue) throws -> String? {
-        guard let selection = bindings[operation]?.selection else { return nil }
+        guard let (unit, binding) = unit(for: operation), let selection = binding.selection else { return nil }
         let fields = try catalogObject(value)
         let read = try catalogText(fields[selection.operation])
-        guard selection.reads.contains(read), let args = fields[selection.args], let result = fields[selection.value] else {
+        guard selection.reads.contains(read), unit.bindings[read] != nil,
+              let args = fields[selection.args], let result = fields[selection.value] else {
             throw catalogError("unsupported/missing selected read")
         }
         try check(operation: read, output: false, value: args)

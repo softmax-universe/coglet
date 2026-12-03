@@ -349,8 +349,9 @@ impl Link {
     }
     pub fn send(&mut self, message: &Value) -> Result<()> {
         use std::io::Write;
-        let raw = coglet_types_current::encode_typed("surface-message", message)
-            .map_err(|_| Error::Invalid)?;
+        let raw = coglet_proto::wire::encode(message).map_err(|_| Error::Invalid)?;
+        let cbor = coglet_types_current::decode_profile(&raw).map_err(|_| Error::Invalid)?;
+        coglet_types_current::validate("surface-message", &cbor).map_err(|_| Error::Invalid)?;
         if raw.len() > MAX_FRAME {
             return Err(Error::Full);
         }
@@ -412,7 +413,9 @@ impl Link {
         }
         let mut raw = vec![0; n];
         self.fill(&mut raw, until)?;
-        coglet_types_current::decode_typed::<Value>("surface-message", &raw)
+        let cbor = coglet_types_current::decode_profile(&raw).map_err(|_| Error::Invalid)?;
+        coglet_types_current::validate("surface-message", &cbor).map_err(|_| Error::Invalid)?;
+        coglet_proto::wire::decode(&raw)
             .map(Some)
             .map_err(|_| Error::Invalid)
     }

@@ -1,0 +1,133 @@
+import Foundation
+import Darwin
+import struct SoftmaxAppSurface.FaceWorkProvisioning
+
+struct WorkRouterConfig {
+    let hubStateDir: URL
+    let routerBindingURL: URL
+    let hubExecutable: URL
+    let peering: [String: Any]
+    let lifetimeS: UInt64
+    let grantTTLUS: UInt64
+    let runtimeEpochAtStartUS: UInt64
+
+    static func validatePrivateFile(_ url: URL, modeMask: mode_t = 0o077) throws {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing router file"]) }
+        guard (st.st_mode & S_IFMT) == S_IFREG, st.st_uid == getuid(), (st.st_mode & modeMask) == 0 else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Router file must be private regular file owned by current user"])
+        }
+    }
+
+    static func validatePrivateDir(_ url: URL) throws {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing hub state directory"]) }
+        guard (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(), (st.st_mode & 0o077) == 0 else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Hub state directory must be 0700 non-symlink owned by current user"])
+        }
+    }
+
+    static func executable() throws -> URL {
+        #if COGLET_RUNTIME_TEST_HOOKS
+        if let path = ProcessInfo.processInfo.environment["COGLET_HUB_HELPER"], !path.isEmpty {
+            let url = URL(fileURLWithPath: path)
+            guard FileManager.default.isExecutableFile(atPath: url.path) else {
+                throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Configured COGLET_HUB_HELPER missing"])
+            }
+            return url
+        }
+        #endif
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub")
+        guard FileManager.default.isExecutableFile(atPath: bundled.path) else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Bundled coglet-hub helper missing"])
+        }
+        return bundled
+    }
+
+    static func loadIfInstalled(root: URL, work: FaceWorkProvisioning, cogletID: String, speechIdentity: String) throws -> WorkRouterConfig? {
+        let bindingURL = root.appendingPathComponent("router_binding.json")
+        let configURL = root.appendingPathComponent("work_router.json")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: bindingURL.path), fm.fileExists(atPath: configURL.path) else {
+            return nil
+        }
+        try validatePrivateFile(bindingURL)
+        try validatePrivateFile(configURL)
+
+        guard let bindingData = try? Data(contentsOf: bindingURL),
+              let bindingObj = try? JSONSerialization.jsonObject(with: bindingData) as? [String: Any],
+              let surface = bindingObj["surface"] as? String,
+              surface == work.routerSource,
+              surface != speechIdentity,
+              bindingObj["permitted_coglets"] as? [String] == [cogletID] else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid router_binding.json for configured Face work"])
+        }
+
+        let hubExe = try executable()
+        let configData = try Data(contentsOf: configURL)
+        guard let cfg = try JSONSerialization.jsonObject(with: configData) as? [String: Any] else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid work_router.json"])
+        }
+        let allowedKeys: Set<String> = ["hub_state_dir", "peering", "lifetime_s", "grant_ttl_us", "runtime_epoch_at_start_us"]
+        let requiredKeys: Set<String> = ["hub_state_dir", "peering", "lifetime_s", "grant_ttl_us"]
+        guard requiredKeys.isSubset(of: Set(cfg.keys)), Set(cfg.keys).isSubset(of: allowedKeys),
+              let stateDirPath = cfg["hub_state_dir"] as? String, stateDirPath.hasPrefix("/"),
+              let peering = cfg["peering"] as? [String: Any],
+              let links = peering["links"] as? [[String: Any]], !links.isEmpty,
+              let lifetimeNum = cfg["lifetime_s"] as? NSNumber,
+              let grantTTLNum = cfg["grant_ttl_us"] as? NSNumber else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid work_router.json schema"])
+        }
+        let lifetimeS = lifetimeNum.uint64Value
+        let grantTTLUS = grantTTLNum.uint64Value
+        guard (1...86_400).contains(lifetimeS), grantTTLUS > 0, grantTTLUS <= lifetimeS * 1_000_000 else {
+            throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid work_router lifetime or grant TTL"])
+        }
+        let runtimeEpochStart: UInt64
+        if let epochNum = cfg["runtime_epoch_at_start_us"] as? NSNumber {
+            guard epochNum.uint64Value > 0 else {
+                throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid runtime_epoch_at_start_us"])
+            }
+            runtimeEpochStart = epochNum.uint64Value
+        } else {
+            runtimeEpochStart = 1
+        }
+        let hubStateDir = URL(fileURLWithPath: stateDirPath)
+        try validatePrivateDir(hubStateDir)
+
+        return WorkRouterConfig(
+            hubStateDir: hubStateDir,
+            routerBindingURL: bindingURL,
+            hubExecutable: hubExe,
+            peering: peering,
+            lifetimeS: lifetimeS,
+            grantTTLUS: grantTTLUS,
+            runtimeEpochAtStartUS: runtimeEpochStart
+        )
+    }
+
+    func buildServeConfigJSON(work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws -> Data {
+        var peeringConfig = peering
+        if var drive = peeringConfig["drive"] as? [String: Any] {
+            // Fresh single-lifetime drive epoch; never reuse a prior epoch.
+            drive["epoch"] = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            peeringConfig["drive"] = drive
+        }
+        let adapterStartUS = max(1, DispatchTime.now().uptimeNanoseconds / 1_000)
+        let workAdapter: [String: Any] = [
+            "role": "origin",
+            "surface": work.routerSource,
+            "coglet": cogletID,
+            "socket": routerSocket.path,
+            "runtime_uid": UInt64(getuid()),
+            "adapter_clock_at_start_us": adapterStartUS,
+            "grant_expires_us": adapterStartUS + grantTTLUS,
+            "runtime_epoch_at_start_us": runtimeEpochAtStartUS,
+            "lifetime_s": lifetimeS,
+        ]
+        return try JSONSerialization.data(
+            withJSONObject: ["peering": peeringConfig, "work_adapter": workAdapter],
+            options: [.sortedKeys]
+        )
+    }
+}

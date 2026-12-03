@@ -103,7 +103,15 @@ async fn actual_two_daemons_drive_original_request_cancel_and_terminal_return() 
         b.store.lock().unwrap().work_router_pin_link(&link_b).unwrap();
         let cfg_b=config(&"51".repeat(16),&hub_b,&hub_a,&household,&hub_a,json!([]));
         let (mut child_b,ready_b)=launch(&b,&cfg_b);
-        let ips=ready_b["direct_addresses"].clone();
+        let ips: Value = ready_b["direct_addresses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str()?.parse::<std::net::SocketAddr>().ok())
+            .filter(|a| a.is_ipv4())
+            .take(8)
+            .map(|a| json!(a.to_string()))
+            .collect();
         assert!(!ips.as_array().unwrap().is_empty());
         let cfg_a=config(&"52".repeat(16),&hub_a,&hub_b,&household,&hub_a,ips);
         let (mut child_a,_)=launch(&a,&cfg_a);

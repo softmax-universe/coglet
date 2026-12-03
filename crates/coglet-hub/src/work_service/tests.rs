@@ -18,7 +18,10 @@ fn settings() -> Settings {
     }
 }
 fn private_dir() -> tempfile::TempDir {
-    let d = tempfile::tempdir().unwrap();
+    let base = std::env::temp_dir()
+        .canonicalize()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let d = tempfile::tempdir_in(base).unwrap();
     std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     d
 }

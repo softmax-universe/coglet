@@ -47,6 +47,10 @@ targets:
         buildPhase: resources
       - path: Resources/Catalogs/screen.catalog.v1.sha256
         buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+        buildPhase: resources
     dependencies:
       - target: SoftmaxCore
       - package: FaceMac
@@ -68,6 +72,11 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cogletd
+      - name: Bundle universal work hub helper (coglet-hub)
+        script: bash "$SRCROOT/scripts/build-work-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-hub"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-hub
     settings:
       base:
         PRODUCT_NAME: Softmax

@@ -690,3 +690,321 @@ fn installed_hub_binary_serves_origin_adapter_against_native_cogletd_without_a_t
         "report event retained the original correlation"
     );
 }
+
+#[test]
+#[ignore = "requires explicitly built native-engine cogletd ($COGLETD) and coglet-hub; synthetic WAT guests"]
+fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
+    use coglet_hub::peering::{AuthorityLayer, OriginBinding, PeerLinkPin, PeerRoutePin};
+
+    let dir = tempfile::tempdir().unwrap();
+    private(dir.path());
+    let root_a = dir.path().join("hub_a");
+    let root_b = dir.path().join("hub_b");
+    std::fs::create_dir(&root_a).unwrap();
+    std::fs::create_dir(&root_b).unwrap();
+    private(&root_a);
+    private(&root_b);
+    let id_a = hub_identity(&root_a);
+    let id_b = hub_identity(&root_b);
+    let (hub_a, hub_b) = (format!("hub:{id_a}"), format!("hub:{id_b}"));
+    let household = "7".repeat(32);
+    let face_key = SecretKey::generate();
+    let exec_key = SecretKey::generate();
+    let face = format!("coglet:{}", face_key.public());
+    let exec = format!("coglet:{}", exec_key.public());
+    let owner = format!("coglet:{}", "0b".repeat(32));
+    let (actor_a, actor_b) = ("a1".repeat(32), "b2".repeat(32));
+
+    let init_node = |db: &Path, coglet_key: &SecretKey, hub_id: EndpointId| -> Witness {
+        let authority = Authority::open(db).unwrap();
+        let _ = Store::open(db).unwrap();
+        let device = SecretKey::generate().public();
+        let target = format!("coglet:{}", coglet_key.public());
+        let scope = Scope {
+            actor: format!("hub:{hub_id}"),
+            ticket: None,
+        };
+        let grant = Grant {
+            method: "hub.inbox".into(),
+            target: Some(target.clone()),
+            generation: 5,
+            expires: u64::MAX,
+        };
+        authority.open_window(Duration::from_secs(60)).unwrap();
+        let invite = authority
+            .issue_invite(hub_id, Duration::from_secs(60), vec![grant.clone()])
+            .unwrap();
+        authority.enroll(hub_id, Some(&invite)).unwrap();
+        authority.provision_scope(hub_id, &scope, &grant).unwrap();
+        let statement = json!({"purpose":"delegation","coglet":target,"hub":hub_id.to_string(),"device":device.to_string(),"generation":4,"expires":u64::MAX,"methods":["hub.inbox"]});
+        let sig = coglet_key.sign(&signing::preimage("delegation", &statement).unwrap());
+        authority
+            .accept_delegation(
+                hub_id,
+                device,
+                &target,
+                &json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(sig.to_bytes())}),
+                || Some(10),
+            )
+            .unwrap();
+        Witness {
+            hub: hub_id,
+            device,
+            target,
+            scope,
+            grant,
+            delegation_generation: 4,
+        }
+    };
+
+    let pin_node = |db: &Path,
+                    w: &Witness,
+                    role: WorkRole,
+                    local: &str,
+                    remote: &str,
+                    send_actor: &str,
+                    recv_actor: &str| {
+        let mut s = Store::open(db).unwrap();
+        s.peering_pin_link(&PeerLinkPin {
+            household: household.clone(),
+            local_router: local.into(),
+            remote_router: remote.into(),
+            attending: hub_a.clone(),
+        })
+        .unwrap();
+        let is_origin = matches!(role, WorkRole::Origin);
+        for cap in ["intent.request", "intent.cancel", "intent.report"] {
+            let (sender, receiver, origin_id, target_id) = if cap == "intent.report" {
+                if is_origin {
+                    (remote, local, &exec, &face)
+                } else {
+                    (local, remote, &exec, &face)
+                }
+            } else if is_origin {
+                (local, remote, &face, &exec)
+            } else {
+                (remote, local, &face, &exec)
+            };
+            s.peering_pin_route(&PeerRoutePin {
+                household: household.clone(),
+                sender: sender.into(),
+                receiver: receiver.into(),
+                origin: origin_id.clone(),
+                target: target_id.clone(),
+                capability: cap.into(),
+            })
+            .unwrap();
+            s.peering_pin_origin_binding(&OriginBinding {
+                sender: remote.into(),
+                origin: if cap == "intent.report" {
+                    exec.clone()
+                } else {
+                    face.clone()
+                },
+                actor: recv_actor.into(),
+                ticket: None,
+            })
+            .unwrap();
+            for layer in AuthorityLayer::ALL {
+                s.peering_set_layer_grant(layer, cap, true).unwrap();
+            }
+        }
+        s.work_router_pin_link(&WorkLink {
+            role,
+            household: household.clone(),
+            local_router: local.into(),
+            remote_router: remote.into(),
+            origin: face.clone(),
+            owner: owner.clone(),
+            executor: exec.clone(),
+            send_actor: send_actor.into(),
+            send_ticket: None,
+            recv_actor: recv_actor.into(),
+            recv_ticket: None,
+            private: None,
+            clock_offset: 0,
+            witness: WitnessPin::of(w),
+        })
+        .unwrap();
+    };
+
+    let db_a = root_a.join("kernel.db");
+    let db_b = root_b.join("kernel.db");
+    let w_a = init_node(&db_a, &face_key, id_a);
+    let w_b = init_node(&db_b, &exec_key, id_b);
+    pin_node(
+        &db_a,
+        &w_a,
+        WorkRole::Origin,
+        &hub_a,
+        &hub_b,
+        &actor_a,
+        &actor_b,
+    );
+    pin_node(
+        &db_b,
+        &w_b,
+        WorkRole::Executor,
+        &hub_b,
+        &hub_a,
+        &actor_b,
+        &actor_a,
+    );
+
+    let req_id = "5".repeat(32);
+    let corr = "8".repeat(32);
+    let req = json!({"request":req_id,"owner":owner,"executor":exec,"turn":"11".repeat(16),
+        "call":req_id,"epoch":1,"deadline":30_000_000u64,"kind":"ask","text":"autonomous peering proof"});
+    let req_action = json!({"coglet":face,"id":req_id,"capability":"intent.request","args":req,
+        "deadline":ADAPTER0 + 20_000_000,"correlation_id":corr});
+    let complete = json!({"request":req_id,"owner":owner,"executor":exec,"turn":"11".repeat(16),
+        "call":req_id,"epoch":1,"deadline":30_000_000u64,"status":"succeeded","summary":"autonomous peering reply"});
+    let comp_action = json!({"coglet":exec,"id":"93".repeat(16),"capability":"intent.complete","args":complete,
+        "deadline":ADAPTER0 + 20_000_000,"correlation_id":req_id});
+
+    let mut d_origin = fixture::Daemon::start(
+        &face,
+        &fixture::setup(&face, &fixture::guest(&req_action), &req_action),
+    );
+    let mut d_exec = fixture::Daemon::start(
+        &exec,
+        &fixture::setup(&exec, &fixture::guest(&comp_action), &comp_action),
+    );
+    let sock_a = d_origin.dir.path().join("sock/control");
+    let sock_b = d_exec.dir.path().join("sock/control");
+    let until = Instant::now() + Duration::from_secs(15);
+    while !sock_a.exists() || !sock_b.exists() {
+        assert!(Instant::now() < until, "daemon sockets never appeared");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+
+    let write_hub_cfg = |path: &Path,
+                         role: &str,
+                         coglet: &str,
+                         sock: &Path,
+                         epoch: &str,
+                         local: &str,
+                         remote: &str,
+                         addrs: Value| {
+        std::fs::write(
+            path,
+            serde_json::to_vec(&json!({
+                "peering": {
+                    "links": [{"household": household, "local_router": local, "remote_router": remote, "attending": hub_a}],
+                    "drive": {"epoch": epoch, "initial_logical_us": RUNTIME0, "peers": {remote: {"receiver_clock_offset": 0, "addresses": addrs}}}
+                },
+                "work_adapter": {
+                    "role": role,
+                    "surface": SURFACE,
+                    "coglet": coglet,
+                    "socket": sock,
+                    "runtime_uid": uid(),
+                    "adapter_clock_at_start_us": ADAPTER0,
+                    "grant_expires_us": ADAPTER0 + 40_000_000,
+                    "runtime_epoch_at_start_us": RUNTIME0,
+                    "lifetime_s": 120
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+
+    let conf_b = dir.path().join("conf_b.json");
+    write_hub_cfg(
+        &conf_b,
+        "Executor",
+        &exec,
+        &sock_b,
+        &"51".repeat(16),
+        &hub_b,
+        &hub_a,
+        json!([]),
+    );
+    let mut child_b = Command::new(hub_bin())
+        .args(["serve", root_b.to_str().unwrap(), conf_b.to_str().unwrap()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready_line_b = String::new();
+    BufReader::new(child_b.stdout.take().unwrap())
+        .read_line(&mut ready_line_b)
+        .unwrap();
+    let ready_b: Value = serde_json::from_str(&ready_line_b).expect(&ready_line_b);
+    let ips_b: Value = ready_b["direct_addresses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str()?.parse::<std::net::SocketAddr>().ok())
+        .filter(|a| a.is_ipv4())
+        .take(8)
+        .map(|a| json!(a.to_string()))
+        .collect();
+    assert!(!ips_b.as_array().unwrap().is_empty());
+
+    let conf_a = dir.path().join("conf_a.json");
+    write_hub_cfg(
+        &conf_a,
+        "Origin",
+        &face,
+        &sock_a,
+        &"52".repeat(16),
+        &hub_a,
+        &hub_b,
+        ips_b,
+    );
+    let mut child_a = Command::new(hub_bin())
+        .args(["serve", root_a.to_str().unwrap(), conf_a.to_str().unwrap()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready_line_a = String::new();
+    BufReader::new(child_a.stdout.take().unwrap())
+        .read_line(&mut ready_line_a)
+        .unwrap();
+    assert!(ready_line_a.contains("\"hub\""), "{ready_line_a:?}");
+
+    let store_a = Store::open(&db_a).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    while store_a
+        .work_router_state(WorkRole::Origin, &req_id)
+        .unwrap()
+        .as_deref()
+        != Some("reported")
+    {
+        assert!(
+            Instant::now() < until,
+            "autonomous peered work never reached reported state"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    unsafe {
+        libc::kill(child_a.id() as i32, libc::SIGINT);
+        libc::kill(child_b.id() as i32, libc::SIGINT);
+    }
+    assert!(child_a.wait().unwrap().success());
+    assert!(child_b.wait().unwrap().success());
+    d_origin.stop();
+    d_exec.stop();
+
+    let wal_a = coglet_runtime::DurableStore::open(&d_origin.dir.path().join("state.wal")).unwrap();
+    let wal_b = coglet_runtime::DurableStore::open(&d_exec.dir.path().join("state.wal")).unwrap();
+    assert!(
+        wal_a
+            .records()
+            .iter()
+            .any(|r| r["events"].as_array().is_some_and(|ee| ee
+                .iter()
+                .any(|e| e["kind"] == "intent.report" && e["correlation_id"] == json!(corr))))
+    );
+    assert!(wal_b.records().iter().any(|r| {
+        r["events"]
+            .as_array()
+            .is_some_and(|ee| ee.iter().any(|e| e["kind"] == "intent.assign"))
+    }));
+}

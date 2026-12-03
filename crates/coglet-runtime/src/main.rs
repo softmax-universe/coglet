@@ -111,7 +111,7 @@ fn main() {
                     return Err("invalid surface service arguments".to_owned());
                 };
                 let mut selected_profile = None;
-                let mut catalog_config = None;
+                let mut catalog_configs = Vec::new();
                 let mut additional_bindings = Vec::new();
                 let mut remaining = options;
                 while !remaining.is_empty() {
@@ -127,10 +127,7 @@ fn main() {
                         [option, file, pin, rest @ ..]
                             if option == "--trusted-extension-catalog" =>
                         {
-                            if catalog_config.is_some() {
-                                return Err("duplicate trusted-extension-catalog selector".into());
-                            }
-                            catalog_config = Some((file, pin));
+                            catalog_configs.push((file, pin));
                             rest
                         }
                         [option, socket, binding, uid, rest @ ..]
@@ -187,24 +184,25 @@ fn main() {
                     let uid = uid.parse::<u32>().map_err(|e| e.to_string())?;
                     bindings.push((path, binding, uid));
                 }
-                let mut service = match catalog_config {
-                    Some((file, pin)) => {
+                let mut service = if catalog_configs.is_empty() {
+                    coglet_runtime::RuntimeService::open(std::path::Path::new(wal), &setup, 128)?
+                } else {
+                    let mut loaded = Vec::with_capacity(catalog_configs.len());
+                    for (file, pin) in catalog_configs {
                         let raw = std::fs::read(file).map_err(|e| e.to_string())?;
-                        let catalog = coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                            &raw, pin, profile,
-                        )?;
-                        coglet_runtime::RuntimeService::open_with_catalog(
-                            std::path::Path::new(wal),
-                            &setup,
-                            128,
-                            catalog,
-                        )?
+                        loaded.push(
+                            coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                                &raw, pin, profile,
+                            )?,
+                        );
                     }
-                    None => coglet_runtime::RuntimeService::open(
+                    let catalog = coglet_runtime::TrustedExtensionCatalog::compose(loaded)?;
+                    coglet_runtime::RuntimeService::open_with_catalog(
                         std::path::Path::new(wal),
                         &setup,
                         128,
-                    )?,
+                        catalog,
+                    )?
                 };
                 if let Some(schedule) = setup.get("native_schedule") {
                     #[cfg(feature = "native-engine")]

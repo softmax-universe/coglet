@@ -8,12 +8,22 @@ import class SoftmaxAppSurface.AppSurfaceMailbox
 final class RuntimeSurfaceBackend: SurfaceNativeBackend {
     let face: PendingFaceSink
     let app: AppSurfaceBackend?
-    init(face: PendingFaceSink, mailbox: AppSurfaceMailbox?) {
-        self.face = face; app = mailbox.map(AppSurfaceBackend.init)
+    let screen: ExtensionSurfaceBackend?
+    let overlay: ExtensionSurfaceBackend?
+    init(face: PendingFaceSink, mailbox: AppSurfaceMailbox?,
+         screen: ExtensionSurfaceBackend? = nil, overlay: ExtensionSurfaceBackend? = nil) {
+        self.face = face; self.app = mailbox.map(AppSurfaceBackend.init)
+        self.screen = screen; self.overlay = overlay
     }
     private func destination(_ operation: String) throws -> any SurfaceNativeBackend {
         if operation.hasPrefix("softmax.app.") {
             guard let app else { throw NativeSurfaceError("unavailable") }; return app
+        }
+        if operation.hasPrefix("screen.") {
+            guard let screen else { throw NativeSurfaceError("unavailable") }; return screen
+        }
+        if operation.hasPrefix("overlay.") {
+            guard let overlay else { throw NativeSurfaceError("unavailable") }; return overlay
         }
         guard ["speech.speak_chunk", "expression.set_expression", "speech.tool_result", "speech.work_result", "speech.session_open", "speech.session_close"].contains(operation) else {
             throw NativeSurfaceError("unavailable")
@@ -31,6 +41,11 @@ final class RuntimeSurfaceBackend: SurfaceNativeBackend {
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue {
         try destination(operation).read(operation: operation, args: args, owner: owner, now: now)
     }
-    func stop(owner: String?) { app?.stop(owner: owner); face.stop(owner: owner) }
-    func reconcile(_ session: SurfaceSession) throws { try face.reconcile(session); try app?.reconcile(session) }
+    func stop(owner: String?) {
+        app?.stop(owner: owner); screen?.stop(owner: owner); overlay?.stop(owner: owner); face.stop(owner: owner)
+    }
+    func reconcile(_ session: SurfaceSession) throws {
+        try face.reconcile(session); try app?.reconcile(session)
+        try screen?.reconcile(session); try overlay?.reconcile(session)
+    }
 }
