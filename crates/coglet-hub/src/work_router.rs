@@ -22,6 +22,9 @@
 //!   authenticated pinned consumer Witness) -> `begin_dispatch(Report)`.
 //! * `expire` fences deadlines; `recover` re-drives attempted/unknown/prepared
 //!   messages byte-identically after a crash or lost reply.
+//! * adapter ledger (`adapter` submodule): durable original-`act` custody for an
+//!   origin/executor surface adapter — retained envelope + epoch + correlation,
+//!   receipts and the WorkRouter mutation in ONE transaction. Not a serving loop.
 //!
 //! Not here: the async glue to `PeeringSession` lives in [`drive`]; delivery of
 //! `intent.assign` as a hub event and receipt of `intent.complete` actions by the
@@ -38,6 +41,12 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+mod adapter;
+pub use adapter::{
+    ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
+    MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
+};
 
 pub const CAP_REQUEST: &str = "intent.request";
 pub const CAP_CANCEL: &str = "intent.cancel";
@@ -304,6 +313,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
          CREATE TRIGGER IF NOT EXISTS work_router_msgs_nodelete BEFORE DELETE ON work_router_msgs
             BEGIN SELECT RAISE(ABORT,'work router messages are permanent'); END;",
     )?;
+    adapter::initialize(db)?;
     Ok(())
 }
 
@@ -630,61 +640,14 @@ impl Store {
         request: &Value,
         now: &WorkClock,
     ) -> Result<WorkReceipt> {
-        intent_contract::validate_payload("intent.request", request)?;
-        let id = field(request, "request")?.to_owned();
-        let (owner, executor) = (field(request, "owner")?, field(request, "executor")?);
-        let deadline = num(request, "deadline")?;
-        let pin = WitnessPin::of(w);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let link_id: String = tx
-            .query_row(
-                "SELECT link FROM work_router_links WHERE role='origin' AND origin=?1 AND owner=?2 AND executor=?3 AND witness_digest=?4 AND active=1",
-                params![w.target, owner, executor, pin.digest()?],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Error::Denied)?;
-        let link = load_link(&tx, &link_id)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
-        let d = digest(request)?;
-        if let Some(old) = load_item(&tx, WorkRole::Origin, &id)? {
-            if old.digest != d || old.link != link_id {
-                return Err(Error::Conflict(0));
-            }
-            return Ok(WorkReceipt {
-                request: id,
-                state: old.state,
-                digest: d,
-                witness_digest: old.witness_digest,
-            });
+        let (receipt, persist) = admit_request_tx(&tx, w, request, now)?;
+        if persist {
+            tx.commit()?;
         }
-        if now.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
-            return Err(Error::DeadlineExceeded);
-        }
-        let (total, live) = counts(&tx, WorkRole::Origin)?;
-        if total >= MAX_ITEMS || live >= MAX_LIVE_ITEMS {
-            return Err(Error::Full);
-        }
-        let wd = link.witness.digest()?;
-        tx.execute(
-            "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
-             VALUES('origin',?1,?2,?3,?4,'admitted',?5,?6,?6)",
-            params![id, link_id, d, serde_json::to_string(request)?, wd, deadline.to_string()],
-        )?;
-        audit(
-            &tx,
-            json!({"method":"work_router.admit","role":"origin","request":id,"owner":owner,
-                   "executor":executor,"witness":wd,"outcome":"retained"}),
-        )?;
-        tx.commit()?;
-        Ok(WorkReceipt {
-            request: id,
-            state: "admitted".into(),
-            digest: d,
-            witness_digest: wd,
-        })
+        Ok(receipt)
     }
 
     /// Face cancellation (`intent.cancel` tuple) from the SAME pinned source.
@@ -697,37 +660,14 @@ impl Store {
         cancel: &Value,
         now: &WorkClock,
     ) -> Result<String> {
-        intent_contract::validate_payload("intent.cancel", cancel)?;
-        let id = field(cancel, "request")?.to_owned();
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (item, link) = guard_item(&tx, WorkRole::Origin, &id)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
-        let req = skeleton(&item)?;
-        if tuple(&req)? != *cancel {
-            return Err(Error::Denied);
+        let (state, persist) = cancel_tx(&tx, w, cancel, now)?;
+        if persist {
+            tx.commit()?;
         }
-        if !item.live() {
-            return Ok(item.state);
-        }
-        tx.execute(
-            "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
-            [&id],
-        )?;
-        let state = if item.attempted {
-            audit(
-                &tx,
-                json!({"method":"work_router.cancel","request":id,"outcome":"fence_retained_effect_unknown"}),
-            )?;
-            "cancelling"
-        } else {
-            let rep = cancelled_report(&req, "cancelled before dispatch")?;
-            set_terminal(&tx, WorkRole::Origin, &id, &rep, false)?;
-            "terminal"
-        };
-        tx.commit()?;
-        Ok(state.into())
+        Ok(state)
     }
 
     /// Fence deadlines: every live item whose (receiver-mapped) deadline has
@@ -1435,42 +1375,14 @@ impl Store {
         report: &Value,
         now: &WorkClock,
     ) -> Result<String> {
-        intent_contract::validate_payload("intent.complete", report)?;
-        let id = field(report, "request")?.to_owned();
-        let status = field(report, "status")?.to_owned();
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (item, link) = guard_item(&tx, WorkRole::Executor, &id)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
-        // A crash can happen after durable completion but before the ordinary
-        // adapter outcome reaches its runtime. Reconcile only the identical
-        // original terminal under the SAME current authenticated Witness; this
-        // lookup neither executes again nor renews a publication deadline.
-        if let Some(terminal) = &item.terminal {
-            if terminal == report {
-                tx.commit()?; // retain the successful current-clock observation
-                return Ok("terminal".into());
-            }
-            return Err(Error::Conflict(0));
-        }
-        if item.state != "assigned" || tuple(&skeleton(&item)?)? != tuple(report)? {
-            return Err(Error::Denied);
-        }
-        if now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
-            return Err(Error::DeadlineExceeded);
-        }
-        if !is_terminal_status(&status) {
-            audit(
-                &tx,
-                json!({"method":"work_router.progress","request":id,"outcome":"observed"}),
-            )?;
+        let (state, persist) = complete_tx(&tx, w, report, now)?;
+        if persist {
             tx.commit()?;
-            return Ok("working".into());
         }
-        set_terminal(&tx, WorkRole::Executor, &id, report, false)?;
-        tx.commit()?;
-        Ok("terminal".into())
+        Ok(state)
     }
 
     /// Requests/messages awaiting driver action (assign, report dispatch).
@@ -1495,6 +1407,150 @@ impl Store {
             .optional()?
             .is_some_and(|c| c != 0))
     }
+}
+
+// Transaction-aware cores. Each runs inside a caller-owned Immediate
+// transaction and NEVER commits; the returned flag says whether the legacy
+// public wrapper committed (false: the historical read-only/no-op return
+// dropped the transaction). The durable adapter ledger composes them with its
+// own rows in ONE transaction.
+fn admit_request_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    request: &Value,
+    now: &WorkClock,
+) -> Result<(WorkReceipt, bool)> {
+    intent_contract::validate_payload("intent.request", request)?;
+    let id = field(request, "request")?.to_owned();
+    let (owner, executor) = (field(request, "owner")?, field(request, "executor")?);
+    let deadline = num(request, "deadline")?;
+    let pin = WitnessPin::of(w);
+    let link_id: String = tx
+        .query_row(
+            "SELECT link FROM work_router_links WHERE role='origin' AND origin=?1 AND owner=?2 AND executor=?3 AND witness_digest=?4 AND active=1",
+            params![w.target, owner, executor, pin.digest()?],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Denied)?;
+    let link = load_link(tx, &link_id)?;
+    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    let d = digest(request)?;
+    if let Some(old) = load_item(tx, WorkRole::Origin, &id)? {
+        if old.digest != d || old.link != link_id {
+            return Err(Error::Conflict(0));
+        }
+        return Ok((
+            WorkReceipt {
+                request: id,
+                state: old.state,
+                digest: d,
+                witness_digest: old.witness_digest,
+            },
+            false,
+        ));
+    }
+    if now.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
+        return Err(Error::DeadlineExceeded);
+    }
+    let (total, live) = counts(tx, WorkRole::Origin)?;
+    if total >= MAX_ITEMS || live >= MAX_LIVE_ITEMS {
+        return Err(Error::Full);
+    }
+    let wd = link.witness.digest()?;
+    tx.execute(
+        "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
+         VALUES('origin',?1,?2,?3,?4,'admitted',?5,?6,?6)",
+        params![id, link_id, d, serde_json::to_string(request)?, wd, deadline.to_string()],
+    )?;
+    audit(
+        tx,
+        json!({"method":"work_router.admit","role":"origin","request":id,"owner":owner,
+               "executor":executor,"witness":wd,"outcome":"retained"}),
+    )?;
+    Ok((
+        WorkReceipt {
+            request: id,
+            state: "admitted".into(),
+            digest: d,
+            witness_digest: wd,
+        },
+        true,
+    ))
+}
+
+fn cancel_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    cancel: &Value,
+    now: &WorkClock,
+) -> Result<(String, bool)> {
+    intent_contract::validate_payload("intent.cancel", cancel)?;
+    let id = field(cancel, "request")?.to_owned();
+    let (item, link) = guard_item(tx, WorkRole::Origin, &id)?;
+    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    let req = skeleton(&item)?;
+    if tuple(&req)? != *cancel {
+        return Err(Error::Denied);
+    }
+    if !item.live() {
+        return Ok((item.state, false));
+    }
+    tx.execute(
+        "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
+        [&id],
+    )?;
+    let state = if item.attempted {
+        audit(
+            tx,
+            json!({"method":"work_router.cancel","request":id,"outcome":"fence_retained_effect_unknown"}),
+        )?;
+        "cancelling"
+    } else {
+        let rep = cancelled_report(&req, "cancelled before dispatch")?;
+        set_terminal(tx, WorkRole::Origin, &id, &rep, false)?;
+        "terminal"
+    };
+    Ok((state.into(), true))
+}
+
+fn complete_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    report: &Value,
+    now: &WorkClock,
+) -> Result<(String, bool)> {
+    intent_contract::validate_payload("intent.complete", report)?;
+    let id = field(report, "request")?.to_owned();
+    let status = field(report, "status")?.to_owned();
+    let (item, link) = guard_item(tx, WorkRole::Executor, &id)?;
+    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    // A crash can happen after durable completion but before the ordinary
+    // adapter outcome reaches its runtime. Reconcile only the identical
+    // original terminal under the SAME current authenticated Witness; this
+    // lookup neither executes again nor renews a publication deadline.
+    if let Some(terminal) = &item.terminal {
+        if terminal == report {
+            // retain the successful current-clock observation
+            return Ok(("terminal".into(), true));
+        }
+        return Err(Error::Conflict(0));
+    }
+    if item.state != "assigned" || tuple(&skeleton(&item)?)? != tuple(report)? {
+        return Err(Error::Denied);
+    }
+    if now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
+        return Err(Error::DeadlineExceeded);
+    }
+    if !is_terminal_status(&status) {
+        audit(
+            tx,
+            json!({"method":"work_router.progress","request":id,"outcome":"observed"}),
+        )?;
+        return Ok(("working".into(), true));
+    }
+    set_terminal(tx, WorkRole::Executor, &id, report, false)?;
+    Ok(("terminal".into(), true))
 }
 
 fn msg_state(tx: &Transaction<'_>, corr: &str) -> Result<Option<String>> {
