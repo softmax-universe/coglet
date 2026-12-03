@@ -36,6 +36,25 @@ No product, mindister or legacy/v0 implementation was copied.
 - Local `Kernel::status` is an explicit operator-only metadata snapshot, not a
   remotely authorized debug endpoint. It contains no event contents or prompts.
 
+## Event-kernel fixture readiness
+
+`conformance.toml` waits for `COGLET_CONFORMANCE_READY` on stderr after the
+actual local encrypted peer has completed registration and enrollment. Startup
+remains under the harness's existing connection and whole-case watchdogs; frozen
+case bytes and first/subsequent response deadlines are unchanged. No case
+request is executed before readiness.
+
+After `cargo build --locked -j2 -p coglet-hub --example conformance_peer`, run
+`python3 crates/coglet-hub/check_conformance_startup.py --output target/hub-startup`
+on Linux with a C compiler. The test-only preload delays exactly the first real
+SQLite sync process-wide. The same binary and unchanged event-batch-dedup case
+must fail its first reply under old exec-only startup, pass with readiness, and
+still fail on a delayed actual post-ready reply or a suppressed readiness marker.
+This controlled reproduction identifies initialization charged to the reply
+budget; it does not identify a historical host's particular disk/scheduler stall.
+The helper is never linked into the peer or any production executable. Run the
+unchanged ten-case gate separately with `python3 crates/coglet-hub/run_conformance.py`.
+
 ## M3 components (not freeze or activation qualification)
 
 PR95 / Accepted ADR0019 establishes the design and component foundation: closed

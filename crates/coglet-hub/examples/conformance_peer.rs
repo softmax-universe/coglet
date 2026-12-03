@@ -115,6 +115,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if enrolled["type"] != "reply" {
         return Err(format!("fixture enrollment failed for {case}: {enrolled}").into());
     }
+    // Fixture setup is not protocol response latency. Signal only after the
+    // real encrypted peer has durably enrolled; stdout remains framed wire data.
+    eprintln!("COGLET_CONFORMANCE_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
     for index in 0..requests {
