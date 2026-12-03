@@ -220,6 +220,14 @@ enum ServeEnd {
     Eof,
     Closed,
 }
+#[cfg(all(test, feature = "native-engine"))]
+pub(crate) fn serve_prepared_test_session(
+    stream: &mut UnixStream,
+    session: &mut SurfaceSession,
+) -> Result<()> {
+    serve_session(stream, session, Instant::now(), None).map(|_| ())
+}
+
 fn serve_session(
     stream: &mut UnixStream,
     session: &mut SurfaceSession,
@@ -266,6 +274,10 @@ fn serve_session(
             }
             mark(&phase, Phase::SendEnter);
             let status = session.send(&raw, now);
+            #[cfg(all(test, feature = "native-engine"))]
+            if let Some(counter) = &session.test_socket_sends {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
             mark(&phase, Phase::SendReturn);
             match status {
                 0 => break,

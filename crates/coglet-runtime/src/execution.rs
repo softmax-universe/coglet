@@ -250,6 +250,8 @@ pub struct RuntimeService {
     manage_executing: bool,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
+    #[cfg(all(test, feature = "native-engine"))]
+    test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     state: ServiceState,
     store: DurableStore,
@@ -621,6 +623,8 @@ impl RuntimeService {
             detached_execution: false,
             #[cfg(feature = "native-engine")]
             execution_sources: BTreeMap::new(),
+            #[cfg(all(test, feature = "native-engine"))]
+            test_native_prepared: None,
             #[cfg(feature = "device")]
             manage_executing: false,
             #[cfg(test)]

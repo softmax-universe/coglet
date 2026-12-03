@@ -15,6 +15,11 @@ impl RuntimeService {
         session: &crate::SurfaceSession,
         now: u64,
     ) -> Result<()> {
+        // A superseded connection may still deliver health. It must not evict
+        // the successor epoch's independently authenticated live authority.
+        if self.surface_epoch(session.surface()) != session.grant_epoch() {
+            return Ok(());
+        }
         let coglet = self.state.runtime.manifest["id"]
             .as_str()
             .ok_or("manifest id")?;
@@ -37,6 +42,47 @@ impl RuntimeService {
         {
             self.execution_sources.remove(source);
         }
+    }
+    /// Revalidate the authority actually reserved, not newly available optional
+    /// operations. New authority cannot enter the prepared guest's inputs, while
+    /// losing or replacing any original contributor still refuses entry.
+    pub(super) fn native_execution_authorized(
+        &self,
+        now: u64,
+        original_grants: &Value,
+        original_pins: &[ExecutionSourcePin],
+        original_until: u64,
+    ) -> Result<bool> {
+        if now >= original_until || original_pins.is_empty() {
+            return Ok(false);
+        }
+        let Some((current_grants, _)) = self.native_execution_grants(now)? else {
+            return Ok(false);
+        };
+        for pin in original_pins {
+            if self
+                .execution_sources
+                .get(&pin.surface)
+                .is_none_or(|lease| {
+                    lease.pin != *pin
+                        || !lease.live.load(std::sync::atomic::Ordering::SeqCst)
+                        || now < lease.sampled_at
+                        || now >= lease.until
+                        || self.surface_epoch(&pin.surface) != pin.epoch
+                })
+            {
+                return Ok(false);
+            }
+        }
+        for op in original_grants.as_array().ok_or("original grants")? {
+            if !current_grants
+                .iter()
+                .any(|current| Some(current.as_str()) == op.as_str())
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     pub(super) fn native_execution_grants(
         &self,
@@ -243,6 +289,132 @@ mod tests {
         let reopened = RuntimeService::open(&dir.path().join("wal"), &setup, 128).unwrap();
         assert!(reopened.execution_sources.is_empty());
         assert!(reopened.native_execution_grants(1).unwrap().is_none());
+    }
+
+    #[test]
+    fn prepared_authority_keeps_original_subset_and_contributors() {
+        let (_dir, mut service, setup) = service();
+        let coglet = setup["manifest"]["id"].as_str().unwrap();
+        service.state.runtime.manifest = json!({"id":coglet,
+            "required_capabilities":["intent.request"],"subscriptions":[],
+            "exclusive_outputs":[]});
+        for source in ["router", "optional"] {
+            service.state.surface_epochs.insert(source.into(), 1);
+        }
+        service.execution_sources.insert(
+            "router".into(),
+            lease("router", coglet, &["intent.request", "speech.stop"], &[]),
+        );
+        service.execution_sources.insert(
+            "optional".into(),
+            lease("optional", coglet, &["speech.stop"], &[]),
+        );
+        let (grants, pins) = service.native_execution_grants(1).unwrap().unwrap();
+        let grants = json!(grants);
+        assert_eq!(grants, json!(["intent.request"]));
+        assert_eq!(pins.len(), 1);
+        assert!(
+            service
+                .native_execution_authorized(1, &grants, &pins, 100)
+                .unwrap()
+        );
+        // Removing the optional duplicate makes speech.stop unambiguous, but
+        // must neither cancel the old reservation nor expand its guest inputs.
+        service.revoke_execution_source("optional", 1);
+        assert_eq!(
+            service.native_execution_grants(2).unwrap().unwrap().0,
+            vec!["intent.request", "speech.stop"]
+        );
+        assert!(
+            service
+                .native_execution_authorized(2, &grants, &pins, 100)
+                .unwrap()
+        );
+        assert_eq!(grants, json!(["intent.request"]));
+        // A refresh of the exact contributor cannot extend the old allowance.
+        let router = service.execution_sources.get_mut("router").unwrap();
+        router.sampled_at = 2;
+        router.until = 200;
+        assert!(
+            service
+                .native_execution_authorized(99, &grants, &pins, 100)
+                .unwrap()
+        );
+        assert!(
+            !service
+                .native_execution_authorized(100, &grants, &pins, 100)
+                .unwrap()
+        );
+        assert!(
+            !service
+                .native_execution_authorized(1, &grants, &pins, 100)
+                .unwrap()
+        );
+        // Replacing a contributor with equivalent capabilities is not renewal.
+        service
+            .execution_sources
+            .get_mut("router")
+            .unwrap()
+            .pin
+            .revision += 1;
+        assert!(
+            !service
+                .native_execution_authorized(3, &grants, &pins, 100)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn prepared_authority_refuses_loss_ambiguity_and_disconnected_original() {
+        let (_dir, mut service, setup) = service();
+        let coglet = setup["manifest"]["id"].as_str().unwrap();
+        service.state.runtime.manifest = json!({"id":coglet,
+            "required_capabilities":["intent.request"],"subscriptions":[],
+            "exclusive_outputs":[]});
+        for source in ["router", "optional"] {
+            service.state.surface_epochs.insert(source.into(), 1);
+        }
+        service.execution_sources.insert(
+            "router".into(),
+            lease("router", coglet, &["intent.request", "speech.stop"], &[]),
+        );
+        let (grants, pins) = service.native_execution_grants(1).unwrap().unwrap();
+        let grants = json!(grants);
+        assert!(
+            service
+                .native_execution_authorized(1, &grants, &pins, 100)
+                .unwrap()
+        );
+        service.execution_sources.insert(
+            "optional".into(),
+            lease("optional", coglet, &["speech.stop"], &[]),
+        );
+        assert!(
+            !service
+                .native_execution_authorized(1, &grants, &pins, 100)
+                .unwrap(),
+            "new optional ambiguity removes authority in the original inputs"
+        );
+        service.revoke_execution_source("optional", 1);
+        service.execution_sources["router"]
+            .live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            !service
+                .native_execution_authorized(1, &grants, &pins, 100)
+                .unwrap()
+        );
+        service.execution_sources.insert(
+            "optional".into(),
+            lease("optional", coglet, &["intent.request", "speech.stop"], &[]),
+        );
+        assert!(service.native_execution_grants(1).unwrap().is_some());
+        assert!(
+            !service
+                .native_execution_authorized(1, &grants, &pins, 100)
+                .unwrap(),
+            "another live source cannot replace the original contributor"
+        );
     }
 
     #[test]

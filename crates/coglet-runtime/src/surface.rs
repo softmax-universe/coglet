@@ -75,6 +75,8 @@ pub struct SurfaceSession {
     execution_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     test_pump_hook: Option<TestPumpHook>,
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) test_socket_sends: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     phase: Option<crate::phase_evidence::Sink>,
     catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     /// Trusted local ceiling (what this runtime can validate), never peer input.
@@ -159,6 +161,8 @@ impl SurfaceSession {
             execution_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             #[cfg(test)]
             test_pump_hook: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            test_socket_sends: None,
             phase: None,
             catalog: std::sync::Arc::new(crate::TrustedExtensionCatalog::default()),
             ceiling: crate::ContractProfile::Surface01,

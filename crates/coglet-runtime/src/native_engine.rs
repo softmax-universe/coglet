@@ -447,6 +447,19 @@ impl crate::RuntimeService {
         }) else {
             return Ok(());
         };
+        // Test-only barrier after production preparation, outside coordinator
+        // custody. It changes no inputs, grants, deadline or entry predicate.
+        #[cfg(test)]
+        {
+            let hook = service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .test_native_prepared
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         let result = Self::execute_detached(
             service,
             run,
@@ -457,13 +470,12 @@ impl crate::RuntimeService {
                     return Err("permission_denied".into());
                 }
                 let fresh = locked.supervised_now()?;
-                if fresh >= authority_until
-                    || locked
-                        .native_execution_grants(fresh)?
-                        .is_none_or(|(grants, pins)| {
-                            json!(grants) != inputs["grants"] || pins != source_pins
-                        })
-                {
+                if !locked.native_execution_authorized(
+                    fresh,
+                    &inputs["grants"],
+                    &source_pins,
+                    authority_until,
+                )? {
                     return Err("permission_denied".into());
                 }
                 Ok(())
