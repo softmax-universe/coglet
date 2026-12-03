@@ -86,6 +86,36 @@ screen/overlay resources just because an intent catalog was installed.
    retained report -> exact provider function on macOS, including revocation,
    barge-in, restart and timeout. Mock transport tests are not that proof.
 
+## Native compiled-Face regression (not product acceptance)
+
+Run `python3 scripts/test-native-face-work.py` from the repository checkout. It
+builds a native-engine `cogletd`, compiles and qualifies the actual Face Wasm,
+checks the exact nonzero test inventory, and explicitly executes the native
+integration test. The origin daemon has separately authenticated speech and
+router sockets sharing one WAL; installed WorkRouter adapters and real iroh carry
+an `ask` request to a second native daemon and return its retained report to the
+actual Face guest, which emits one correlated `speech.work_result`. The speech
+fixture continuously services liveness and admits the final action receipt.
+
+Native scheduling now combines ephemeral leases from complementary authenticated
+sources. Every operation must be independently authorized by one source including
+that operation's resource requirements; raw resource halves cannot authorize a
+speech operation. Required-operation ambiguity refuses execution; overlapping
+optional operations are withheld. Original source/epoch/revision pins and the
+original reservation deadline are rechecked at native entry, not renewed by
+heartbeats. Disconnect/drop revoke cached source liveness immediately. A live
+concurrent native attempt backpressures an observation without copying its
+sequence; socket retries retain one frame within its original absolute deadline
+and reauthorize against a fresh clock after reconciliation.
+
+This regression still uses a synthetic WAT executor and a fixture-driven peering
+transport. It does not host compiled FastLoop/Memory, exercise a provider or the
+Mac UI, grant memory access, capture a screen, or prove Escape/overlay teardown.
+It is not the requested complete Steel-Thread test and does not remove the app's
+startup refusal. The default Cargo suite leaves the prerequisite-dependent test
+ignored; the script explicitly selects and runs it rather than treating discovery
+as execution.
+
 ## Tests
 
 Portable installer/security tests:

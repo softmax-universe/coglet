@@ -66,6 +66,9 @@ pub(crate) use managed::StartRecovery;
 #[path = "detached.rs"]
 mod detached;
 #[cfg(feature = "native-engine")]
+#[path = "native_authority.rs"]
+mod native_authority;
+#[cfg(feature = "native-engine")]
 #[path = "native_engine.rs"]
 pub mod native_engine;
 #[path = "playback.rs"]
@@ -240,6 +243,9 @@ pub struct RuntimeService {
     policy_instance: Option<String>,
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
+    /// Live connection authority only; deliberately absent from ServiceState/WAL.
+    #[cfg(feature = "native-engine")]
+    execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
     #[cfg(feature = "device")]
     manage_executing: bool,
     #[cfg(test)]
@@ -613,6 +619,8 @@ impl RuntimeService {
             },
             #[cfg(feature = "native-engine")]
             detached_execution: false,
+            #[cfg(feature = "native-engine")]
+            execution_sources: BTreeMap::new(),
             #[cfg(feature = "device")]
             manage_executing: false,
             #[cfg(test)]

@@ -2,6 +2,8 @@
 //! synthetic WAT and fixture transport driver, NOT the Softmax/Face/provider slice.
 use super::adapter_slice::fixture;
 use super::*;
+#[path = "work_compiled_face.rs"]
+mod compiled_face;
 use std::{
     io::{BufRead, BufReader},
     os::unix::fs::PermissionsExt,

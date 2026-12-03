@@ -176,6 +176,9 @@ fn pin_peering(
 
 impl Env {
     async fn new() -> Self {
+        Self::with_face_owner(false).await
+    }
+    async fn with_face_owner(face_is_owner: bool) -> Self {
         let face_key = SecretKey::generate();
         let exec_key = SecretKey::generate();
         let (a, b) = (node(&face_key), node(&exec_key));
@@ -193,7 +196,11 @@ impl Env {
         let household = "7".repeat(32);
         let face = a.witness.target.clone();
         let exec = b.witness.target.clone();
-        let owner = format!("coglet:{}", "0b".repeat(32));
+        let owner = if face_is_owner {
+            face.clone()
+        } else {
+            format!("coglet:{}", "0b".repeat(32))
+        };
         let (actor_a, actor_b) = (actor("a1"), actor("b2"));
         pin_peering(
             &mut a.store.lock().unwrap(),

@@ -10,8 +10,30 @@ mod authority;
 #[path = "surface_reads.rs"]
 mod reads;
 
+/// Ephemeral authorization from one authenticated live connection. Never restored
+/// from WAL: reconnect must negotiate fresh grants before native execution.
+#[cfg(feature = "native-engine")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExecutionSourcePin {
+    pub surface: String,
+    pub epoch: u64,
+    pub revision: u64,
+    pub coglet: String,
+    pub operations: BTreeSet<String>,
+    pub resources: BTreeSet<String>,
+}
+#[cfg(feature = "native-engine")]
+pub(crate) struct ExecutionSourceLease {
+    pub pin: ExecutionSourcePin,
+    pub live: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub sampled_at: u64,
+    pub until: u64,
+}
+
 pub const SURFACE_MAX_FRAME: usize = 1_048_576;
 pub const SURFACE_QUEUE: usize = 128;
+#[cfg(feature = "native-engine")]
+pub(crate) const OBSERVATION_BACKPRESSURE: &str = "surface observation backpressure";
 
 /// Trusted supervisor configuration, never populated from hello. Transport
 /// authentication must succeed before creating a session with this binding.
@@ -49,6 +71,8 @@ impl SurfaceBinding {
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
 pub struct SurfaceSession {
+    #[cfg(feature = "native-engine")]
+    execution_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     test_pump_hook: Option<TestPumpHook>,
     phase: Option<crate::phase_evidence::Sink>,
@@ -88,6 +112,15 @@ pub struct SurfaceSession {
     /// transport re-checks it at the physical write (see `socket.rs`).
     gate: Option<std::sync::Arc<crate::output_lease::OutputGate>>,
 }
+#[cfg(feature = "native-engine")]
+impl Drop for SurfaceSession {
+    fn drop(&mut self) {
+        // Lock-free revocation also covers Rust callers that drop a session
+        // without disconnect(), including while holding the coordinator lock.
+        self.execution_live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 impl SurfaceSession {
     #[cfg(test)]
     pub(crate) fn test_set_pump_hook(&mut self, hook: TestPumpHook) {
@@ -122,6 +155,8 @@ impl SurfaceSession {
     }
     pub fn new(binding: SurfaceBinding) -> Self {
         Self {
+            #[cfg(feature = "native-engine")]
+            execution_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             #[cfg(test)]
             test_pump_hook: None,
             phase: None,
@@ -266,6 +301,9 @@ impl SurfaceSession {
         self.output.pop_front()
     }
     pub fn disconnect(&mut self) {
+        #[cfg(feature = "native-engine")]
+        self.execution_live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         crate::phase_evidence::mark(&self.phase, crate::phase_evidence::Phase::DisconnectEnter);
         if let Some(service) = &self.service
             && let Ok(mut service) = service.lock()
@@ -361,7 +399,13 @@ impl SurfaceSession {
             self.disconnect();
             return -2;
         }
-        if self.receive(raw, now).is_err() {
+        if let Err(error) = self.receive(raw, now) {
+            #[cfg(feature = "native-engine")]
+            if error == OBSERVATION_BACKPRESSURE {
+                return 1;
+            }
+            #[cfg(not(feature = "native-engine"))]
+            let _ = error;
             self.disconnect();
             return -2;
         }
@@ -421,6 +465,15 @@ impl SurfaceSession {
             self.last_health = now;
             self.peer_clock = body["clock"].as_u64();
         } else {
+            #[cfg(feature = "native-engine")]
+            if matches!(kind, "capabilities" | "grants" | "kill")
+                && let Some(service) = &self.service
+            {
+                service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .revoke_execution_source(self.surface(), self.epoch);
+            }
             // Runtime->surface and repeated negotiation messages are fatal,
             // even when structurally valid in the bidirectional schema.
             match kind {
@@ -514,6 +567,17 @@ impl SurfaceSession {
         // publication sample: its post-send pump may reuse the arrival sample.
         self.runtime_clock = now;
         self.last_received = now;
+        #[cfg(feature = "native-engine")]
+        if kind == "health"
+            && let Some(service) = &self.service
+        {
+            // Refresh under one coordinator lock: a normal heartbeat never
+            // temporarily removes otherwise valid complementary authority.
+            service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .refresh_execution_source(self, now)?;
+        }
         Ok(())
     }
 }

@@ -168,6 +168,9 @@ pub(crate) struct Daemon {
 }
 impl Daemon {
     pub(crate) fn start(coglet: &str, setup: &Value) -> Self {
+        Self::start_with_sources(coglet, setup, &[])
+    }
+    pub(crate) fn start_with_sources(coglet: &str, setup: &Value, sources: &[&str]) -> Self {
         let base = std::env::temp_dir()
             .canonicalize()
             .unwrap_or_else(|_| std::env::temp_dir());
@@ -189,7 +192,8 @@ impl Daemon {
         .unwrap();
         std::fs::write(p("setup.json"), serde_json::to_vec(setup).unwrap()).unwrap();
         std::fs::write(p("catalog.json"), CATALOG).unwrap();
-        let child = Command::new(cogletd())
+        let mut command = Command::new(cogletd());
+        command
             .arg("--surface-service-socket")
             .arg(p("sock/control"))
             .arg(p("binding.json"))
@@ -198,10 +202,22 @@ impl Daemon {
             .arg(p("setup.json"))
             .arg("--trusted-extension-catalog")
             .arg(p("catalog.json"))
-            .arg(digest_hex(CATALOG))
-            .stdout(Stdio::null())
-            .spawn()
+            .arg(digest_hex(CATALOG));
+        for (i, source) in sources.iter().enumerate() {
+            let binding = p(&format!("binding-{i}.json"));
+            std::fs::write(
+                &binding,
+                serde_json::to_vec(&json!({"surface":source,"permitted_coglets":[coglet]}))
+                    .unwrap(),
+            )
             .unwrap();
+            command
+                .arg("--additional-surface-binding")
+                .arg(p(&format!("sock/source-{i}")))
+                .arg(binding)
+                .arg(unsafe { libc::geteuid() }.to_string());
+        }
+        let child = command.stdout(Stdio::null()).spawn().unwrap();
         Self {
             dir,
             child: Some(child),
