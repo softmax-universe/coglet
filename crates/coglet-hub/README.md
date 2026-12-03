@@ -262,6 +262,33 @@ directory per case. Never translate incoming tokens or provision via SQLite.
 cargo test --locked -p coglet-hub --features test-controls --test test_controls
 ```
 
+## Opt-in fixed-origin local gateway (qualification incomplete)
+
+`serve` accepts an optional closed `gateway` object (typed fields are documented
+by `gateway_worker::Settings`). Absence creates no gateway task/database. This
+supports one current ordinary ABI 1.0 origin, one enrolled device and one dedicated
+non-ticket sender actor. The operator must already own/run the receiving daemon,
+provision its exact grants/delegation and supply its existing private Authority
+file, readiness Unix socket/UID, immutable origin tuple, generations, explicit
+budget/route/pricing/output bounds and exact AWS secret mapping. No daemon is
+launched. The pool is literal-loopback HTTP only, OpenAI-compatible text API;
+there is no fallback/retry/cache policy enabled.
+
+One blocking worker waits for actual Service enrollment/selection, pins that
+Session/token, queries readiness with channel binding, reads bounded paged
+`@step/N` committed records in chain order, durably binds requests, and pumps the
+existing driver. An absent next step is idle; unsupported records, authority loss,
+replacement, uncertain claims or conflicts stop the worker for operator recovery.
+Restart revalidates from step zero and never automatically resends uncertain work.
+SIGINT and operator listener failure stop/join the worker. The dedicated actor
+must have no other sequence producer; this host owns its durable driver sequence.
+
+This is not shipping-qualified: configured-binary/runtime/synthetic-pool lifecycle,
+secret-wait/session-replacement races, production success/revoke/restart/canary,
+independent review and CI remain gates. Existing RuntimeAuthority rechecks current
+SQL after secret waits, but readiness/session liveness is not yet part of that
+inner post-secret callback. Do not enable with private data until qualified.
+
 ## Build and tests
 
 ```sh
