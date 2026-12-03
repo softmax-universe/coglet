@@ -12,8 +12,10 @@ created: 2026-12-03
 - **Reference:** Lumine 2 — [project page](https://www.lumine2-ai.org/),
   [code](https://github.com/LumineResearch/Lumine2),
   [weights](https://huggingface.co/LumineResearch/Lumine2),
-  [technical report](https://arxiv.org/abs/2612.02332); JEPA-style
-  world-model planners (e.g. V-JEPA 2-AC) as a second backend.
+  [technical report](https://arxiv.org/abs/2612.02332); TypeSafe
+  [Jev](https://docs.typesafe.ai/introduction) (System One typed decisions) and
+  Softmax's Jev game players (`softmax-universe/softmax` `packages/jev/`) as
+  the structured-state backend.
 
 ## Problem / Motivation
 
@@ -85,15 +87,23 @@ DecisionReport                      Sent to the attention (held unless present)
   never calls the model or the game again. Backends are catalog entries:
   - `vla.lumine2` — the open Lumine 2 server (OpenAI API), local GPU or rented H100;
   - `vla.hosted.*` — any provider VLA / computer-use model;
-  - `worldmodel.jepa` — a JEPA-style planner: encode the observation, roll out
-    candidate actions in latent space toward a goal embedding, return the best
-    action. Useful where we can train on our own games and want planning
-    without text reasoning.
+  - `choice.jev` — for structured state (`observe.state`), build a **menu of
+    complete legal actions** and ask a System One model (TypeSafe Jev, or any
+    model answering the same schema) one Choice question through
+    [`decide.ask`](typed-decisions-system-one.md). The coglet owns legality and
+    executes only an offered candidate; on low confidence or error it falls back
+    to a scripted baseline. This is the pattern Softmax's Jev Coworld players
+    already use, at 70–500 ms per decision with calibrated confidence.
   - `policy.wasm` — a distilled small policy for the cheapest, fastest path.
 - **Observations and actions are capabilities, not pixels only.** The same
   coglet takes `observe.frame` (screen capture adapter) or `observe.state`
   (structured game state from a coworld/Mindister adapter), and emits keyboard,
   pointer or controller actions (wheels, hand). Grants limit which.
+- **Two speeds in one coglet.** Pixel-level control (a VLA such as Lumine 2,
+  every 200 ms) and strategic judgments (Jev: "is this objective done?", "which
+  quest next?", "am I stuck?" as Noul/Choice questions over the attention
+  notes, every few seconds) can run side by side. Jev's confidence decides
+  when the coglet asks the cogent for help instead of a hand-set timer.
 - **Presence fits it naturally** (ADR-0036). A decision-model coglet is
   normally *absent*: it plays on its own, sends progress in check-ins, and
   calls `attention.request` when stuck. When the user watches or the cogent

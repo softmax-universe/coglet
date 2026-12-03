@@ -61,7 +61,11 @@ The report's main finding: low-level control is no longer the bottleneck;
 3. **Adaptive thinking.** Most steps are fast (route, answer, act) and stage no
    note. A step writes a note when the situation changes: a goal changes, a
    check-in arrives, presence changes, the window is full, or a fixed step
-   count passes (Lumine's `--force-thinking-steps`). Note-writing must not
+   count passes (Lumine's `--force-thinking-steps`). The "has the situation
+   changed?" check is a natural one-question Noul through
+   [`decide.ask`](typed-decisions-system-one.md) (System One model such as
+   TypeSafe Jev, 70–500 ms, calibrated), instead of a hand-written rule or a
+   text LLM call. Note-writing must not
    block the next fast step; a slow step may run beside the fast loop and its
    note joins the next step's context.
 4. **Long horizon lives in the memory coglet.** Notes that fall off the sliding
