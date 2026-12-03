@@ -441,10 +441,6 @@ dependencies = [
 name = "coglet-brane"
 version = "0.1.0"
 dependencies = [
- "coglet-engine",
- "coglet-engine-wamr",
- "coglet-engine-wasmtime",
- "coglet-transform",
  "serde",
  "serde_json",
 ]
@@ -527,9 +523,11 @@ dependencies = [
 name = "coglet-engine-wasmtime"
 version = "0.1.0"
 dependencies = [
+ "coglet-brane",
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-fs",
+ "coglet-transform",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -8,11 +8,6 @@ publish.workspace = true
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-coglet-engine = { path = "../coglet-engine" }
-coglet-engine-wamr = { path = "../coglet-engine-wamr" }
-coglet-engine-wasmtime = { path = "../coglet-engine-wasmtime" }
-coglet-transform = { path = "../coglet-transform" }
 
 [[example]]
 name = "replay"

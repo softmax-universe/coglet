@@ -57,9 +57,13 @@ derived from it. Coefficients and evaluation order are part of format v1.
   dyadic f16/f32 weights) must reproduce `fixtures/golden.json` bit for bit.
   The ignored `timing` test is the `<5 ms`/step release gate:
   `cargo test --release -p coglet-brane --test fixture timing -- --ignored --nocapture`.
-- `tests/cross_engine.rs`: compiles `examples/replay.rs` to `wasm32-wasip1`,
+- `../coglet-engine-wasmtime/tests/brane_cross_engine.rs`: compiles
+  `examples/replay.rs` to `wasm32-wasip1`,
   admits it through the R3 transform (`coglet_transform::rewrite`), and requires
   native, WAMR and Wasmtime to match the golden words bit for bit.
+  Run `cargo test --locked -p coglet-engine-wasmtime --test brane_cross_engine`.
+  The native engines and transform are test dependencies of that harness only;
+  brane remains a dependency-free internal leaf even in its dev-dependency graph.
 
 The `replay` example is a test-only Engine-ABI wrapper. It is not an installed
 fast-loop coglet. Embedding in `coglets/fast-loop` and carry-preserving hot-swap

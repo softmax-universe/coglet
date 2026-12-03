@@ -1,6 +1,9 @@
 //! Compiles `examples/replay.rs` to wasm32-wasip1, passes it through R3 transform
 //! admission, and requires bit-identical trajectories from native, WAMR and
 //! Wasmtime against the checked-in golden words.
+// Native engine qualification belongs in the engine harness, not in the
+// alloc-only brane leaf crate. Keep one shared fixture and native oracle.
+#[path = "../../coglet-brane/tests/common/mod.rs"]
 mod common;
 use coglet_engine::{
     Engine, Error, GuestMemory, Host, Instance, Limits, Result, StepBudget, StepInput,
@@ -118,7 +121,7 @@ fn run<E: Engine>(engine: E) -> (Vec<u32>, Duration) {
 fn native_wamr_wasmtime_bit_identical_to_golden() {
     let _lock = ENGINE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let golden: Vec<u32> =
-        serde_json::from_slice(include_bytes!("../fixtures/golden.json")).unwrap();
+        serde_json::from_slice(include_bytes!("../../coglet-brane/fixtures/golden.json")).unwrap();
     assert_eq!(common::trajectory(), golden, "native");
     let (wamr, wamr_time) = run(Wamr::interpreter());
     assert_eq!(wamr, golden, "WAMR interpreter");
