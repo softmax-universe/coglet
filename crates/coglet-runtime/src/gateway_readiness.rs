@@ -44,6 +44,40 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(2);
 /// worker; contention is `unavailable`, never a stale answer.
 const LOCK_WAIT: Duration = Duration::from_millis(500);
 
+/// Runtime-local diagnostics only. Never add these reasons (or sampled state)
+/// to the readiness wire reply. No variant carries caller or runtime bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SampleFailure {
+    MapBusy,
+    MapPoisoned,
+    TargetAbsent,
+    ServiceBusy,
+    ServicePoisoned,
+    OriginAbsent,
+    PolicyUnavailable,
+    OriginConflict,
+    IdentityAbsent,
+    LifecycleUnavailable,
+    ServingPoisoned,
+    ServingAbsent,
+    BindingUnavailable,
+    OriginEncoding,
+}
+impl SampleFailure {
+    fn wire_code(self) -> &'static str {
+        match self {
+            Self::OriginConflict => "conflict",
+            _ => "unavailable",
+        }
+    }
+}
+fn map_lock_failure<T>(error: std::sync::TryLockError<T>) -> SampleFailure {
+    match error {
+        std::sync::TryLockError::WouldBlock => SampleFailure::MapBusy,
+        std::sync::TryLockError::Poisoned(_) => SampleFailure::MapPoisoned,
+    }
+}
+
 /// Local connect either establishes immediately or fails closed. In particular,
 /// never wait behind a saturated legitimate listener's accept backlog.
 fn connect_now(path: &Path) -> std::io::Result<UnixStream> {
@@ -311,15 +345,15 @@ impl DeviceHandler {
 
     /// One serialized sample under the existing service mutex. Never opens or
     /// creates a service and never reads offline WAL bytes or echoes config.
-    fn gateway_readiness(&self, target: &str) -> std::result::Result<Value, &'static str> {
+    fn gateway_readiness(&self, target: &str) -> std::result::Result<Value, SampleFailure> {
         let service = self
             .inner
             .services
             .try_lock()
-            .map_err(|_| "unavailable")?
+            .map_err(map_lock_failure)?
             .get(target)
             .cloned()
-            .ok_or("unavailable")?;
+            .ok_or(SampleFailure::TargetAbsent)?;
         let deadline = Instant::now() + LOCK_WAIT;
         let locked = loop {
             match service.try_lock() {
@@ -327,26 +361,28 @@ impl DeviceHandler {
                 Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(_) => return Err("unavailable"),
+                Err(std::sync::TryLockError::WouldBlock) => return Err(SampleFailure::ServiceBusy),
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err(SampleFailure::ServicePoisoned);
+                }
             }
         };
         // The live service's adopted policy must be present AND equal the
         // configured pin; absent or different policy fails closed.
-        let (Some(adopted), Ok(configured)) =
-            (locked.gateway_origin(), self.gateway_policy(target))
-        else {
-            return Err("unavailable");
-        };
+        let adopted = locked.gateway_origin().ok_or(SampleFailure::OriginAbsent)?;
+        let configured = self
+            .gateway_policy(target)
+            .map_err(|_| SampleFailure::PolicyUnavailable)?;
         if configured.as_ref() != Some(adopted) {
-            return Err("conflict");
+            return Err(SampleFailure::OriginConflict);
         }
         if locked.managed_identity().is_none() {
-            return Err("unavailable");
+            return Err(SampleFailure::IdentityAbsent);
         }
         let status = locked.managed_status();
         let lifecycle = match status["state"].as_str() {
             Some(state @ ("running" | "paused")) => state.to_owned(),
-            _ => return Err("unavailable"),
+            _ => return Err(SampleFailure::LifecycleUnavailable),
         };
         // Serving state is read while the service mutex is still held so an
         // answer cannot straddle a connection change by more than this sample.
@@ -354,13 +390,13 @@ impl DeviceHandler {
             .inner
             .serving
             .lock()
-            .map_err(|_| "unavailable")?
+            .map_err(|_| SampleFailure::ServingPoisoned)?
             .clone()
-            .ok_or("unavailable")?;
+            .ok_or(SampleFailure::ServingAbsent)?;
         Ok(
             json!({"target":target,"lifecycle":lifecycle,"session_epoch":epoch.epoch,
-            "session_binding":hex::encode(epoch.session.channel_binding().map_err(|_| "unavailable")?),
-            "gateway_origin":serde_json::to_value(adopted).map_err(|_| "unavailable")?}),
+            "session_binding":hex::encode(epoch.session.channel_binding().map_err(|_| SampleFailure::BindingUnavailable)?),
+            "gateway_origin":serde_json::to_value(adopted).map_err(|_| SampleFailure::OriginEncoding)?}),
         )
     }
 
@@ -400,7 +436,17 @@ impl DeviceHandler {
                 sample["daemon_instance"] = json!(self.inner.daemon_instance);
                 sample
             }
-            Err(code) => failure(code),
+            Err(reason) => {
+                // Sampling has returned, so no service/serving lock is held.
+                // Bound diagnostics to one line per closed reason per process;
+                // never print the target, request, origin or arbitrary errors.
+                static SEEN: AtomicUsize = AtomicUsize::new(0);
+                let bit = 1usize << (reason as usize);
+                if SEEN.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+                    eprintln!("gateway readiness refused: {reason:?}");
+                }
+                failure(reason.wire_code())
+            }
         }
     }
 }
@@ -713,6 +759,98 @@ mod tests {
     use super::*;
 
     const C: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn empty_handler(root: &Path) -> DeviceHandler {
+        let config = DeviceConfig {
+            hub: iroh::SecretKey::from_bytes(&[71; 32]).public(),
+            device: iroh::SecretKey::from_bytes(&[72; 32]).public(),
+            wal_root: root.join("wal"),
+            quarantine: root.join("quarantine"),
+            catalog: json!([]),
+            grants: json!({}),
+            kill_switch: None,
+            targets: BTreeMap::new(),
+            adapter: None,
+            profile: None,
+        };
+        let authority = Authority::open(root.join("authority.sqlite")).unwrap();
+        DeviceHandler::new(
+            config,
+            authority,
+            root.join("no-validator"),
+            Arc::new(|| Some(100)),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn readiness_sample_distinguishes_map_contention_absence_and_poison() {
+        let dir = tempfile::tempdir().unwrap();
+        let handler = empty_handler(dir.path());
+        let held = handler.inner.services.lock().unwrap();
+        assert_eq!(
+            handler.gateway_readiness("private-target"),
+            Err(SampleFailure::MapBusy)
+        );
+        drop(held);
+        assert_eq!(
+            handler.gateway_readiness("private-target"),
+            Err(SampleFailure::TargetAbsent)
+        );
+        let other = handler.clone();
+        assert!(
+            std::thread::spawn(move || {
+                let _held = other.inner.services.lock().unwrap();
+                panic!("intentional synthetic mutex poisoning");
+            })
+            .join()
+            .is_err()
+        );
+        assert_eq!(
+            handler.gateway_readiness("private-target"),
+            Err(SampleFailure::MapPoisoned)
+        );
+        let request = serde_json::to_vec(&json!({"version":2,"method":METHOD,
+            "target":"private-target","challenge":C,"expect_instance":null}))
+        .unwrap();
+        assert_eq!(
+            handler.readiness_reply("private-target", &request),
+            failure("unavailable")
+        );
+    }
+
+    #[test]
+    fn readiness_diagnostic_reasons_do_not_expand_wire_disclosure() {
+        use SampleFailure::*;
+        let reasons = [
+            MapBusy,
+            MapPoisoned,
+            TargetAbsent,
+            ServiceBusy,
+            ServicePoisoned,
+            OriginAbsent,
+            PolicyUnavailable,
+            OriginConflict,
+            IdentityAbsent,
+            LifecycleUnavailable,
+            ServingPoisoned,
+            ServingAbsent,
+            BindingUnavailable,
+            OriginEncoding,
+        ];
+        let mut bits = 0usize;
+        for reason in reasons {
+            let bit = 1usize << (reason as usize);
+            assert_eq!(bits & bit, 0, "each diagnostic has a unique bounded bit");
+            bits |= bit;
+            let expected = if reason == OriginConflict {
+                "conflict"
+            } else {
+                "unavailable"
+            };
+            assert_eq!(failure(reason.wire_code()), failure(expected));
+        }
+    }
 
     #[test]
     fn reply_binding_rejects_wrong_challenge_target_instance_and_unknown_members() {
