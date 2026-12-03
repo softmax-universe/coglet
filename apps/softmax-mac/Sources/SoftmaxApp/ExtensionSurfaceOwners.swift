@@ -2,13 +2,15 @@ import Foundation
 import CogletTypes
 import SoftmaxRuntime
 
-final class ScreenSurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
-    let adapter: ScreenCaptureAdapter
-    let namespacePrefix = "screen."
-    let readOperations: Set<String> = ["screen.active_window"]
-    let actionOperations: Set<String> = ["screen.capture", "screen.document"]
-    let eventOperations: Set<String> = ["screen.frame_ready", "screen.revoked"]
-    let exclusiveResource: String? = nil
+actor ScreenSurfaceOwner: ExtensionSurfaceHandler {
+    nonisolated let adapter: ScreenCaptureAdapter
+    nonisolated let namespacePrefix = "screen."
+    nonisolated let readOperations: Set<String> = ["screen.active_window"]
+    nonisolated let actionOperations: Set<String> = ["screen.capture", "screen.document"]
+    nonisolated let eventOperations: Set<String> = ["screen.frame_ready", "screen.revoked"]
+    nonisolated let exclusiveResource: String? = nil
+    private var activeOwner: String?
+    private var releasing = false
 
     init(adapter: ScreenCaptureAdapter) {
         self.adapter = adapter
@@ -22,6 +24,7 @@ final class ScreenSurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
     }
 
     func performAction(operation: String, args: CBORValue, owner: String, actionID: String) async throws -> CBORValue {
+        guard activeOwner == owner, !releasing, !Task.isCancelled else { throw ExtensionSurfaceFailure.cancelled }
         do {
             return try await adapter.handleAction(operation, args: args, cogletID: owner, ownerID: owner, trigger: .action)
         } catch let error as ScreenPerceptionError {
@@ -33,9 +36,19 @@ final class ScreenSurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
         await adapter.setEventHandler(emit)
     }
 
-    func acquireResource(owner: String) async throws {}
+    func acquireResource(owner: String) async throws {
+        guard !releasing else { throw ExtensionSurfaceFailure.unavailable }
+        guard activeOwner == nil || activeOwner == owner else { throw ExtensionSurfaceFailure.conflict }
+        activeOwner = owner
+    }
 
     func releaseResource(owner: String) async {
+        // Host teardown also calls this for overlay-only sessions. Only an
+        // acquired screen session may revoke this adapter's screen opt-ins.
+        guard activeOwner == owner, !releasing else { return }
+        activeOwner = nil
+        releasing = true
+        defer { releasing = false }
         // A runtime session is also the lifetime of its private frame handles.
         // shutdown fences in-flight captures before purging the frame store;
         // stopping the mailbox alone does not revoke out-of-band dereferences.

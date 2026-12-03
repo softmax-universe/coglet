@@ -47,6 +47,7 @@ final class ExtensionSurfaceOwnerTests: XCTestCase {
             let adapter = ScreenCaptureAdapter(frameStore: store, documentReader: document)
             await adapter.setCaptureEnabled(true)
             let owner = ScreenSurfaceOwner(adapter: adapter)
+            try await owner.acquireResource(owner: "face")
             let bytes = Data([1, 2, 3, 4])
             let bounds = try RectPx(displayID: 1, x: 0, y: 0, width: 1, height: 1, scaleMilli: 1000)
             let handle = try await store.store(imageData: bytes, mime: .png, widthPx: 1, heightPx: 1,
@@ -79,6 +80,40 @@ final class ExtensionSurfaceOwnerTests: XCTestCase {
             let afterDuplicate = await store.liveFrameCount()
             XCTAssertEqual(afterDuplicate, 0)
         }
+    }
+
+    func testOverlayOnlyReleaseDoesNotRevokeScreenAndSuccessorNeedsExplicitOptIn() async throws {
+        let document = ActiveDocumentReader(isGrantEnabled: true)
+        let adapter = ScreenCaptureAdapter(documentReader: document)
+        await adapter.setCaptureEnabled(true)
+        let owner = ScreenSurfaceOwner(adapter: adapter)
+        // RuntimeHost may detach an installed screen handler for overlay-only
+        // work, but never acquired a screen session in that case.
+        await owner.releaseResource(owner: "face")
+        let captureStillEnabled = await adapter.isCaptureEnabled()
+        let documentStillEnabled = await document.isGrantEnabled()
+        XCTAssertTrue(captureStillEnabled)
+        XCTAssertTrue(documentStillEnabled)
+        try await owner.acquireResource(owner: "face")
+        await owner.releaseResource(owner: "unrelated-owner")
+        let stillOwned = await adapter.isCaptureEnabled()
+        XCTAssertTrue(stillOwned)
+        await owner.releaseResource(owner: "face")
+        try await owner.acquireResource(owner: "successor")
+        let captureAfterAcquire = await adapter.isCaptureEnabled()
+        let documentAfterAcquire = await document.isGrantEnabled()
+        XCTAssertFalse(captureAfterAcquire)
+        XCTAssertFalse(documentAfterAcquire)
+        // Exercise the existing explicit settings-policy path; acquisition alone
+        // must never renew an old screen opt-in or old handle grant epoch.
+        await adapter.setCaptureEnabled(true)
+        await document.setGrantEnabled(true)
+        await owner.releaseResource(owner: "face")
+        let successorEnabled = await adapter.isCaptureEnabled()
+        let successorDocumentEnabled = await document.isGrantEnabled()
+        XCTAssertTrue(successorEnabled)
+        XCTAssertTrue(successorDocumentEnabled)
+        await owner.releaseResource(owner: "successor")
     }
 
     func testAlreadyCancelledOverlayTaskNeverEntersNativeAdapter() async throws {
@@ -136,7 +171,8 @@ final class ExtensionSurfaceOwnerTests: XCTestCase {
             ]), owner: "face", actionID: String(repeating: "b", count: 32))
         }
         defer { task.cancel() }
-        await fulfillment(of: [registered], timeout: 3)
+        let registrationResult = await XCTWaiter.fulfillment(of: [registered], timeout: 3)
+        XCTAssertEqual(registrationResult, .completed)
         XCTAssertEqual(adapter.pendingActionCount, 1)
         task.cancel()
         do {
@@ -145,7 +181,8 @@ final class ExtensionSurfaceOwnerTests: XCTestCase {
         } catch ExtensionSurfaceFailure.cancelled {}
         // Native cleanup is asynchronous; wait for its actual adapter callback,
         // not Task.yield(), the tool receipt, or a polling sleep.
-        await fulfillment(of: [cleaned], timeout: 3)
+        let cleanupResult = await XCTWaiter.fulfillment(of: [cleaned], timeout: 3)
+        XCTAssertEqual(cleanupResult, .completed)
         XCTAssertEqual(adapter.pendingActionCount, 0)
         await owner.releaseResource(owner: "face")
         XCTAssertEqual(adapter.liveItemCount, 0)
