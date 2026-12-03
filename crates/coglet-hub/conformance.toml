@@ -4,6 +4,7 @@ suites = ["hub"]
 peer_roles = ["device"]
 transport = "stdio"
 command = ["target/debug/examples/conformance_peer"]
+ready_line = "COGLET_CONFORMANCE_READY"
 
 [implementations.fixtures."hub.event-batch-dedup"]
 [implementations.fixtures."hub.event-coglet-forged-event"]
