@@ -1,6 +1,10 @@
 //! Trusted application embedding API. Handles are owned/serialized by the caller.
 //! Unwinding Rust panics fence the entire embedding, not just the current link.
 //! This does not contain aborts, signals, OOM or invalid caller pointers.
+//!
+//! Export stable C names only from ordinary library builds. Unit-test binaries
+//! can also link the ordinary runtime through coglet-hub; their local copy is
+//! called by Rust tests, not C consumers, and must not duplicate those exports.
 use crate::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -28,7 +32,7 @@ static FAILED_AT_START: AtomicU64 = AtomicU64::new(0);
 
 /// Supervisor status: 0 running, 1 stopped, -2 new guest failure or caught panic.
 /// Historical failed batches are never replayed by Restart.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub extern "C" fn coglet_runtime_status() -> i32 {
     guarded(|| {
         if FENCED.load(Ordering::SeqCst) {
@@ -72,7 +76,7 @@ fn guarded(call: impl FnOnce() -> i32) -> i32 {
 /// A caught panic requires closing every link and calling stop before restart.
 /// # Safety
 /// `config` references `n` readable immutable bytes for this call.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i32 {
     guarded(|| {
         const MAX_START_CONFIG: usize = 16 * 1024 * 1024;
@@ -168,7 +172,7 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
 
 /// Stop only after all links close. Returns 1 while links hold the runtime.
 /// Poisoned service state is discarded, NEVER unpoisoned for continued execution.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub extern "C" fn coglet_runtime_stop() -> i32 {
     guarded(|| {
         // Only stop may recover the outer ownership slot: it never executes the
@@ -240,7 +244,7 @@ impl CogletSurfaceLink {
 /// a new runtime process. This is NOT a surface wire message.
 /// # Safety
 /// `config` must reference `n` readable bytes for this call, with no concurrent mutation.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub unsafe extern "C" fn coglet_runtime_configure(config: *const u8, n: usize) -> i32 {
     guarded(|| {
         if FENCED.load(Ordering::SeqCst) {
@@ -264,7 +268,7 @@ pub unsafe extern "C" fn coglet_runtime_configure(config: *const u8, n: usize) -
 /// Open an unnegotiated link in the already-configured runtime.
 /// # Safety
 /// `out` must be null or point to writable, aligned storage for one handle pointer.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub unsafe extern "C" fn coglet_surface_open(
     abi_version: u32,
     out: *mut *mut CogletSurfaceLink,
@@ -315,7 +319,7 @@ pub unsafe extern "C" fn coglet_surface_open(
 /// # Safety
 /// `link` must be a live handle, exclusively accessed for the call; `cbor` must
 /// reference `n` readable bytes without concurrent mutation. No calls after close.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub unsafe extern "C" fn coglet_surface_send(
     link: *mut CogletSurfaceLink,
     cbor: *const u8,
@@ -352,7 +356,7 @@ pub unsafe extern "C" fn coglet_surface_send(
 /// `link` must be live and exclusively accessed. `n` points to writable usize.
 /// `out` points to `cap` writable bytes, or is null with cap=0 for size query.
 /// Output buffers must not alias the handle or each other.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub unsafe extern "C" fn coglet_surface_recv(
     link: *mut CogletSurfaceLink,
     out: *mut u8,
@@ -420,7 +424,7 @@ pub unsafe extern "C" fn coglet_surface_recv(
 /// # Safety
 /// Non-null `link` must be a live handle from open, with no concurrent access.
 /// The handle must never be used again, including a second close.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub unsafe extern "C" fn coglet_surface_close(link: *mut CogletSurfaceLink) {
     guarded(|| {
         if !link.is_null() {
@@ -437,7 +441,7 @@ pub unsafe extern "C" fn coglet_surface_close(link: *mut CogletSurfaceLink) {
 /// service locks, exercising the poisoned-state path through an actual C entry.
 /// Not present in ordinary release artifacts; never exposed as guest authority.
 #[cfg(feature = "ffi-test-hooks")]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(test), unsafe(no_mangle))]
 pub extern "C" fn coglet_runtime_test_panic() -> i32 {
     guarded(|| {
         let runtime = RUNTIME.lock().unwrap();
