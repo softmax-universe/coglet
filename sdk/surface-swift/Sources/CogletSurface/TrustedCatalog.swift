@@ -324,6 +324,12 @@ private struct CatalogPattern: Sendable {
         while i < bytes.count {
             var ranges: [ClosedRange<UInt32>] = []; var any = false
             if bytes[i...].starts(with: Array("[\\s\\S]".utf8)) { any = true; i += 6 }
+            // The release intent catalog intersects a fixed-width ID and an
+            // exact UTF-8 size with this ASCII tail. Recognize only this exact
+            // generated class, not arbitrary dialect-sensitive hex escapes.
+            else if bytes[i...].starts(with: Array("[\\x00-\\x7f]".utf8)) {
+                ranges = [0...127]; i += 11
+            }
             else if bytes[i] == 91 {
                 i += 1
                 while i < bytes.count, bytes[i] != 93 {

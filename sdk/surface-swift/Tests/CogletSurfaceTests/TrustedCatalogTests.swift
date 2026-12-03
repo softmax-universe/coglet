@@ -214,6 +214,27 @@ final class TrustedCatalogTests: XCTestCase {
         }
     }
 
+    func testIntentFixedWidthASCIITailIntersection() throws {
+        // The exact release-catalog expression must load without opening the
+        // parser to general hex escapes or changing full-match semantics.
+        let id = String(repeating: "a", count: 32)
+        let rule: [String: Any] = ["op": "intersection", "items": [
+            ["op": "regexp", "pattern": "^[0-9a-f]{32}[\\x00-\\x7f]*"],
+            ["op": "size", "min": 32, "max": 32]]]
+        let catalog = try load(withRule(rule))
+        try catalog.check(operation: "widget.set", output: false, value: .text(id))
+        for bad in [id + "\n", id + "a", String(id.dropLast()), "\n" + id,
+                    String(repeating: "A", count: 32), String(repeating: "é", count: 16)] {
+            XCTAssertThrowsError(try catalog.check(operation: "widget.set", output: false, value: .text(bad)))
+        }
+        let ascii = try load(withRule(["op": "regexp", "pattern": "[\\x00-\\x7f]*"]))
+        try ascii.check(operation: "widget.set", output: false, value: .text("\u{0}\n\u{7f}"))
+        XCTAssertThrowsError(try ascii.check(operation: "widget.set", output: false, value: .text("\u{80}")))
+        for pattern in ["[\\x00-\\x7e]*", "\\x00", "[\\x00-\\xFF]*"] {
+            XCTAssertThrowsError(try load(withRule(["op": "regexp", "pattern": pattern])))
+        }
+    }
+
     func testSelectedReadSiblingValidationAndBindings() throws {
         var f = fixture(); var rules = f["rules"] as! [String: Any]
         rules["event"] = ["op": "record", "fields": [
