@@ -1358,12 +1358,38 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Value> {
+        self.work_router_assign_inner(None, request, authority_current, now)
+    }
+
+    /// Adapter-bound assignment: authenticate the receiving consumer BEFORE
+    /// releasing payload bytes or mutating the item. This narrow adapter path
+    /// intentionally refuses private work pending transport/epoch qualification.
+    pub fn work_router_assign_for(
+        &mut self,
+        consumer: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &WorkClock,
+    ) -> Result<Value> {
+        self.work_router_assign_inner(Some(consumer), request, authority_current, now)
+    }
+
+    fn work_router_assign_inner(
+        &mut self,
+        consumer: Option<&Witness>,
+        request: &str,
+        authority_current: bool,
+        now: &WorkClock,
+    ) -> Result<Value> {
         let (item, link) = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-            check_witness(&tx, &link.witness, None, now.unix_s)?;
+            check_witness(&tx, &link.witness, consumer, now.unix_s)?;
+            if consumer.is_some() && link.private.is_some() {
+                return Err(Error::Denied);
+            }
             (item, link)
         };
         if !matches!(item.state.as_str(), "claimed" | "assigned")
@@ -1383,7 +1409,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        check_witness(&tx, &link.witness, None, now.unix_s)?;
+        check_witness(&tx, &link.witness, consumer, now.unix_s)?;
         if item.cancel || !matches!(item.state.as_str(), "claimed" | "assigned") {
             return Err(Error::Denied);
         }

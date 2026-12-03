@@ -1,46 +1,30 @@
-//! ADR-0048/0051 bounded WorkRouter adapter service over the ordinary surface
-//! protocol (spec/surface-protocol.md) toward an actual `cogletd` socket.
-//!
-//! This is a normal granted *surface* peer, never a direct callback into native
-//! guest code and never a TrustedLocal/model path. Per role it
-//! * negotiates `hello` / `capabilities` (the pinned intent catalog, SHA-256
-//!   verified) / `grants` for the EXACT configured runtime coglet and only that
-//!   role's operations (executor: event `intent.assign`, action
-//!   `intent.complete`; origin: event `intent.report`, actions `intent.request`
-//!   and `intent.cancel`);
-//! * delivers `intent.assign` / `intent.report` as ordinary `event`s whose
-//!   payload is exactly what the Store released under current authority
-//!   (`work_router_assign` / `work_router_take_report`);
-//! * consumes guest `act` messages. The action's `coglet` field is the
-//!   runtime-stamped owner provenance: it must equal the configured coglet and
-//!   the act's `grant_epoch` our negotiated epoch. Authority is NEVER taken from
-//!   the payload: the Store re-checks the pinned authenticated [`Witness`]
-//!   (`work_router_complete` / `work_router_admit_request` / `work_router_cancel`)
-//!   and the pinned [`crate::work_router::WorkLink`].
-//!
-//! Each Store refusal becomes an explicit `accept{accepted:false}`; an accepted
-//! action gets exactly one terminal `action.outcome` event. Pending state is
-//! bounded ([`MAX_PENDING`]). Event sequence numbers must exceed the runtime's
-//! durable per-source highwater, so a restarted adapter is constructed with the
-//! recovered `start_seq`. Not here: private transport (still disabled), peering
-//! polling, and any provider/model invocation.
-use crate::{Error, Result, Store, memory_boundary::Witness, work_router::*};
+//! Test-only adapter probe. NOT an installed/production WorkRouter service.
+//! No restart custody, supervised runtime epoch mapping or private path proof.
+//! Drives normal granted surface frames into real native daemon fixtures.
+//! It is deliberately NOT exported by the hub library or installed in either
+//! daemon. Only synthetic requests and short, explicitly supervised fixtures are
+//! supported. The caller supplies fixture clocks; runtime/Store epoch mapping,
+//! crash recovery, durable adapter receipts and private disclosure are NOT
+//! implemented here. Do not promote this harness to a production service.
+//! Every first action binds the runtime-stamped coglet and grant epoch. Duplicate
+//! action IDs stop the probe rather than pretending to reconcile a receipt.
+use coglet_hub::{Error, Result, Store, memory_boundary::Witness, work_router::*};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     time::Duration,
 };
 
-/// Finite number of retained action replies (idempotent retries) and frame size.
+/// Finite number of first action IDs and maximum frame size.
 pub const MAX_PENDING: usize = 256;
 pub const MAX_FRAME: usize = 1 << 20;
-const INTENT_CATALOG: &[u8] = include_bytes!("../../../spec/catalogs/intent.catalog.v1.json");
-const INTENT_PIN: &str = include_str!("../../../spec/catalogs/intent.catalog.v1.sha256");
+const INTENT_CATALOG: &[u8] = include_bytes!("../../../../spec/catalogs/intent.catalog.v1.json");
+const INTENT_PIN: &str = include_str!("../../../../spec/catalogs/intent.catalog.v1.sha256");
 
 /// Message transport to the runtime. The production implementation is
-/// [`UnixSurfaceLink`]; tests may substitute a hostile peer.
+/// [`UnixSurfaceLink`]; this module is test-only.
 pub trait SurfaceLink {
     fn send(&mut self, message: &Value) -> Result<()>;
     /// `Ok(None)` on timeout/no message; closed or malformed input is an error.
@@ -116,17 +100,14 @@ pub struct AdapterConfig {
     pub start_seq: u64,
 }
 
-struct Reply {
-    accept: Value,
-    outcome: Option<Value>,
-}
-pub struct WorkAdapter<L: SurfaceLink> {
+pub struct WorkAdapterProbe<L: SurfaceLink> {
     cfg: AdapterConfig,
     link: L,
     seq: u64,
     nonce: u64,
     epoch: Option<u64>,
-    replies: BTreeMap<String, Reply>,
+    seen: BTreeSet<String>,
+    correlations: BTreeMap<String, String>,
     /// `act`s the runtime dispatched before our readiness barrier returned.
     backlog: std::collections::VecDeque<Value>,
 }
@@ -151,7 +132,7 @@ fn error_of(e: &Error) -> Value {
     json!({"code":code,"message":"refused","retryable":retryable})
 }
 
-impl<L: SurfaceLink> WorkAdapter<L> {
+impl<L: SurfaceLink> WorkAdapterProbe<L> {
     pub fn new(cfg: AdapterConfig, link: L) -> Result<Self> {
         if cfg.start_seq == 0
             || !cfg.surface.starts_with("surface:")
@@ -165,7 +146,8 @@ impl<L: SurfaceLink> WorkAdapter<L> {
             link,
             nonce: 0,
             epoch: None,
-            replies: BTreeMap::new(),
+            seen: BTreeSet::new(),
+            correlations: BTreeMap::new(),
             backlog: Default::default(),
         })
     }
@@ -267,7 +249,8 @@ impl<L: SurfaceLink> WorkAdapter<L> {
         if self.cfg.role != WorkRole::Executor {
             return Err(Error::Denied);
         }
-        let payload = store.work_router_assign(request, authority_current, now)?;
+        let payload =
+            store.work_router_assign_for(&self.cfg.witness, request, authority_current, now)?;
         self.event("intent.assign", now, payload, request.to_owned())
     }
     /// Origin: disclose the durable terminal report to the pinned Face runtime.
@@ -283,7 +266,8 @@ impl<L: SurfaceLink> WorkAdapter<L> {
         }
         let report =
             store.work_router_take_report(&self.cfg.witness, request, authority_current, now)?;
-        self.event("intent.report", now, report.clone(), request.to_owned())?;
+        let corr = self.correlations.get(request).ok_or(Error::Denied)?.clone();
+        self.event("intent.report", now, report.clone(), corr)?;
         Ok(report)
     }
 
@@ -317,17 +301,16 @@ impl<L: SurfaceLink> WorkAdapter<L> {
                 .ok_or(Error::Invalid)?
                 .to_owned(),
         );
-        if let Some(r) = self.replies.get(&id) {
-            // Identical retry: same terminal reply, no second Store mutation.
-            let (accept, outcome) = (r.accept.clone(), r.outcome.clone());
-            self.link.send(&json!({"type":"accept","body":accept}))?;
-            if let Some(o) = outcome {
-                self.event("action.outcome", now, o, corr)?;
-            }
-            return Ok(());
+        if a["coglet"] != json!(self.cfg.coglet)
+            || Some(body["grant_epoch"].as_u64().unwrap_or(0)) != self.epoch
+        {
+            return Err(Error::Denied);
         }
-        if self.replies.len() >= MAX_PENDING {
+        if self.seen.len() >= MAX_PENDING {
             return Err(Error::Full);
+        }
+        if !self.seen.insert(id.clone()) {
+            return Err(Error::Conflict(0));
         }
         let result = (|| {
             // Runtime-stamped owner provenance + negotiated grant epoch; the
@@ -341,8 +324,26 @@ impl<L: SurfaceLink> WorkAdapter<L> {
             if !ops(self.cfg.role).1.contains(&cap) {
                 return Err(Error::Denied);
             }
+            let clock = now.logical_us.ok_or(Error::DeadlineExceeded)?;
+            let deadline = a["deadline"].as_u64().ok_or(Error::Invalid)?;
+            if deadline <= clock || deadline - clock > 60_000_000 || self.cfg.grant_expires <= clock
+            {
+                return Err(Error::DeadlineExceeded);
+            }
+            if cap == "intent.request" && a["args"]["request"] != a["id"] {
+                return Err(Error::Invalid);
+            }
             self.apply(store, cap, &a["args"], now)
         })();
+        if result.is_ok() && a["capability"] == "intent.request" {
+            self.correlations.insert(
+                a["args"]["request"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?
+                    .to_owned(),
+                corr.clone(),
+            );
+        }
         let accept = match &result {
             Ok(()) => json!({"id":id,"correlation_id":corr,"accepted":true}),
             Err(e) => json!({"id":id,"correlation_id":corr,"accepted":false,"error":error_of(e)}),
@@ -350,13 +351,6 @@ impl<L: SurfaceLink> WorkAdapter<L> {
         let outcome = result
             .is_ok()
             .then(|| json!({"id":id,"correlation_id":corr,"status":"succeeded","result":{}}));
-        self.replies.insert(
-            id.clone(),
-            Reply {
-                accept: accept.clone(),
-                outcome: outcome.clone(),
-            },
-        );
         self.link.send(&json!({"type":"accept","body":accept}))?;
         if let Some(mut o) = outcome {
             // `action.outcome` is an event payload carrying the action identity.

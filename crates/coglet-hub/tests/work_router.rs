@@ -23,6 +23,11 @@ use std::{
 };
 
 const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
+#[path = "support/work_adapter_authority.rs"]
+mod adapter_authority;
+#[cfg(unix)]
+#[path = "support/work_adapter_slice.rs"]
+mod adapter_slice;
 #[path = "support/work_complete_retry.rs"]
 mod complete_retry;
 

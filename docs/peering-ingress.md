@@ -88,3 +88,58 @@ Store consumers, not Face or fast-loop. The test also covers identical request
 retry, consumed-connection mapping, expiry before send, link refusal and restart
 refusal. This is transport/receipt integration, not the required two-cogletd
 voice/screen/overlay/memory/model/teardown application test.
+
+## Native adapter seam probe (not installed)
+
+`tests/support/work_adapter_probe.rs` is deliberately test-only; the hub library
+exports no WorkAdapter service and neither daemon installs this probe. It speaks
+ordinary granted surface frames with the pinned intent catalog, not the Rust
+surface SDK (whose catalog remains built-in-only). It supports synthetic fixtures
+with externally supplied clocks, one negotiation, no reconnect and no duplicate
+actions. Its volatile correlation table is not production receipt custody.
+
+The opt-in test
+`adapter_slice::two_native_daemons_guest_request_peer_assign_guest_complete_peer_report`
+launches two real native-engine `cogletd` processes and a mutually enrolled real
+iroh peering connection between two Store routers. Neither setup seeds actions.
+The origin WAT guest emits the request; the executor has no startup timer and
+emits completion only after its first assigned-event wake. Reopened daemon WALs
+must contain committed, nonzero-compute WAMR emission records, the assignment
+input and the report's original (distinct) correlation. These are finite synthetic
+ABI consumers, not the actual Face/fast-loop/memory guests or a Realtime session.
+The peering fixture uses the bounded nonprivate LiveDriver, not the installed
+`coglet-hub serve` supervision loop; the installed-loop test above is a separate proof.
+
+Build a native daemon explicitly and select the probe explicitly:
+
+```
+cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
+cargo test --locked -p coglet-hub --test work_router \
+  adapter_slice::two_native_daemons_guest_request_peer_assign_guest_complete_peer_report \
+  -- --ignored --exact
+cargo test --locked -p coglet-hub --test work_adapter -- --ignored
+```
+
+Set `COGLETD` to the exact native executable when using a separate target tree.
+Default package tests do not count these ignored probes as native evidence.
+
+The production `Store::work_router_assign_for` narrows assignment to the exact
+current receiving Witness before release/state change and refuses private links.
+The default regression
+`adapter_authority::assignment_checks_exact_independently_valid_consumer_before_release`
+uses two independently enrolled/current consumers in one Authority database,
+checks no mutation on foreign receipt binding, an authorized positive control and
+revocation. Legacy trusted-local `work_router_assign` remains available for
+existing component callers; an adapter must use the receiver-bound variant.
+
+Do not promote the probe into serving code without durable full-envelope action
+receipts, original correlation custody, current-authority receipt reconciliation,
+monotonic persisted grant epochs/sequence recovery and absolute I/O deadlines.
+Most importantly, runtime translates only the outer action deadline: the nested
+intent deadline remains in the guest runtime epoch. A live bridge must supervise
+both runtime/Store mappings and preserve the immutable original intent tuple
+across assignment and return; setting a caller-supplied offset to zero is not
+proof of alignment. Actual fast-loop additionally requires independently current
+gateway/provider authority. Its `llm.complete` manifest requirement cannot be
+satisfied by assuming grants from multiple surface sessions compose. Softmax
+startup must remain fail-closed until those installed seams exist.
