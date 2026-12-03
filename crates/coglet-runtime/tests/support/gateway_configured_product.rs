@@ -124,22 +124,92 @@ fn scan_record(record: &Value, canary: &str) {
 async fn configured_compiled_product_retention_success_error_timeout_restart() {
     tokio::time::timeout(Duration::from_secs(600), async {
         for mode in 0..3 {
-            exercise(mode).await;
+            exercise(mode, None).await;
         }
     })
     .await
     .expect("bounded configured compiled product composition");
 }
-async fn exercise(mode: u8) {
-    let seed = 0xc1 + mode * 3;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native host + separately locked memory-runner fixture, synthetic local transport only"]
+async fn configured_compiled_product_with_current_memory_git_retention() {
+    let helper = PathBuf::from(
+        std::env::var_os("COGLET_MEMORY_SYNC_FIXTURE_BIN")
+            .expect("build the runner brain_sync_retention_fixture example explicitly"),
+    );
+    assert!(helper.is_absolute() && helper.is_file());
+    tokio::time::timeout(Duration::from_secs(600), async {
+        for mode in 0..3 {
+            exercise(mode, Some(&helper)).await;
+        }
+    })
+    .await
+    .expect("bounded current Git/product composition");
+}
+fn check_memory_git(helper: Option<&Path>, root: &Path, canary: &str) {
+    if let Some(helper) = helper {
+        let mut child = Command::new(helper)
+            .arg("check")
+            .arg(root)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(canary.as_bytes())
+            .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(
+            result.status.success(),
+            "synthetic current Git retention check failed"
+        );
+        let result: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(result["canary_occurrences"], 0);
+        assert_eq!(result["receive_attempts"], 0);
+        eprintln!("current memory Git composition: {result}");
+    }
+}
+async fn exercise(mode: u8, memory_helper: Option<&Path>) {
+    let memory_root = tempfile::tempdir().unwrap();
+    let seed = memory_helper.map(|helper| {
+        let result = Command::new(helper)
+            .arg("prepare")
+            .arg(memory_root.path())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "synthetic memory preparation failed"
+        );
+        result.stdout
+    });
+    let seed_byte_pin =
+        b"{\"id\":\"m1\",\"text\":\"synthetic note: the probe garden gate sticks\"}\n";
+    if let Some(seed) = &seed {
+        assert_eq!(seed, seed_byte_pin);
+    }
+    let memory_seed = hex::encode(seed.as_deref().unwrap_or(seed_byte_pin));
+    // Separate ignored selectors may execute together; never share the process-wide
+    // transport scheduler's deterministic (local, peer) identity pair.
+    let seed = if memory_helper.is_some() { 0xd1 } else { 0xc1 } + mode * 3;
     let actor = format!("hub:{}", SecretKey::from_bytes(&[seed + 3; 32]).public());
     let trace = format!("{:032x}", 0x9100 + mode as u64);
     let probe = Rig::new(seed, &trace, None).await;
-    let base = product_files(&probe.coglet, &actor);
+    let mut base = product_files(&probe.coglet, &actor);
+    base.insert("memory/seed.jsonl".into(), memory_seed);
     let pin = origin(&probe.coglet, &trace, &base);
     drop(probe);
     let mut rig = Rig::new(seed, &trace, Some(pin.clone())).await;
-    let _retain = Retain(rig.root.clone(), mode);
+    let memory_path = rig.root.join("memory-sync");
+    std::fs::rename(memory_root.path(), &memory_path).unwrap();
+    let _retain = Retain(
+        rig.root.clone(),
+        mode + if memory_helper.is_some() { 10 } else { 0 },
+    );
     let ready = rig.root.join("r/s");
     rig.config["readiness"] =
         json!({"socket":ready,"uid":unsafe{libc::geteuid()},"target":rig.coglet});
@@ -295,6 +365,7 @@ async fn exercise(mode: u8) {
     }
     host.kill();
     let scanned = scan(&rig.root, &canary);
+    check_memory_git(memory_helper, &memory_path, &canary);
     let mut host = start_host(&rig, &config, &fake, &canary, 2);
     let info = bootstrap(&rig, &mut host, 2).await;
     rig.config["hub_addr"] = json!(ip(&info));
@@ -477,8 +548,10 @@ async fn exercise(mode: u8) {
         );
     }
     let after = scan(&rig.root, &canary);
+    check_memory_git(memory_helper, &memory_path, &canary);
     assert!(scanned > 5 && after > 5);
     eprintln!(
-        "configured compiled product mode={mode}: one native request, one HTTP call, raw/hex positive scan controls, {scanned}/{after} retained streams before/after restart, zero canary/actions; natural guest logs and Git composition not credited by this selector"
+        "configured compiled product mode={mode}: one native request, one HTTP call, raw/hex positive scan controls, {scanned}/{after} retained streams before/after restart, zero canary/actions; current memory Git composed={}; natural guest logs not credited",
+        memory_helper.is_some()
     );
 }

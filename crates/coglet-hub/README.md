@@ -326,6 +326,21 @@ native peer's corresponding transport-close exit is distinct from SIGKILL.
 Raw/decoded retained-file controls do not establish natural product `/logs`
 content, a Git store, concurrent transcript ingress or live deployment.
 
+The additional explicit selector
+`configured_host::product::configured_compiled_product_with_current_memory_git_retention`
+requires `COGLET_MEMORY_SYNC_FIXTURE_BIN`, built with
+`cargo build --locked -j2 --manifest-path coglets/memory/runner/Cargo.toml --example brain_sync_retention_fixture`
+into a separate private target. That synthetic helper uses the production
+`brain_sync::sync_read_only` file transport. Its fetched public seed is the exact
+seed installed in the pinned product before the committed request. Before and
+after gateway/runtime restart, the same in-memory dispatch canary is passed over
+stdin (never argv) to fresh helper processes: scan raw Git files and every
+uncompressed object before/after local repacking, with same-stream raw/hex
+positive detection probes, public seed/blob coverage, unchanged upstream
+refs/object inventory and a separately rejected push instrumentation control.
+This is the current external memory Git mirror, not the removed runtime GitStore.
+No natural product `/logs` content or production import/export authority is claimed.
+
 This is not shipping-qualified: actual configured-worker -> native runtime ->
 synthetic pool success/revoke/restart, held-secret real Session/readiness loss,
 product log coverage, composed canary, independent review and CI remain gates.
