@@ -322,7 +322,12 @@
         },
         {
           "op": "regexp",
-          "pattern": "^coglet:[0-9a-f]{64}$"
+          "pattern": "^coglet:[0-9a-f]{64}[\\x00-\\x7f]*"
+        },
+        {
+          "max": 71,
+          "min": 71,
+          "op": "size"
         }
       ],
       "op": "intersection"
@@ -530,7 +535,12 @@
         },
         {
           "op": "regexp",
-          "pattern": "^[0-9a-f]{32}$"
+          "pattern": "^[0-9a-f]{32}[\\x00-\\x7f]*"
+        },
+        {
+          "max": 32,
+          "min": 32,
+          "op": "size"
         }
       ],
       "op": "intersection"
@@ -543,7 +553,12 @@
         },
         {
           "op": "regexp",
-          "pattern": "^coglet:[0-9a-f]{64}$"
+          "pattern": "^coglet:[0-9a-f]{64}[\\x00-\\x7f]*"
+        },
+        {
+          "max": 71,
+          "min": 71,
+          "op": "size"
         }
       ],
       "op": "intersection"

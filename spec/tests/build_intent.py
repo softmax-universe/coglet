@@ -2,6 +2,7 @@
 """Generate only ADR-0051 artifacts using the existing ADR-0022 catalog IR."""
 import argparse
 import hashlib
+import re._parser
 import build_companion
 from build_companion import ROOT, BINDINGS, rules_for, schema, catalog, fixtures, dump
 
@@ -23,6 +24,43 @@ INTENT_BINDINGS = {
     },
 }
 
+_LF_SAFE_TAIL = r'[\x00-\x7f]*'
+
+def _strict_end(node):
+    """Catalog IR end-of-text strictness that no regexp engine has to assert.
+
+    A trailing `$` also matches before a final LF in Python search semantics and
+    ICU, while `\\Z`, `\\z` and `(?!...)` are not in the portable subset shared by
+    Python 3.12, Rust regex, Go RE2 and ICU (the catalog loader rejects them).
+    Fixed-width `^...$` leaves therefore become an ASCII-tail pattern (LF is consumed
+    by the grammar, never an anchor bypass) intersected with the exact UTF-8 size,
+    which every validator enforces and which rejects any extra trailing byte.
+    """
+    if node['op'] == 'regexp':
+        pattern = node['pattern']
+        assert pattern.isascii() and pattern.startswith('^') and pattern.endswith('$') and not pattern.endswith(r'\$'), pattern
+        low, high = re._parser.parse(pattern).getwidth()
+        assert low == high, 'strict end needs a fixed-width pattern: ' + pattern
+        return [{'op': 'regexp', 'pattern': pattern[:-1] + _LF_SAFE_TAIL}, {'op': 'size', 'min': low, 'max': high}]
+    if node['op'] == 'intersection':
+        items = [part for item in node['items'] for part in _strict_end(item)]
+        return items
+    result = dict(node)
+    if 'fields' in node:
+        result['fields'] = [dict(f, type=_one(f['type'])) for f in node['fields']]
+    if 'items' in node:
+        result['items'] = [_one(x) for x in node['items']]
+    if 'item' in node:
+        result['item'] = _one(node['item'])
+    return [result]
+
+def _one(node):
+    parts = _strict_end(node)
+    return parts[0] if len(parts) == 1 and node['op'] != 'intersection' else {'op': 'intersection', 'items': parts}
+
+def strict_catalog(artifact):
+    return dict(artifact, rules={name: _one(rule) for name, rule in artifact['rules'].items()})
+
 def outputs():
     # Do not mutate companion generation when unittest discovery imports both
     # modules in one process. Only this finite generation sees the extra binding.
@@ -31,7 +69,7 @@ def outputs():
 
 def _outputs():
     rules = rules_for('intent')
-    raw = dump(catalog('intent', rules)).encode()
+    raw = dump(strict_catalog(catalog('intent', rules))).encode()
     cases = fixtures('intent', rules)
     from copy import deepcopy
     request = _sample(rules, rules['intent-request'])
@@ -45,6 +83,13 @@ def _outputs():
         ('epoch-zero', 'intent-request', request, 'epoch', 0),
         ('deadline-float', 'intent-request', request, 'deadline', 1.5),
         ('owner-hub', 'intent-request', request, 'owner', 'hub:'+'0'*64),
+        # A final LF must never satisfy an end anchor in any validator.
+        ('request-trailing-lf', 'intent-request', request, 'request', request['request'] + '\n'),
+        ('owner-trailing-lf', 'intent-request', request, 'owner', request['owner'] + '\n'),
+        ('executor-trailing-lf', 'intent-request', request, 'executor', request['executor'] + '\n'),
+        ('turn-trailing-lf', 'intent-request', request, 'turn', request['turn'] + '\n'),
+        ('call-trailing-lf', 'intent-request', request, 'call', request['call'] + '\n'),
+        ('owner-trailing-text', 'intent-request', request, 'owner', request['owner'] + 'x'),
         ('summary-over', 'intent-report', success, 'summary', 'x'*4097),
         ('status-unknown', 'intent-report', success, 'status', 'done'),
         ('failed-missing-error', 'intent-report', success, 'status', 'failed'),

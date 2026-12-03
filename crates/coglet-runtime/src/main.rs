@@ -112,6 +112,7 @@ fn main() {
                 };
                 let mut selected_profile = None;
                 let mut catalog_config = None;
+                let mut additional_bindings = Vec::new();
                 let mut remaining = options;
                 while !remaining.is_empty() {
                     remaining = match remaining {
@@ -130,6 +131,16 @@ fn main() {
                                 return Err("duplicate trusted-extension-catalog selector".into());
                             }
                             catalog_config = Some((file, pin));
+                            rest
+                        }
+                        [option, socket, binding, uid, rest @ ..]
+                            if option == "--additional-surface-binding" =>
+                        {
+                            // Finite supervisor-owned listeners, never hello-selected identities.
+                            if additional_bindings.len() >= 7 {
+                                return Err("at most eight surface bindings are supported".into());
+                            }
+                            additional_bindings.push((socket, binding, uid));
                             rest
                         }
                         _ => return Err("invalid surface service/profile/catalog arguments".into()),
@@ -157,9 +168,25 @@ fn main() {
                         serde_json::to_value(profile).unwrap(),
                     );
                 }
-                let binding = coglet_runtime::SurfaceBinding::from_config(
-                    &std::fs::read(binding).map_err(|e| e.to_string())?,
-                )?;
+                // Validate every trusted binding before opening WAL or exposing sockets.
+                // Each identity has one serial listener: a second session cannot revoke
+                // a live sibling under the same surface's epoch.
+                let mut bindings = Vec::new();
+                let mut sources = std::collections::BTreeSet::new();
+                let mut paths = std::collections::BTreeSet::new();
+                for (path, file, uid) in
+                    std::iter::once((path, binding, uid)).chain(additional_bindings)
+                {
+                    let binding = coglet_runtime::SurfaceBinding::from_config(
+                        &std::fs::read(file).map_err(|e| e.to_string())?,
+                    )?;
+                    if !sources.insert(binding.surface().to_owned()) || !paths.insert(path.clone())
+                    {
+                        return Err("duplicate surface identity or socket path".into());
+                    }
+                    let uid = uid.parse::<u32>().map_err(|e| e.to_string())?;
+                    bindings.push((path, binding, uid));
+                }
                 let mut service = match catalog_config {
                     Some((file, pin)) => {
                         let raw = std::fs::read(file).map_err(|e| e.to_string())?;
@@ -192,17 +219,31 @@ fn main() {
                 }
                 // Activate the coherent clock even without an attached scheduler.
                 service.supervised_now()?;
-                let server = coglet_runtime::socket::SurfaceListener::bind(
-                    std::path::Path::new(path),
-                    uid.parse::<u32>().map_err(|e| e.to_string())?,
-                    binding,
-                )?
-                .with_service(std::sync::Arc::new(std::sync::Mutex::new(service)))?;
-                loop {
-                    if let Err(error) = server.serve_one() {
-                        eprintln!("surface connection: {error}");
+                let service = std::sync::Arc::new(std::sync::Mutex::new(service));
+                // Bind all endpoints first. Any bind failure drops earlier listeners;
+                // no worker accepts with partially installed supervision.
+                let servers = bindings
+                    .into_iter()
+                    .map(|(path, binding, uid)| {
+                        coglet_runtime::socket::SurfaceListener::bind(
+                            std::path::Path::new(path),
+                            uid,
+                            binding,
+                        )?
+                        .with_service(service.clone())
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                std::thread::scope(|scope| {
+                    for server in servers {
+                        scope.spawn(move || {
+                            loop {
+                                if let Err(error) = server.serve_one() {
+                                    eprintln!("surface connection: {error}");
+                                }
+                            }
+                        });
                     }
-                }
+                });
                 #[allow(unreachable_code)]
                 Ok::<(), String>(())
             })();
@@ -268,7 +309,7 @@ fn main() {
         ),
         _ => {
             eprintln!(
-                "usage: cogletd --version | --mock-stdio | --router-service CONFIG.json | --surface-service-socket SOCKET BINDING_JSON UID WAL SETUP_JSON [--contract-profile surface-0.1|surface-0.2] [--trusted-extension-catalog CATALOG_JSON SHA256]\nService mode hosts committed outbox/receipts; native scheduling requires the native-engine feature and explicit supervisor configuration. --router-service enrolls as Role::Device then serves manage.patch/tail_log/read/write/pause/step and hub.install/start/stop/status/receipt/inbox/cancel/actions. It does not execute Wasm without a connected adapter session. An optional config `profile` (ADR-0033) enables the private local producer socket and boot-closed output custody; without it neither exists."
+                "usage: cogletd --version | --mock-stdio | --router-service CONFIG.json | --surface-service-socket SOCKET BINDING_JSON UID WAL SETUP_JSON [--contract-profile surface-0.1|surface-0.2] [--trusted-extension-catalog CATALOG_JSON SHA256] [--additional-surface-binding SOCKET BINDING_JSON UID]...\nService mode hosts committed outbox/receipts; native scheduling requires the native-engine feature and explicit supervisor configuration. --router-service enrolls as Role::Device then serves manage.patch/tail_log/read/write/pause/step and hub.install/start/stop/status/receipt/inbox/cancel/actions. It does not execute Wasm without a connected adapter session. An optional config `profile` (ADR-0033) enables the private local producer socket and boot-closed output custody; without it neither exists."
             );
             std::process::exit(2);
         }

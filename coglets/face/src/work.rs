@@ -1,7 +1,7 @@
 //! Optional ADR-0051 publication mapping. No request/answer text is persisted.
 use super::*;
 const PATH: &str = "/code/face/work.json";
-const PIN: &str = "3db57c2f8e2d6b77dc9ece385391828dac277fe2e75bce7adb2640d74ad05dae";
+const PIN: &str = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346";
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {

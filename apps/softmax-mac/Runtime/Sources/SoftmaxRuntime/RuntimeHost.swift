@@ -30,6 +30,9 @@ public struct RuntimeAction: Sendable, Equatable {
     public let id: String
     public let epoch: UInt64
     public let deadline: UInt64
+    /// Captured from the SDK-staged (turn, epoch) binding, never provider input
+    /// or the current UI session at delivery time. Nil is deliberately unroutable.
+    public internal(set) var speechProviderGeneration: String?
     let ticket = UUID()
     init(action: CBORValue, epoch: UInt64) {
         capability = action["capability"]!.hostText!
@@ -43,6 +46,15 @@ public struct RuntimeAction: Sendable, Equatable {
         if case .unsigned(let value) = action["args"]?["duration_ms"] { durationMS = value } else { durationMS = nil }
         owner = action["coglet"]!.hostText!; id = action["id"]!.hostText!; self.epoch = epoch
         if case .unsigned(let value) = action["deadline"] { deadline = value } else { deadline = 0 }
+    }
+    mutating func bindSpeechProvider(_ providers: [String: (epoch: UInt64, turn: CBORValue)]) {
+        speechProviderGeneration = nil
+        guard capability == "speech.work_result" else { return }
+        let matches = providers.filter {
+            arguments["epoch"] == .unsigned($0.value.epoch) && arguments["turn"] == $0.value.turn
+        }
+        // Ambiguous provenance must never disclose a result to either session.
+        if matches.count == 1 { speechProviderGeneration = matches.first?.key }
     }
 }
 private extension CBORValue {
@@ -394,6 +406,13 @@ private actor RuntimeExecutor {
                 throw HostFailure("Invalid installed runtime configuration (one pinned coglet per coordinator)")
             }
             let provision = try AppSurfaceProvisioning(configuration: configuration)
+            if let work = provision.faceWork {
+                guard work.speechSource == identity else { throw HostFailure("Face work speech source does not match the authenticated binding") }
+                // This app supervisor still installs ONE binding/socket. The
+                // daemon's additional-listener option does not install a WorkRouter
+                // or authorize an executor/report on the speech SDK session.
+                throw HostFailure("Face work unavailable: this app supervisor must install a separately authenticated router service and authorized executor")
+            }
             guard !provision.enablesApp || (appMailbox != nil && appCapture != nil) else {
                 throw HostFailure("App surface native owner not installed")
             }
@@ -521,6 +540,17 @@ private actor RuntimeExecutor {
         }
         try pump()
     }
+    /// Drain only after SDK admission. Preserve the provider incarnation bound to
+    /// the exact work tuple; a later connection may reuse the same native call ID.
+    private func drainFaceActions() -> [RuntimeAction] {
+        let actions = sink.actions.map { original in
+            var action = original
+            action.bindSpeechProvider(providerWork)
+            return action
+        }
+        sink.actions = []
+        return actions
+    }
     func tick(generation expected: UInt64) throws -> [RuntimeAction] {
         guard generation == expected, let surface = session else { return [] }
         do {
@@ -528,7 +558,7 @@ private actor RuntimeExecutor {
             // No in-session renewal: local grants are finite. A healthy start or
             // explicit Restart issues the configured lease; neither expands policy.
             try surface.tick(); try pump()
-            let result = sink.actions; sink.actions = []; return result
+            return drainFaceActions()
         } catch { cleanup(); log("runtime fault; restart required"); throw error }
     }
     func appSource(generation expected: UInt64) -> (incarnation: UInt64, epoch: UInt64)? {
@@ -555,7 +585,7 @@ private actor RuntimeExecutor {
             guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
             guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
             try pumpSettled()
-            let actions = sink.actions; sink.actions = []; return actions
+            return drainFaceActions()
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
     func speechObservation(kind: String, payload: CBORValue, providerGeneration: String, generation expected: UInt64, outputEpoch: UInt64) throws -> (Bool, [RuntimeAction]) {
@@ -576,8 +606,7 @@ private actor RuntimeExecutor {
             }
         }
         try pump()
-        let actions = sink.actions; sink.actions = []
-        return (true, actions)
+        return (true, drainFaceActions())
     }
     func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws {
         guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return }

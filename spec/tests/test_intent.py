@@ -20,6 +20,19 @@ class IntentCatalogContractTests(unittest.TestCase):
         self.assertEqual(set(cat.artifact['operations']), {'intent.request','intent.assign','intent.complete','intent.report','intent.cancel'})
         with self.assertRaises(ValueError): TrustedExtensionCatalog.from_pinned_bytes(raw, '0'*64)
 
+    def test_catalog_regexps_have_exact_size_end(self):
+        cat = json.loads((ROOT / 'spec/catalogs/intent.catalog.v1.json').read_text())
+        seen = 0
+        for name, rule in cat['rules'].items():
+            if rule['op'] != 'intersection': continue
+            patterns = [x for x in rule['items'] if x['op'] == 'regexp']
+            sizes = [x for x in rule['items'] if x['op'] == 'size']
+            for item in patterns:
+                seen += 1
+                self.assertFalse(item['pattern'].endswith('$'), name)
+                self.assertTrue(any(x['min'] == x['max'] for x in sizes), name)
+        self.assertEqual(seen, 3)
+
     def test_fixtures_cddl_json_and_catalog_ir(self):
         schema = json.loads((ROOT / 'spec/messages/intent.schema.json').read_text())
         cat = json.loads((ROOT / 'spec/catalogs/intent.catalog.v1.json').read_text())

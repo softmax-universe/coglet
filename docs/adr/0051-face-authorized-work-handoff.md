@@ -61,6 +61,12 @@ Owner approval is not security approval or deployment qualification.
 The normative finite contract is `spec/messages/intent.cddl`, its closed JSON
 Schema, fixtures and ADR-0022 loader-format catalog under `spec/catalogs/`.
 Generate only these with `python spec/tests/build_intent.py` (or `--check`).
+In the pinned catalog IR, fixed-width `^...$` IDs/principals carry no end anchor
+(which Python search and ICU let match before a final LF, and which `\z`/lookahead
+cannot replace in the portable loader subset): each is an ASCII-tail regexp
+intersected with the exact UTF-8 `size`, so a trailing LF or any extra byte is
+refused by every validator. Fixtures cover trailing-LF request/owner/executor/
+turn/call; `schema_lint` stays unrelaxed.
 Operations are intent.request action, intent.assign event, intent.complete action,
 intent.report event and intent.cancel action. Outputs `{}` mean admission only.
 All hops use normal granted actions/events; no new hub RPC or direct callback.
@@ -96,7 +102,7 @@ hub methods. Current private-data/provider-disclosure gates apply on return.
 
 Optional trusted `/code/face/work.json` has exactly catalog_sha256, speech_source,
 router_source, executor, timeout_us. Pin must equal
-`3db57c2f8e2d6b77dc9ece385391828dac277fe2e75bce7adb2640d74ad05dae`;
+`7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346`;
 sources are distinct exact surface principals, executor an exact coglet, timeout
 1–30000000 microseconds. Only this WorkRouter source maps to executor provenance;
 arbitrary hub-shaped sources are refused. Config grants nothing: deployment

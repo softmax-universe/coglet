@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
 pub mod build;
+mod intent_contract;
 pub mod kernel;
 pub mod memory_boundary;
 pub mod operator;

@@ -16,5 +16,6 @@
   "policy": "draft-validated",
   "promotion": "draft-validated",
   "tickets": "draft-validated",
-  "peering": "draft-validated"
+  "peering": "draft-validated",
+  "intent": "draft-validated"
 }
