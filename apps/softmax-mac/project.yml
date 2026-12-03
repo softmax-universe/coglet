@@ -39,7 +39,9 @@ targets:
       - path: Sources/SoftmaxApp
         excludes:
           - Screen/**
+          - Overlay/**
       - path: Sources/SoftmaxApp/Screen
+      - path: Sources/SoftmaxApp/Overlay
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
