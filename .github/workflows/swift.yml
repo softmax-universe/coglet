@@ -50,6 +50,7 @@ concurrency:
 jobs:
   swift:
     runs-on: blacksmith-12vcpu-macos-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: swift build --package-path sdk/surface-swift
