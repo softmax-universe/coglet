@@ -14,6 +14,7 @@ concurrency:
 jobs:
   changes:
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
     outputs:
       macos: ${{ steps.paths.outputs.macos }}
       universal: ${{ steps.paths.outputs.universal }}
@@ -70,6 +71,7 @@ jobs:
     if: always()
     needs: [changes, macos]
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
     steps:
       - name: Require path selection and selected native build
         env:
