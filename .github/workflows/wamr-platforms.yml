@@ -123,10 +123,14 @@ jobs:
   # Release smoke retains its own cap and waits for the native runtime proof.
   apple-release-smoke:
     needs: apple-runtime
-    runs-on: macos-latest
+    # Pilot: was macos-latest (3 vCPU); the release test step ran into the 25 m cap on it.
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-release-smoke
       - name: Install wasm target
         run: rustup target add wasm32-unknown-unknown
       - name: Compile production echo without ambient WASI imports
