@@ -23,7 +23,7 @@ pub const MAX_SET_ASIDE: usize = 4;
 pub const MAX_RULE_ID_BYTES: usize = 128;
 pub const MAX_CADENCE: u32 = 10_000;
 pub const MAX_REVIEW_BYTES: usize = 8192;
-/// Dedupe key used for every look-wider turn this watcher asks for.
+/// Prefix for goal-qualified look-wider dedupe keys.
 pub const LOOK_WIDER_ABOUT: &str = "metacognition:look_wider";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +91,10 @@ impl TryFrom<WatchState> for SelfWatch {
         if state.history.len() > WIDER_WINDOW
             || state.since_check > MAX_CADENCE
             || state.strikes >= STRIKES
+            || state
+                .history
+                .front()
+                .is_some_and(|first| state.history.iter().any(|s| s.goal_id != first.goal_id))
         {
             return Err("invalid self-watch state".into());
         }
@@ -120,6 +124,7 @@ impl Judgement {
 /// most `WIDER_WINDOW`). Producing it does not schedule anything.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LookWider {
+    goal_id: u64,
     steps: Vec<StepSeen>,
 }
 impl LookWider {
@@ -132,7 +137,7 @@ impl LookWider {
         Request {
             asker: Asker::Metacognition,
             urgency: Urgency::StalledNow,
-            about: LOOK_WIDER_ABOUT.into(),
+            about: format!("{LOOK_WIDER_ABOUT}:goal:{}", self.goal_id),
             brief,
             estimated_cost,
         }
@@ -160,6 +165,18 @@ impl SelfWatch {
     /// Record one committed step. Returns true when a check is due. Due stays
     /// true until `judge` runs, so skipped checks are never lost.
     pub fn observe(&mut self, step: StepSeen) -> bool {
+        // A goal switch starts a new evidence/strike/cadence scope. Never use
+        // another goal's progress (or failures) to certify this one.
+        if self
+            .state
+            .history
+            .back()
+            .is_some_and(|last| last.goal_id != step.goal_id)
+        {
+            self.state.history.clear();
+            self.state.since_check = 0;
+            self.state.strikes = 0;
+        }
         if self.state.history.len() == WIDER_WINDOW {
             self.state.history.pop_front();
         }
@@ -183,7 +200,7 @@ impl SelfWatch {
         let window = self.window();
         let progress = window.iter().filter(|s| s.progress).count() as u32;
         let verdict = match claimed {
-            Serving::Serves if window.is_empty() => Serving::CannotTell,
+            _ if window.is_empty() => Serving::CannotTell,
             Serving::Serves if progress < self.state.config.min_progress => Serving::DoesNotServe,
             other => other,
         };
@@ -196,6 +213,12 @@ impl SelfWatch {
         let look_wider = (self.state.strikes >= STRIKES).then(|| {
             self.state.strikes = 0;
             LookWider {
+                goal_id: self
+                    .state
+                    .history
+                    .back()
+                    .expect("nonempty judged scope")
+                    .goal_id,
                 steps: self.state.history.iter().copied().collect(),
             }
         });
@@ -281,12 +304,12 @@ pub fn parse_remedy(json: &str) -> Result<Remedy, String> {
 
 /// Deferred Orchestrator request for a `Remedy::Turn`. Other remedies are not
 /// scheduler work and return `None`.
-pub fn remedy_request(remedy: &Remedy, estimated_cost: u64) -> Option<Request> {
+pub fn remedy_request(remedy: &Remedy, goal_id: u64, estimated_cost: u64) -> Option<Request> {
     match remedy {
         Remedy::Turn(brief) => Some(Request {
             asker: Asker::Metacognition,
             urgency: Urgency::Deferred,
-            about: "metacognition:remedy_turn".into(),
+            about: format!("metacognition:remedy_turn:goal:{goal_id}"),
             brief: brief.clone(),
             estimated_cost,
         }),

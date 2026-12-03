@@ -93,23 +93,27 @@ on restore; hosts should bound incoming snapshot bytes before deserialization.
 ## Metacognitive self-watch (`metacog`)
 
 `SelfWatch::observe` records committed `StepSeen`s, keeping the newest 240. It
-returns `true` every `cadence_steps` steps (default 20), and the check stays due
+resets evidence, cadence, and strikes on a goal-ID change; restore rejects mixed
+goal histories. Use stable goal IDs (do not reuse an ID for unrelated goals).
+It returns `true` every `cadence_steps` steps (default 20), and the check stays due
 until `judge` runs. Cadence is counted in steps so replays stay deterministic.
 Wall-clock cadences belong to the host. The host shows `window()` (the newest 60
 steps) to a judge and passes the claimed `Serving` to `judge`. Plain-code
 counters can only make that claim more pessimistic:
 
-- An empty window turns `Serves` into `CannotTell`.
+- An empty window turns every claim into `CannotTell` (no unscoped review).
 - Fewer than `min_progress` progress steps in the window turn `Serves` into
   `DoesNotServe`.
 - `CannotTell` is neutral. `Serves` resets the strike count.
 
 The third consecutive `DoesNotServe` returns `LookWider` with up to 240 steps and
 resets the strike count. `LookWider::request` builds an urgent Orchestrator
-`Request` deduplicated by `metacognition:look_wider`; the Orchestrator still
+`Request` deduplicated by `metacognition:look_wider:goal:<goal_id>`; the Orchestrator still
 applies its spend cap. `parse_remedy` strictly parses the wider review into one
 of `nothing`, `turn`, `rollback`, or `set_aside` with 1–4 distinct bounded rule
-IDs. A remedy is a request, not authority. `remedy_request` schedules a `turn`.
+IDs. A remedy is a request, not authority. `remedy_request(remedy, goal_id, estimate)`
+schedules a `turn` with the required goal ID in its dedupe key. Distinct goals
+retain distinct briefs; repeat requests for the same goal remain deduplicated.
 The host maps `rollback` to a `RollbackRequest` and `set_aside` to an
 Optimizer-sealed `SetAsideStatements` envelope (Slice 6) for fast-loop
 abstention (Slice 1). That wiring is the 4b follow-up.

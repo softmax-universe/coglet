@@ -152,7 +152,7 @@ fn remedies_parse_strictly() {
         Ok(Remedy::Rollback("v7 regressed".into()))
     );
     let turn = parse_remedy(r#"{"kind":"turn","brief":"rewrite the door rule"}"#).unwrap();
-    let req = remedy_request(&turn, 5).unwrap();
+    let req = remedy_request(&turn, 1, 5).unwrap();
     assert_eq!(
         (req.asker, req.urgency),
         (Asker::Metacognition, Urgency::Deferred)
@@ -164,7 +164,7 @@ fn remedies_parse_strictly() {
             reason: "loops".into()
         })
     );
-    assert!(remedy_request(&Remedy::Rollback("x".into()), 5).is_none());
+    assert!(remedy_request(&Remedy::Rollback("x".into()), 1, 5).is_none());
     for bad in [
         r#"{"kind":"set_aside","rule_ids":["a","b","c","d","e"],"reason":"r"}"#,
         r#"{"kind":"set_aside","rule_ids":[],"reason":"r"}"#,
@@ -213,6 +213,74 @@ fn state_roundtrips_and_rejects_invalid_persisted_state() {
         serde_json::from_value::<SelfWatch>(v).is_err(),
         "history over WIDER_WINDOW"
     );
+}
+
+#[test]
+fn goal_switch_resets_evidence_strikes_and_cadence() {
+    let mut w = watch(20);
+    w.observe(step(0, true));
+    w.judge(Serving::DoesNotServe);
+    w.judge(Serving::DoesNotServe);
+    let mut other = step(1, false);
+    other.goal_id = 2;
+    assert!(!w.observe(other));
+    assert_eq!(w.strikes(), 0);
+    for _ in 1..20 {
+        w.observe(other);
+    }
+    assert!(w.due());
+    let j = w.judge(Serving::Serves);
+    assert_eq!(j.verdict, Serving::DoesNotServe);
+    assert_eq!(j.progress_in_window, 0);
+    assert_eq!(j.window_len, 20);
+    let mut bad = serde_json::to_value(&w).unwrap();
+    bad["history"][0]["goal_id"] = 1.into();
+    assert!(serde_json::from_value::<SelfWatch>(bad).is_err());
+    let restored: SelfWatch = serde_json::from_value(serde_json::to_value(&w).unwrap()).unwrap();
+    assert_eq!(w, restored);
+}
+
+#[test]
+fn distinct_goal_reviews_are_retained_and_same_goal_is_deduplicated() {
+    let wider = |goal_id| {
+        let mut w = watch(1);
+        let mut s = step(0, false);
+        s.goal_id = goal_id;
+        w.observe(s);
+        w.judge(Serving::DoesNotServe);
+        w.judge(Serving::DoesNotServe);
+        w.judge(Serving::DoesNotServe).look_wider.unwrap()
+    };
+    let a = wider(1).request("review goal 1".into(), 10);
+    let b = wider(2).request("review goal 2".into(), 10);
+    let mut o = Orchestrator::new("optimizer", None).unwrap();
+    let Ruling::Start(t) = o.ask(a.clone(), 0, &Fake).unwrap() else {
+        panic!()
+    };
+    assert_eq!(o.ask(a, 1, &Fake).unwrap(), Ruling::Covered);
+    assert_eq!(o.ask(b.clone(), 2, &Fake).unwrap(), Ruling::Merged);
+    assert_eq!(o.waiting(), std::slice::from_ref(&b));
+    let Ruling::Start(next) = o.complete(t.id, 3, &Fake).unwrap().unwrap() else {
+        panic!()
+    };
+    assert_eq!(next.requests, vec![b]);
+    let a = remedy_request(&Remedy::Turn("fix goal 1".into()), 1, 10).unwrap();
+    let b = remedy_request(&Remedy::Turn("fix goal 2".into()), 2, 10).unwrap();
+    let mut o = Orchestrator::new("optimizer", None).unwrap();
+    o.ask(a.clone(), 0, &Fake).unwrap();
+    assert_eq!(o.ask(a, 1, &Fake).unwrap(), Ruling::Covered);
+    assert_eq!(o.ask(b.clone(), 2, &Fake).unwrap(), Ruling::Merged);
+    assert_eq!(o.waiting(), &[b]);
+}
+
+#[test]
+fn empty_watch_never_produces_unscoped_requests() {
+    let mut w = watch(1);
+    for _ in 0..10 {
+        let j = w.judge(Serving::DoesNotServe);
+        assert_eq!(j.verdict, Serving::CannotTell);
+        assert!(j.look_wider.is_none());
+    }
 }
 
 #[test]
