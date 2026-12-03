@@ -41,7 +41,7 @@ mod surface;
 mod wasi;
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
-pub use execution::{Engine, EngineReport, MockEngine, Runtime, RuntimeService};
+pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
 pub use filesystem::{Snapshot, digest, valid_path};
 pub use host::{EffectLedger, StepHost};
 pub use journal::DurableStore;

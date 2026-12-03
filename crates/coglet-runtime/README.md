@@ -43,6 +43,40 @@ qualification: restricted WASI preview1 file imports use the `coglet-fs`
 step overlay with `/code`, `/data` and `/logs` preopens. Forbidden imports
 still fail admission; no ambient host filesystem is exposed.
 
+## Fixed gateway-origin prerequisite (trusted local opt-in)
+
+`device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 / surface-0.1
+origin. `GatewayOriginPin` binds the target and trace, decoded executable SHA-256,
+deterministic-CBOR manifest SHA-256, and the Git tree hash of the **complete**
+`/code/` projection. `GatewayOriginPin::from_setup` derives these pins from trusted
+setup; it is not remote attestation. `RuntimeService::open_with_gateway_origin`
+and device install/open validate the actual recovered and staged runtime before
+normalization, install or migration commits and before service-map publication.
+Device targets additionally require native-engine support and a matching native
+schedule. Existing completed segments and legacy ABI states are ineligible.
+
+The optional policy is retained in the local WAL and compared on reopen: an
+opted-in WAL cannot be reopened without the same policy, including through the
+ordinary unrestricted constructor. Old WAL state omitting the field remains
+compatible. A previously unrestricted, otherwise eligible origin may adopt a
+policy; after adoption there is no disable/rebind setter. WAL/config ownership
+and rollback protection remain operator responsibilities; deleting/replacing a
+WAL is not runtime attestation or an authorized migration mechanism.
+
+The coordinator fences first attempt and seal traces, attempt reconciliation,
+native enable, every segment/code/hash successor, and new installed patch
+admission. Exact prior operation receipts remain reconcilable. Database recovery
+retains the coordinator policy and revalidates before publishing reloaded state.
+A same-origin trailing seal is allowed, but **cannot be followed by a new
+segment**: export-induced sealing can therefore permanently stop this target's
+execution. This safety/availability tradeoff is intentional in the narrow mode.
+
+This is a prerequisite only, **not a configured or qualified shipping gateway
+host**. Authenticated daemon adoption/readiness, record paging/binding/cursor
+custody, provider authorization, worker lifetime and retention remain separate
+host obligations. No RPC, frozen schema, historical step lookup or provider
+adapter is changed by this policy.
+
 ## Verification
 
 See [daemon-restart.md](daemon-restart.md) for ADR-0027 boot revalidation,

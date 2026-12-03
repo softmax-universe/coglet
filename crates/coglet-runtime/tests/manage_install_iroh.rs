@@ -108,6 +108,7 @@ fn config(root: &Path, hub: &Endpoint, device: &Endpoint, coglet: &str) -> Devic
         targets: BTreeMap::from([(
             coglet.to_owned(),
             TargetPin {
+                gateway_origin: None,
                 trace_archive: None,
                 manage: Default::default(),
                 grant_generation: 7,

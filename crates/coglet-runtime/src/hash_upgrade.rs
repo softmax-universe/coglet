@@ -156,6 +156,7 @@ impl RuntimeService {
         {
             return Ok(());
         }
+        self.guard_gateway_successor()?;
         let mut next = self.state.clone();
         let old_id = match next.runtime.trace_id.clone() {
             Some(id) => id,

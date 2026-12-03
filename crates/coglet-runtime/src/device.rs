@@ -86,6 +86,8 @@ pub struct DeviceConfig {
 #[serde(deny_unknown_fields)]
 pub struct TargetPin {
     #[serde(default)]
+    pub gateway_origin: Option<crate::GatewayOriginPin>,
+    #[serde(default)]
     pub manage: ManageLimits,
     pub grant_generation: u64,
     pub delegation_generation: u64,
@@ -228,6 +230,11 @@ impl DeviceHandler {
                 .store
                 .require_settled(handler.inner.config.hub, target)
                 .map_err(|_| "unresolved or corrupt retired operation custody".to_owned())?;
+        }
+        // Validate local origin/schedule policy before recovery tasks can admit
+        // work. A configured policy is not evidence of installed-target readiness.
+        for target in handler.inner.config.targets.keys() {
+            handler.gateway_policy(target)?;
         }
         handler.resume_manage_patches()?;
         handler.resume_receiver()?;
@@ -642,6 +649,7 @@ impl DeviceHandler {
             let mut services = self.inner.services.lock().map_err(|_| "unavailable")?;
             if let Some(service) = services.get(coglet) {
                 let mut locked = service.lock().map_err(|_| "unavailable")?;
+                self.check_gateway_policy(coglet, &locked)?;
                 gate()?;
                 // A cached coordinator must already have its immutable install
                 // identity. Never bind new metadata to stale unmanaged bytes.
@@ -669,9 +677,8 @@ impl DeviceHandler {
                     &path,
                     setup,
                     QUEUE,
-                    &identity,
-                    operation_id,
-                    &receipt_scope(request),
+                    (&identity, operation_id, &receipt_scope(request)),
+                    self.gateway_policy(coglet)?,
                     gate,
                 )?;
                 let receipt = opened
@@ -745,12 +752,46 @@ impl DeviceHandler {
             .lock()
             .map_err(|_| "unavailable".to_owned())?;
         if let Some(existing) = services.get(coglet) {
+            let locked = existing.lock().map_err(|_| "unavailable")?;
+            self.check_gateway_policy(coglet, &locked)?;
             return Ok(existing.clone());
         }
-        let opened = RuntimeService::open(&path, setup, QUEUE)?;
+        let opened = RuntimeService::open_with_gateway_origin(
+            &path,
+            setup,
+            QUEUE,
+            self.gateway_policy(coglet)?,
+        )?;
         let shared = Arc::new(Mutex::new(opened));
         services.insert(coglet.to_owned(), shared.clone());
         Ok(shared)
+    }
+
+    fn gateway_policy(&self, coglet: &str) -> Result<Option<crate::GatewayOriginPin>> {
+        let target = self.pin(coglet)?;
+        if let Some(pin) = &target.gateway_origin {
+            if !cfg!(feature = "native-engine") {
+                return Err("gateway origin requires native-engine support".into());
+            }
+            let schedule = target
+                .native_schedule
+                .as_ref()
+                .ok_or("gateway origin requires native schedule")?;
+            #[cfg(feature = "native-engine")]
+            let _: crate::NativeSchedule = serde_json::from_value(schedule.clone())
+                .map_err(|e| format!("gateway origin invalid native schedule: {e}"))?;
+            if pin.coglet != coglet || schedule["trace_id"] != pin.trace_id {
+                return Err("gateway origin configured target/schedule mismatch".into());
+            }
+        }
+        Ok(target.gateway_origin.clone())
+    }
+
+    fn check_gateway_policy(&self, coglet: &str, service: &RuntimeService) -> Result<()> {
+        if self.gateway_policy(coglet)?.as_ref() != service.gateway_origin() {
+            return Err("gateway origin cached policy mismatch".into());
+        }
+        Ok(())
     }
 
     fn operation_intent(&self, request: &Value) -> Result<String> {
