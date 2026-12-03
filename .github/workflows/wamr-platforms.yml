@@ -35,16 +35,19 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: python3 crates/coglet-runtime/tools/apple-native-gate.py
   apple-runtime:
-    # coglet Mac minis (self-hosted). The iroh fault test binds loopback only, so the
-    # minis' macOS application firewall no longer affects it.
-    runs-on: [self-hosted, macOS, coglet-mac]
+    # Blacksmith hosted Mac (pilot; was coglet Mac minis). The iroh fault test binds loopback only, so the
+    # macOS application firewall does not affect it.
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 25
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
-      # Pin it: on the minis cc-rs would otherwise target the host's own macOS.
+      # Pin it: on a host cc-rs would otherwise target the host's own macOS.
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-apple-runtime
       - name: Assert native arm64 host and install targets
         run: |
           test "$(uname -m)" = arm64
@@ -73,13 +76,16 @@ jobs:
   # The combined job exhausted 25m during x86 compilation (46911223867),
   # leaving the iOS link probe unreached. Preserve both commands and the cap.
   apple-build:
-    runs-on: [self-hosted, macOS, coglet-mac]
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 25
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-apple-build
       - name: Assert native arm64 host and install cross targets
         run: |
           test "$(uname -m)" = arm64
@@ -98,12 +104,15 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4]
-    runs-on: [self-hosted, macOS, coglet-mac]
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 25
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-apple-factory
       - name: Assert native arm64 host and install Factory target
         run: |
           test "$(uname -m)" = arm64
@@ -128,14 +137,16 @@ jobs:
         # The socket control barrier qualifies release latency, as in tests/m1/run.sh.
         run: COGLET_ECHO_SMOKE_WASM="$PWD/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm" cargo test --release --locked -p coglet-runtime --features echo-smoke --test native_operational -- --test-threads=1
   ios-runtime:
-    runs-on: [self-hosted, macOS, coglet-mac]
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      # No Swatinem/rust-cache: this job runs on persistent self-hosted minis, where
-      # the target dir already persists, and rust-cache's post-job cleanup of
-      # CARGO_HOME/bin deleted the runner's rustup (2026-11-24).
+      # Pilot: ephemeral hosted Mac, so rust-cache is safe here. It was omitted on the
+      # persistent minis because its cleanup of CARGO_HOME/bin deleted their rustup (2026-11-24).
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-ios-runtime
       - name: Test iOS build admission (not native execution)
         run: python3 scripts/tests/test_ios_runtime.py
       - name: Install pinned header generator

@@ -1,7 +1,7 @@
 name: apple-check
 # Required. Type-checks the workspace for macOS on Linux (scripts/ci/apple-check),
 # so Apple-only breaks fail a PR in minutes without waiting for a macOS runner.
-# The macOS jobs (swift, WAMR platforms) still run on the coglet Mac minis.
+# The macOS jobs (swift, WAMR platforms) run on Blacksmith hosted Macs (pilot).
 on:
   push:
     branches: [main]
