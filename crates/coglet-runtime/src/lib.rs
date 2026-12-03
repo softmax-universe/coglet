@@ -13,6 +13,8 @@ mod device;
 pub use device::{
     AdapterConfig, DeviceConfig, DeviceHandler, MAX_CODE_BYTES, ManageLimits, TargetPin,
 };
+#[cfg(all(feature = "device", unix))]
+pub use device::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
 #[cfg(feature = "native-engine")]
