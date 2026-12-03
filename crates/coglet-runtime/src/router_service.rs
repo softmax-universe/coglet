@@ -121,7 +121,7 @@ async fn run_async(path: &Path) -> Result<(), String> {
         Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
     enroll(&session, config.invite.as_deref()).await?;
     // Readiness is `unavailable` until this point and again once serve ends.
-    let _serving = handler.begin_serving()?;
+    let _serving = handler.begin_serving(&session)?;
     println!(
         "{}",
         json!({"device":device.to_string(),"hub":hub.to_string()})

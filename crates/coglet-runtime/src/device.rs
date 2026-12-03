@@ -142,7 +142,7 @@ struct Inner {
     /// Epoch of the currently serving authenticated hub connection, if any.
     /// Never persisted; see `gateway_readiness`.
     #[cfg_attr(not(unix), allow(dead_code))]
-    serving: Mutex<Option<String>>,
+    serving: Mutex<Option<gateway_readiness::ServingSession>>,
     /// ADR-0045 runtime-local presence tracker learned from the configured hub.
     presence: Mutex<crate::presence::PresenceTracker>,
     /// Per target: the debug step whose trace receipt this process has
