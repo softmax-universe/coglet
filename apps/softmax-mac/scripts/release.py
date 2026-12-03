@@ -166,6 +166,8 @@ def main():
             asc.chmod(0o600)
             run('xcrun','notarytool','store-credentials','softmax-notary','--keychain',keychain,
                 '--key',asc,'--key-id',os.environ['ASC_KEY_ID'],'--issuer',os.environ['ASC_ISSUER_ID'],sensitive=True)
+        for key in ('COGLET_HELPER_HOST_ONLY', 'SOFTMAX_HUB_HELPER_HOST_ONLY', 'COGLET_HELPER_DEV_DEBUG'):
+            os.environ.pop(key, None)
         run('xcodegen','generate','--spec',ROOT/'project.yml')
         archive=temp/'Softmax.xcarchive'
         run('xcodebuild','archive','-project',ROOT/'Softmax.xcodeproj','-scheme','Softmax',
