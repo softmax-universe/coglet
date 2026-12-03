@@ -55,6 +55,51 @@ mod execution_subscription_tests {
     }
 
     #[test]
+    fn execution_source_never_borrows_another_sources_resource_half_grant() {
+        let coglet = format!("coglet:{}", "a".repeat(64));
+        let mut session = SurfaceSession::new(
+            SurfaceBinding::new(format!("surface:{}", "b".repeat(64)), vec![coglet.clone()])
+                .unwrap(),
+        );
+        session.negotiated = true;
+        session.stopped = false;
+        session.mapping = Some((0, 0));
+        session.operations.insert(
+            "speech.work_result".into(),
+            BTreeSet::from(["action".into()]),
+        );
+        session.grants.insert(
+            coglet.clone(),
+            json!({"coglet":coglet,
+            "operations":["speech.work_result"],"resources":["audio.mic"],"expires":10_000_000}),
+        );
+        let half = session.execution_source(&coglet, 1).unwrap().unwrap();
+        assert!(half.pin.operations.is_empty());
+        assert_eq!(
+            half.until, 3_000_000,
+            "sampling does not renew original inactivity"
+        );
+        session.grants.get_mut(&coglet).unwrap()["resources"] =
+            json!(["audio.mic", "audio.speaker"]);
+        let full = session.execution_source(&coglet, 2).unwrap().unwrap();
+        assert!(full.pin.operations.contains("speech.work_result"));
+        assert!(
+            session
+                .execution_source(&coglet, 3_000_000)
+                .unwrap()
+                .is_none()
+        );
+        session.killed = true;
+        assert!(session.execution_source(&coglet, 2).unwrap().is_none());
+        assert!(full.live.load(std::sync::atomic::Ordering::SeqCst));
+        drop(session);
+        assert!(
+            !full.live.load(std::sync::atomic::Ordering::SeqCst),
+            "dropping a session revokes cached authority without waiting for a pump"
+        );
+    }
+
+    #[test]
     fn action_outcome_subscription_is_not_a_capability_grant() {
         let coglet = format!("coglet:{}", "a".repeat(64));
         let mut session = SurfaceSession::new(
@@ -331,6 +376,68 @@ impl SurfaceSession {
         Ok(())
     }
     #[cfg(feature = "native-engine")]
+    pub(crate) fn execution_source(
+        &self,
+        coglet: &str,
+        now: u64,
+    ) -> Result<Option<ExecutionSourceLease>> {
+        if self.stopped || self.killed || self.surface_now(now).is_err() {
+            return Ok(None);
+        }
+        let Some(grant) = self.grants.get(coglet) else {
+            return Ok(None);
+        };
+        let remaining = grant["expires"]
+            .as_u64()
+            .ok_or("grant expiry")?
+            .checked_sub(self.surface_now(now)?)
+            .filter(|n| *n > 0);
+        let Some(remaining) = remaining else {
+            return Ok(None);
+        };
+        let until = now
+            .checked_add(remaining)
+            .ok_or("grant expiry overflow")?
+            .min(
+                self.last_received
+                    .checked_add(3_000_000)
+                    .ok_or("inactivity overflow")?,
+            );
+        let operations = self
+            .operations
+            .iter()
+            .filter(|(op, directions)| {
+                directions
+                    .iter()
+                    .all(|direction| self.authorize(coglet, op, direction, now).is_ok())
+            })
+            .map(|(op, _)| op.clone())
+            .collect();
+        let resources = grant["resources"]
+            .as_array()
+            .ok_or("grant resources")?
+            .iter()
+            .map(|r| {
+                r.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "resource name".to_owned())
+            })
+            .collect::<Result<BTreeSet<_>>>()?;
+        Ok(Some(ExecutionSourceLease {
+            live: self.execution_live.clone(),
+            pin: ExecutionSourcePin {
+                surface: self.surface().into(),
+                epoch: self.epoch,
+                revision: self.revision,
+                coglet: coglet.into(),
+                operations,
+                resources,
+            },
+            sampled_at: now,
+            until,
+        }))
+    }
+    #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn execution_grants(
         &self,
         manifest: &Value,

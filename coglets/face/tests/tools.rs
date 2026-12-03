@@ -7,9 +7,14 @@ use std::collections::BTreeMap;
 struct Memory {
     files: BTreeMap<String, Vec<u8>>,
     actions: Vec<Action>,
+    timers: usize,
 }
 impl Host for Memory {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
+        if op == Operation::Timer {
+            self.timers += 1;
+            return 0;
+        }
         assert_eq!(op, Operation::Emit);
         self.actions.push(
             coglet_types::decode("action", bytes)
@@ -28,8 +33,11 @@ impl Host for Memory {
     }
 }
 fn run(host: &mut Memory, step: u64, events: &[Event]) -> Result<(), HostError> {
+    run_at(host, step, 100, events)
+}
+fn run_at(host: &mut Memory, step: u64, now: u64, events: &[Event]) -> Result<(), HostError> {
     let mut overlay = host.clone();
-    wake(&mut Context::new(&mut overlay, step, 100, 42), events)?;
+    wake(&mut Context::new(&mut overlay, step, now, 42), events)?;
     *host = overlay;
     Ok(())
 }

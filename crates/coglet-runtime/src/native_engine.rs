@@ -407,8 +407,9 @@ impl crate::RuntimeService {
         session: &crate::SurfaceSession,
         now: u64,
     ) -> Result<()> {
-        let Some((run, config, mut engine)) = ({
+        let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            locked.refresh_execution_source(session, now)?;
             if !locked.managed_running()
                 || locked.managed_paused()
                 || locked.code_pending()
@@ -421,7 +422,14 @@ impl crate::RuntimeService {
                 None
             } else {
                 let manifest = &locked.state.runtime.manifest;
-                if let Some(grants) = session.execution_grants(manifest, now)? {
+                if let Some((grants, source_pins)) = locked.native_execution_grants(now)? {
+                    // Heartbeats may refresh live leases, never this already
+                    // prepared reservation's original absolute allowance.
+                    let authority_until = source_pins
+                        .iter()
+                        .map(|pin| locked.execution_sources[&pin.surface].until)
+                        .min()
+                        .unwrap();
                     let config = &locked.native.as_ref().unwrap().0;
                     let seed_bytes = cbor(&json!([config.seed, locked.state.runtime.step]))?;
                     let seed = u64::from_str_radix(&digest(&seed_bytes)[..16], 16)
@@ -430,7 +438,7 @@ impl crate::RuntimeService {
                         "budgets":manifest["budgets"],"grants":grants,"boundary":[]});
                     locked.prepare_detached(&context)?.map(|run| {
                         let (config, engine) = locked.native.take().unwrap();
-                        (run, config, engine)
+                        (run, config, engine, source_pins, authority_until)
                     })
                 } else {
                     None
@@ -439,6 +447,19 @@ impl crate::RuntimeService {
         }) else {
             return Ok(());
         };
+        // Test-only barrier after production preparation, outside coordinator
+        // custody. It changes no inputs, grants, deadline or entry predicate.
+        #[cfg(test)]
+        {
+            let hook = service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .test_native_prepared
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         let result = Self::execute_detached(
             service,
             run,
@@ -449,10 +470,12 @@ impl crate::RuntimeService {
                     return Err("permission_denied".into());
                 }
                 let fresh = locked.supervised_now()?;
-                if session
-                    .execution_grants(&locked.state.runtime.manifest, fresh)?
-                    .is_none_or(|grants| json!(grants) != inputs["grants"])
-                {
+                if !locked.native_execution_authorized(
+                    fresh,
+                    &inputs["grants"],
+                    &source_pins,
+                    authority_until,
+                )? {
                     return Err("permission_denied".into());
                 }
                 Ok(())
@@ -461,6 +484,17 @@ impl crate::RuntimeService {
         let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         locked.native = Some((config, engine));
         locked.detached_execution = false;
+        // A changed complementary lease before the durable entry fence is a
+        // retryable scheduling refusal, not a corrupt surface connection.
+        if result.as_ref().is_err_and(|e| {
+            matches!(
+                e.as_str(),
+                "permission_denied" | "detached attempt reservation changed"
+            )
+        }) && locked.state.runtime.unresolved_attempt.is_none()
+        {
+            return Ok(());
+        }
         result
     }
 }

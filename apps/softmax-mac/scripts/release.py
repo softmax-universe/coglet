@@ -79,7 +79,7 @@ def sign_tree(app, identity, mode):
     run('codesign','--verify','--deep','--strict','--verbose=2',app)
 
 
-HELPERS = ('softmax-hub-link', 'cogletd')
+HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub')
 
 
 def verify_helpers(app):

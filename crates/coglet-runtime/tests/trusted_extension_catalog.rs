@@ -21,6 +21,8 @@ const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const RAW: &[u8] = include_bytes!("../examples/trusted-extension-catalog.json");
 #[path = "support/trusted_extension_cases.rs"]
 mod extra;
+#[path = "support/multiple_surface_bindings.rs"]
+mod multiple_bindings;
 fn catalog(raw: &[u8]) -> TrustedExtensionCatalog {
     TrustedExtensionCatalog::from_pinned_bytes(raw, &digest(raw)).unwrap()
 }
