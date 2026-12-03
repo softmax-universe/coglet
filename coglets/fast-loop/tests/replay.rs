@@ -69,6 +69,28 @@ struct Frame {
     append: Option<Vec<u8>>,
     refuse: bool,
 }
+/// Explicit JSON -> profile CBOR conversion. Never route `serde_json::Value`
+/// through serde into CBOR: workspace feature unification turns on
+/// `serde_json/arbitrary_precision`, which serializes numbers as private maps.
+fn profile(value: &Value) -> coglet_types::Value {
+    use coglet_types::Value as Cbor;
+    match value {
+        Value::Null => Cbor::Null,
+        Value::Bool(b) => Cbor::Bool(*b),
+        Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+            (Some(u), _) => Cbor::Integer(u.into()),
+            (None, Some(i)) => Cbor::Integer(i.into()),
+            _ => panic!("profile values are integers only: {n}"),
+        },
+        Value::String(s) => Cbor::Text(s.clone()),
+        Value::Array(items) => Cbor::Array(items.iter().map(profile).collect()),
+        Value::Object(map) => Cbor::Map(
+            map.iter()
+                .map(|(k, v)| (Cbor::Text(k.clone()), profile(v)))
+                .collect(),
+        ),
+    }
+}
 fn ev(kind: &str, payload: Value) -> Value {
     json!({"source":COGLET,"kind":kind,"seq":1,"logical_time":1,"payload":payload,"correlation_id":"00000000000000000000000000000001"})
 }
@@ -119,7 +141,11 @@ fn replay<E: Engine>(engine: E, frames: &[Frame]) -> Vec<Recorded> {
         }
         let mut host = Overlay::new(files, frame.refuse);
         let input = StepInput {
-            events: coglet_types::encode_typed("hub::hub-event-batch", &frame.events).unwrap(),
+            events: coglet_types::encode(
+                "hub::hub-event-batch",
+                &profile(&Value::Array(frame.events.clone())),
+            )
+            .unwrap(),
             step: step as u64,
             logical_time: step as u64,
             seed: 42,
@@ -216,5 +242,5 @@ fn compiled_guest_offline_rollback_cross_engine_replay() {
 #[test]
 fn reference_manifest_passes_frozen_schema() {
     let manifest: Value = serde_json::from_str(include_str!("../manifest.json")).unwrap();
-    coglet_types::encode_typed("abi::manifest", &manifest).unwrap();
+    coglet_types::encode("abi::manifest", &profile(&manifest)).unwrap();
 }
