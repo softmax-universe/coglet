@@ -84,6 +84,29 @@ impl Store {
         write: &ActorWrite,
         now: Option<u64>,
     ) -> Result<WriteReceipt> {
+        self.actor_write_admit_inner(w, write, now, false)
+    }
+    /// Same exact checks and receipt as `memory_actor_write_admit`, for a LATER
+    /// command batch of a target that already has completed runtime custody. The
+    /// target's every started runtime epoch must be complete (no pending or
+    /// begun step); the write is applied only by the next admitted epoch, whose
+    /// intent digest binds it. Identical retry returns the original receipt even
+    /// after that epoch has been reserved. No wildcard or admin variant exists.
+    pub fn memory_actor_continuation_write_admit(
+        &mut self,
+        w: &Witness,
+        write: &ActorWrite,
+        now: Option<u64>,
+    ) -> Result<WriteReceipt> {
+        self.actor_write_admit_inner(w, write, now, true)
+    }
+    fn actor_write_admit_inner(
+        &mut self,
+        w: &Witness,
+        write: &ActorWrite,
+        now: Option<u64>,
+        continuation: bool,
+    ) -> Result<WriteReceipt> {
         let r = &write.record;
         if !valid("correlation-id", &write.id)
             || !opaque(&r.id)
@@ -146,7 +169,9 @@ impl Store {
             [&w.target],
             |row| row.get(0),
         )?;
-        if custody {
+        if continuation != custody
+            || (continuation && !super::epoch_custody::custody_idle(&tx, &w.target)?)
+        {
             return Err(Error::Denied);
         }
         let count: i64 = tx.query_row(

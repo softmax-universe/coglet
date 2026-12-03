@@ -2,7 +2,7 @@ use super::*;
 use coglet_memory_runner::ActorWriteInput;
 
 impl Fixture {
-    fn actor_seed(&self) {
+    pub(super) fn actor_seed(&self) {
         // Independent trusted importer provisions the original corpus metadata.
         // The actor-facing Runner must never create this authority from a seed.
         let mut store = self.store();
@@ -30,12 +30,12 @@ impl Fixture {
                 .unwrap();
         }
     }
-    fn write_grant(&self) -> AccessGrant {
+    pub(super) fn write_grant(&self) -> AccessGrant {
         let mut g = self.access.clone();
         g.purpose = Purpose::Write;
         g
     }
-    fn actor_plan(&self, generation: u64) -> QueryPlan {
+    pub(super) fn actor_plan(&self, generation: u64) -> QueryPlan {
         let mut record = self.records[0].clone();
         record.id = "actor-note".into();
         record.text = "synthetic actor blue moon note".into();
@@ -59,7 +59,7 @@ impl Fixture {
         )
         .unwrap()
     }
-    fn actor_create(&self) -> anyhow::Result<Runner> {
+    pub(super) fn actor_create(&self) -> anyhow::Result<Runner> {
         Runner::create_actor(
             self.store(),
             &self.wal(),
@@ -68,7 +68,7 @@ impl Fixture {
             || Some(11),
         )
     }
-    fn actor_reopen(&self, generation: u64) -> anyhow::Result<Runner> {
+    pub(super) fn actor_reopen(&self, generation: u64) -> anyhow::Result<Runner> {
         Runner::reopen_actor(
             self.store(),
             &self.wal(),

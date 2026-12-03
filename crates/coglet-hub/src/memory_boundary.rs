@@ -10,10 +10,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod actor_write;
+mod epoch_custody;
 mod runtime_custody;
 #[cfg(test)]
 mod tests;
 pub use actor_write::{ActorWrite, WriteReceipt};
+pub use epoch_custody::MAX_EPOCHS;
 pub use runtime_custody::RuntimePin;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +120,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS scoped_memory_record_bindings(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_writes(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_runtime(target TEXT NOT NULL,sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,sequence));
+      CREATE TABLE IF NOT EXISTS scoped_memory_epochs(target TEXT NOT NULL,epoch INTEGER NOT NULL,sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,epoch,sequence));
       CREATE TABLE IF NOT EXISTS scoped_memory_clock(id INTEGER PRIMARY KEY CHECK(id=1),high TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS scoped_memory_clock_i BEFORE INSERT ON scoped_memory_clock WHEN EXISTS(SELECT 1 FROM scoped_memory_clock) BEGIN SELECT RAISE(ABORT,'clock custody'); END;
       CREATE TRIGGER IF NOT EXISTS scoped_memory_clock_d BEFORE DELETE ON scoped_memory_clock BEGIN SELECT RAISE(ABORT,'clock custody'); END;
@@ -129,6 +132,10 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         (
             "scoped_memory_runtime",
             "target=NEW.target AND sequence=NEW.sequence",
+        ),
+        (
+            "scoped_memory_epochs",
+            "target=NEW.target AND epoch=NEW.epoch AND sequence=NEW.sequence",
         ),
         ("scoped_memory_sources", "key=NEW.key"),
         ("scoped_memory_fences", "key=NEW.key"),
