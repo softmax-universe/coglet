@@ -78,6 +78,52 @@ fn daemon_distinct_surface_bindings_preserve_source_and_owner_custody() {
 }
 
 #[test]
+fn daemon_two_sources_for_one_owner_retain_independent_event_sequences() {
+    let mut h = Host::new("multi-binding-same-owner", false, RAW, &[C]);
+    let extra = binding_args(&h, ROUTER, C);
+    h.child = Some(
+        h.command()
+            .args(h.pin_args(&digest(RAW)))
+            .args(extra)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let mut speech = h.connect();
+    ready_as(&mut speech, S, C);
+    let mut peer = router(&h);
+    ready_as(&mut peer, ROUTER, C);
+    let event = observation("game.state", json!({}), json!({"paused":false}));
+    let mut routed = event.clone();
+    routed["source"] = json!(ROUTER);
+    // Same sequence and correlation are legal across distinct authenticated
+    // sources. Neither source may reset the other's durable highwater.
+    speech.send("event", event.clone());
+    peer.send("event", routed.clone());
+    speech.barrier();
+    peer.barrier();
+    h.stop();
+    drop(speech);
+    drop(peer);
+    let state = h.state();
+    let events: Vec<_> = state["private_events"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|v| v["event"].clone())
+        .collect();
+    assert_eq!(events.len(), 2);
+    assert!(events.contains(&event));
+    assert!(events.contains(&routed));
+    assert_eq!(state["surface_sequences"][S][0], 1);
+    assert_eq!(state["surface_sequences"][ROUTER][0], 1);
+    drop(
+        RuntimeService::open_with_catalog(&h.dir.join("state.wal"), &h.setup, 128, catalog(RAW))
+            .unwrap(),
+    );
+}
+
+#[test]
 fn daemon_rejects_duplicate_or_unbounded_binding_before_listening() {
     let h = Host::new("multi-binding-invalid", false, RAW, &[C]);
     h.startup_fails(&binding_args(&h, S, OTHER));
