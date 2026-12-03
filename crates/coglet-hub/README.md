@@ -286,6 +286,11 @@ configured gateway. The dedicated actor must differ from the router's ordinary
 `hub:<node-id>` sender and have no other sequence producer. The local operator
 must preserve that exclusive assignment across other processes; StateLock only
 serializes this host state directory. This host owns its durable driver sequence.
+A stopped former producer may have admitted that actor's messages before startup:
+validated committed inbox snapshots provide a sequence floor for those messages.
+This does not discover later/uncommitted inbox appends: the operator must quiesce
+that producer and commit its final input before activation. No concurrent transcript
+producer or second sequence owner is authorized by this fixture or API.
 
 The entire versioned host configuration and hub identity are permanently pinned
 in the same gateway SQLite ledger before waiting for enrollment. Identical
@@ -308,6 +313,18 @@ both refuse before HTTP. These remain component controls, not native configured
 worker qualification. `gateway_startup` exercises actual
 serve-process idle wait, socket responsiveness, SIGINT/join, same-policy restart,
 policy-refusal process exit and invalid startup policy.
+
+The explicitly selected runtime selector
+`configured_host::product::configured_compiled_product_retention_success_error_timeout_restart`
+requires a separately built `COGLET_GATEWAY_HOST_BIN`. It uses the pinned compiled
+Baby Bear shadow guest, production `serve` and `cogletd`, fake dispatch-time AWS
+and real local TCP. Its finite scope is a stopped-producer handoff, success/401/
+partial-response timeout, retained original inbox receipt, two-process reopen and
+provider-disabled native replay after explicit operator-driven reply consumption.
+Timeout requires a reconciliation exit, never a fabricated terminal reply; the
+native peer's corresponding transport-close exit is distinct from SIGKILL.
+Raw/decoded retained-file controls do not establish natural product `/logs`
+content, a Git store, concurrent transcript ingress or live deployment.
 
 This is not shipping-qualified: actual configured-worker -> native runtime ->
 synthetic pool success/revoke/restart, held-secret real Session/readiness loss,

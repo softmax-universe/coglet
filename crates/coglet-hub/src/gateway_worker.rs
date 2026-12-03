@@ -291,6 +291,36 @@ fn validate_record(s: &Settings, record: &Value, step: u64, previous: &Value) ->
     }
     Ok(())
 }
+/// Recover the dedicated sender's already committed source watermark before
+/// allocating its first gateway sequence. Startup may adopt a pre-existing inbox
+/// after its former producer has stopped; concurrent producers remain forbidden.
+fn committed_seq_floor(record: &Value, actor: &str) -> Result<u64> {
+    let Some(encoded) = record["input_files"].get("/data/inbox.jsonl") else {
+        return Ok(0);
+    };
+    let bytes = hex::decode(encoded.as_str().ok_or("gateway inbox encoding")?)
+        .map_err(|_| "gateway inbox encoding")?;
+    if !bytes.is_empty() && bytes.last() != Some(&b'\n') {
+        return Err("gateway incomplete committed inbox".into());
+    }
+    let mut floor = 0;
+    for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+        let row: Value =
+            serde_json::from_slice(line).map_err(|_| "gateway invalid committed inbox")?;
+        if row["sender"] == actor {
+            if row["event"]["source"] != actor {
+                return Err("gateway committed inbox source mismatch".into());
+            }
+            floor = floor.max(
+                row["event"]["seq"]
+                    .as_u64()
+                    .ok_or("gateway committed inbox sequence")?,
+            );
+        }
+    }
+    Ok(floor)
+}
+
 /// An existing gateway ledger cannot silently acquire different host authority,
 /// origin, sender, routes or pricing after restart. Opaque secret references only;
 /// no fetched SecretStore value enters this policy. Caller holds StateLock.
@@ -455,7 +485,7 @@ pub fn run(
                     target: &s.device,
                     trace: &s.origin.trace_id,
                     step,
-                    seq_floor: 0,
+                    seq_floor: committed_seq_floor(&record, &s.actor)?,
                 },
                 &record,
                 &mut receiver,
@@ -505,6 +535,43 @@ mod tests {
             "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
             "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
         })).unwrap()
+    }
+    #[test]
+    fn dedicated_sender_adopts_only_committed_own_sequence_watermark() {
+        let record = |rows: &[Value]| {
+            let bytes = rows
+                .iter()
+                .map(|row| format!("{}\n", serde_json::to_string(row).unwrap()))
+                .collect::<String>();
+            json!({"input_files":{"/data/inbox.jsonl":hex::encode(bytes)}})
+        };
+        let own = |seq: u64| json!({"sender":"dedicated","event":{"source":"dedicated","seq":seq}});
+        let other = json!({"sender":"other","event":{"source":"other","seq":u64::MAX}});
+        assert_eq!(
+            committed_seq_floor(&json!({"input_files":{}}), "dedicated").unwrap(),
+            0
+        );
+        assert_eq!(
+            committed_seq_floor(&record(&[own(1), other, own(3), own(2)]), "dedicated").unwrap(),
+            3
+        );
+        assert_eq!(
+            committed_seq_floor(&record(&[own(u64::MAX)]), "dedicated").unwrap(),
+            u64::MAX
+        );
+        let bad = json!({"sender":"dedicated","event":{"source":"other","seq":9}});
+        assert!(committed_seq_floor(&record(&[bad]), "dedicated").is_err());
+        let bad = json!({"sender":"dedicated","event":{"source":"dedicated","seq":-1}});
+        assert!(committed_seq_floor(&record(&[bad]), "dedicated").is_err());
+        for bytes in [b"{".as_slice(), b"{}", b"{\n"] {
+            assert!(
+                committed_seq_floor(
+                    &json!({"input_files":{"/data/inbox.jsonl":hex::encode(bytes)}}),
+                    "dedicated"
+                )
+                .is_err()
+            );
+        }
     }
     #[test]
     fn failure_diagnostics_never_echo_unrecognized_bytes() {

@@ -1,6 +1,8 @@
 //! Explicit two-production-binary composition control. The WAT guest is a
 //! synthetic native boundary probe, NOT the compiled product guest acceptance.
 use super::*;
+#[path = "gateway_configured_product.rs"]
+mod product;
 use std::{
     io::{Read, Write},
     os::unix::fs::PermissionsExt,
@@ -18,8 +20,10 @@ impl Host {
         }
     }
     fn kill(&mut self) {
-        self.0.kill().unwrap();
-        self.0.wait().unwrap();
+        if self.0.try_wait().unwrap().is_none() {
+            self.0.kill().unwrap();
+            self.0.wait().unwrap();
+        }
     }
 }
 impl Drop for Host {
@@ -36,6 +40,11 @@ struct Pool {
 }
 impl Pool {
     fn start(canary: String) -> Self {
+        Self::with_mode(canary, 0)
+    }
+    // 0 success, 1 reflected rejection, 2 a partial response beyond the host's
+    // fixed 15-second transport deadline. Synthetic local provider only.
+    fn with_mode(canary: String, mode: u8) -> Self {
         let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         tcp.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}/v1/complete", tcp.local_addr().unwrap());
@@ -83,8 +92,24 @@ impl Pool {
                     }
                 }
                 h.fetch_add(1, Ordering::SeqCst);
-                let body=json!({"choices":[{"message":{"content":"synthetic configured host answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}).to_string();
-                write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+                if mode == 2 {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n{canary}"
+                    );
+                    std::thread::sleep(Duration::from_secs(16));
+                    continue;
+                }
+                let (status, body) = if mode == 1 {
+                    (401, json!({"error":{"message":canary}}).to_string())
+                } else {
+                    (200, json!({"choices":[{"message":{"content":"{\"text\":\"Synthetic configured answer\",\"expression\":\"neutral\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}).to_string())
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
             }
         });
         Self {
@@ -127,6 +152,7 @@ fn start_host(rig: &Rig, config: &Value, fake: &Path, canary: &str, iteration: u
     .arg(config_path)
     .env("PATH", path)
     .env("SYNTHETIC_CANARY", canary)
+    .env("SYNTHETIC_COUNT", rig.root.join("aws-count"))
     .env("TOKIO_WORKER_THREADS", "2")
     .env("AWS_EC2_METADATA_DISABLED", "true")
     .stdout(std::fs::File::create(output).unwrap())
