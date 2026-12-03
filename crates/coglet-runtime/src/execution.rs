@@ -242,6 +242,8 @@ pub struct RuntimeService {
     detached_execution: bool,
     #[cfg(feature = "device")]
     manage_executing: bool,
+    #[cfg(feature = "device")]
+    receiver_record_cache: std::sync::Mutex<Option<receiver::RecordReadCache>>,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
@@ -615,6 +617,8 @@ impl RuntimeService {
             detached_execution: false,
             #[cfg(feature = "device")]
             manage_executing: false,
+            #[cfg(feature = "device")]
+            receiver_record_cache: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_clock_sample: None,
             state,

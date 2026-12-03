@@ -251,6 +251,8 @@ async fn configured_host_native_success_restart_exact_inbox() {
         let (wasm,request)=guest("synthetic configured host request");
         let probe=Rig::new(seed,&trace,None).await; let base=files(&probe.coglet,&wasm,100_000,None); let pin=origin(&probe.coglet,&trace,&base); drop(probe);
         let mut rig=Rig::new(seed,&trace,Some(pin.clone())).await;
+        let _retain = product::Retain(rig.root.clone(), 10);
+        rig.config["targets"][&rig.coglet]["manage"]["read_paths"] = json!(["/data/", "@step/", "/logs/events.jsonl"]);
         let ready=rig.root.join("r/s");
         rig.config["readiness"]=json!({"socket":ready,"uid":unsafe{libc::geteuid()},"target":rig.coglet}); rig.write_config();
         let actor=format!("hub:{}",SecretKey::from_bytes(&[0xa9;32]).public());
@@ -260,6 +262,10 @@ async fn configured_host_native_success_restart_exact_inbox() {
         }
         let mut native=Daemon::spawn(&rig.config_path,&rig.root.join("setup.log")); let session=rig.connect(&mut native).await;
         let up=bring_up(&mut rig,&session,base).await; assert_pending_record(&up,&trace,&wasm,&request);
+        let public_log = rig.read(&session, "/logs/events.jsonl").await;
+        assert!(public_log.contains("synthetic origin control"), "natural Host::log positive control");
+        let log_record: Value = serde_json::from_str(&rig.read(&session, &format!("@step/{}",up.step)).await).unwrap();
+        assert_eq!(hex::decode(log_record["output_files"]["/logs/events.jsonl"].as_str().unwrap()).unwrap(), public_log.as_bytes());
         eprintln!("actual committed pending step: {}",up.step);
         native.kill(); drop(session);
         tokio::time::timeout(Duration::from_secs(50),async{while rig.hub.session(rig.device).await.is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
@@ -295,5 +301,24 @@ async fn configured_host_native_success_restart_exact_inbox() {
         let second=confirmation(&rig,&mut host).await; assert_eq!(first,second);
         host.alive(); native.alive(); assert_eq!(pool.hits.load(Ordering::SeqCst),1);
         host.kill(); native.kill();
+        // This WAT control naturally emits logs; the immutable product does
+        // not. Scan its committed trace record, decoded log bytes and stable
+        // retained files, with raw/hex detection controls, without fabricating
+        // product logs or claiming a settled trace receipt for a pending step.
+        product::inspect("natural configured log", public_log.as_bytes(), &canary);
+        product::scan_record(&log_record, &canary);
+        assert!(product::scan(&rig.root, &canary) > 10);
+        rig.config["hub_addr"]=json!(rig.hub.addr().ip_addrs().next().unwrap());
+        rig.config["invite"]=Value::Null; rig.write_config();
+        let mut native=Daemon::spawn(&rig.config_path,&rig.root.join("logs-reopen.log"));
+        let session=rig.connect(&mut native).await;
+        assert_eq!(rig.read(&session,"/logs/events.jsonl").await,public_log);
+        let retained:Value=serde_json::from_str(&rig.read(&session,&format!("@step/{}",up.step)).await).unwrap();
+        assert_eq!(retained,log_record,"exact committed log trace after both restarts");
+        product::scan_record(&retained,&canary);
+        native.kill(); drop(session);
+        assert!(product::scan(&rig.root, &canary) > 10);
+        assert_eq!(pool.hits.load(Ordering::SeqCst),1);
+        eprintln!("natural /logs + committed trace/raw/hex retention controls passed before/after restart; zero canary/actions");
     }).await.expect("bounded configured host composition");
 }

@@ -218,7 +218,11 @@ fn read_record(
 ) -> Result<Option<Value>> {
     let mut bytes = Vec::new();
     let mut offset = 0u64;
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    // A record may fill 256 pages (16 MiB). The aggregate transfer allowance
+    // includes fresh per-page readiness/authority checks, not just socket I/O;
+    // the former 10s cap refused valid compiled-product records on slower hosts.
+    // Keep the 3s per-page timeout, bounded bytes and all live boundary fences.
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
     loop {
         boundary.lock().map_err(|_| "gateway lock")?.check()?;
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());

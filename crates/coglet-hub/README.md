@@ -301,7 +301,12 @@ replace the retained pin. The policy contains opaque references, never fetched
 secret values. Startup validates pool URL, pricing and secret-reference policy
 without constructing a blocking HTTP client or accessing a secret. Record reads
 recheck the boundary for each page, cap each page at 64 KiB and the whole record
-at 16 MiB with a ten-second aggregate read allowance.
+at 16 MiB with a sixty-second aggregate read allowance (including per-page
+readiness work) and a three-second per-page transport timeout. The receiver
+reuses one immutable committed record's JSON allocation across pages, retaining
+at most 16 MiB of allocation capacity; larger records retain the prior uncached
+read semantics. This cache contains no authority or current snapshot metadata
+and starts empty on reopen. Every page still checks the live boundary.
 
 The provider now checks live Session/token, channel-bound readiness and current
 SQL authority inside the actual pre- and post-secret callbacks, in that order.
@@ -324,7 +329,12 @@ provider-disabled native replay after explicit operator-driven reply consumption
 Timeout requires a reconciliation exit, never a fabricated terminal reply; the
 native peer's corresponding transport-close exit is distinct from SIGKILL.
 Raw/decoded retained-file controls do not establish natural product `/logs`
-content, a Git store, concurrent transcript ingress or live deployment.
+content, a Git store, concurrent transcript ingress or live deployment. The
+separate `configured_host_native_success_restart_exact_inbox` WAT control uses
+its existing real `Host::log` call as a nonempty `/logs/events.jsonl` positive
+control, scans decoded committed trace-record files and stable retained raw/hex
+streams, and checks identical logs/record after restart. It does not manufacture
+product logs or claim a settled trace receipt for a pending WAT step.
 
 The additional explicit selector
 `configured_host::product::configured_compiled_product_with_current_memory_git_retention`

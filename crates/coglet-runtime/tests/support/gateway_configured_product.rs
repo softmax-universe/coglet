@@ -1,7 +1,7 @@
 //! Configured production host + immutable compiled Baby Bear shadow guest.
 //! No provider credentials or output adapters exist outside this synthetic rig.
 use super::*;
-struct Retain(PathBuf, u8);
+pub(super) struct Retain(pub(super) PathBuf, pub(super) u8);
 impl Drop for Retain {
     fn drop(&mut self) {
         if let Some(dest) = std::env::var_os("COGLET_GATEWAY_EVIDENCE_DIR") {
@@ -58,7 +58,7 @@ fn turn(actor: &str) -> Value {
             "heard_user":{"text":text,"end_ms":10,"alignment":[{"end_ms":10,"utf8_end":text.len()}]},"heard_reply":null,
             "timing":{"clock_epoch":utterance,"mono_start_us":1,"mono_end_us":2,"wall_start_ms":3,"wall_end_ms":4}}}})
 }
-fn inspect(label: &str, bytes: &[u8], canary: &str) {
+pub(super) fn inspect(label: &str, bytes: &[u8], canary: &str) {
     for needle in [canary.as_bytes().to_vec(), hex::encode(canary).into_bytes()] {
         let count = |raw: &[u8]| raw.windows(needle.len()).filter(|w| *w == needle).count();
         assert_eq!(count(bytes), 0, "canary in {label}");
@@ -67,7 +67,7 @@ fn inspect(label: &str, bytes: &[u8], canary: &str) {
         assert_eq!(count(&probe), 1, "positive detection control {label}");
     }
 }
-fn scan(root: &Path, canary: &str) -> usize {
+pub(super) fn scan(root: &Path, canary: &str) -> usize {
     let mut count = 0;
     for entry in std::fs::read_dir(root).unwrap() {
         let entry = entry.unwrap();
@@ -105,7 +105,7 @@ fn custody(path: &Path) -> (String, Option<Vec<u8>>, Option<Vec<u8>>) {
         })
         .unwrap()
 }
-fn scan_record(record: &Value, canary: &str) {
+pub(super) fn scan_record(record: &Value, canary: &str) {
     assert_eq!(record["status"], "committed");
     assert_eq!(record["actions"], json!([]));
     for field in ["input_files", "output_files"] {
