@@ -251,6 +251,15 @@ final class RuntimeExtensionAndWorkTests: XCTestCase {
         let emitAfterStop = await screen.emitCallback
         XCTAssertEqual(releasedOwners, [owner])
         XCTAssertNil(emitAfterStop)
+
+        // Rapid restart must await prior extension teardown before re-acquiring resources and events.
+        await host.restart()
+        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        let reacquiredOwners = await overlay.acquiredOwners
+        let emitAfterRestart = await screen.emitCallback
+        XCTAssertEqual(reacquiredOwners, [owner, owner])
+        XCTAssertNotNil(emitAfterRestart)
+        await host.stop()
     }
 
     #if COGLET_RUNTIME_TEST_HOOKS

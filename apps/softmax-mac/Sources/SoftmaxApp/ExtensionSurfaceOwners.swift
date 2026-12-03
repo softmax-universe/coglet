@@ -91,7 +91,11 @@ final class OverlaySurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 Task { @MainActor in
-                    state.setContinuation(continuation)
+                    let stillPending = state.setContinuationIfPending(continuation)
+                    guard stillPending, !Task.isCancelled else {
+                        if stillPending { state.resume(with: .failure(ExtensionSurfaceFailure.cancelled)) }
+                        return
+                    }
                     let adapter = adapterProvider()
                     do {
                         _ = try adapter.handleWireOperation(operation, payload: wire, owner: owner, actionID: actionID) { outcome in
@@ -222,16 +226,17 @@ private final class PendingOutcomeBox: @unchecked Sendable {
     private var continuation: CheckedContinuation<CBORValue, any Swift.Error>?
     private var settled: Result<CBORValue, any Swift.Error>?
 
-    func setContinuation(_ continuation: CheckedContinuation<CBORValue, any Swift.Error>) {
+    func setContinuationIfPending(_ continuation: CheckedContinuation<CBORValue, any Swift.Error>) -> Bool {
         lock.lock()
         if let settled {
             self.settled = nil
             lock.unlock()
             continuation.resume(with: settled)
-            return
+            return false
         }
         self.continuation = continuation
         lock.unlock()
+        return true
     }
 
     func resume(with result: Result<CBORValue, any Swift.Error>) {

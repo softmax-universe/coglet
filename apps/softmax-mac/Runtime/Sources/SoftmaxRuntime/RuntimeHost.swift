@@ -868,6 +868,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     private var overlayHandler: (any ExtensionSurfaceHandler)?
     private var overlayMailbox: ExtensionSurfaceMailbox?
     private var activeExtensionOwner: String?
+    private var extensionTeardownTask: Task<Void, Never>?
     /// Install before startup. Replacing the native owner retires its whole old
     /// stream, never lends an old callback the successor's observation token.
     public func installAppSurface(_ adapter: AppSurfaceAdapter, refresh: @escaping () throws -> Void,
@@ -895,7 +896,9 @@ private final class HelperExitRelay: @unchecked Sendable {
         overlayMailbox?.retire(); overlayMailbox = nil
         let owner = activeExtensionOwner; activeExtensionOwner = nil
         let screen = screenHandler, overlay = overlayHandler
-        Task { @MainActor in
+        let previous = extensionTeardownTask
+        extensionTeardownTask = Task { @MainActor in
+            await previous?.value
             await screen?.attachEvents(nil)
             await overlay?.attachEvents(nil)
             if let owner {
@@ -961,6 +964,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         cancelOutput()
         polling?.cancel(); polling = nil
         try? await executor.stop()
+        await extensionTeardownTask?.value
         busy = false
         guard !isTerminating else { return }
         await boot(localReset: true)
@@ -969,6 +973,8 @@ private final class HelperExitRelay: @unchecked Sendable {
         guard !busy, !isTerminating else { return }; busy = true; defer { busy = false }
         generation &+= 1
         let expected = generation
+        await extensionTeardownTask?.value
+        guard !isTerminating, generation == expected else { return }
         do {
             let mailbox = appAdapter.map { _ in AppSurfaceMailbox() }
             appMailbox = mailbox
@@ -1084,8 +1090,8 @@ private final class HelperExitRelay: @unchecked Sendable {
         generation &+= 1
         polling?.cancel(); polling = nil
         cancelOutput()
-        do { try await executor.stop(); state = .stopped; coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) } }
-        catch { fail(error) }
+        do { try await executor.stop(); await extensionTeardownTask?.value; state = .stopped; coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) } }
+        catch { await extensionTeardownTask?.value; fail(error) }
     }
     public func submitTranscript(_ text: String, generation expected: UInt64) async {
         guard !isTerminating, state == .running, !busy, generation == expected else { return }

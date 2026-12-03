@@ -74,21 +74,19 @@ struct WorkRouterConfig {
               let stateDirPath = cfg["hub_state_dir"] as? String, stateDirPath.hasPrefix("/"),
               let peering = cfg["peering"] as? [String: Any],
               let links = peering["links"] as? [[String: Any]], !links.isEmpty,
-              let lifetimeNum = cfg["lifetime_s"] as? NSNumber,
-              let grantTTLNum = cfg["grant_ttl_us"] as? NSNumber else {
+              let lifetimeS = strictUInt64(cfg["lifetime_s"]),
+              let grantTTLUS = strictUInt64(cfg["grant_ttl_us"]) else {
             throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid work_router.json schema"])
         }
-        let lifetimeS = lifetimeNum.uint64Value
-        let grantTTLUS = grantTTLNum.uint64Value
         guard (1...86_400).contains(lifetimeS), grantTTLUS > 0, grantTTLUS <= lifetimeS * 1_000_000 else {
             throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid work_router lifetime or grant TTL"])
         }
         let runtimeEpochStart: UInt64
-        if let epochNum = cfg["runtime_epoch_at_start_us"] as? NSNumber {
-            guard epochNum.uint64Value > 0 else {
+        if let rawEpoch = cfg["runtime_epoch_at_start_us"] {
+            guard let epoch = strictUInt64(rawEpoch), epoch > 0 else {
                 throw NSError(domain: "SoftmaxRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid runtime_epoch_at_start_us"])
             }
-            runtimeEpochStart = epochNum.uint64Value
+            runtimeEpochStart = epoch
         } else {
             runtimeEpochStart = 1
         }
@@ -129,5 +127,12 @@ struct WorkRouterConfig {
             withJSONObject: ["peering": peeringConfig, "work_adapter": workAdapter],
             options: [.sortedKeys]
         )
+    }
+
+    private static func strictUInt64(_ raw: Any?) -> UInt64? {
+        guard let num = raw as? NSNumber else { return nil }
+        guard CFGetTypeID(num) != CFBooleanGetTypeID(), !CFNumberIsFloatType(num as CFNumber) else { return nil }
+        guard num.doubleValue >= 0 else { return nil }
+        return num.uint64Value
     }
 }
