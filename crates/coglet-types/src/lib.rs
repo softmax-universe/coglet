@@ -2,6 +2,7 @@
 //! runtime plus a fail-closed validator for the generated schema IR.
 
 mod generated;
+pub mod sealed;
 pub use generated::*;
 
 pub use ciborium::Value;
