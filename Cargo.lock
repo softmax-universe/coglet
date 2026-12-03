@@ -677,6 +677,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-optimizer"
+version = "0.1.0"
+dependencies = [
+ "coglet-llm",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
