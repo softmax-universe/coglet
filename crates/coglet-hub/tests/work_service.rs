@@ -165,7 +165,16 @@ fn listener(dir: &Path) -> (UnixListener, PathBuf) {
     (UnixListener::bind(&p).unwrap(), p)
 }
 fn recv(l: &mut Link) -> Value {
-    l.recv(Duration::from_secs(10)).unwrap().expect("message")
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let m = l
+            .recv(until.saturating_duration_since(Instant::now()))
+            .unwrap()
+            .expect("message");
+        if m["type"] != "health" {
+            return m;
+        }
+    }
 }
 
 #[test]
@@ -278,7 +287,8 @@ fn fake_runtime_act_accept_outcome_then_restart_replay_and_stale_epoch() {
     let st = stop.clone();
     let h = std::thread::spawn(move || adapter.run(&st));
     // The runtime retries the ORIGINAL retained bytes (epoch 1): lookup replays
-    // the stored receipt; no re-admission, no second outcome event.
+    // the stored receipt AND original outcome; a prior write/mark cannot prove
+    // the runtime durably consumed the outcome. There is no work re-admission.
     rt.send(&a1).unwrap();
     let m = recv(&mut rt);
     assert_eq!(m["type"], "accept");
@@ -286,9 +296,21 @@ fn fake_runtime_act_accept_outcome_then_restart_replay_and_stale_epoch() {
         m["body"],
         json!({"id":id,"correlation_id":corr,"accepted":true})
     );
-    assert!(
-        rt.recv(Duration::from_millis(500)).unwrap().is_none(),
-        "no duplicate outcome"
+    let recovered = recv(&mut rt);
+    assert_eq!(recovered["body"]["kind"], "action.outcome");
+    assert_eq!(recovered["body"]["seq"], 2);
+    assert_eq!(recovered["body"]["payload"]["id"], json!(id));
+    assert_eq!(recovered["body"]["correlation_id"], json!(corr));
+    assert_eq!(
+        store.work_adapter_action(&coglet, &id).unwrap().unwrap(),
+        rec
+    );
+    assert_eq!(
+        store
+            .work_router_state(WorkRole::Origin, &id)
+            .unwrap()
+            .as_deref(),
+        Some("admitted")
     );
     // A NEW id under the fenced old epoch is a terminal rejection.
     let stale_id = "7".repeat(32);
@@ -359,6 +381,14 @@ fn lost_outcome_is_recovered_for_original_id_with_a_fresh_sequence() {
         .unwrap()
         .unwrap();
     assert_eq!(lost, 1);
+    let independent = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    independent
+        .execute_batch("PRAGMA recursive_triggers=OFF")
+        .unwrap();
+    assert!(independent.execute(
+        "INSERT OR REPLACE INTO work_adapter_outcomes(coglet,id,surface,seq,delivered) VALUES(?1,?2,?3,0,0)",
+        rusqlite::params![coglet,id,SURFACE],
+    ).is_err(), "REPLACE must not erase retained send custody");
     assert_eq!(
         store.work_adapter_outcomes_pending(SURFACE).unwrap().len(),
         1
@@ -544,7 +574,8 @@ fn installed_hub_binary_serves_origin_adapter_against_native_cogletd_without_a_t
     let s = seed(&root.join("kernel.db"), &face_key, hub);
     let coglet = s.witness.target.clone();
     let id = "5".repeat(32);
-    let req = fixture::request(&s.owner, &id);
+    let mut req = fixture::request(&s.owner, &id);
+    req["deadline"] = json!(30_000_000u64);
     let action = json!({"coglet":coglet,"id":id,"capability":"intent.request","args":req,
         "deadline":ADAPTER0 + 20_000_000,"correlation_id":"8".repeat(32)});
     let setup = fixture::setup(&coglet, &fixture::guest(&action), &action);
@@ -588,15 +619,19 @@ fn installed_hub_binary_serves_origin_adapter_against_native_cogletd_without_a_t
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    // The actual runtime kills a link after three seconds without inbound
+    // traffic. Remain idle beyond that boundary, then require a real report
+    // event committed to the WAL, not merely a successful socket write.
+    std::thread::sleep(Duration::from_millis(4200));
     let cancel = json!({"request":id,"owner":s.owner,"executor":EXEC,"turn":req["turn"],
-        "call":id,"epoch":1,"deadline":5_000_000u64});
+        "call":id,"epoch":1,"deadline":30_000_000u64});
     store
         .work_router_cancel(
             &s.witness,
             &cancel,
             &WorkClock {
                 unix_s: Some(now_unix()),
-                logical_us: Some(RUNTIME0 + 100_000),
+                logical_us: Some(RUNTIME0 + 4_300_000),
             },
         )
         .unwrap();

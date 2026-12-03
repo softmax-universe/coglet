@@ -1322,7 +1322,7 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Value> {
-        self.work_router_assign_inner(None, request, authority_current, now)
+        self.work_router_assign_inner(None, request, authority_current, now, |_| Ok(()))
     }
 
     /// Adapter-bound assignment: authenticate the receiving consumer BEFORE
@@ -1335,7 +1335,7 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Value> {
-        self.work_router_assign_inner(Some(consumer), request, authority_current, now)
+        self.work_router_assign_inner(Some(consumer), request, authority_current, now, |_| Ok(()))
     }
 
     fn work_router_assign_inner(
@@ -1344,12 +1344,14 @@ impl Store {
         request: &str,
         authority_current: bool,
         now: &WorkClock,
+        guard: impl Fn(&Transaction<'_>) -> Result<()>,
     ) -> Result<Value> {
         let (item, link) = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+            guard(&tx)?;
             check_witness(&tx, &link.witness, consumer, now.unix_s)?;
             if consumer.is_some() && link.private.is_some() {
                 return Err(Error::Denied);
@@ -1373,6 +1375,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        guard(&tx)?;
         check_witness(&tx, &link.witness, consumer, now.unix_s)?;
         if item.cancel || !matches!(item.state.as_str(), "claimed" | "assigned") {
             return Err(Error::Denied);

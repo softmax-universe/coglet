@@ -114,6 +114,9 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             PRIMARY KEY(coglet, id));
          CREATE TRIGGER IF NOT EXISTS work_adapter_outcomes_d BEFORE DELETE ON work_adapter_outcomes
             BEGIN SELECT RAISE(ABORT,'work adapter custody is permanent'); END;
+         CREATE TRIGGER IF NOT EXISTS work_adapter_outcomes_i BEFORE INSERT ON work_adapter_outcomes
+            WHEN EXISTS(SELECT 1 FROM work_adapter_outcomes WHERE coglet=NEW.coglet AND id=NEW.id)
+            BEGIN SELECT RAISE(ABORT,'work adapter outcome replacement'); END;
          CREATE TRIGGER IF NOT EXISTS work_adapter_outcomes_u BEFORE UPDATE ON work_adapter_outcomes
             WHEN NEW.coglet!=OLD.coglet OR NEW.id!=OLD.id OR NEW.surface!=OLD.surface
               OR NEW.seq<OLD.seq OR (OLD.delivered=1 AND (NEW.delivered!=1 OR NEW.seq!=OLD.seq))
@@ -584,12 +587,44 @@ impl Store {
         authority_current: bool,
         now: &AdapterNow,
     ) -> Result<(String, Value)> {
+        self.work_adapter_disclose_report_inner(surface, None, w, request, authority_current, now)
+    }
+
+    /// Installed supervisor form: the calling connection must still own the
+    /// exact grant epoch in the FINAL report-release writer transaction.
+    pub fn work_adapter_disclose_report_for(
+        &mut self,
+        pin: &AdapterEpoch,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &AdapterNow,
+    ) -> Result<(String, Value)> {
+        self.work_adapter_disclose_report_inner(
+            &pin.surface,
+            Some(pin.grant_epoch),
+            w,
+            request,
+            authority_current,
+            now,
+        )
+    }
+    fn work_adapter_disclose_report_inner(
+        &mut self,
+        surface: &str,
+        expected_epoch: Option<u64>,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &AdapterNow,
+    ) -> Result<(String, Value)> {
         let (report, corr) = self.work_router_take_report_guarded(
             w, request, authority_current, &now.work, |tx| {
             let surf = load_surface(tx, surface)?.ok_or(Error::Denied)?;
             let pin = load_epoch(tx, surface, surf.epoch)?.ok_or(Error::Denied)?;
             let adapter_us = now.adapter_us.ok_or(Error::Denied)?;
             if surf.role != WorkRole::Origin
+                || expected_epoch.is_some_and(|e| e != surf.epoch)
                 || pin.witness != WitnessPin::of(w)
                 || adapter_us >= pin.expires_us
             {
@@ -608,6 +643,30 @@ impl Store {
             Ok(corr)
         })?;
         Ok((corr, report))
+    }
+
+    /// Assignment with the installed connection's exact current grant epoch,
+    /// checked again in the final assignment transaction after peer disclosure.
+    pub fn work_adapter_assign_for(
+        &mut self,
+        pin: &AdapterEpoch,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &AdapterNow,
+    ) -> Result<Value> {
+        self.work_router_assign_inner(Some(w), request, authority_current, &now.work, |tx| {
+            let surf = load_surface(tx, &pin.surface)?.ok_or(Error::Denied)?;
+            let current = load_epoch(tx, &pin.surface, surf.epoch)?.ok_or(Error::Denied)?;
+            if current != *pin
+                || surf.role != WorkRole::Executor
+                || current.witness != WitnessPin::of(w)
+                || now.adapter_us.ok_or(Error::Denied)? >= current.expires_us
+            {
+                return Err(Error::Denied);
+            }
+            Ok(())
+        })
     }
 
     // ------------------------------------------------------- service support
@@ -715,11 +774,20 @@ impl Store {
             "UPDATE work_adapter_surfaces SET source_seq=?2 WHERE surface=?1",
             params![surface, seq],
         )?;
-        tx.execute(
-            "INSERT INTO work_adapter_outcomes VALUES(?1,?2,?3,?4,0)
-             ON CONFLICT(coglet,id) DO UPDATE SET seq=excluded.seq",
-            params![coglet, id, surface, seq],
-        )?;
+        match done {
+            None => {
+                tx.execute(
+                    "INSERT INTO work_adapter_outcomes VALUES(?1,?2,?3,?4,0)",
+                    params![coglet, id, surface, seq],
+                )?;
+            }
+            Some(_) => {
+                tx.execute(
+                "UPDATE work_adapter_outcomes SET seq=?4 WHERE coglet=?1 AND id=?2 AND surface=?3",
+                params![coglet, id, surface, seq],
+            )?;
+            }
+        }
         tx.commit()?;
         Ok(Some(u64::try_from(seq).map_err(|_| Error::Full)?))
     }

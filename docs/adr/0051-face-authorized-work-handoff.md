@@ -384,13 +384,21 @@ trusted deployment input, not automatic application integration.
 - No reconnect or resurrection: any connection failure ends the adapter and all
   later disclosure for that process. A restart burns a new, strictly higher,
   persisted grant epoch; old-epoch NEW action IDs are terminally rejected,
-  while exact retries of original IDs are lookup-only receipts.
+  while exact retries of original IDs replay only admission metadata and the
+  original empty `action.outcome`, never work effects or result disclosure.
 - Acts use the production durable ledger. Event/outcome sequences are reserved
-  durably before sending; `action.outcome` has an outcome ledger and is re-sent
-  for the original action ID with a fresh sequence if undelivered
-  (at-least-once). `intent.assign`/`intent.report` are at-most-once. A replayed
+  durably before sending; `action.outcome` has a sender ledger and is re-sent
+  for the original action ID with a fresh sequence after an unmarked send OR an
+  exact original-envelope retry, including after an earlier send was marked.
+  A socket write/mark is NOT receiver acknowledgement. `intent.assign` and
+  `intent.report` remain at-most-once: a crash between state change and receiver
+  admission can lose them; durable event-ack/reconciliation remains required.
+  A replayed
   receipt is metadata, not current execution or disclosure authority.
 - Witness comes from the single active, non-private administrator-pinned link.
+  Assignment/report release recheck the calling connection's exact grant epoch
+  in their final Store writer transaction. Both peers independently send health;
+  inbound health does not cause a health reply loop.
   Private links stay disabled; nonprivate grants are never treated as covering
   private data.
 - Clocks (explicit; `hello_reply` carries no anchor and the runtime translates
@@ -402,6 +410,10 @@ trusted deployment input, not automatic application integration.
   independent, nonzero and need not match. Both stop after `lifetime_s`
   (at most 24 h) and every operation then fails closed. Peering
   `WorkLink.clock_offset` maps router epochs separately.
-- Not provided: combined Face/Fast-loop required grants (the Softmax app startup
-  guard is unchanged), a private path, executor-role end-to-end proof through a
-  native executor, and automatic runtime-epoch discovery.
+- Installed origin/executor adapters can drive synthetic native guests through
+  the ordinary granted event/action path; this does not establish compiled
+  Face/Fast-loop/provider or application integration. Not provided: combined
+  Face/Fast-loop required grants (the Softmax app startup guard is unchanged),
+  a private path, durable assign/report recovery or automatic runtime-epoch
+  discovery. Each startup must provision a freshly derived actual runtime map;
+  retaining a numeric config alone does not establish clock continuity.

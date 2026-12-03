@@ -3,7 +3,7 @@
 use super::*;
 #[path = "work_daemon_fixture.rs"]
 #[allow(dead_code, unused_imports)]
-mod fixture;
+pub(super) mod fixture;
 #[path = "work_adapter_probe.rs"]
 mod probe;
 use probe::{AdapterConfig, WorkAdapterProbe};

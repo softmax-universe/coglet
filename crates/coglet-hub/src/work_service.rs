@@ -13,8 +13,9 @@
 //! Trust and fences:
 //! * the socket path must be absolute and free of `.`/`..`, every ancestor must
 //!   be a non-symlink directory owned by root or the runtime UID and not
-//!   group/other writable (a root-owned sticky directory such as `/tmp` is the one
-//!   allowed exception for non-final ancestors), the final node a socket owned by
+//!   other writable (non-final ancestors may have the socket group writable;
+//!   root-owned sticky ancestors such as `/tmp` are also permitted), with a
+//!   non-group/other-writable immediate parent, the final node a socket owned by
 //!   the runtime UID. After connecting, the kernel `SO_PEERCRED` UID must equal
 //!   the configured runtime UID and the path identity must be unchanged.
 //! * all I/O is bounded by ABSOLUTE deadlines: one budget per whole frame, not a
@@ -24,8 +25,9 @@
 //!   replayed receipt is lookup metadata, never current execution authority.
 //! * every event source sequence is reserved durably BEFORE it is sent.
 //!   `action.outcome` has an outcome ledger: after a lost connection the original
-//!   action ID/correlation is re-reserved with a FRESH sequence (at-least-once;
-//!   never a reused sequence). `intent.assign`/`intent.report` are at-most-once.
+//!   action ID/correlation is re-reserved with a FRESH sequence after an unmarked
+//!   send or exact action retry. A marked send is NOT durable receiver admission.
+//!   `intent.assign`/`intent.report` are at-most-once and can be lost on crash.
 //! * private links stay disabled: the Witness is taken from the single active
 //!   NON-private pinned link; ledger paths also refuse private links.
 //! * the Witness comes from the administrator-pinned `WorkLink`, never the wire.
@@ -216,18 +218,36 @@ fn connect_nonblocking(path: &Path) -> Result<UnixStream> {
             return Err(Error::Invalid);
         }
         addr.sun_family = libc::AF_UNIX as _;
+        #[cfg(target_os = "macos")]
+        {
+            addr.sun_len = std::mem::size_of::<libc::sockaddr_un>() as u8;
+        }
         for (d, s) in addr.sun_path.iter_mut().zip(bytes) {
             *d = *s as _;
         }
-        let fd = libc::socket(
-            libc::AF_UNIX,
-            libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
-            0,
-        );
+        #[cfg(target_os = "linux")]
+        let flags = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+        #[cfg(not(target_os = "linux"))]
+        let flags = libc::SOCK_STREAM;
+        let fd = libc::socket(libc::AF_UNIX, flags, 0);
         if fd < 0 {
             return Err(Error::Unavailable);
         }
         let owned = OwnedFd::from_raw_fd(fd);
+        #[cfg(not(target_os = "linux"))]
+        {
+            // Darwin has no SOCK_CLOEXEC/SOCK_NONBLOCK creation flags. Own the
+            // descriptor immediately and set both properties before connect.
+            let fdflags = libc::fcntl(fd, libc::F_GETFD);
+            let status = libc::fcntl(fd, libc::F_GETFL);
+            if fdflags < 0
+                || status < 0
+                || libc::fcntl(fd, libc::F_SETFD, fdflags | libc::FD_CLOEXEC) < 0
+                || libc::fcntl(fd, libc::F_SETFL, status | libc::O_NONBLOCK) < 0
+            {
+                return Err(Error::Unavailable);
+            }
+        }
         // A full backlog yields EAGAIN immediately: fail, never block.
         if libc::connect(
             owned.as_raw_fd(),
@@ -339,6 +359,9 @@ impl Link {
         let until = Instant::now() + self.frame_budget;
         let mut off = 0;
         while off < buf.len() {
+            if Instant::now() >= until {
+                return Err(Error::DeadlineExceeded);
+            }
             match (&self.stream).write(&buf[off..]) {
                 Ok(0) => return Err(Error::Unavailable),
                 Ok(n) => off += n,
@@ -357,6 +380,9 @@ impl Link {
         use std::io::Read;
         let mut off = 0;
         while off < buf.len() {
+            if Instant::now() >= until {
+                return Err(Error::DeadlineExceeded);
+            }
             match (&self.stream).read(&mut buf[off..]) {
                 Ok(0) => return Err(Error::Unavailable),
                 Ok(n) => off += n,
@@ -404,6 +430,7 @@ pub struct Adapter {
     skip: BTreeSet<String>,
     backlog: VecDeque<Value>,
     acts: i64,
+    last_health: Instant,
 }
 
 fn role_ops(role: WorkRole) -> (&'static [&'static str], &'static [&'static str]) {
@@ -454,6 +481,7 @@ impl Adapter {
             skip: BTreeSet::new(),
             backlog: VecDeque::new(),
             acts: 0,
+            last_health: Instant::now(),
         };
         a.negotiate()?;
         Ok(a)
@@ -519,7 +547,10 @@ impl Adapter {
         loop {
             let m = self.recv_before(until)?;
             match m["type"].as_str() {
-                Some("health") if m["body"]["correlation_id"] == json!(c) => return Ok(()),
+                Some("health") if m["body"]["correlation_id"] == json!(c) => {
+                    self.last_health = Instant::now();
+                    return Ok(());
+                }
                 Some("health") => {}
                 Some("act") if self.backlog.len() < MAX_BACKLOG => self.backlog.push_back(m),
                 _ => return Err(Error::Unauthenticated),
@@ -527,7 +558,18 @@ impl Adapter {
         }
     }
 
+    fn heartbeat(&mut self) -> Result<()> {
+        if self.last_health.elapsed() >= Duration::from_millis(500) {
+            let (corr, clock) = (self.corr(), self.adapter_us()?);
+            self.link
+                .send(&json!({"type":"health","body":{"state":"ready",
+                "clock":clock,"pending":0,"correlation_id":corr}}))?;
+            self.last_health = Instant::now();
+        }
+        Ok(())
+    }
     fn event(&mut self, kind: &str, seq: u64, payload: Value, corr: &str) -> Result<()> {
+        self.heartbeat()?;
         let logical_time = self.adapter_us()?;
         self.link.send(
             &json!({"type":"event","body":{"source":self.cfg.surface,"kind":kind,
@@ -546,7 +588,36 @@ impl Adapter {
             .store
             .work_adapter_act(&self.cfg.surface, &self.witness, body, &now)?;
         self.link
-            .send(&json!({"type":"accept","body":result.receipt}))
+            .send(&json!({"type":"accept","body":result.receipt}))?;
+        if result.accepted && result.replayed {
+            // A successful write is NOT durable receiver acknowledgement. An
+            // exact original-envelope retry must recover the original outcome,
+            // even when a previous sender marked it sent. This is metadata only:
+            // no work re-admission, execution, or report/result disclosure.
+            let id = body["action"]["id"].as_str().ok_or(Error::Invalid)?;
+            let corr = body["action"]["correlation_id"]
+                .as_str()
+                .ok_or(Error::Invalid)?;
+            let pending = self
+                .store
+                .work_adapter_outcome_reserve(&self.cfg.surface, id)?;
+            let seq = match pending {
+                Some(seq) => seq,
+                None => self.store.work_adapter_reserve_seq(&self.cfg.surface, 1)?,
+            };
+            self.event(
+                "action.outcome",
+                seq,
+                json!({"id":id,"correlation_id":corr,"status":"succeeded","result":{}}),
+                corr,
+            )?;
+            // This records sender completion, NOT receiver acknowledgement.
+            if pending.is_some() {
+                self.store
+                    .work_adapter_outcome_delivered(&self.cfg.surface, id)?;
+            }
+        }
+        Ok(())
     }
     /// Deliver every accepted action's `action.outcome` not yet durably
     /// delivered (new acts and recovery of earlier original IDs alike).
@@ -585,16 +656,26 @@ impl Adapter {
             return Ok(false);
         };
         let now = self.clocks.now();
-        // Reserve BEFORE the state transition so a failure cannot lose the event.
+        // Reserve BEFORE the state transition so a sequence is never reused.
+        // This does NOT give atomic delivery: a crash after the transition can
+        // lose assign/report. An event acknowledgement journal remains needed.
         let seq = self.store.work_adapter_reserve_seq(&surface, 1)?;
+        let pin = AdapterEpoch {
+            surface: surface.clone(),
+            role,
+            coglet,
+            grant_epoch: self.epoch,
+            expires_us: self.cfg.grant_expires_us,
+            witness: WitnessPin::of(&self.witness),
+        };
         let sent = match role {
             WorkRole::Executor => self
                 .store
-                .work_router_assign_for(&self.witness, &request, true, &now.work)
+                .work_adapter_assign_for(&pin, &self.witness, &request, true, &now)
                 .map(|p| ("intent.assign", p, request.clone())),
             WorkRole::Origin => self
                 .store
-                .work_adapter_disclose_report(&surface, &self.witness, &request, true, &now)
+                .work_adapter_disclose_report_for(&pin, &self.witness, &request, true, &now)
                 .map(|(corr, report)| ("intent.report", report, corr)),
         };
         match sent {
@@ -622,6 +703,7 @@ impl Adapter {
             if self.adapter_us()? >= self.cfg.grant_expires_us {
                 return Err(Error::DeadlineExceeded);
             }
+            self.heartbeat()?;
             let next = match self.backlog.pop_front() {
                 Some(m) => Some(m),
                 None => self.link.recv(Duration::from_millis(100))?,

@@ -32,6 +32,9 @@ mod adapter_custody_executor;
 mod adapter_slice;
 #[path = "support/work_complete_retry.rs"]
 mod complete_retry;
+#[cfg(unix)]
+#[path = "support/work_installed_slice.rs"]
+mod installed_slice;
 
 struct Node {
     _dir: tempfile::TempDir,
