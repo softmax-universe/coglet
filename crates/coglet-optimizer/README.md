@@ -90,9 +90,35 @@ persistence/replay. They are implementation state, not frozen wire envelopes.
 Queue/state counts, strings, estimates, goal history and cooldowns are checked
 on restore; hosts should bound incoming snapshot bytes before deserialization.
 
+## Metacognitive self-watch (`metacog`)
+
+`SelfWatch::observe` records committed `StepSeen`s, keeping the newest 240. It
+returns `true` every `cadence_steps` steps (default 20), and the check stays due
+until `judge` runs. Cadence is counted in steps so replays stay deterministic.
+Wall-clock cadences belong to the host. The host shows `window()` (the newest 60
+steps) to a judge and passes the claimed `Serving` to `judge`. Plain-code
+counters can only make that claim more pessimistic:
+
+- An empty window turns `Serves` into `CannotTell`.
+- Fewer than `min_progress` progress steps in the window turn `Serves` into
+  `DoesNotServe`.
+- `CannotTell` is neutral. `Serves` resets the strike count.
+
+The third consecutive `DoesNotServe` returns `LookWider` with up to 240 steps and
+resets the strike count. `LookWider::request` builds an urgent Orchestrator
+`Request` deduplicated by `metacognition:look_wider`; the Orchestrator still
+applies its spend cap. `parse_remedy` strictly parses the wider review into one
+of `nothing`, `turn`, `rollback`, or `set_aside` with 1–4 distinct bounded rule
+IDs. A remedy is a request, not authority. `remedy_request` schedules a `turn`.
+The host maps `rollback` to a `RollbackRequest` and `set_aside` to an
+Optimizer-sealed `SetAsideStatements` envelope (Slice 6) for fast-loop
+abstention (Slice 1). That wiring is the 4b follow-up.
+
 ## Tests
 
 `tests/acceptance.rs` names the primary acceptance cases;
+`tests/metacog.rs` covers progress override of optimistic `Serves`, the
+three-strike `look_wider` escalation, and strict remedy parsing;
 `tests/invariants.rs` adds reset/expiry, persistence, overflow, malformed JSON,
 bounded-input, and scheduler failure-atomicity cases. The real SQLite ledger test
 uses only Gateway public APIs to create reservations and settle actual spend;
