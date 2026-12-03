@@ -141,7 +141,7 @@ struct Inner {
     producer_started: AtomicBool,
     /// Epoch of the currently serving authenticated hub connection, if any.
     /// Never persisted; see `gateway_readiness`.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg(unix)]
     serving: Mutex<Option<gateway_readiness::ServingSession>>,
     /// ADR-0045 runtime-local presence tracker learned from the configured hub.
     presence: Mutex<crate::presence::PresenceTracker>,
@@ -226,6 +226,7 @@ impl DeviceHandler {
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
+                #[cfg(unix)]
                 serving: Mutex::new(None),
                 presence: Mutex::new(presence),
                 #[cfg(feature = "native-engine")]
