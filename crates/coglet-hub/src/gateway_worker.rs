@@ -2,18 +2,18 @@
 //! One blocking task owns its database, provider and dedicated sender sequence.
 use crate::{operator::service::Service, session_inbox::SessionInbox};
 use coglet_llm::{
-    Gateway, Route,
+    Call, Completion, Gateway, Provider, Route,
     aws_secrets::AwsSecretStore,
     driver::{Receiver, StepTarget},
-    http::{Api, HttpConfig},
-    runtime_authority::{RuntimeAuthority, RuntimePins},
+    http::{Api, HttpConfig, SecretStore},
+    runtime_authority::{AuthorizedPool, RuntimeAuthority, RuntimePins},
 };
 use coglet_proto::{
     authority::{Authority, Scope},
     transport::Session,
 };
 use coglet_runtime::{GatewayOriginPin, GatewayReadiness};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -26,7 +26,7 @@ use std::{
 };
 type Result<T> = std::result::Result<T, String>;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub device: String,
@@ -87,6 +87,14 @@ impl Settings {
                 return Err("invalid gateway origin hash".into());
             }
         }
+        if self.ceiling < self.http().validate_loopback()? {
+            return Err("gateway ceiling below configured pricing".into());
+        }
+        // Constructor only: checks the exact opaque ID policy without lookup.
+        AwsSecretStore::new(
+            BTreeMap::from([(self.secret_name.clone(), self.aws_secret_id.clone())]),
+            Duration::from_secs(5),
+        )?;
         Ok(())
     }
     fn http(&self) -> HttpConfig {
@@ -149,6 +157,18 @@ struct Transport {
     inbox: SessionInbox,
     handle: tokio::runtime::Handle,
 }
+/// Run the live Session/process fence inside the post-secret callback too.
+struct Pool<S> {
+    inner: AuthorizedPool<S>,
+    boundary: Arc<std::sync::Mutex<Boundary>>,
+}
+impl<S: SecretStore> Provider for Pool<S> {
+    fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.inner.complete_checked(call, || {
+            self.boundary.lock().map_err(|_| "gateway lock")?.check()
+        })
+    }
+}
 impl Receiver for Transport {
     fn authorize(&mut self, _: &str) -> Result<()> {
         self.boundary.lock().map_err(|_| "gateway lock")?.check()
@@ -171,17 +191,28 @@ impl Receiver for Transport {
 fn read_record(
     session: &Session,
     handle: &tokio::runtime::Handle,
+    boundary: &Arc<std::sync::Mutex<Boundary>>,
     s: &Settings,
     step: u64,
 ) -> Result<Option<Value>> {
     let mut bytes = Vec::new();
     let mut offset = 0u64;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
+        boundary.lock().map_err(|_| "gateway lock")?.check()?;
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("gateway record deadline".into());
+        }
         let request = json!({"method":"manage.read","target":s.origin.coglet,"correlation_id":hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]),
             "timeout_ms":3000,"context":{"actor":s.actor},"params":{"path":format!("@step/{step}"),"offset":offset,"limit":65536}});
         let reply = handle
             .block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), session.request(request)).await
+                tokio::time::timeout(
+                    remaining.min(Duration::from_secs(3)),
+                    session.request(request),
+                )
+                .await
             })
             .map_err(|_| "gateway read deadline")?
             .map_err(|_| "gateway read unavailable")?;
@@ -201,6 +232,7 @@ fn read_record(
             != offset
                 .checked_add(text.len() as u64)
                 .ok_or("record overflow")?
+            || text.len() > 65536
             || (!eof && text.is_empty())
             || bytes.len() + text.len() > 16_777_216
         {
@@ -238,6 +270,53 @@ fn validate_record(s: &Settings, record: &Value, step: u64, previous: &Value) ->
     }
     Ok(())
 }
+/// An existing gateway ledger cannot silently acquire different host authority,
+/// origin, sender, routes or pricing after restart. Opaque secret references only;
+/// no fetched SecretStore value enters this policy. Caller holds StateLock.
+fn pin_policy(path: &Path, s: &Settings, hub: iroh::EndpointId) -> Result<()> {
+    if s.actor == format!("hub:{hub}") {
+        return Err("gateway requires a dedicated non-router sender".into());
+    }
+    let policy = serde_json::to_vec(&json!({"version":1,"hub":hub.to_string(),"settings":s}))
+        .map_err(|_| "gateway policy encoding")?;
+    let existed = path.try_exists().map_err(|_| "gateway policy storage")?;
+    let mut sql = rusqlite::Connection::open(path).map_err(|_| "gateway policy storage")?;
+    sql.pragma_update(None, "synchronous", "FULL")
+        .map_err(|_| "gateway policy storage")?;
+    let tx = sql
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| "gateway policy storage")?;
+    let pinned: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='gateway_host_policy')", [], |r| r.get(0))
+        .map_err(|_| "gateway policy storage")?;
+    if existed && !pinned {
+        return Err("gateway ledger has no retained host policy".into());
+    }
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS gateway_host_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), policy BLOB NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS gateway_policy_no_replace BEFORE INSERT ON gateway_host_policy
+        WHEN EXISTS(SELECT 1 FROM gateway_host_policy WHERE singleton=NEW.singleton)
+        BEGIN SELECT RAISE(ABORT,'immutable gateway host policy'); END;
+        CREATE TRIGGER IF NOT EXISTS gateway_policy_no_update BEFORE UPDATE ON gateway_host_policy BEGIN SELECT RAISE(ABORT,'immutable gateway host policy'); END;
+        CREATE TRIGGER IF NOT EXISTS gateway_policy_no_delete BEFORE DELETE ON gateway_host_policy BEGIN SELECT RAISE(ABORT,'immutable gateway host policy'); END;")
+        .map_err(|_| "gateway policy storage")?;
+    if !pinned {
+        tx.execute(
+            "INSERT INTO gateway_host_policy(singleton,policy) VALUES(1,?1)",
+            [&policy],
+        )
+        .map_err(|_| "gateway policy storage")?;
+    }
+    let retained: Vec<u8> = tx
+        .query_row(
+            "SELECT policy FROM gateway_host_policy WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|_| "gateway policy storage")?;
+    if retained != policy {
+        return Err("gateway retained host policy mismatch".into());
+    }
+    tx.commit().map_err(|_| "gateway policy storage".to_owned())
+}
 /// Run on ONE owned spawn_blocking task. Reconnection requires an operator restart;
 /// no detached threads, automatic resend, provider fallback or child daemon.
 pub fn run(
@@ -249,6 +328,8 @@ pub fn run(
     handle: tokio::runtime::Handle,
 ) -> Result<()> {
     s.validate()?;
+    let ledger_path = root.join("llm-gateway.db");
+    pin_policy(&ledger_path, &s, hub)?;
     let (token, session) = loop {
         if stop.load(Ordering::SeqCst) {
             return Ok(());
@@ -300,12 +381,16 @@ pub fn run(
         BTreeMap::from([(s.secret_name.clone(), s.aws_secret_id.clone())]),
         Duration::from_secs(5),
     )?;
-    let mut pool = authority.pool(s.http(), secrets, s.provider.clone())?;
+    let pool = authority.pool(s.http(), secrets, s.provider.clone())?;
     if s.ceiling < pool.required_ceiling() {
         return Err("gateway ceiling below configured pricing".into());
     }
+    let mut pool = Pool {
+        inner: pool,
+        boundary: boundary.clone(),
+    };
     let mut gateway = Gateway::open(
-        root.join("llm-gateway.db"),
+        &ledger_path,
         BTreeMap::from([(
             s.route.clone(),
             Route {
@@ -339,7 +424,7 @@ pub fn run(
     while !stop.load(Ordering::SeqCst) {
         boundary.lock().map_err(|_| "gateway lock")?.check()?;
         authority.authorize(&s.origin.coglet)?;
-        if let Some(record) = read_record(&session, &handle, &s, step)? {
+        if let Some(record) = read_record(&session, &handle, &boundary, &s, step)? {
             validate_record(&s, &record, step, &previous)?;
             gateway.bind_step(
                 &StepTarget {
@@ -377,9 +462,104 @@ pub fn run(
     Ok(())
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/support/gateway_boundary.rs"]
+mod boundary_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    pub(super) fn settings() -> Settings {
+        serde_json::from_value(json!({
+            "device":iroh::SecretKey::generate().public().to_string(),"actor":format!("hub:{}","1".repeat(64)),
+            "origin":{"trace_id":"ab".repeat(16),"coglet":format!("coglet:{}","2".repeat(64)),"code_hash":"a".repeat(64),"manifest_hash":"b".repeat(64),"code_tree_hash":"c".repeat(64)},
+            "authority_file":"/synthetic/authority.db","readiness_socket":"/synthetic/ready.sock","runtime_uid":1000,
+            "grant_generation":1,"delegation_generation":1,"budget":2000,"route":"fixture","provider":"pool",
+            "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
+            "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
+        })).unwrap()
+    }
+    #[test]
+    fn startup_settings_reject_unsafe_pool_and_pricing_without_io() {
+        let s = settings();
+        s.validate().unwrap();
+        let value = serde_json::to_value(&s).unwrap();
+        for (field, wrong) in [
+            ("endpoint", json!("https://example.invalid/complete")),
+            ("endpoint", json!("http://localhost:1/complete")),
+            ("endpoint", json!("http://user@127.0.0.1:1/complete")),
+            (
+                "endpoint",
+                json!("http://127.0.0.1:1/complete?key=synthetic"),
+            ),
+            ("max_output_tokens", json!(0)),
+            ("max_prompt_bytes", json!(0)),
+            ("input_micro_per_token", json!(-1)),
+            ("output_micro_per_token", json!(i64::MAX)),
+            ("ceiling", json!(1025)),
+            ("model", json!("")),
+            ("aws_secret_id", json!("-unsafe")),
+            ("secret_name", json!("")),
+        ] {
+            let mut invalid = value.clone();
+            invalid[field] = wrong;
+            let invalid: Settings = serde_json::from_value(invalid).unwrap();
+            assert!(invalid.validate().is_err(), "{field}");
+        }
+    }
+    #[test]
+    fn retained_host_policy_reopens_and_refuses_rebinding_or_sql_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.db");
+        let hub = iroh::SecretKey::generate().public();
+        let s = settings();
+        pin_policy(&path, &s, hub).unwrap();
+        // The actual Gateway schema coexists; close/reopen cannot rebind policy.
+        drop(Gateway::open(&path, BTreeMap::new()).unwrap());
+        pin_policy(&path, &s, hub).unwrap();
+        let value = serde_json::to_value(&s).unwrap();
+        for field in [
+            "actor",
+            "device",
+            "route",
+            "provider",
+            "model",
+            "secret_name",
+            "aws_secret_id",
+        ] {
+            let mut invalid = value.clone();
+            invalid[field] = json!("different");
+            let changed: Settings = serde_json::from_value(invalid).unwrap();
+            assert!(pin_policy(&path, &changed, hub).is_err(), "{field}");
+        }
+        let mut changed = s.clone();
+        changed.origin.trace_id = "cd".repeat(16);
+        assert!(pin_policy(&path, &changed, hub).is_err());
+        assert!(pin_policy(&path, &s, iroh::SecretKey::generate().public()).is_err());
+        let sql = rusqlite::Connection::open(&path).unwrap();
+        for statement in [
+            "UPDATE gateway_host_policy SET policy=x'00'",
+            "DELETE FROM gateway_host_policy",
+            "INSERT OR REPLACE INTO gateway_host_policy VALUES(1,x'00')",
+        ] {
+            assert!(sql.execute(statement, []).is_err(), "{statement}");
+        }
+        drop(sql);
+        pin_policy(&path, &s, hub).unwrap();
+    }
+    #[test]
+    fn legacy_unpinned_host_ledger_and_shared_router_sender_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.db");
+        drop(rusqlite::Connection::open(&path).unwrap());
+        let hub = iroh::SecretKey::generate().public();
+        let mut s = settings();
+        assert!(pin_policy(&path, &s, hub).is_err());
+        s.actor = format!("hub:{hub}");
+        let fresh = dir.path().join("fresh.db");
+        assert!(pin_policy(&fresh, &s, hub).is_err());
+        assert!(!fresh.exists(), "refusal precedes ledger creation");
+    }
     #[test]
     fn fixed_origin_committed_record_chain_and_tamper_controls() {
         let cases: Value =
@@ -402,7 +582,7 @@ mod tests {
             "authority_file":"/synthetic/authority.db","readiness_socket":"/synthetic/ready.sock","runtime_uid":1000,
             "grant_generation":1,"delegation_generation":1,"budget":100,"route":"fixture","provider":"pool",
             "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
-            "ceiling":10,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
+            "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
         })).unwrap();
         s.validate().unwrap();
         let mut runtime = coglet_runtime::Runtime::from_fixture(&setup).unwrap();

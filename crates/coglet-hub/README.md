@@ -280,14 +280,39 @@ Session/token, queries readiness with channel binding, reads bounded paged
 existing driver. An absent next step is idle; unsupported records, authority loss,
 replacement, uncertain claims or conflicts stop the worker for operator recovery.
 Restart revalidates from step zero and never automatically resends uncertain work.
-SIGINT and operator listener failure stop/join the worker. The dedicated actor
-must have no other sequence producer; this host owns its durable driver sequence.
+SIGINT and operator listener failure stop/join the worker. Worker failure also
+stops the daemon with a static error, rather than leaving a silently inactive
+configured gateway. The dedicated actor must differ from the router's ordinary
+`hub:<node-id>` sender and have no other sequence producer. The local operator
+must preserve that exclusive assignment across other processes; StateLock only
+serializes this host state directory. This host owns its durable driver sequence.
 
-This is not shipping-qualified: configured-binary/runtime/synthetic-pool lifecycle,
-secret-wait/session-replacement races, production success/revoke/restart/canary,
-independent review and CI remain gates. Existing RuntimeAuthority rechecks current
-SQL after secret waits, but readiness/session liveness is not yet part of that
-inner post-secret callback. Do not enable with private data until qualified.
+The entire versioned host configuration and hub identity are permanently pinned
+in the same gateway SQLite ledger before waiting for enrollment. Identical
+restart is allowed; a changed origin, sender, provider, secret reference, pricing
+or budget refuses. Retained unpinned ledgers refuse adoption. There is no policy
+migration or reset command here. UPDATE, DELETE and INSERT OR REPLACE cannot
+replace the retained pin. The policy contains opaque references, never fetched
+secret values. Startup validates pool URL, pricing and secret-reference policy
+without constructing a blocking HTTP client or accessing a secret. Record reads
+recheck the boundary for each page, cap each page at 64 KiB and the whole record
+at 16 MiB with a ten-second aggregate read allowance.
+
+The provider now checks live Session/token, channel-bound readiness and current
+SQL authority inside the actual pre- and post-secret callbacks, in that order.
+`gateway_dispatch_guard` exercises the callback seam against real local TCP and
+independent SQL revocation. The two `actual_host_pool_fences_*` controls run the
+production Boundary/Pool with a real encrypted selected Session and synthetic
+Unix readiness: detach and a changed readiness process pin during a held secret
+both refuse before HTTP. These remain component controls, not native configured
+worker qualification. `gateway_startup` exercises actual
+serve-process idle wait, socket responsiveness, SIGINT/join, same-policy restart,
+policy-refusal process exit and invalid startup policy.
+
+This is not shipping-qualified: actual configured-worker -> native runtime ->
+synthetic pool success/revoke/restart, held-secret real Session/readiness loss,
+product log coverage, composed canary, independent review and CI remain gates.
+Do not enable with private data until qualified.
 
 ## Build and tests
 

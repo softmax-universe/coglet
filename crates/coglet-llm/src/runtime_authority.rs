@@ -103,11 +103,8 @@ impl RuntimeAuthority {
         secrets: S,
         provider: String,
     ) -> Result<AuthorizedPool<S>> {
-        let url = reqwest::Url::parse(&config.endpoint).map_err(|_| "invalid pool endpoint")?;
-        if url.scheme() != "http"
-            || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "::1"))
-            || provider.is_empty()
-        {
+        config.validate_loopback()?;
+        if provider.is_empty() {
             return Err("subscription pool must be literal loopback".into());
         }
         Ok(AuthorizedPool {
@@ -154,14 +151,28 @@ impl<S: SecretStore> AuthorizedPool<S> {
     pub fn required_ceiling(&self) -> i64 {
         self.inner.required_ceiling()
     }
-}
-impl<S: SecretStore> Provider for AuthorizedPool<S> {
-    fn complete(&mut self, call: &Call) -> Result<Completion> {
+    /// Intersect current runtime authority with an embedder-owned live transport
+    /// or process fence before secret access AND after that blocking lookup.
+    /// The guard cannot grant permission. Sample SQL authority after the guard,
+    /// which may itself block; neither lock is held across HTTP I/O. A denial
+    /// remains uncertain after claim and cannot manufacture a provider receipt.
+    pub fn complete_checked(
+        &mut self,
+        call: &Call,
+        mut guard: impl FnMut() -> Result<()>,
+    ) -> Result<Completion> {
         if call.provider != self.provider {
             return Err("unsupported pool route".into());
         }
         let authority = &self.authority;
-        self.inner
-            .complete_checked(call, || authority.authorize(&call.coglet))
+        self.inner.complete_checked(call, || {
+            guard()?;
+            authority.authorize(&call.coglet)
+        })
+    }
+}
+impl<S: SecretStore> Provider for AuthorizedPool<S> {
+    fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_checked(call, || Ok(()))
     }
 }

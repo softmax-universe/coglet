@@ -29,9 +29,10 @@ struct Config {
     peers: Vec<Peer>,
     #[serde(default)]
     coglets: Vec<Registration>,
-    /// Trusted host policy for `hub.realtime_token` (ADR-0050); absent = disabled.
+    /// Trusted-local fixed-origin LLM worker; absent = disabled.
     #[serde(default)]
     gateway: Option<coglet_hub::gateway_worker::Settings>,
+    /// Trusted host policy for `hub.realtime_token` (ADR-0050); absent = disabled.
     #[serde(default)]
     realtime: Option<coglet_hub::realtime::RealtimeSettings>,
 }
@@ -216,28 +217,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     std::io::stdout().flush()?;
     let gateway_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let gateway_task = config.gateway.map(|settings| {
+    let mut gateway_task = config.gateway.map(|settings| {
         let root = root.to_path_buf();
         let hub = endpoint.id();
         let service = service.clone();
         let stop = gateway_stop.clone();
         let handle = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            // Errors are deliberately static to avoid logging private record data.
-            if coglet_hub::gateway_worker::run(settings, &root, hub, service, stop, handle).is_err()
-            {
-                eprintln!("gateway worker stopped; operator reconciliation required");
-            }
+            coglet_hub::gateway_worker::run(settings, &root, hub, service, stop, handle)
         })
     });
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     let mut tasks = tokio::task::JoinSet::new();
+    let mut gateway_failed = false;
     loop {
         tokio::select! {
             result=&mut operator_task=> {
                 gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
-                if let Some(task) = gateway_task { task.await?; }
+                if let Some(task) = gateway_task { let _ = task.await?; }
                 result??; return Err("operator listener ended unexpectedly".into());
+            },
+            _ = async { gateway_task.as_mut().expect("enabled gateway task").await }, if gateway_task.is_some() => {
+                // Do not keep advertising a healthy host after its configured
+                // worker has stopped or panicked. Never log its private error.
+                gateway_task = None;
+                gateway_failed = true;
+                break;
             },
             _=tokio::signal::ctrl_c()=>break,
             Some(_)=tasks.join_next(), if !tasks.is_empty()=>{},
@@ -261,8 +266,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    if let Some(task) = gateway_task {
-        task.await?;
+    if let Some(task) = gateway_task
+        && !matches!(task.await, Ok(Ok(())))
+    {
+        gateway_failed = true;
     }
     saga_task.abort();
     let _ = saga_task.await;
@@ -270,5 +277,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = operator_stop.send(());
     operator_task.await??;
     tasks.shutdown().await;
+    if gateway_failed {
+        return Err("gateway worker stopped; operator reconciliation required".into());
+    }
     Ok(())
 }
