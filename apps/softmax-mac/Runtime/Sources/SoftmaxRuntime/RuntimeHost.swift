@@ -278,6 +278,13 @@ private actor RuntimeExecutor {
     private var active = false
     private var generation: UInt64?
     #if COGLET_RUNTIME_TEST_HOOKS
+    struct TimingConfiguration: Sendable {
+        var helperReadyPollMicroseconds: useconds_t = 10_000
+        var settledMaxWait: TimeInterval = 5
+        var settledPollMicroseconds: useconds_t = 2_000
+        var healthPollInterval: Duration = .milliseconds(100)
+    }
+    private var timing = TimingConfiguration()
     private var pumpDiagnostics: [String] = []
     private func tracePump(_ value: String) {
         if pumpDiagnostics.count == 4096 { pumpDiagnostics.removeFirst() }
@@ -290,6 +297,7 @@ private actor RuntimeExecutor {
         let accepted = body?["accepted"].map { String(describing: $0) } ?? "-"
         tracePump(prefix + " " + (value["type"]?.hostText ?? "?") + " id=" + id + " accepted=" + accepted)
     }
+    func setTimingForTesting(_ timing: TimingConfiguration) { self.timing = timing }
     func diagnosticsForTesting() -> [String] { pumpDiagnostics }
     func blockForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) {
         entered.signal()
@@ -411,6 +419,11 @@ private actor RuntimeExecutor {
         tracePump("helper spawned pid=\(child.pid)")
         #endif
         let deadline = Date().addingTimeInterval(30)
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let pollInterval = timing.helperReadyPollMicroseconds
+        #else
+        let pollInterval: useconds_t = 10_000
+        #endif
         while true {
             guard child.isAlive else { throw HostFailure("Runtime helper exited during startup; see runtime log") }
             if let connected = try? RuntimeHelperLink(socket: socket.path, profile: profile) {
@@ -418,7 +431,7 @@ private actor RuntimeExecutor {
                 break
             }
             guard Date() < deadline else { throw HostFailure("Runtime helper did not become ready") }
-            usleep(10_000)
+            usleep(pollInterval)
         }
         if let faceWork, let workRouter {
             try launchWorkHub(config: workRouter, work: faceWork, cogletID: cogletID, routerSocket: routerSocket)
@@ -685,12 +698,19 @@ private actor RuntimeExecutor {
     }
     /// Over the helper socket guest output is asynchronous. After delivering an
     /// observation, pump until output arrives and the link goes quiet (bounded).
-    private func pumpSettled(maxWait: TimeInterval = 5) throws {
+    private func pumpSettled(maxWait: TimeInterval? = nil) throws {
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let effectiveMaxWait = maxWait ?? timing.settledMaxWait
+        let pollInterval = timing.settledPollMicroseconds
+        #else
+        let effectiveMaxWait = maxWait ?? 5
+        let pollInterval: useconds_t = 2_000
+        #endif
         let before = sink.actions.count
-        let deadline = Date().addingTimeInterval(maxWait)
+        let deadline = Date().addingTimeInterval(effectiveMaxWait)
         try pump()
         while sink.actions.count == before, Date() < deadline {
-            usleep(2_000)
+            usleep(pollInterval)
             try pump()
         }
         try pump()
@@ -1044,9 +1064,14 @@ private final class HelperExitRelay: @unchecked Sendable {
             }
             state = .running; errorMessage = nil; faultHalted = false
             if automaticallyPolls {
+                #if COGLET_RUNTIME_TEST_HOOKS
+                let pollInterval = healthPollIntervalForTesting
+                #else
+                let pollInterval: Duration = .milliseconds(100)
+                #endif
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(100))
+                        try? await Task.sleep(for: pollInterval)
                         guard !Task.isCancelled, let self else { return }
                         await self.poll()
                     }
@@ -1164,6 +1189,21 @@ private final class HelperExitRelay: @unchecked Sendable {
         polling?.cancel(); polling = nil
     }
     #if COGLET_RUNTIME_TEST_HOOKS
+    private var healthPollIntervalForTesting: Duration = .milliseconds(100)
+    func configureTimingForTesting(
+        helperReadyPollMicroseconds: useconds_t = 10_000,
+        settledMaxWait: TimeInterval = 5,
+        settledPollMicroseconds: useconds_t = 2_000,
+        healthPollInterval: Duration = .milliseconds(100)
+    ) async {
+        healthPollIntervalForTesting = healthPollInterval
+        await executor.setTimingForTesting(.init(
+            helperReadyPollMicroseconds: helperReadyPollMicroseconds,
+            settledMaxWait: settledMaxWait,
+            settledPollMicroseconds: settledPollMicroseconds,
+            healthPollInterval: healthPollInterval
+        ))
+    }
     public func diagnosticsForTesting() async -> [String] { await executor.diagnosticsForTesting() }
     func blockExecutorForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) async {
         await executor.blockForTesting(entered: entered, release: release)
