@@ -305,6 +305,22 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
+      - name: Standalone compiled memory and sole-Store authority (synthetic, required)
+        run: |
+          python3 coglets/memory/test_check.py
+          python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
+      - name: Retain standalone memory native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-native-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/memory-native/*.log
+            ${{ runner.temp }}/memory-native/*.json
+            ${{ runner.temp }}/memory-native/*.wasm
+            ${{ runner.temp }}/memory-native/*.lock
+            ${{ runner.temp }}/memory-native/rustc.txt
+          if-no-files-found: error
       - name: AOT feature fails closed under ABI v0
         run: scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot
       - uses: astral-sh/setup-uv@v6

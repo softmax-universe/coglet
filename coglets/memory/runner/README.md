@@ -157,5 +157,27 @@ cargo +1.100.0 clippy --offline --locked -p coglet-hub --all-targets -- -D warni
 Native-engine-only dependency builds currently emit pre-existing runtime dead-code/
 unused-import warnings; runner/hub strict Clippy selectors do not suppress these
 and pass for selected packages. Do not claim dependency-wide `-D warnings` coverage.
+Full memory authority/privacy is not implied by the following finite gate.
+
+### Required hosted standalone native gate
+
+`rust-core` now runs `python3 coglets/memory/check.py --out ABS_NEW_DIRECTORY`
+(unfiltered, outside workspace quarantine). It builds a fresh bounded guest,
+keeps pristine bytes, qualifies a separate copy exactly once, and uses those
+same qualified bytes for all 14 production runner `compiled` selectors,
+`brain_sync_never_pushes` over real synthetic read-only Git, and both standalone
+native guest/recovery targets. The checker lists each complete target first,
+then requires every exact inventoried name to execute successfully, with zero
+ignored, failed or filtered cases. It also checks host/runner strict Clippy and
+formatting. `python3 coglets/memory/test_check.py` tests the report refusals.
+
+The hosted artifact retains source SHA/run/attempt, toolchain, all four lockfiles,
+pristine/qualified Wasm hashes and raw build/list/execution logs. A local manifest
+is explicitly `hosted:false`; a hosted manifest requires a clean selected checkout.
+These per-run build hashes do not replace the separately reviewed immutable
+synthetic guest pin or claim cross-checkout reproducibility. This finite CI gate
+does not qualify an authenticated memory service, configured gateway daemon,
+private-data operation, live deployment or complete M1b.2 acceptance.
+
 Full workspace/conformance/hosted CI and original M1b.2 gateway, vault, canary, sync,
 deploy, installed-byte, private route and same-card review gates remain outstanding.
