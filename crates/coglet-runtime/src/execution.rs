@@ -1,4 +1,7 @@
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
+#[cfg(all(test, feature = "device", feature = "native-engine"))]
+#[path = "device_start_tests.rs"]
+mod device_start_tests;
 #[path = "gateway_origin.rs"]
 mod gateway_origin;
 #[cfg(test)]
