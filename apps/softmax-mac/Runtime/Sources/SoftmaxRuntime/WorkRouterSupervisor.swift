@@ -109,11 +109,12 @@ struct WorkRouterConfig {
         if var drive = peeringConfig["drive"] as? [String: Any] {
             // Fresh single-lifetime drive epoch; never reuse a prior epoch.
             drive["epoch"] = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            drive["initial_logical_us"] = runtimeEpochAtStartUS
             peeringConfig["drive"] = drive
         }
         let adapterStartUS = max(1, DispatchTime.now().uptimeNanoseconds / 1_000)
         let workAdapter: [String: Any] = [
-            "role": "origin",
+            "role": "Origin",
             "surface": work.routerSource,
             "coglet": cogletID,
             "socket": routerSocket.path,

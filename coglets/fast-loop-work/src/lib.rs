@@ -4,6 +4,10 @@
 //! and authorize llm.complete/provider export. This guest grants no authority.
 use coglet_fast_loop::{Budget, Command, Controller, Exhausted, FastLoop, PlanTerminalOutcome};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
+use coglet_memory::index::{
+    INDEX_VERSION, Index, IndexError, IndexedRecord, MAX_INDEX_BYTES,
+    MAX_TEXT_BYTES as MAX_MEM_TEXT_BYTES, Origin, Provenance,
+};
 use coglet_types::Value as Cbor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -11,6 +15,8 @@ use std::{cell::RefCell, collections::BTreeMap};
 
 pub const CONFIG_PATH: &str = "/code/fast-loop/work.json";
 pub const STATE_PATH: &str = "/data/fast-loop-work.json";
+pub const SEED_PATH: &str = "/code/memory/seed.json";
+pub const MEMORY_STATE_PATH: &str = "/data/memory-state.json";
 const LOOP_PATH: &str = "/data/fast-loop-ask.json";
 pub const CATALOG_SHA256: &str = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346";
 
@@ -150,15 +156,18 @@ fn text<'a>(e: &'a Event, key: &str) -> Option<&'a str> {
 fn number(e: &Event, key: &str) -> Option<u64> {
     u64::try_from(e.payload.get(key)?.as_integer()?).ok()
 }
-fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String)> {
+fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String, String)> {
     if e.kind != "intent.assign"
         || e.source != c.router_source
         || e.payload.len() != 9
         || text(e, "owner")? != c.owner
         || text(e, "executor")? != c.executor
-        || text(e, "kind")? != "ask"
         || !hex(&e.correlation_id, 32)
     {
+        return None;
+    }
+    let kind = text(e, "kind")?;
+    if !matches!(kind, "ask" | "remember" | "recall") {
         return None;
     }
     let request = text(e, "request")?;
@@ -189,6 +198,7 @@ fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String)> {
             deadline,
             correlation: e.correlation_id.clone(),
         },
+        kind.into(),
         body.into(),
     ))
 }
@@ -239,6 +249,121 @@ fn complete<H: Host>(
         deadline: p.deadline,
         correlation_id: p.correlation.clone(),
     })
+}
+fn load_memory_snapshot<H: Host>(
+    ctx: &mut Context<'_, H>,
+) -> Result<(Index, Vec<IndexedRecord>), HostError> {
+    let raw = match ctx.read_file(MEMORY_STATE_PATH)? {
+        Some(bytes) => bytes,
+        None => match ctx.read_file(SEED_PATH)? {
+            Some(bytes) => bytes,
+            None => {
+                return Ok((
+                    Index::build(INDEX_VERSION, vec![]).map_err(|_| HostError::InvalidArgument)?,
+                    vec![],
+                ));
+            }
+        },
+    };
+    if raw.len() > MAX_INDEX_BYTES {
+        return Err(HostError::ResourceExhausted);
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct RawSnapshot {
+        version: u32,
+        records: Vec<IndexedRecord>,
+    }
+    let index = Index::decode(&raw).map_err(|_| HostError::InvalidArgument)?;
+    let snap: RawSnapshot = serde_json::from_slice(&raw).map_err(|_| HostError::InvalidArgument)?;
+    if snap.version != INDEX_VERSION {
+        return Err(HostError::InvalidArgument);
+    }
+    Ok((index, snap.records))
+}
+fn clip_summary(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &s[..end])
+}
+fn handle_memory_work<H: Host>(
+    ctx: &mut Context<'_, H>,
+    c: &Config,
+    p: &Binding,
+    kind: &str,
+    body: &str,
+) -> Result<(), HostError> {
+    if kind == "remember" {
+        if body.len() > MAX_MEM_TEXT_BYTES {
+            return complete(ctx, p, Err("invalid_argument"));
+        }
+        let (mut index, _) = match load_memory_snapshot(ctx) {
+            Ok(loaded) => loaded,
+            Err(_) => return complete(ctx, p, Err("unavailable")),
+        };
+        let record = IndexedRecord {
+            id: format!("rem:{}", p.request),
+            text: body.to_owned(),
+            revision: 1,
+            provenance: Provenance {
+                origin: Origin::Local,
+                source_id: c.router_source.clone(),
+                source_generation: 1,
+                owner_principal: c.owner.clone(),
+                scope: "face:local".into(),
+            },
+        };
+        if let Err(err) = index.write_local(record, None) {
+            let code = match err {
+                IndexError::Limit(_) => "resource_exhausted",
+                _ => "invalid_argument",
+            };
+            return complete(ctx, p, Err(code));
+        }
+        let Ok(encoded) = index.encode() else {
+            return complete(ctx, p, Err("resource_exhausted"));
+        };
+        ctx.write_file(MEMORY_STATE_PATH, &encoded)?;
+        return complete(
+            ctx,
+            p,
+            Ok(format!("Remembered: {}", clip_summary(body, 200))),
+        );
+    }
+    let (index, records) = match load_memory_snapshot(ctx) {
+        Ok(loaded) => loaded,
+        Err(_) => return complete(ctx, p, Err("unavailable")),
+    };
+    let candidates = match index.query(body, 5) {
+        Ok(cands) => cands,
+        Err(IndexError::Malformed) => Vec::new(),
+        Err(_) => return complete(ctx, p, Err("invalid_argument")),
+    };
+    if candidates.is_empty() {
+        return complete(ctx, p, Ok("No matching memory found.".into()));
+    }
+    let by_id: BTreeMap<&str, &str> = records
+        .iter()
+        .filter(|r| r.provenance.owner_principal == c.owner)
+        .map(|r| (r.id.as_str(), r.text.as_str()))
+        .collect();
+    let mut lines = Vec::new();
+    for cand in candidates {
+        if let Some(text) = by_id.get(cand.id.as_str()) {
+            lines.push(format!("[{}] {}", cand.id, clip_summary(text, 400)));
+        }
+    }
+    let summary = if lines.is_empty() {
+        "No matching memory found.".into()
+    } else {
+        clip_summary(&lines.join("\n"), 3500)
+    };
+    complete(ctx, p, Ok(summary))
 }
 fn clear_loop<H: Host>(ctx: &mut Context<'_, H>, fl: &FastLoop<Ask>) -> Result<(), HostError> {
     let mut state = fl.load(ctx)?;
@@ -315,7 +440,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         clear_loop(ctx, &fl)?;
     }
     for event in events {
-        let Some((p, body)) = assignment(event, &c, ctx.logical_time) else {
+        let Some((p, kind, body)) = assignment(event, &c, ctx.logical_time) else {
             continue;
         };
         if state.ledger.contains(&p.request) {
@@ -325,6 +450,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             return Err(HostError::ResourceExhausted);
         }
         state.ledger.push(p.request.clone());
+        if kind != "ask" {
+            handle_memory_work(ctx, &c, &p, &kind, &body)?;
+            continue;
+        }
         if state.pending.is_some() {
             complete(ctx, &p, Err("resource_exhausted"))?;
             continue;

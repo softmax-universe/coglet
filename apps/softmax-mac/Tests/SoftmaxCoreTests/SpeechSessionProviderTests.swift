@@ -44,7 +44,7 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         t.attach(socket, instructions: "be brief", voice: "marin")
         XCTAssertEqual(socket.types, ["session.update"])
         let update = socket.sent[0]["session"] as! [String: Any]
-        XCTAssertEqual((update["tools"] as! [[String: Any]]).map { $0["name"] as! String }, ["do", "ask", "remember"])
+        XCTAssertEqual((update["tools"] as! [[String: Any]]).map { $0["name"] as! String }, ["do", "ask", "remember", "recall"])
         let input = (update["audio"] as! [String: Any])["input"] as! [String: Any]
         XCTAssertTrue(input["turn_detection"] is NSNull, "PTT must disable server VAD")
 
