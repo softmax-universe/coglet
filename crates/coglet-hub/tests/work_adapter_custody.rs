@@ -492,8 +492,30 @@ fn stale_or_expired_epoch_refuses_new_ids_but_original_ids_replay_historical_rec
             Err(Error::Invalid)
         ));
     }
-    // Triggers forbid rollback, rewrite and deletion even for a raw writer.
+    // Triggers forbid rollback, rewrite, deletion AND replacement collisions
+    // even when SQLite's recursive delete triggers are disabled (the default).
     let raw = env.raw();
+    raw.pragma_update(None, "recursive_triggers", false)
+        .unwrap();
+    let before = env.store.work_adapter_action(&env.face, &rid).unwrap();
+    assert!(raw.execute(
+        "INSERT OR REPLACE INTO work_adapter_surfaces SELECT surface,role,coglet,1,0 FROM work_adapter_surfaces WHERE surface=?1",
+        [SURFACE],
+    ).is_err());
+    assert_eq!(
+        env.store.work_adapter_surface_state(SURFACE).unwrap(),
+        Some((2, 4))
+    );
+    // Different primary key but identical accepted request: the secondary
+    // unique index must not delete original correlation/custody via REPLACE.
+    assert!(raw.execute(
+        "INSERT OR REPLACE INTO work_adapter_actions SELECT coglet,?1,surface,grant_epoch,capability,correlation,envelope,envelope_digest,witness_digest,accepted,receipt,request FROM work_adapter_actions WHERE coglet=?2 AND id=?3",
+        rusqlite::params![id("e"), env.face, rid],
+    ).is_err());
+    assert_eq!(
+        env.store.work_adapter_action(&env.face, &rid).unwrap(),
+        before
+    );
     for sql in [
         "UPDATE work_adapter_surfaces SET grant_epoch=1",
         "UPDATE work_adapter_surfaces SET source_seq=0",
@@ -582,6 +604,25 @@ fn cancel_is_atomic_and_disclosure_rechecks_current_witness_with_original_correl
     );
     let (cid, ccorr) = (id("6"), id("9"));
     let cancel = env.cancel_act(&rid, &cid, &ccorr);
+    // Cancel mutation and its receipt also roll back together on audit failure.
+    let raw = env.raw();
+    raw.execute_batch("CREATE TRIGGER fail_cancel_receipt BEFORE INSERT ON audit WHEN NEW.record LIKE '%work_adapter.act%' BEGIN SELECT RAISE(ABORT,'injected'); END;").unwrap();
+    assert!(env.go(&cancel).is_err());
+    assert_eq!(
+        env.store
+            .work_router_state(WorkRole::Origin, &rid)
+            .unwrap()
+            .as_deref(),
+        Some("admitted")
+    );
+    assert!(
+        env.store
+            .work_adapter_action(&env.face, &cid)
+            .unwrap()
+            .is_none()
+    );
+    raw.execute_batch("DROP TRIGGER fail_cancel_receipt")
+        .unwrap();
     let out = env.go(&cancel).unwrap();
     assert!(out.accepted);
     assert_eq!(out.state.as_deref(), Some("terminal"));
@@ -633,6 +674,40 @@ fn cancel_is_atomic_and_disclosure_rechecks_current_witness_with_original_correl
             .as_deref(),
         Some("admitted")
     );
+}
+
+#[test]
+fn epoch_rotation_does_not_borrow_still_current_original_witness_for_disclosure() {
+    let mut env = Env::new(false);
+    let rid = id("5");
+    assert!(env.go(&env.req_act(&rid, &id("8"))).unwrap().accepted);
+    assert!(
+        env.go(&env.cancel_act(&rid, &id("6"), &id("9")))
+            .unwrap()
+            .accepted
+    );
+    let mut writer = Store::open(&env.path).unwrap();
+    let mut next = env.epoch(SURFACE, 2);
+    next.witness.generation += 1;
+    writer.work_adapter_pin_epoch(&next).unwrap();
+    let w = witness_of(&env.w);
+    // The original Witness is still current in Authority and can use the
+    // legacy trusted-local report API. It is no longer this adapter's pin.
+    assert_eq!(
+        env.store
+            .work_router_take_report(&w, &rid, true, &now().work)
+            .unwrap()["status"],
+        "cancelled"
+    );
+    let before = env.store.audit().unwrap();
+    assert!(matches!(
+        env.store
+            .work_adapter_disclose_report(SURFACE, &w, &rid, true, &now()),
+        Err(Error::Denied)
+    ));
+    assert_eq!(env.store.audit().unwrap(), before);
+    // Metadata replay remains distinct from current disclosure authority.
+    assert!(env.go(&env.req_act(&rid, &id("8"))).unwrap().replayed);
 }
 
 #[test]

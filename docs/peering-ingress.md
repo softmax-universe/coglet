@@ -96,7 +96,10 @@ exports no WorkAdapter service and neither daemon installs this probe. It speaks
 ordinary granted surface frames with the pinned intent catalog, not the Rust
 surface SDK (whose catalog remains built-in-only). It supports synthetic fixtures
 with externally supplied clocks, one negotiation, no reconnect and no duplicate
-actions. Its volatile correlation table is not production receipt custody.
+actions. It uses the production Store action ledger described below for full
+runtime-stamped envelopes and original correlations. Reopening a Store before
+report delivery exercises that custody; it does not qualify socket reconnect,
+daemon restart, provider execution or runtime epoch supervision.
 
 The opt-in test
 `adapter_slice::two_native_daemons_guest_request_peer_assign_guest_complete_peer_report`
@@ -132,9 +135,42 @@ checks no mutation on foreign receipt binding, an authorized positive control an
 revocation. Legacy trusted-local `work_router_assign` remains available for
 existing component callers; an adapter must use the receiver-bound variant.
 
-Do not promote the probe into serving code without durable full-envelope action
-receipts, original correlation custody, current-authority receipt reconciliation,
-monotonic persisted grant epochs/sequence recovery and absolute I/O deadlines.
+## Durable adapter action custody (not installed)
+
+`Store::work_adapter_act` retains the complete `act` body plus supervisor-bound
+surface, original correlation and exact accept/rejection receipt in the SAME
+Immediate transaction as the WorkRouter request/cancel/completion mutation.
+Semantic refusals roll back tentative effects under a savepoint before retaining
+a rejection; storage/audit failures roll back the entire transaction and leave
+the original action ID retryable. No guest or provider callback runs here.
+
+A trusted supervisor must authenticate the connection and stamp the surface.
+Administrator `work_adapter_pin_epoch` pins exact role/coglet/Witness and adapter
+clock expiry; current epochs increase, and `work_adapter_reserve_seq` reserves
+source numbers durably before use. These are trusted-local Store APIs, not hub
+RPCs or an installed supervisor. The ledger has 4096 permanent accepted/rejected
+rows, 64 surfaces, 1024 epochs, 64-KiB envelopes and at most 128 sequence numbers
+per reservation. Capacity fails closed with no eviction. New effects recheck
+current Authority; a historical exact receipt is lookup-only metadata, even
+after expiry/revocation, and NEVER renews execution or disclosure authority.
+
+Report disclosure retrieves the original correlation and checks the adapter's
+CURRENT epoch/Witness/expiry in the final writer transaction that materializes
+current terminal bytes and current cancellation state. Peering authorization
+still has its own snapshot; this is not atomic private transport publication.
+Permanent-row triggers fence REPLACE collisions on both primary and secondary
+request indexes, including when recursive delete triggers are disabled.
+
+`work_adapter_custody` covers origin request/cancel atomicity, full-envelope
+conflicts, durable refusals, restart, audit/storage repair, current-epoch refusal,
+sequence permanence, REPLACE and finite/private refusal. The default
+`adapter_custody_executor::executor_adapter_complete_is_atomic_progress_terminal_and_original_retry`
+case uses real peering custody for executor progress, completion audit failure,
+reopen and historical receipt replay; its consumer is still synthetic.
+
+Do not promote the probe into serving code without current-authority socket
+receipt reconciliation, grant-epoch supervision, source sequence/outcome delivery
+recovery and absolute I/O deadlines. Neither daemon installs this adapter.
 Most importantly, runtime translates only the outer action deadline: the nested
 intent deadline remains in the guest runtime epoch. A live bridge must supervise
 both runtime/Store mappings and preserve the immutable original intent tuple

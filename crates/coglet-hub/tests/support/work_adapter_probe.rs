@@ -4,15 +4,17 @@
 //! It is deliberately NOT exported by the hub library or installed in either
 //! daemon. Only synthetic requests and short, explicitly supervised fixtures are
 //! supported. The caller supplies fixture clocks; runtime/Store epoch mapping,
-//! crash recovery, durable adapter receipts and private disclosure are NOT
-//! implemented here. Do not promote this harness to a production service.
+//! socket crash recovery and private disclosure are NOT implemented here.
+//! Actions/correlations use the production durable Store ledger; that does NOT
+//! qualify a serving supervisor or runtime epoch mapping. Do not promote this
+//! harness to a production service.
 //! Every first action binds the runtime-stamped coglet and grant epoch. Duplicate
 //! action IDs stop the probe rather than pretending to reconcile a receipt.
 use coglet_hub::{Error, Result, Store, memory_boundary::Witness, work_router::*};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     io::{Read, Write},
     time::Duration,
 };
@@ -107,7 +109,6 @@ pub struct WorkAdapterProbe<L: SurfaceLink> {
     nonce: u64,
     epoch: Option<u64>,
     seen: BTreeSet<String>,
-    correlations: BTreeMap<String, String>,
     /// `act`s the runtime dispatched before our readiness barrier returned.
     backlog: std::collections::VecDeque<Value>,
 }
@@ -118,20 +119,6 @@ fn ops(role: WorkRole) -> (&'static [&'static str], &'static [&'static str]) {
         WorkRole::Origin => (&["intent.report"], &["intent.request", "intent.cancel"]),
     }
 }
-fn error_of(e: &Error) -> Value {
-    let (code, retryable) = match e {
-        Error::Denied | Error::Unauthenticated | Error::Authority(_) => {
-            ("permission_denied", false)
-        }
-        Error::Invalid | Error::Encoding(_) => ("invalid_argument", false),
-        Error::Conflict(_) => ("conflict", false),
-        Error::DeadlineExceeded => ("deadline_exceeded", false),
-        Error::Full => ("resource_exhausted", true),
-        _ => ("unavailable", true),
-    };
-    json!({"code":code,"message":"refused","retryable":retryable})
-}
-
 impl<L: SurfaceLink> WorkAdapterProbe<L> {
     pub fn new(cfg: AdapterConfig, link: L) -> Result<Self> {
         if cfg.start_seq == 0
@@ -147,7 +134,6 @@ impl<L: SurfaceLink> WorkAdapterProbe<L> {
             nonce: 0,
             epoch: None,
             seen: BTreeSet::new(),
-            correlations: BTreeMap::new(),
             backlog: Default::default(),
         })
     }
@@ -264,43 +250,39 @@ impl<L: SurfaceLink> WorkAdapterProbe<L> {
         if self.cfg.role != WorkRole::Origin {
             return Err(Error::Denied);
         }
-        let report =
-            store.work_router_take_report(&self.cfg.witness, request, authority_current, now)?;
-        let corr = self.correlations.get(request).ok_or(Error::Denied)?.clone();
+        self.pin_store(store)?;
+        let (corr, report) = store.work_adapter_disclose_report(
+            &self.cfg.surface,
+            &self.cfg.witness,
+            request,
+            authority_current,
+            &AdapterNow {
+                adapter_us: now.logical_us,
+                work: *now,
+            },
+        )?;
         self.event("intent.report", now, report.clone(), corr)?;
         Ok(report)
     }
 
-    fn apply(
-        &self,
-        store: &mut Store,
-        capability: &str,
-        args: &Value,
-        now: &WorkClock,
-    ) -> Result<()> {
-        let w = &self.cfg.witness;
-        match (self.cfg.role, capability) {
-            (WorkRole::Executor, "intent.complete") => {
-                store.work_router_complete(w, args, now).map(|_| ())
-            }
-            (WorkRole::Origin, "intent.request") => {
-                store.work_router_admit_request(w, args, now).map(|_| ())
-            }
-            (WorkRole::Origin, "intent.cancel") => {
-                store.work_router_cancel(w, args, now).map(|_| ())
-            }
-            _ => Err(Error::Denied),
-        }
+    fn pin_store(&self, store: &mut Store) -> Result<()> {
+        store.work_adapter_pin_epoch(&AdapterEpoch {
+            surface: self.cfg.surface.clone(),
+            role: self.cfg.role,
+            coglet: self.cfg.coglet.clone(),
+            grant_epoch: self.epoch.ok_or(Error::Denied)?,
+            expires_us: self.cfg.grant_expires,
+            witness: WitnessPin::of(&self.cfg.witness),
+        })
     }
     fn handle_act(&mut self, store: &mut Store, body: &Value, now: &WorkClock) -> Result<()> {
+        self.pin_store(store)?;
         let a = &body["action"];
-        let (id, corr) = (
-            a["id"].as_str().ok_or(Error::Invalid)?.to_owned(),
-            a["correlation_id"]
-                .as_str()
-                .ok_or(Error::Invalid)?
-                .to_owned(),
-        );
+        let id = a["id"].as_str().ok_or(Error::Invalid)?.to_owned();
+        let corr = a["correlation_id"]
+            .as_str()
+            .ok_or(Error::Invalid)?
+            .to_owned();
         if a["coglet"] != json!(self.cfg.coglet)
             || Some(body["grant_epoch"].as_u64().unwrap_or(0)) != self.epoch
         {
@@ -312,50 +294,27 @@ impl<L: SurfaceLink> WorkAdapterProbe<L> {
         if !self.seen.insert(id.clone()) {
             return Err(Error::Conflict(0));
         }
-        let result = (|| {
-            // Runtime-stamped owner provenance + negotiated grant epoch; the
-            // payload cannot choose either.
-            if a["coglet"] != json!(self.cfg.coglet)
-                || Some(body["grant_epoch"].as_u64().unwrap_or(0)) != self.epoch
-            {
-                return Err(Error::Denied);
-            }
-            let cap = a["capability"].as_str().ok_or(Error::Invalid)?;
-            if !ops(self.cfg.role).1.contains(&cap) {
-                return Err(Error::Denied);
-            }
-            let clock = now.logical_us.ok_or(Error::DeadlineExceeded)?;
-            let deadline = a["deadline"].as_u64().ok_or(Error::Invalid)?;
-            if deadline <= clock || deadline - clock > 60_000_000 || self.cfg.grant_expires <= clock
-            {
-                return Err(Error::DeadlineExceeded);
-            }
-            if cap == "intent.request" && a["args"]["request"] != a["id"] {
-                return Err(Error::Invalid);
-            }
-            self.apply(store, cap, &a["args"], now)
-        })();
-        if result.is_ok() && a["capability"] == "intent.request" {
-            self.correlations.insert(
-                a["args"]["request"]
-                    .as_str()
-                    .ok_or(Error::Invalid)?
-                    .to_owned(),
-                corr.clone(),
-            );
-        }
-        let accept = match &result {
-            Ok(()) => json!({"id":id,"correlation_id":corr,"accepted":true}),
-            Err(e) => json!({"id":id,"correlation_id":corr,"accepted":false,"error":error_of(e)}),
-        };
-        let outcome = result
-            .is_ok()
-            .then(|| json!({"id":id,"correlation_id":corr,"status":"succeeded","result":{}}));
-        self.link.send(&json!({"type":"accept","body":accept}))?;
-        if let Some(mut o) = outcome {
-            // `action.outcome` is an event payload carrying the action identity.
-            o["status"] = json!("succeeded");
-            self.event("action.outcome", now, o, corr)?;
+        // Fixture ONLY: both clocks explicitly use the same sample here. This
+        // is not production epoch discovery. Storage errors stop the probe;
+        // they must never become a fabricated durable refusal/receipt.
+        let result = store.work_adapter_act(
+            &self.cfg.surface,
+            &self.cfg.witness,
+            body,
+            &AdapterNow {
+                adapter_us: now.logical_us,
+                work: *now,
+            },
+        )?;
+        self.link
+            .send(&json!({"type":"accept","body":result.receipt}))?;
+        if result.accepted && !result.replayed {
+            self.event(
+                "action.outcome",
+                now,
+                json!({"id":id,"correlation_id":corr,"status":"succeeded","result":{}}),
+                corr,
+            )?;
         }
         Ok(())
     }

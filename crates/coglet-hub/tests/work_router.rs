@@ -25,6 +25,8 @@ use std::{
 const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
 #[path = "support/work_adapter_authority.rs"]
 mod adapter_authority;
+#[path = "support/work_adapter_custody_executor.rs"]
+mod adapter_custody_executor;
 #[cfg(unix)]
 #[path = "support/work_adapter_slice.rs"]
 mod adapter_slice;

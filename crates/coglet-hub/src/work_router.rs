@@ -721,6 +721,20 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Value> {
+        self.work_router_take_report_guarded(w, request, authority_current, now, |_| Ok(()))
+            .map(|(report, ())| report)
+    }
+
+    /// Recheck a trusted adapter's current pin in the SAME writer transaction
+    /// that materializes the report. The guard must not perform external I/O.
+    pub(super) fn work_router_take_report_guarded<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &WorkClock,
+        guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<(Value, T)> {
         let (item, link) = {
             let tx = self
                 .db
@@ -729,7 +743,9 @@ impl Store {
             check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
             (item, link)
         };
-        let report = item.terminal.clone().ok_or(Error::Unavailable)?;
+        if item.terminal.is_none() {
+            return Err(Error::Unavailable);
+        }
         if item.remote_terminal {
             self.peering_authorize_disclosure(
                 &inbound_pin(&link, true),
@@ -743,6 +759,11 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        let guarded = guard(&tx)?;
+        // Cancellation/acknowledgement may have committed during the external
+        // peering authorization. Materialize only the CURRENT terminal bytes.
+        let (item, _) = guard_item(&tx, WorkRole::Origin, request)?;
+        let report = item.terminal.clone().ok_or(Error::Unavailable)?;
         tx.execute(
             "UPDATE work_router_items SET state='reported' WHERE role='origin' AND request=?1 AND terminal IS NOT NULL",
             [request],
@@ -753,9 +774,12 @@ impl Store {
         )?;
         tx.commit()?;
         if item.cancel && report["status"] != "cancelled" {
-            return cancelled_report(&report, "cancelled; outcome not disclosed");
+            return Ok((
+                cancelled_report(&report, "cancelled; outcome not disclosed")?,
+                guarded,
+            ));
         }
-        Ok(report)
+        Ok((report, guarded))
     }
     /// Face confirms durable consumption; scrubs retained summary/error text.
     /// Dedup/terminal digests remain permanently.

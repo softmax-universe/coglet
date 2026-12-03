@@ -110,6 +110,13 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             PRIMARY KEY(coglet, id));
          CREATE UNIQUE INDEX IF NOT EXISTS work_adapter_origin_request
             ON work_adapter_actions(request) WHERE accepted=1 AND capability='intent.request';
+         CREATE TRIGGER IF NOT EXISTS work_adapter_surfaces_i BEFORE INSERT ON work_adapter_surfaces
+            WHEN EXISTS(SELECT 1 FROM work_adapter_surfaces WHERE surface=NEW.surface)
+            BEGIN SELECT RAISE(ABORT,'work adapter surface is permanent'); END;
+         CREATE TRIGGER IF NOT EXISTS work_adapter_origin_request_i BEFORE INSERT ON work_adapter_actions
+            WHEN NEW.accepted=1 AND NEW.capability='intent.request' AND EXISTS(
+                SELECT 1 FROM work_adapter_actions WHERE accepted=1 AND capability='intent.request' AND request=NEW.request)
+            BEGIN SELECT RAISE(ABORT,'work adapter request is permanent'); END;
          CREATE TRIGGER IF NOT EXISTS work_adapter_surfaces_d BEFORE DELETE ON work_adapter_surfaces
             BEGIN SELECT RAISE(ABORT,'work adapter custody is permanent'); END;
          CREATE TRIGGER IF NOT EXISTS work_adapter_surfaces_u BEFORE UPDATE ON work_adapter_surfaces
@@ -453,8 +460,11 @@ impl Store {
         lookup_tx(&tx, &e)
     }
 
-    /// Admit ONE `act` from `surface`. `w` must equal the Witness pinned for the
-    /// surface's current epoch (the caller authenticated the runtime). Order:
+    /// Admit ONE `act` from an authenticated trusted-local supervisor. For NEW
+    /// IDs, `w` must equal the surface's current Witness. Exact historical retry
+    /// metadata is lookup-only, including after revocation; it is NOT current
+    /// execution or disclosure authority. The caller authenticates the runtime.
+    /// Order:
     /// 1 exact retry lookup (no authority, no clock, no writes) -> stored receipt
     ///   or `Conflict`; 2 unauthenticated/clock failures return an error and
     ///   record nothing; 3 SAVEPOINT: epoch/expiry/role/deadline checks and the
@@ -564,12 +574,10 @@ impl Store {
         authority_current: bool,
         now: &AdapterNow,
     ) -> Result<(String, Value)> {
-        let (corr, owner_surface): (String, String) = {
-            let tx = self
-                .db
-                .transaction_with_behavior(TransactionBehavior::Deferred)?;
-            let surf = load_surface(&tx, surface)?.ok_or(Error::Denied)?;
-            let pin = load_epoch(&tx, surface, surf.epoch)?.ok_or(Error::Denied)?;
+        let (report, corr) = self.work_router_take_report_guarded(
+            w, request, authority_current, &now.work, |tx| {
+            let surf = load_surface(tx, surface)?.ok_or(Error::Denied)?;
+            let pin = load_epoch(tx, surface, surf.epoch)?.ok_or(Error::Denied)?;
             let adapter_us = now.adapter_us.ok_or(Error::Denied)?;
             if surf.role != WorkRole::Origin
                 || pin.witness != WitnessPin::of(w)
@@ -577,18 +585,18 @@ impl Store {
             {
                 return Err(Error::Denied);
             }
-            tx.query_row(
+            let (corr, owner_surface): (String, String) = tx.query_row(
                 "SELECT correlation,surface FROM work_adapter_actions WHERE request=?1 AND accepted=1 AND capability='intent.request'",
                 [request],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
-            .ok_or(Error::Denied)?
-        };
-        if owner_surface != surface {
-            return Err(Error::Denied);
-        }
-        let report = self.work_router_take_report(w, request, authority_current, &now.work)?;
+            .ok_or(Error::Denied)?;
+            if owner_surface != surface {
+                return Err(Error::Denied);
+            }
+            Ok(corr)
+        })?;
         Ok((corr, report))
     }
 

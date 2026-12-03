@@ -139,6 +139,24 @@ async fn two_native_daemons_guest_request_peer_assign_guest_complete_peer_report
             terminal: true
         }
     );
+    // Lose the router connection object before returning the report. The
+    // original correlation must come from durable action custody, not an
+    // in-memory probe map. This is Store reopen, NOT socket/daemon recovery.
+    *env.a.store.lock().unwrap() = Store::open(&env.a.path).unwrap();
+    let retained = env.a().work_adapter_action(&env.face, id).unwrap().unwrap();
+    assert!(retained.accepted);
+    assert_eq!(retained.correlation, corr);
+    assert_eq!(retained.envelope["act"]["action"]["args"], req);
+    let retained_complete = env
+        .b()
+        .work_adapter_action(&env.exec, &"93".repeat(16))
+        .unwrap()
+        .unwrap();
+    assert!(retained_complete.accepted);
+    assert_eq!(
+        retained_complete.envelope["act"]["action"]["args"],
+        complete
+    );
     assert_eq!(
         a.deliver_report(&mut env.a(), id, true, &NOW).unwrap(),
         complete
