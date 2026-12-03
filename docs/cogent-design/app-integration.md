@@ -254,7 +254,10 @@ then carries its skills as scripts.
 Concrete contracts for the signed-in Chromium bridge, MCP/Composio adapter,
 and supervised macOS fallback hierarchy live in
 [spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/browser-mcp-macos.md)
-and [ADR-0049](../adr/0049-softmax-mac-companion-adapters.md).
+and [ADR-0049](../adr/0049-softmax-mac-companion-adapters.md). Open browser
+design work learned from running Loopy, a working MV3 assistant (typed outcomes
+for tasks that never act, in-browser steering, hosted placement), is in
+[docs/ideas/loopy-browser-agent-lessons.md](../ideas/loopy-browser-agent-lessons.md).
 
 The verbs in this table are examples, not a catalog. An app can also offer more
 than one adapter, for example one for a player and one for a game master.
