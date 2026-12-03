@@ -314,16 +314,18 @@ fn pin_work(
             target: target_id.clone(),
             capability: cap.into(),
         })?;
-        store.peering_pin_origin_binding(&OriginBinding {
-            sender: pin.remote_router.clone(),
-            origin: if cap == "intent.report" {
-                pin.executor.clone()
-            } else {
-                pin.origin.clone()
-            },
-            actor: pin.recv_actor.clone(),
-            ticket: None,
-        })?;
+        if (cap == "intent.report") == is_origin {
+            store.peering_pin_origin_binding(&OriginBinding {
+                sender: pin.remote_router.clone(),
+                origin: if is_origin {
+                    pin.executor.clone()
+                } else {
+                    pin.origin.clone()
+                },
+                actor: pin.recv_actor.clone(),
+                ticket: None,
+            })?;
+        }
         for layer in AuthorityLayer::ALL {
             store.peering_set_layer_grant(layer, cap, true)?;
         }

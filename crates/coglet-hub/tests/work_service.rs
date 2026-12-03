@@ -136,14 +136,19 @@ fn act(coglet: &str, id: &str, corr: &str, req: &Value, epoch: u64, outer: u64) 
 
 /// Minimal fake runtime. Answers negotiation like cogletd; returns the Link.
 fn fake_runtime(listener: UnixListener) -> (Link, Value) {
+    fake_runtime_with_version(listener, "0.1")
+}
+
+fn fake_runtime_with_version(listener: UnixListener, version: &str) -> (Link, Value) {
     let (s, _) = listener.accept().unwrap();
     let mut l = Link::new(s).unwrap();
     let t = Duration::from_secs(5);
     let hello = l.recv(t).unwrap().unwrap();
     assert_eq!(hello["type"], "hello");
     assert_eq!(hello["body"]["surface"], SURFACE);
+    assert_eq!(hello["body"]["offer"]["versions"], json!(["0.2", "0.1"]));
     l.send(
-        &json!({"type":"hello_reply","body":{"selection":{"version":"0.1"},
+        &json!({"type":"hello_reply","body":{"selection":{"version":version},
         "correlation_id":hello["body"]["correlation_id"]}}),
     )
     .unwrap();
@@ -515,6 +520,32 @@ fn private_link_is_never_adopted_by_the_service() {
             .work_router_pinned_witness(WorkRole::Origin, &format!("coglet:{}", "cc".repeat(32)))
             .is_err()
     );
+}
+
+#[test]
+fn fake_runtime_negotiates_surface_02_offer_and_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    private(dir.path());
+    let root = dir.path().join("state");
+    std::fs::create_dir(&root).unwrap();
+    private(&root);
+    let face = SecretKey::generate();
+    let hub = SecretKey::generate().public();
+    let s = seed(&root.join("kernel.db"), &face, hub);
+    let (lst, sock) = listener(dir.path());
+    let cfg = settings(WorkRole::Origin, &s.witness.target, &sock);
+    let opened = std::thread::spawn(move || Adapter::open(&root, cfg).unwrap());
+    let (_rt, neg) = fake_runtime_with_version(lst, "0.2");
+    let adapter = opened.join().unwrap();
+    assert_eq!(
+        neg["hello"]["body"]["offer"]["versions"],
+        json!(["0.2", "0.1"])
+    );
+    assert_eq!(
+        neg["grants"]["body"]["entries"][0]["coglet"],
+        json!(s.witness.target)
+    );
+    drop(adapter);
 }
 
 // --------------------------------------------------------------------------

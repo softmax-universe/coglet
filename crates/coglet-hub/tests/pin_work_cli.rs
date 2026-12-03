@@ -216,8 +216,8 @@ fn driver_open_allows_executor_restart_after_report_returned() {
             "origin": origin,
             "owner": origin,
             "executor": exec,
-            "send_actor": hub_origin,
-            "recv_actor": hub_exec,
+            "send_actor": hub_exec,
+            "recv_actor": hub_origin,
             "coglet_key_path": exec_key,
         }),
     );

@@ -308,4 +308,45 @@ final class SessionTests: XCTestCase {
         try FileManager.default.removeItem(at: dir.appendingPathComponent("ledger.cbor"))
         XCTAssertThrowsError(try FileSurfaceLedger(directory: dir))
     }
+    func testSpeechSessionReusesSpeechControlLeasesWithoutDuplicateExclusives() throws {
+        let speechOps = SurfaceOperation.builtins.filter { $0.entry.hasPrefix("speech.") }
+        let speechGrant = EffectiveSurfaceGrant(
+            coglet: owner,
+            operations: Set(speechOps.map(\.name)),
+            resources: ["audio.mic", "audio.speaker"],
+            expires: 10_000_000
+        )
+        let session = try SurfaceSession(
+            identity: identity,
+            boundCoglets: [owner],
+            operations: speechOps,
+            store: MemoryLedger(),
+            backend: Backend(),
+            contractProfile: .surface02,
+            initialGrants: [speechGrant],
+            clock: { 0 },
+            correlation: { requestID }
+        )
+        try session.start()
+        _ = session.drain()
+        try session.receive(SurfaceWire.encode(.message("hello_reply", .record([
+            ("selection", .record([("version", .text("0.2"))])),
+            ("correlation_id", .text(requestID))
+        ])), from: .runtime))
+        let messages = try drainedSurfaceMessages(session)
+        let caps = try XCTUnwrap(messages.first { $0["type"] == .text("capabilities") })
+        guard case .array(let entries)? = caps["body"]?["entries"] else {
+            return XCTFail("missing capabilities entries")
+        }
+        var exclusiveByEntry: [String: [CBORValue]] = [:]
+        for entry in entries {
+            if case .text(let name)? = entry["name"], case .array(let ex)? = entry["exclusive"] {
+                exclusiveByEntry[name] = ex
+            }
+        }
+        XCTAssertEqual(exclusiveByEntry["speech.control"], [.text("audio.mic"), .text("audio.speaker")])
+        XCTAssertEqual(exclusiveByEntry["speech.session"], [])
+        XCTAssertEqual(exclusiveByEntry["speech.history"], [])
+        XCTAssertEqual(exclusiveByEntry["speech.work"], [])
+    }
 }

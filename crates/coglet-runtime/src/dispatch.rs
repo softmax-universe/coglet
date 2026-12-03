@@ -369,6 +369,12 @@ impl RuntimeService {
                 .check_single_owner(dispatch.intent["coglet"].as_str().ok_or("missing owner")?)?;
         }
         dispatch.check_accept(body)?;
+        if body["accepted"] == false && self.state.runtime.unresolved_attempt.is_some() {
+            #[cfg(feature = "native-engine")]
+            if self.native_observation_deferred() {
+                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+            }
+        }
         if let Some(saved) = &dispatch.accept {
             return if saved == body {
                 Ok(())
@@ -405,6 +411,12 @@ impl RuntimeService {
             return Err("unauthenticated outcome source/correlation".into());
         }
         let id = event["payload"]["id"].as_str().ok_or("missing action ID")?;
+        if self.state.runtime.unresolved_attempt.is_some() {
+            #[cfg(feature = "native-engine")]
+            if self.native_observation_deferred() {
+                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+            }
+        }
         let mut next = self.state.clone();
         Self::advance_surface_sequence(&mut next, event)?;
         let dispatch = next
