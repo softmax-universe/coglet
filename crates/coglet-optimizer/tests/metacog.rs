@@ -284,6 +284,32 @@ fn empty_watch_never_produces_unscoped_requests() {
 }
 
 #[test]
+fn empty_history_restore_rejects_unbound_counters() {
+    // Exact legacy public-API output: two negative empty-window judgements.
+    let legacy = r#"{"config":{"cadence_steps":20,"min_progress":1},"history":[],"since_check":0,"strikes":2}"#;
+    assert!(serde_json::from_str::<SelfWatch>(legacy).is_err());
+    let pristine = serde_json::to_value(watch(20)).unwrap();
+    for (counter, value) in [("strikes", 1), ("strikes", 2), ("since_check", 1)] {
+        let mut bad = pristine.clone();
+        bad[counter] = value.into();
+        assert!(serde_json::from_value::<SelfWatch>(bad).is_err());
+    }
+    let mut restored: SelfWatch = serde_json::from_value(pristine).unwrap();
+    for i in 0..20 {
+        restored.observe(step(i, false));
+    }
+    assert!(restored.due());
+    let first = restored.judge(Serving::DoesNotServe);
+    assert_eq!(first.strikes, 1);
+    assert!(first.look_wider.is_none());
+    restored.judge(Serving::DoesNotServe);
+    // Healthy goal-bound strikes survive restore and still escalate normally.
+    let mut restored: SelfWatch =
+        serde_json::from_value(serde_json::to_value(restored).unwrap()).unwrap();
+    assert!(restored.judge(Serving::DoesNotServe).look_wider.is_some());
+}
+
+#[test]
 fn config_validation() {
     for (cadence_steps, min_progress) in
         [(0, 1), (MAX_CADENCE + 1, 1), (1, 0), (1, WINDOW as u32 + 1)]

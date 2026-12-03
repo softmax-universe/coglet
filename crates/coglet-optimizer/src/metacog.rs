@@ -91,6 +91,10 @@ impl TryFrom<WatchState> for SelfWatch {
         if state.history.len() > WIDER_WINDOW
             || state.since_check > MAX_CADENCE
             || state.strikes >= STRIKES
+            // Without evidence there is no goal to own either counter. Older
+            // snapshots could retain empty-window strikes; reject rather than
+            // attributing those failures to the first goal observed on restore.
+            || (state.history.is_empty() && (state.strikes != 0 || state.since_check != 0))
             || state
                 .history
                 .front()
