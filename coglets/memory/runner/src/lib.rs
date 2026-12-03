@@ -878,13 +878,35 @@ impl Runner {
             .ok_or_else(|| anyhow!("missing parent"))?;
         store.memory_append_dependencies(w, &Purpose::Query, &plan.dependencies, clock())?;
         store.memory_admit(w, &plan.intent, clock())?;
-        let receipts = plan.check_actor_writes(&mut store, w, &clock)?;
+        let writes: Vec<ActorWrite> = plan
+            .writes
+            .iter()
+            .zip(
+                plan.actor_generations
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("actor plan required"))?,
+            )
+            .map(|(write, generation)| ActorWrite {
+                id: write.id.clone(),
+                record: plan.metadata(&write.record),
+                expected_revision: write.expected_revision,
+                grant_generation: *generation,
+            })
+            .collect();
         let initial = Runtime::from_fixture(&plan.setup)
             .map_err(|_| anyhow!("runtime refused"))?
             .export_trace(&json!(plan.intent.id))
             .map_err(|_| anyhow!("trace refused"))?;
         let pin = plan.pin_trace(&initial)?;
-        store.memory_epoch_reserve(w, &plan.intent, plan.epoch, &parent, &pin, clock())?;
+        let receipts = store.memory_actor_epoch_admit(
+            w,
+            &plan.intent,
+            plan.epoch,
+            &parent,
+            &pin,
+            &writes,
+            clock(),
+        )?;
         drop(
             OpenOptions::new()
                 .write(true)

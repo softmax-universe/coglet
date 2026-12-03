@@ -205,6 +205,85 @@ fn compiled_actor_persistent_commands_share_custody_reopen_and_replay() {
 }
 
 #[test]
+fn compiled_actor_continuation_batch_and_epoch_reserve_rollback_together() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let r0 = f.actor_epoch0_done();
+    drop(r0);
+    let baseline = |sql: &str| count(&f.db(), sql);
+    let records = baseline("SELECT count(*) FROM scoped_memory_records");
+    let writes = baseline("SELECT count(*) FROM scoped_memory_writes");
+    // A valid first write followed by a denied sibling must roll back the first.
+    let mut bad = f.req1();
+    bad.writes[1].grant_generation = 2;
+    assert!(
+        f.reopen0(1, 19)
+            .unwrap()
+            .continue_actor(&f.epoch_wal(1), &f.w, bad, || Some(20))
+            .is_err()
+    );
+    assert_eq!(
+        baseline("SELECT count(*) FROM scoped_memory_records"),
+        records
+    );
+    assert_eq!(
+        baseline("SELECT count(*) FROM scoped_memory_writes"),
+        writes
+    );
+    assert!(!f.epoch_wal(1).exists());
+    // Failure at the LAST audit (reserve), after both writes, is also atomic.
+    f.db().execute_batch("CREATE TRIGGER fail_epoch BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.method')='memory.epoch.custody' AND json_extract(NEW.record,'$.boundary')=0 BEGIN SELECT RAISE(ABORT,'injected epoch audit failure'); END").unwrap();
+    assert!(
+        f.reopen0(1, 21)
+            .unwrap()
+            .continue_actor(&f.epoch_wal(1), &f.w, f.req1(), || Some(22))
+            .is_err()
+    );
+    assert_eq!(
+        baseline("SELECT count(*) FROM scoped_memory_records"),
+        records
+    );
+    assert_eq!(
+        baseline("SELECT count(*) FROM scoped_memory_writes"),
+        writes
+    );
+    assert_eq!(baseline("SELECT count(*) FROM scoped_memory_epochs"), 0);
+    f.db().execute_batch("DROP TRIGGER fail_epoch").unwrap();
+    // Same original IDs succeed after repair; no failed sibling burned its CAS.
+    let mut r1 = f
+        .reopen0(1, 23)
+        .unwrap()
+        .continue_actor(&f.epoch_wal(1), &f.w, f.req1(), || Some(24))
+        .unwrap();
+    r1.query_actor(&f.w, || Some(25)).unwrap();
+    drop(r1);
+    let after_records = baseline("SELECT count(*) FROM scoped_memory_records");
+    let after_writes = baseline("SELECT count(*) FROM scoped_memory_writes");
+    // A historical parent must not poison current metadata before reserve fails.
+    let fork = f.creq(
+        "f1",
+        "blue",
+        vec![f.awrite("f2", f.note("fork-note", 1, "blue fork"), None, 1)],
+    );
+    assert!(
+        f.reopen0(1, 26)
+            .unwrap()
+            .continue_actor(&f.epoch_wal(2), &f.w, fork, || Some(27))
+            .is_err()
+    );
+    assert_eq!(
+        baseline("SELECT count(*) FROM scoped_memory_records"),
+        after_records
+    );
+    assert_eq!(
+        baseline("SELECT count(*) FROM scoped_memory_writes"),
+        after_writes
+    );
+    assert_eq!(baseline("SELECT count(*) FROM scoped_memory_epochs"), 4);
+    assert!(!f.epoch_wal(2).exists());
+}
+
+#[test]
 fn compiled_actor_continuation_refuses_unauthorized_or_inconsistent_batches() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();

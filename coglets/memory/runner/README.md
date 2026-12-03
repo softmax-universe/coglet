@@ -103,16 +103,19 @@ admitted intent, exact runtime configuration, and the previous epoch's exact FIN
 pin (`parent`). Epochs are strictly sequential (no skip, one open epoch, no reset),
 intents are never reused across epochs, fresh Query authority is checked at every
 boundary, pending custody blocks both new writes and new epochs. Later writes use
-`Store::memory_actor_continuation_write_admit` (same exact Write-grant,
-binding, CAS and original-ID rules as `memory_actor_write_admit`, which still refuses
-once custody exists); it needs completed custody and returns the retained receipt on
-identical retry even after the epoch is reserved. No wildcard variant.
+`Store::memory_actor_epoch_admit`: all Write-grant/binding/CAS checks, revisions,
+original-ID receipts, audits and next-epoch reserve commit in ONE Immediate
+transaction. A denied sibling, stale historical parent or reserve-audit failure
+rolls back the entire batch. `memory_actor_continuation_write_admit` is lookup-only
+for an already retained receipt, with fresh independent Write-grant checks; a new
+ID refuses outside the atomic batch. The original `memory_actor_write_admit` still
+refuses new revisions once custody exists. No wildcard variant.
 
-Limitations (honest): write admission and epoch reserve are separate transactions, so
-an admitted-but-never-reserved write leaves record metadata (revision CAS) that only
-an identical retry of the same original ID can apply; restart recovery requires the
-caller to re-supply the same requests (chain reopen epoch 0, 1, ...) because the
-runner keeps no durable request journal; each epoch carries the full retained files,
+Limitations: restart recovery requires the caller to re-supply the same requests
+(chain reopen epoch 0, 1, ...) because the runner keeps no durable request journal;
+each historical intent must still be live when reopening/continuing its epoch, so
+this is a bounded multi-command chain, not yet indefinite long-lived session memory.
+Each epoch carries the full retained files,
 so per-epoch cost grows with state (index/inbox bounds still apply, 1,024 epochs
 max); WAL+SQLite are not one transaction and whole-Store+WAL rollback is not
 resisted; results stay local-only; not an authenticated receiver, voice path,

@@ -192,102 +192,147 @@ impl Store {
         action: usize,
         now: Option<u64>,
     ) -> Result<bool> {
-        if epoch == 0 || epoch > MAX_EPOCHS {
-            return Err(Error::Denied);
-        }
-        for value in [
-            &pin.configuration,
-            &pin.snapshot,
-            &pin.trace,
-            &parent.configuration,
-            &parent.snapshot,
-            &parent.trace,
-        ] {
-            if !valid("hub-hash", value) {
-                return Err(Error::Invalid);
-            }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = epoch_transition_tx(&tx, w, i, epoch, parent, pin, expected, action, now)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// Admit a whole continuation write batch AND reserve its exact next epoch
+    /// in one writer transaction. No partial sibling write or stale-parent fork
+    /// may advance record revisions before the next runtime is reserved.
+    #[allow(clippy::too_many_arguments)]
+    pub fn memory_actor_epoch_admit(
+        &mut self,
+        w: &Witness,
+        i: &Intent,
+        epoch: u64,
+        parent: &RuntimePin,
+        pin: &RuntimePin,
+        writes: &[ActorWrite],
+        now: Option<u64>,
+    ) -> Result<Vec<WriteReceipt>> {
+        if writes.len() > 8 {
+            return Err(Error::Full);
         }
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let o = observe(&tx, w, &i.purpose, now, &[])?;
-        if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        let mut receipts = Vec::new();
+        for write in writes {
+            receipts.push(super::actor_write::actor_write_admit_tx(
+                &tx, w, write, now, true, true,
+            )?);
+        }
+        epoch_transition_tx(&tx, w, i, epoch, parent, pin, None, 0, now)?;
+        tx.commit()?;
+        Ok(receipts)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn epoch_transition_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    epoch: u64,
+    parent: &RuntimePin,
+    pin: &RuntimePin,
+    expected: Option<&RuntimePin>,
+    action: usize,
+    now: Option<u64>,
+) -> Result<bool> {
+    if epoch == 0 || epoch > MAX_EPOCHS {
+        return Err(Error::Denied);
+    }
+    for value in [
+        &pin.configuration,
+        &pin.snapshot,
+        &pin.trace,
+        &parent.configuration,
+        &parent.snapshot,
+        &parent.trace,
+    ] {
+        if !valid("hub-hash", value) {
+            return Err(Error::Invalid);
+        }
+    }
+    let o = observe(tx, w, &i.purpose, now, &[])?;
+    if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        return Err(Error::Denied);
+    }
+    let original = intent_body(w, i, &o)?;
+    let admitted: Option<String> = tx
+        .query_row(
+            "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
+            params![w.target, i.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if admitted.as_deref() != Some(&original) {
+        return Err(Error::Denied);
+    }
+    let entries = epoch_rows(tx, &w.target, epoch)?;
+    if entries.len() > 4 {
+        return Err(Error::Denied);
+    }
+    if action == 0 {
+        // Strictly sequential, one open epoch, exact parent final pin.
+        if &final_pin_of_previous(tx, &w.target, epoch)? != parent {
             return Err(Error::Denied);
         }
-        let original = intent_body(w, i, &o)?;
-        let admitted: Option<String> = tx
-            .query_row(
-                "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
-                params![w.target, i.id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if admitted.as_deref() != Some(&original) {
-            return Err(Error::Denied);
-        }
-        let entries = epoch_rows(&tx, &w.target, epoch)?;
-        if entries.len() > 4 {
-            return Err(Error::Denied);
-        }
-        if action == 0 {
-            // Strictly sequential, one open epoch, exact parent final pin.
-            if &final_pin_of_previous(&tx, &w.target, epoch)? != parent {
-                return Err(Error::Denied);
-            }
-            // Epoch intents are never reused by another epoch (0 included).
-            let reused: bool = tx.query_row(
+        // Epoch intents are never reused by another epoch (0 included).
+        let reused: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM scoped_memory_epochs WHERE target=?1 AND epoch<>?2 AND json_extract(body,'$.original')=?3) OR EXISTS(SELECT 1 FROM scoped_memory_runtime WHERE target=?1 AND json_extract(body,'$.original')=?3)",
                 params![w.target, epoch as i64, original],
                 |r| r.get(0),
             )?;
-            if reused {
-                return Err(Error::Denied);
-            }
+        if reused {
+            return Err(Error::Denied);
         }
-        let mut previous: Option<EpochEntry> = None;
-        for (index, (seq, body)) in entries.iter().enumerate() {
-            let e: EpochEntry = decode(body)?;
-            if *seq != index as i64
-                || e.original != original
-                || &e.parent != parent
-                || e.pin.configuration != pin.configuration
-                || (index == 1 || index == 2) && previous.as_ref().is_some_and(|p| p.pin != e.pin)
-            {
-                return Err(Error::Denied);
-            }
-            previous = Some(e);
-        }
-        if action == 4 {
-            if !matches!(entries.len(), 2 | 4)
-                || previous.as_ref().is_none_or(|e| Some(&e.pin) != expected)
-            {
-                return Err(Error::Denied);
-            }
-        } else {
-            if entries.len() != action
-                || previous.as_ref().is_some_and(|e| Some(&e.pin) != expected)
-            {
-                return Err(Error::Denied);
-            }
-            tx.execute(
-                "INSERT INTO scoped_memory_epochs VALUES(?1,?2,?3,?4)",
-                params![
-                    w.target,
-                    epoch as i64,
-                    action as i64,
-                    encode(&EpochEntry {
-                        original,
-                        parent: parent.clone(),
-                        pin: pin.clone()
-                    })?
-                ],
-            )?;
-        }
-        audit(
-            &tx,
-            json!({"method":"memory.epoch.custody","target":w.target,"operation_id":i.id,"epoch":epoch,"boundary":action,"outcome":"retained"}),
-        )?;
-        tx.commit()?;
-        Ok(entries.len() == 4 || action == 3)
     }
+    let mut previous: Option<EpochEntry> = None;
+    for (index, (seq, body)) in entries.iter().enumerate() {
+        let e: EpochEntry = decode(body)?;
+        if *seq != index as i64
+            || e.original != original
+            || &e.parent != parent
+            || e.pin.configuration != pin.configuration
+            || (index == 1 || index == 2) && previous.as_ref().is_some_and(|p| p.pin != e.pin)
+        {
+            return Err(Error::Denied);
+        }
+        previous = Some(e);
+    }
+    if action == 4 {
+        if !matches!(entries.len(), 2 | 4)
+            || previous.as_ref().is_none_or(|e| Some(&e.pin) != expected)
+        {
+            return Err(Error::Denied);
+        }
+    } else {
+        if entries.len() != action || previous.as_ref().is_some_and(|e| Some(&e.pin) != expected) {
+            return Err(Error::Denied);
+        }
+        tx.execute(
+            "INSERT INTO scoped_memory_epochs VALUES(?1,?2,?3,?4)",
+            params![
+                w.target,
+                epoch as i64,
+                action as i64,
+                encode(&EpochEntry {
+                    original,
+                    parent: parent.clone(),
+                    pin: pin.clone()
+                })?
+            ],
+        )?;
+    }
+    audit(
+        tx,
+        json!({"method":"memory.epoch.custody","target":w.target,"operation_id":i.id,"epoch":epoch,"boundary":action,"outcome":"retained"}),
+    )?;
+    Ok(entries.len() == 4 || action == 3)
 }
