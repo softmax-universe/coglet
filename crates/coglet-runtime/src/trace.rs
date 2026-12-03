@@ -219,6 +219,7 @@ impl RuntimeService {
     /// router ordinals, pending wakes, dispatch receipts, leases, lifetime IDs,
     /// source reservations and epoch clock in the same exclusively locked WAL.
     pub fn start_segment(&mut self, trace_id: &Value) -> Result<()> {
+        self.guard_gateway_successor()?;
         if !self.store.is_healthy() || self.state.staged_boundary.is_some() {
             return Err("segment transfer requires healthy WAL and no staged boundary".into());
         }

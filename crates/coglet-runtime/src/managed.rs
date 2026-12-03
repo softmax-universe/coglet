@@ -275,6 +275,7 @@ impl RuntimeService {
         {
             return Ok(());
         }
+        self.guard_gateway_successor()?;
         self.fence_code(true)
     }
 

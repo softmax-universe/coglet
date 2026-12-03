@@ -260,6 +260,7 @@ impl RuntimeService {
                 Err("conflict: code operation intent differs".into())
             };
         }
+        self.guard_gateway_successor()?;
         // Preserve the stop-reserved slot, including stopped-only updates.
         if managed.operations.len() >= OPERATION_LEDGER - 1 {
             return Err("resource_exhausted: lifecycle receipt ledger full".into());

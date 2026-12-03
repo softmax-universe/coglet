@@ -1,9 +1,15 @@
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
+#[path = "gateway_origin.rs"]
+mod gateway_origin;
+#[cfg(test)]
+#[path = "gateway_origin_tests.rs"]
+mod gateway_origin_tests;
 #[path = "hash_upgrade.rs"]
 pub(crate) mod hash_upgrade;
 #[cfg(test)]
 #[path = "hash_upgrade_tests.rs"]
 mod hash_upgrade_tests;
+pub use gateway_origin::GatewayOriginPin;
 use hash_upgrade::{database_version, historical_scope, legacy_version};
 #[path = "supervisor_reads.rs"]
 mod supervisor_reads;
@@ -180,6 +186,8 @@ pub(crate) fn log_capacity_gate(
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gateway_origin: Option<GatewayOriginPin>,
     #[cfg(feature = "device")]
     #[serde(default)]
     receiver: receiver::ReceiverState,
@@ -227,6 +235,7 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    gateway_origin: Option<GatewayOriginPin>,
     /// New identity for each exclusively owned producer open, never restored.
     policy_instance: Option<String>,
     #[cfg(feature = "native-engine")]
@@ -429,7 +438,22 @@ impl RuntimeService {
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
     ) -> Result<Self> {
-        Self::open_configured(path, setup, queue_capacity, catalog, None, &|| Ok(0))
+        Self::open_configured(path, setup, queue_capacity, catalog, None, None, &|| Ok(0))
+    }
+
+    /// Open under an immutable trusted-local origin policy before any WAL effects.
+    pub fn open_with_gateway_origin(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        Self::open_configured(path, setup, queue_capacity, catalog, None, policy, &|| {
+            Ok(0)
+        })
     }
 
     /// Construct and pin the stopped identity in the very first state frame.
@@ -440,9 +464,8 @@ impl RuntimeService {
         path: &Path,
         setup: &Value,
         queue_capacity: usize,
-        identity: &Value,
-        operation_id: &str,
-        scope: &ReceiptScope,
+        install: (&Value, &str, &ReceiptScope),
+        gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
         Self::open_configured(
@@ -450,7 +473,8 @@ impl RuntimeService {
             setup,
             queue_capacity,
             crate::TrustedExtensionCatalog::default(),
-            Some((identity, operation_id, Some(scope))),
+            Some((install.0, install.1, Some(install.2))),
+            gateway_origin,
             gate,
         )
     }
@@ -461,6 +485,7 @@ impl RuntimeService {
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
         install: Option<(&Value, &str, Option<&ReceiptScope>)>,
+        gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
         let catalog = std::sync::Arc::new(catalog);
@@ -487,6 +512,7 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                gateway_origin: None,
                 #[cfg(feature = "device")]
                 receiver: receiver::ReceiverState::default(),
                 managed: None,
@@ -520,6 +546,9 @@ impl RuntimeService {
             }
             state
         };
+        Self::validate_gateway_origin(&state, store.records(), gateway_origin.as_ref())?;
+        let policy_adopted = state.gateway_origin != gateway_origin;
+        state.gateway_origin = gateway_origin.clone();
         // Reconstruct from immutable initial intent order and committed call
         // order, never BTreeMap key order. Upgrade pre-order WALs atomically.
         let mut order = Vec::new();
@@ -553,7 +582,7 @@ impl RuntimeService {
         {
             return Err("durable dispatch call order mismatch".into());
         }
-        let mut normalized = false;
+        let mut normalized = policy_adopted && !fresh;
         if state.dispatch_order != order {
             state.dispatch_order = order;
             normalized = true;
@@ -573,6 +602,7 @@ impl RuntimeService {
             normalized = true;
         }
         let mut service = Self {
+            gateway_origin,
             policy_instance: {
                 use std::io::Read;
                 let mut bytes = [0u8; 32];
@@ -693,6 +723,7 @@ impl RuntimeService {
         &mut self,
         context: &Value,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
+        self.guard_gateway_trace(&context["trace_id"])?;
         self.expire_private_events(
             context["logical_time"]
                 .as_u64()
@@ -884,6 +915,7 @@ impl RuntimeService {
         logical_time: u64,
         changes: &[Value],
     ) -> Result<Value> {
+        self.guard_gateway_trace(trace_id)?;
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());
         }

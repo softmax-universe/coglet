@@ -357,6 +357,12 @@ impl crate::RuntimeService {
         self.native.is_some() && self.managed_running()
     }
     pub fn enable_native(&mut self, mut config: NativeSchedule) -> Result<()> {
+        self.guard_gateway_trace(&json!(config.trace_id))?;
+        Self::validate_gateway_origin(
+            &self.state,
+            self.store.records(),
+            self.gateway_origin.as_ref(),
+        )?;
         if self.detached_execution {
             return Err("runtime execution already reserved".into());
         }
