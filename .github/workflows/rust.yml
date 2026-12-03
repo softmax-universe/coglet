@@ -405,6 +405,14 @@ jobs:
       - name: Complete standalone Factory Cargo closure for both runners
         if: inputs.bundle-mode == 'prepare'
         run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml
+      - name: Complete standalone Memory Cargo closure for all three workspaces
+        if: inputs.bundle-mode == 'prepare'
+        # The memory job has a private runner/cache. Its successful prepare build
+        # does not contribute to the shared rust bundle captured here.
+        run: |
+          cargo fetch --locked --manifest-path coglets/memory/Cargo.toml
+          cargo fetch --locked --manifest-path coglets/memory/host/Cargo.toml
+          cargo fetch --locked --manifest-path coglets/memory/runner/Cargo.toml
       - uses: ./.github/actions/dependency-capture
         if: inputs.bundle-mode == 'prepare'
         with:
