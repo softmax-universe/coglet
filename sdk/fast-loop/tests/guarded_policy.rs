@@ -301,6 +301,59 @@ fn malformed_inbox_range_cannot_partially_install() {
     assert_eq!(h.files[POLICY_STATE_PATH], before);
 }
 #[test]
+fn same_batch_observations_do_not_verify_staged_actions() {
+    for last in [0, 1] {
+        let d = driver();
+        let mut h = MemoryHost::default();
+        install(&d, &mut h, 0, 1, json!([]), json!([]), AUTH);
+        h.calls.clear();
+        d.wake(
+            &mut Context::new(&mut h, 1, 1, 42),
+            &[
+                event("counter.state", json!({"count":0})),
+                event("counter.state", json!({"count":last})),
+            ],
+        )
+        .unwrap();
+        assert_eq!(h.calls, vec![Operation::Emit]);
+        let s = state(&h);
+        assert!(s.last_surprise.is_none());
+        assert!(s.forbidden_actions.is_empty());
+        assert_eq!(s.last_sensed, Some(json!({"count":last})));
+        assert_eq!(
+            s.last_expected,
+            Some(ExpectedResult::Equals {
+                pointer: "/count".into(),
+                value: json!(last + 1)
+            })
+        );
+        tick(&d, &mut h, 2, last + 1);
+        assert_eq!(h.calls, vec![Operation::Emit]);
+    }
+}
+#[test]
+fn predecessor_failure_cannot_rollback_untried_successor() {
+    let d = driver();
+    let mut h = MemoryHost {
+        refuse: true,
+        ..Default::default()
+    };
+    install(&d, &mut h, 0, 1, json!([]), json!([]), AUTH);
+    install(&d, &mut h, 1, 2, json!([]), json!([]), AUTH);
+    for (n, count) in [(2, 0), (3, 10), (4, 10), (5, 20), (6, 20)] {
+        tick(&d, &mut h, n, count);
+    }
+    assert_eq!(state(&h).surprises_in_a_row, 2);
+    install(&d, &mut h, 7, 3, json!([]), json!([]), AUTH);
+    tick(&d, &mut h, 8, 30);
+    let p: PolicyState<i64> = serde_json::from_slice(&h.files[POLICY_STATE_PATH]).unwrap();
+    assert_eq!(p.current().unwrap().policy, 3);
+    assert_eq!(p.previous().unwrap().policy, 2);
+    assert_eq!(state(&h).surprises_in_a_row, 0);
+    assert_eq!(state(&h).forbidden_actions.len(), 3);
+    assert!(state(&h).last_surprise.is_some());
+}
+#[test]
 fn deterministic_state_and_effect_replay() {
     let run = || {
         let d = driver();

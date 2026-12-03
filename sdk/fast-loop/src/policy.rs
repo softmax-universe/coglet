@@ -120,6 +120,9 @@ pub struct Surprise {
 pub struct SurfaceState {
     pub last_sensed: Option<Value>,
     pub last_action: Option<PredictedAction>,
+    /// Origin of the outstanding prediction; absent on older checkpoints.
+    #[serde(default)]
+    pub last_action_policy_version: Option<u64>,
     pub last_expected: Option<ExpectedResult>,
     pub last_surprise: Option<Surprise>,
     pub surprises_in_a_row: u64,
@@ -225,6 +228,7 @@ impl<C: GuardedController> GuardedLoop<C> {
                         surface.pending = None;
                         surface.escalation_required = false;
                         surface.slow_unreachable = false;
+                        surface.surprises_in_a_row = 0;
                         // Keep pending prediction and bans: installation cannot hide
                         // an unverified action or re-author a failed action.
                     }
@@ -243,9 +247,11 @@ impl<C: GuardedController> GuardedLoop<C> {
             }
             surface.inbox_cursor = upto.saturating_add(1);
         }
-        for event in events
+        // ABI emit effects dispatch only after handle commits. Coalesce this
+        // batch to its newest observation before verifying/staging one action.
+        if let Some(event) = events
             .iter()
-            .filter(|e| e.kind == self.controller.observation_kind())
+            .rfind(|e| e.kind == self.controller.observation_kind())
         {
             let obs = cbor_map_to_json(&event.payload)?;
             surface.tick = surface.tick.saturating_add(1);
@@ -256,11 +262,19 @@ impl<C: GuardedController> GuardedLoop<C> {
                 surface.last_action.as_ref(),
                 surface.last_sensed.as_ref(),
             ) {
+                let current_origin = surface
+                    .last_action_policy_version
+                    .zip(policy.current().map(|p| p.version))
+                    .is_some_and(|(origin, current)| origin == current);
                 if expected.verify(before, &obs) {
-                    surface.surprises_in_a_row = 0;
+                    if current_origin {
+                        surface.surprises_in_a_row = 0;
+                    }
                 } else {
                     surprised = true;
-                    surface.surprises_in_a_row = surface.surprises_in_a_row.saturating_add(1);
+                    if current_origin {
+                        surface.surprises_in_a_row = surface.surprises_in_a_row.saturating_add(1);
+                    }
                     let id = action.identity()?;
                     if !surface.forbidden_actions.contains(&id)
                         && surface.forbidden_actions.len() < MAX_FORBIDDEN_ACTIONS
@@ -330,6 +344,7 @@ impl<C: GuardedController> GuardedLoop<C> {
                         1
                     };
                     surface.last_expected = Some(action.expected.clone());
+                    surface.last_action_policy_version = Some(p.version);
                     surface.last_action = Some(action);
                 }
             }

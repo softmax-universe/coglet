@@ -240,6 +240,49 @@ fn compiled_guest_offline_rollback_cross_engine_replay() {
     }
 }
 #[test]
+fn compiled_guest_batch_boundary_and_successor_attribution() {
+    for last in [0, 1] {
+        let batch = Frame {
+            events: vec![
+                ev("counter.state", json!({"count":0})),
+                ev("counter.state", json!({"count":last})),
+            ],
+            append: None,
+            refuse: false,
+        };
+        let r = both(&[
+            install(0, 1, json!([]), json!([])),
+            batch,
+            observation(last + 1, false),
+        ]);
+        assert_eq!(calls(&r[1], "emit"), 1);
+        assert_eq!(calls(&r[1], "llm"), 0);
+        let s: SurfaceState = serde_json::from_slice(&r[1].files[SURFACE_STATE_PATH]).unwrap();
+        assert!(s.last_surprise.is_none());
+        assert!(s.forbidden_actions.is_empty());
+        assert_eq!(s.last_action.as_ref().unwrap().args["from"], last);
+        assert!(s.last_expected.is_some());
+        assert_eq!(calls(&r[2], "emit"), 1);
+        assert_eq!(calls(&r[2], "llm"), 0);
+    }
+    let mut frames = vec![
+        install(0, 1, json!([]), json!([])),
+        install(1, 2, json!([]), json!([])),
+    ];
+    frames.extend([0, 10, 10, 20, 20].map(|n| observation(n, true)));
+    frames.push(install(2, 3, json!([]), json!([])));
+    frames.push(observation(30, true));
+    let r = both(&frames);
+    let last = r.last().unwrap();
+    let p: Value = serde_json::from_slice(&last.files[POLICY_STATE_PATH]).unwrap();
+    assert_eq!(p["current"]["policy"]["delta"], 3);
+    assert_eq!(p["previous"]["policy"]["delta"], 2);
+    let s: SurfaceState = serde_json::from_slice(&last.files[SURFACE_STATE_PATH]).unwrap();
+    assert_eq!(s.surprises_in_a_row, 0);
+    assert_eq!(s.forbidden_actions.len(), 3);
+    assert!(s.last_surprise.is_some());
+}
+#[test]
 fn reference_manifest_passes_frozen_schema() {
     let manifest: Value = serde_json::from_str(include_str!("../manifest.json")).unwrap();
     coglet_types::encode("abi::manifest", &profile(&manifest)).unwrap();
