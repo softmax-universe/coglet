@@ -26,9 +26,11 @@
 use super::*;
 use crate::GatewayOriginPin;
 use std::{
+    fs::{File, OpenOptions},
     io::{Read, Write},
+    os::fd::{AsRawFd, FromRawFd},
     os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     sync::atomic::AtomicUsize,
@@ -46,6 +48,89 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(2);
 /// Bounded wait for the service mutex: a long guest call must not wedge a
 /// worker; contention is `unavailable`, never a stale answer.
 const LOCK_WAIT: Duration = Duration::from_millis(500);
+
+/// Local connect either establishes immediately or fails closed. In particular,
+/// never wait behind a saturated legitimate listener's accept backlog.
+fn connect_now(path: &Path) -> std::io::Result<UnixStream> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: sockaddr_un accepts zero initialization; accessed fields are set below.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.is_empty() || bytes.contains(&0) || bytes.len() >= address.sun_path.len() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid Unix path",
+        ));
+    }
+    address.sun_family = libc::AF_UNIX as _;
+    for (dest, source) in address.sun_path.iter_mut().zip(bytes) {
+        *dest = *source as _;
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        address.sun_len = std::mem::size_of::<libc::sockaddr_un>() as _;
+    }
+    // SAFETY: socket has no pointer arguments; ownership is immediately transferred.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: fd is uniquely owned and stream closes it on every return path.
+    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    // SAFETY: fd is live and F_SETFD accepts integer flags.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    stream.set_nonblocking(true)?;
+    // SAFETY: address is initialized and its full size is valid for the call.
+    if unsafe {
+        libc::connect(
+            fd,
+            (&address as *const libc::sockaddr_un).cast(),
+            std::mem::size_of::<libc::sockaddr_un>() as _,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+/// Stable lock inode serializes bind/stale reclamation through endpoint Drop.
+/// Never unlink it. The owner-only parent is a trusted provisioning boundary.
+fn ownership_lock(path: &Path, uid: u32) -> Result<File> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(Path::new(&name))
+        .map_err(|_| "readiness ownership lock unavailable")?;
+    let meta = file
+        .metadata()
+        .map_err(|_| "readiness lock metadata unavailable")?;
+    let current = std::fs::symlink_metadata(Path::new(&name))
+        .map_err(|_| "readiness lock path unavailable")?;
+    if !meta.is_file()
+        || meta.uid() != uid
+        || meta.mode() & 0o7777 != 0o600
+        || meta.nlink() != 1
+        || meta.dev() != current.dev()
+        || meta.ino() != current.ino()
+    {
+        return Err("readiness ownership lock must be a private unaliased file".into());
+    }
+    // SAFETY: file owns a valid descriptor; LOCK_NB never waits for another owner.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err("readiness endpoint already owned".into());
+    }
+    Ok(file)
+}
 
 /// Operator-configured private readiness endpoint. Absent = no socket.
 #[derive(Clone, Debug, Deserialize)]
@@ -100,6 +185,7 @@ impl Drop for ServingGuard {
 
 /// Bound but not accepting. Dropping unlinks only the inode this startup made.
 pub struct ReadinessEndpoint {
+    _ownership: File,
     listener: UnixListener,
     path: PathBuf,
     inode: u64,
@@ -167,6 +253,7 @@ impl DeviceHandler {
         if !meta.is_dir() || meta.uid() != euid || meta.mode() & 0o7777 != 0o700 {
             return Err("readiness parent must be an owned directory mode 0700".into());
         }
+        let ownership = ownership_lock(&profile.socket, euid)?;
         // SAFETY: sockaddr_un is plain old data; only the field size is read.
         let bound = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }
             .sun_path
@@ -181,9 +268,14 @@ impl DeviceHandler {
             if !existing.file_type().is_socket() || existing.uid() != euid {
                 return Err("refusing to replace a non-socket or foreign path".into());
             }
-            match UnixStream::connect(&profile.socket) {
+            match connect_now(&profile.socket) {
                 Ok(_) => return Err("readiness socket already has a live listener".into()),
                 Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                    let current = std::fs::symlink_metadata(&profile.socket)
+                        .map_err(|_| "readiness stale path changed")?;
+                    if current.ino() != existing.ino() || current.dev() != existing.dev() {
+                        return Err("readiness stale path changed".into());
+                    }
                     std::fs::remove_file(&profile.socket).map_err(|e| e.to_string())?;
                 }
                 Err(e) => return Err(e.to_string()),
@@ -192,6 +284,7 @@ impl DeviceHandler {
         let listener = UnixListener::bind(&profile.socket).map_err(|e| e.to_string())?;
         let meta = std::fs::symlink_metadata(&profile.socket).map_err(|e| e.to_string())?;
         let endpoint = ReadinessEndpoint {
+            _ownership: ownership,
             listener,
             path: profile.socket.clone(),
             inode: meta.ino(),
@@ -307,7 +400,7 @@ fn serve_one(endpoint: &ReadinessEndpoint, mut stream: UnixStream, accepted: Ins
         loop {
             if let Some(end) = buffer.iter().position(|b| *b == b'\n') {
                 // Exactly one frame; trailing bytes after the newline are refused.
-                if end + 1 != buffer.len() {
+                if end > MAX_REQUEST || end + 1 != buffer.len() {
                     return Some(failure("invalid_argument"));
                 }
                 return Some(
@@ -346,24 +439,52 @@ fn serve_one(endpoint: &ReadinessEndpoint, mut stream: UnixStream, accepted: Ins
     }
 }
 
+/// Owned listener lifetime. Drop stops acceptance, joins bounded in-flight
+/// readers and releases both the socket and exclusive lock before returning.
+pub struct ReadinessWorker {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+impl Drop for ReadinessWorker {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
 impl ReadinessEndpoint {
-    /// Start the accept worker. A peer whose kernel UID differs from the
-    /// configured one is closed before a byte is read; at most four concurrent
-    /// workers, further connections are closed unserved.
-    pub fn start(self) -> Result<()> {
+    /// Start the bounded accept worker. Retain the returned owner for the entire
+    /// serving lifetime. Kernel UID is checked before reading any request bytes.
+    pub fn start(self) -> Result<ReadinessWorker> {
+        self.listener
+            .set_nonblocking(true)
+            .map_err(|e| e.to_string())?;
         let endpoint = Arc::new(self);
         let active = Arc::new(AtomicUsize::new(0));
-        std::thread::Builder::new()
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let thread = std::thread::Builder::new()
             .name("cogletd-readiness".into())
             .spawn(move || {
-                loop {
+                let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
+                while !stopped.load(Ordering::SeqCst) {
+                    let mut i = 0;
+                    while i < workers.len() {
+                        if workers[i].is_finished() {
+                            let _ = workers.swap_remove(i).join();
+                        } else {
+                            i += 1;
+                        }
+                    }
                     let stream = match endpoint.listener.accept() {
                         Ok((stream, _)) => stream,
-                        Err(error) => {
-                            eprintln!("cogletd readiness accept: {error}");
-                            std::thread::sleep(Duration::from_millis(100));
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(10));
                             continue;
                         }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
                     };
                     let accepted = Instant::now();
                     if !matches!(crate::socket::peer_uid(&stream), Ok(uid) if uid == endpoint.uid) {
@@ -375,17 +496,25 @@ impl ReadinessEndpoint {
                     }
                     let slot = Slot(active.clone());
                     let worker = endpoint.clone();
-                    // A failed spawn drops the closure, releasing the slot.
-                    let _ = std::thread::Builder::new()
+                    if let Ok(thread) = std::thread::Builder::new()
                         .name("cogletd-readiness-conn".into())
                         .spawn(move || {
                             let _slot = slot;
                             serve_one(&worker, stream, accepted);
-                        });
+                        })
+                    {
+                        workers.push(thread);
+                    }
+                }
+                for worker in workers {
+                    let _ = worker.join();
                 }
             })
-            .map(drop)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        Ok(ReadinessWorker {
+            stop,
+            thread: Some(thread),
+        })
     }
 }
 
@@ -425,11 +554,11 @@ impl GatewayReadiness {
         if !meta.file_type().is_socket() || meta.uid() != server_uid {
             return Err("readiness socket is not the expected owner's socket".into());
         }
-        let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut stream = connect_now(socket).map_err(|e| e.to_string())?;
         if crate::socket::peer_uid(&stream)? != server_uid {
             return Err("readiness server UID mismatch".into());
         }
-        let deadline = Instant::now() + Duration::from_secs(3);
         stream
             .set_write_timeout(Some(Duration::from_secs(2)))
             .map_err(|e| e.to_string())?;
@@ -437,6 +566,9 @@ impl GatewayReadiness {
             "target":target,"challenge":challenge,"expect_instance":expect_instance}))
         .map_err(|e| e.to_string())?;
         frame.push(b'\n');
+        if frame.len() > MAX_REQUEST + 1 {
+            return Err("readiness request exceeds bound".into());
+        }
         stream.write_all(&frame).map_err(|e| e.to_string())?;
         let mut buffer = Vec::new();
         let end = loop {
@@ -466,7 +598,7 @@ impl GatewayReadiness {
                 Err(e) => return Err(e.to_string()),
             }
         };
-        if end + 1 != buffer.len() {
+        if end > MAX_REPLY || end + 1 != buffer.len() {
             return Err("trailing bytes after readiness reply".into());
         }
         Self::parse(&buffer[..end], target, challenge, expect_instance)
@@ -490,12 +622,39 @@ impl GatewayReadiness {
             lifecycle: String,
             gateway_origin: GatewayOriginPin,
         }
-        let value: Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
-        if value["ok"] == false {
-            let code = value["error"]["code"].as_str().unwrap_or("unknown");
-            return Err(format!("readiness refused: {code}"));
+        // Parse original bytes directly, retaining duplicate-member rejection.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Failure {
+            version: u64,
+            ok: bool,
+            challenge: Option<String>,
+            error: FailureCode,
         }
-        let reply: Reply = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FailureCode {
+            code: String,
+            retryable: bool,
+        }
+        let reply: Reply = match serde_json::from_slice(line) {
+            Ok(reply) => reply,
+            Err(error) => {
+                if let Ok(failure) = serde_json::from_slice::<Failure>(line)
+                    && failure.version == READINESS_VERSION
+                    && !failure.ok
+                    && failure.challenge.is_none()
+                    && matches!(
+                        failure.error.code.as_str(),
+                        "unavailable" | "conflict" | "permission_denied" | "invalid_argument"
+                    )
+                    && failure.error.retryable == (failure.error.code == "unavailable")
+                {
+                    return Err(format!("readiness refused: {}", failure.error.code));
+                }
+                return Err(error.to_string());
+            }
+        };
         if reply.version != READINESS_VERSION
             || !reply.ok
             || reply.challenge != challenge

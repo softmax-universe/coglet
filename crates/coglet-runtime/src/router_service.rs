@@ -100,9 +100,7 @@ async fn run_async(path: &Path) -> Result<(), String> {
     // Accept on the emergency revoke endpoint BEFORE contacting the hub: custody
     // must not depend on router connectivity.
     producers.start()?;
-    if let Some(readiness) = readiness {
-        readiness.start()?;
-    }
+    let readiness_worker = readiness.map(|endpoint| endpoint.start()).transpose()?;
     let endpoint = Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .alpns(vec![ALPN.to_vec()])
@@ -130,6 +128,9 @@ async fn run_async(path: &Path) -> Result<(), String> {
     );
     let serve = session.serve(Arc::new(handler));
     let result = serve.await;
+    // Serving ended: invalidate the sample BEFORE any potentially slow drain.
+    drop(_serving);
+    drop(readiness_worker);
     endpoint.close().await;
     result.map_err(|e| e.to_string())
 }

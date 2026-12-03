@@ -529,6 +529,17 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
         // A wrong challenge shape never reaches the service.
         assert!(GatewayReadiness::query(&socket, euid(), &rig.coglet, "short", None).is_err());
 
+        // Exact input ceiling, including valid trailing JSON whitespace.
+        for size in [1024, 1025] {
+            let mut padded = request_frame(&rig, |_| {});
+            padded.pop();
+            padded.resize(size, b' ');
+            padded.push(b'\n');
+            let reply = raw(&socket, &padded).expect("bounded frame reply");
+            if size == 1024 { assert_eq!(reply["ok"], true); }
+            else { refused(Some(reply), "invalid_argument"); }
+        }
+
         // Closed, bounded framing: every refusal is generic and discloses nothing.
         refused(raw(&socket, &request_frame(&rig, |f| f["target"] = json!("coglet:other"))), "permission_denied");
         refused(raw(&socket, &request_frame(&rig, |f| f["version"] = json!(2))), "invalid_argument");

@@ -7,7 +7,19 @@ producer method, NOT a hub/adapter/guest method; no frozen schema changes.
   Startup fails if the target has no `gateway_origin`, the path is relative, the parent
   is not an owned 0700 dir, a live foreign listener exists, or any member is unknown.
 - Private Unix socket (0600). Kernel peer UID must equal `uid` (closed before a read).
-  One request per connection, <= 1024 B, 2 s deadline, <= 4 concurrent workers, reply < 8 KiB.
+  One request per connection, <=1024 bytes before newline, 2 s read deadline, <=4 concurrent
+  workers, reply <=8192 bytes before newline (server-produced replies remain <8192 bytes).
+  Limits are checked even when the final read contains the newline. Both client and server
+  deserialize original bytes directly, rejecting duplicate members at nested levels too.
+  Connect uses nonblocking immediate admission: saturation/ambiguous progress refuses without
+  waiting or reclaiming a live path. Client read/write work has a 3 s absolute deadline.
+- A stable private no-follow/unaliased `.lock` file is exclusively locked through endpoint
+  lifetime. Stale sockets are reclaimed only under that lock after exact ConnectionRefused
+  and matching inode/device; live/ambiguous listeners and non-sockets are preserved. The
+  immediate parent must be owned 0700; trusted ancestor provisioning remains required.
+- `ReadinessEndpoint::start` returns an owned worker handle. Drop stops acceptance, joins
+  the bounded readers and releases the socket/lock. The daemon drops the serving guard
+  immediately when serve ends, before endpoint drain, then drops the worker.
 - Request: `{"version":1,"method":"gateway_origin_ready","target":T,"challenge":<64 hex>,"expect_instance":null|<64 hex>}`.
   Closed object, duplicate/unknown members refused. Read-only: no write, successor or probe patch.
 - Success reply (all members): `version, ok, challenge (echo), daemon_instance (per process),
