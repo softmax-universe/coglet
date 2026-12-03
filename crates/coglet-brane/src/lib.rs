@@ -257,7 +257,7 @@ fn validate(eq: &Equation, shapes: &[Vec<usize>]) -> Result<usize> {
                 return Err(Error::Shape);
             }
             let mut sum = 0usize;
-            for a in args {
+            for a in &args {
                 for (d, &size) in a.iter().enumerate() {
                     if d != p.axis && size != eq.shape[d] {
                         return Err(Error::Shape);
@@ -268,6 +268,9 @@ fn validate(eq: &Equation, shapes: &[Vec<usize>]) -> Result<usize> {
             if sum != eq.shape[p.axis] {
                 return Err(Error::Shape);
             }
+            // Each output may scan every input before locating its segment.
+            // Charge that conservative bound, not merely the output count.
+            return n.checked_mul(args.len()).ok_or(Error::Limit);
         }
         BroadcastInDim => {
             let a = args[0];
