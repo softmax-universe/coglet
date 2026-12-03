@@ -65,10 +65,27 @@ impl Driver {
             CREATE TRIGGER IF NOT EXISTS work_service_epochs_i BEFORE INSERT ON work_service_epochs WHEN EXISTS(SELECT 1 FROM work_service_epochs WHERE epoch=NEW.epoch) BEGIN SELECT RAISE(ABORT,'epoch reuse'); END;
             CREATE TRIGGER IF NOT EXISTS work_service_epochs_u BEFORE UPDATE ON work_service_epochs BEGIN SELECT RAISE(ABORT,'epoch custody'); END;
             CREATE TRIGGER IF NOT EXISTS work_service_epochs_d BEFORE DELETE ON work_service_epochs BEGIN SELECT RAISE(ABORT,'epoch custody'); END;")?;
-        let existing: bool =
-            tx.query_row("SELECT EXISTS(SELECT 1 FROM work_router_items) OR EXISTS(SELECT 1 FROM work_router_msgs) OR EXISTS(SELECT 1 FROM work_router_staged) OR EXISTS(SELECT 1 FROM peering_inbox)", [], |r| {
-                r.get(0)
-            })?;
+        let existing: bool = tx.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM work_router_items i
+                WHERE NOT (
+                    (i.role='origin' AND i.state IN ('reported','returned'))
+                    OR (i.role='executor' AND i.state IN ('terminal','returned') AND EXISTS(
+                        SELECT 1 FROM work_router_msgs m
+                        WHERE m.role='executor' AND m.request=i.request AND m.kind='report' AND m.state='accepted'
+                    ))
+                )
+            )
+            OR EXISTS(
+                SELECT 1 FROM work_router_msgs m
+                JOIN work_router_items i ON i.role=m.role AND i.request=m.request
+                WHERE m.state IN ('prepared','attempted','unknown')
+            )
+            OR EXISTS(SELECT 1 FROM work_router_staged)
+            OR EXISTS(SELECT 1 FROM peering_inbox)",
+            [],
+            |r| r.get(0),
+        )?;
         let used: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM work_service_epochs WHERE epoch=?1)",
             [&settings.epoch],

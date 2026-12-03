@@ -34,7 +34,7 @@ public struct NativeIDs: Sendable {
 /// Allowlisted Face tools. Neither name nor arguments confer authority.
 public enum FaceToolSchema {
     public static let allowed: [String: [String]] = [
-        "do": ["app", "request"], "ask": ["question"], "remember": ["note"]
+        "do": ["app", "request"], "ask": ["question"], "remember": ["note"], "recall": ["query"]
     ]
     /// Complete, string-valued, exactly-keyed arguments only.
     public static func arguments(name: String, json: Any?) -> [String: String]? {
@@ -59,7 +59,9 @@ public enum FaceToolSchema {
             ["name": "ask", "description": "Ask an authorized agent a question, including recall when a scoped memory query route is installed. Report only the verified terminal answer; never infer recall from conversation text.",
              "parameters": ["type": "object", "properties": ["question": string("the question")], "required": ["question"]]],
             ["name": "remember", "description": "Request an actor-authorized memory write for the user. Only a verified terminal receipt proves the note was saved; unavailable means it was not confirmed.",
-             "parameters": ["type": "object", "properties": ["note": string("the note")], "required": ["note"]]]
+             "parameters": ["type": "object", "properties": ["note": string("the note")], "required": ["note"]]],
+            ["name": "recall", "description": "Search the user's scoped memory index (Brain notes and remembered items) by keyword query. Report only the verified terminal matches.",
+             "parameters": ["type": "object", "properties": ["query": string("search keywords")], "required": ["query"]]]
         ]
     }
 }

@@ -1,10 +1,12 @@
 # Fast-loop Face ask consumer
 
 This optional ABI 1.0 guest implements the finite ADR-0051 `intent.assign` →
-`intent.complete` **ask** boundary. It uses `coglet-fast-loop::FastLoop` and its
-real `Context::llm` asynchronous `llm.complete` gateway path. It does not ship a
-provider, echo fixture, native model loop, memory reader, tool executor, or
-`remember`/`recall` implementation. Model text is returned as data, never executed.
+`intent.complete` boundary for Face work: **ask** via `coglet-fast-loop::FastLoop`
+and its real `Context::llm` asynchronous `llm.complete` gateway path, plus
+owner-scoped **remember** and **recall** via `coglet-memory::Index` over
+`/data/memory-state.json` (and optional provisioned `/code/memory/seed.json`).
+`ask` never reads or injects memory state or seed snapshots, and model text is
+returned as data, never executed.
 
 ## Provisioning and authority
 

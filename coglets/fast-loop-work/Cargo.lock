@@ -70,6 +70,7 @@ version = "0.1.0"
 dependencies = [
  "coglet-fast-loop",
  "coglet-guest-rust",
+ "coglet-memory",
  "coglet-types",
  "serde",
  "serde_json",
@@ -91,6 +92,14 @@ dependencies = [
  "coglet-types",
  "serde",
  "sha2",
+]
+
+[[package]]
+name = "coglet-memory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -14,6 +14,7 @@ concurrency:
 jobs:
   changes:
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
     outputs:
       macos: ${{ steps.paths.outputs.macos }}
       universal: ${{ steps.paths.outputs.universal }}
@@ -70,6 +71,7 @@ jobs:
     if: always()
     needs: [changes, macos]
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
     steps:
       - name: Require path selection and selected native build
         env:
@@ -249,10 +251,12 @@ jobs:
           if [[ "$(cbindgen --version 2>/dev/null || true)" != "cbindgen 0.29.2" ]]; then
             cargo install cbindgen --version 0.29.2 --locked
           fi
-      - name: Build runtime helper (cogletd, real WAMR, out-of-process)
+      - name: Build runtime helper (cogletd, real WAMR, out-of-process) and work-hub helper (coglet-hub)
         env:
           COGLET_HELPER_HOST_ONLY: '1'
-        run: bash apps/softmax-mac/scripts/build-runtime-helper.sh "$RUNNER_TEMP/helper/cogletd"
+        run: |
+          bash apps/softmax-mac/scripts/build-runtime-helper.sh "$RUNNER_TEMP/helper/cogletd"
+          bash apps/softmax-mac/scripts/build-work-hub-helper.sh "$RUNNER_TEMP/helper/coglet-hub"
       - name: Install real compiled speech and trap guests
         run: |
           set -euo pipefail
@@ -264,6 +268,7 @@ jobs:
       - name: RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)
         env:
           COGLET_RUNTIME_HELPER: ${{ runner.temp }}/helper/cogletd
+          COGLET_HUB_HELPER: ${{ runner.temp }}/helper/coglet-hub
           SOFTMAX_ECHO_INSTALL: ${{ runner.temp }}/speech-echo
           SOFTMAX_TRAP_INSTALL: ${{ runner.temp }}/speech-trap
         run: |

@@ -1,17 +1,24 @@
 //! Operator-only startup configuration is not a wire RPC or a guest input.
-use coglet_hub::{Kernel, Registration, operator::socket::StateLock};
+use coglet_hub::{
+    Kernel, Registration, Store,
+    memory_boundary::Witness,
+    operator::socket::StateLock,
+    peering::{AuthorityLayer, OriginBinding, PeerLinkPin, PeerRoutePin},
+    work_router::{WitnessPin, WorkLink, WorkRole},
+};
 use coglet_proto::{
-    authority::Grant,
+    authority::{Authority, Grant, Scope},
+    signing,
     transport::{ALPN, Role, Session},
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -41,6 +48,9 @@ struct Config {
     /// pinned private runtime socket); absent = disabled. See `work_service`.
     #[serde(default)]
     work_adapter: Option<coglet_hub::work_service::Settings>,
+    /// Optional fixed IPv4 UDP port for `iroh::Endpoint`; absent = ephemeral `:0`.
+    #[serde(default)]
+    bind_port: Option<u16>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,10 +100,30 @@ fn identity(root: &Path) -> Result<(SecretKey, StateLock), Box<dyn std::error::E
         .map_err(|_| "invalid identity key")?;
     Ok((SecretKey::from_bytes(&bytes), lock))
 }
-fn read_config(path: &Path, service_uid: u32) -> Result<Config, Box<dyn std::error::Error>> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinWorkConfig {
+    role: WorkRole,
+    household: String,
+    local_router: String,
+    remote_router: String,
+    attending: String,
+    origin: String,
+    owner: String,
+    executor: String,
+    send_actor: String,
+    recv_actor: String,
+    coglet_key_path: PathBuf,
+    #[serde(default)]
+    clock_offset: i64,
+}
+fn read_private_bytes(
+    path: &Path,
+    service_uid: u32,
+    limit: u64,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     use std::io::Read;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    const LIMIT: u64 = 1_048_576;
     // Inspect the opened inode, not a check-then-read pathname. NONBLOCK avoids
     // hanging on a FIFO; NOFOLLOW refuses a substituted final symlink.
     let file = OpenOptions::new()
@@ -105,41 +135,256 @@ fn read_config(path: &Path, service_uid: u32) -> Result<Config, Box<dyn std::err
         || meta.uid() != service_uid
         || meta.mode() & 0o077 != 0
         || meta.nlink() != 1
-        || meta.len() > LIMIT
+        || meta.len() > limit
     {
-        return Err("config must be a service-owned private regular file (at most 1 MiB)".into());
+        return Err("config must be a service-owned private regular file".into());
     }
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT
-        || bytes.iter().copied().find(|b| !b.is_ascii_whitespace()) != Some(b'{')
-    {
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err("private file exceeds size limit".into());
+    }
+    Ok(bytes)
+}
+fn read_private_json<T: DeserializeOwned>(
+    path: &Path,
+    service_uid: u32,
+) -> Result<T, Box<dyn std::error::Error>> {
+    const LIMIT: u64 = 1_048_576;
+    let bytes = read_private_bytes(path, service_uid, LIMIT)?;
+    if bytes.iter().copied().find(|b| !b.is_ascii_whitespace()) != Some(b'{') {
         return Err("config must be a bounded JSON object".into());
     }
     // Direct typed decoding preserves duplicate-field rejection.
     Ok(serde_json::from_slice(&bytes)?)
 }
+fn load_coglet_key(path: &Path, service_uid: u32) -> Result<SecretKey, Box<dyn std::error::Error>> {
+    let raw = read_private_bytes(path, service_uid, 256)?;
+    let bytes: [u8; 32] = if raw.len() == 32 {
+        raw.try_into().map_err(|_| "invalid coglet signing key")?
+    } else {
+        let text = String::from_utf8(raw).map_err(|_| "invalid coglet signing key")?;
+        hex::decode(text.trim())?
+            .try_into()
+            .map_err(|_| "invalid coglet signing key")?
+    };
+    Ok(SecretKey::from_bytes(&bytes))
+}
+fn coglet_identity(path: &Path) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut created = false;
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(mut file) => {
+            let key = SecretKey::generate();
+            file.write_all(hex::encode(key.to_bytes()).as_bytes())?;
+            file.sync_all()?;
+            created = true;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
+    let key = load_coglet_key(path, unsafe { libc::geteuid() })?;
+    Ok(json!({
+        "coglet": format!("coglet:{}", key.public()),
+        "path": path,
+        "created": created,
+    }))
+}
+fn pin_work(
+    root: &Path,
+    hub_key: &SecretKey,
+    service_uid: u32,
+    pin: PinWorkConfig,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let hub_id = hub_key.public();
+    let expected_local = format!("hub:{hub_id}");
+    if pin.local_router != expected_local || pin.remote_router == expected_local {
+        return Err("local_router must match hub identity and differ from remote_router".into());
+    }
+    let coglet_key = load_coglet_key(&pin.coglet_key_path, service_uid)?;
+    let local_coglet = match pin.role {
+        WorkRole::Origin => pin.origin.clone(),
+        WorkRole::Executor => pin.executor.clone(),
+    };
+    if format!("coglet:{}", coglet_key.public()) != local_coglet {
+        return Err("coglet_key_path public key does not match local role coglet".into());
+    }
+    let db = root.join("kernel.db");
+    let authority = Authority::open(&db)?;
+    let mut store = Store::open(&db)?;
+    let witness = match store.work_router_pinned_witness(pin.role, &local_coglet) {
+        Ok(existing) => existing,
+        Err(_) => {
+            let device = SecretKey::generate().public();
+            let scope = Scope {
+                actor: pin.local_router.clone(),
+                ticket: None,
+            };
+            let grant = Grant {
+                method: "hub.inbox".into(),
+                target: Some(local_coglet.clone()),
+                generation: 1,
+                expires: u64::MAX,
+            };
+            authority.open_window(Duration::from_secs(60))?;
+            let invite =
+                authority.issue_invite(hub_id, Duration::from_secs(60), vec![grant.clone()])?;
+            authority.enroll(hub_id, Some(&invite))?;
+            authority.provision_scope(hub_id, &scope, &grant)?;
+            let statement = json!({
+                "purpose": "delegation",
+                "coglet": local_coglet,
+                "hub": hub_id.to_string(),
+                "device": device.to_string(),
+                "generation": 1,
+                "expires": u64::MAX,
+                "methods": ["hub.inbox"],
+            });
+            let sig = coglet_key.sign(&signing::preimage("delegation", &statement)?);
+            authority.accept_delegation(
+                hub_id,
+                device,
+                &local_coglet,
+                &json!({
+                    "statement": statement,
+                    "signer": coglet_key.public().to_string(),
+                    "signature": hex::encode(sig.to_bytes()),
+                }),
+                || Some(10),
+            )?;
+            Witness {
+                hub: hub_id,
+                device,
+                target: local_coglet.clone(),
+                scope,
+                grant,
+                delegation_generation: 1,
+            }
+        }
+    };
+    store.peering_pin_link(&PeerLinkPin {
+        household: pin.household.clone(),
+        local_router: pin.local_router.clone(),
+        remote_router: pin.remote_router.clone(),
+        attending: pin.attending.clone(),
+    })?;
+    let is_origin = matches!(pin.role, WorkRole::Origin);
+    for cap in ["intent.request", "intent.cancel", "intent.report"] {
+        let (sender, receiver, origin_id, target_id) = if cap == "intent.report" {
+            if is_origin {
+                (
+                    &pin.remote_router,
+                    &pin.local_router,
+                    &pin.executor,
+                    &pin.origin,
+                )
+            } else {
+                (
+                    &pin.local_router,
+                    &pin.remote_router,
+                    &pin.executor,
+                    &pin.origin,
+                )
+            }
+        } else if is_origin {
+            (
+                &pin.local_router,
+                &pin.remote_router,
+                &pin.origin,
+                &pin.executor,
+            )
+        } else {
+            (
+                &pin.remote_router,
+                &pin.local_router,
+                &pin.origin,
+                &pin.executor,
+            )
+        };
+        store.peering_pin_route(&PeerRoutePin {
+            household: pin.household.clone(),
+            sender: sender.clone(),
+            receiver: receiver.clone(),
+            origin: origin_id.clone(),
+            target: target_id.clone(),
+            capability: cap.into(),
+        })?;
+        store.peering_pin_origin_binding(&OriginBinding {
+            sender: pin.remote_router.clone(),
+            origin: if cap == "intent.report" {
+                pin.executor.clone()
+            } else {
+                pin.origin.clone()
+            },
+            actor: pin.recv_actor.clone(),
+            ticket: None,
+        })?;
+        for layer in AuthorityLayer::ALL {
+            store.peering_set_layer_grant(layer, cap, true)?;
+        }
+    }
+    let witness_pin = WitnessPin::of(&witness);
+    store.work_router_pin_link(&WorkLink {
+        role: pin.role,
+        household: pin.household,
+        local_router: pin.local_router,
+        remote_router: pin.remote_router,
+        origin: pin.origin,
+        owner: pin.owner,
+        executor: pin.executor,
+        send_actor: pin.send_actor,
+        send_ticket: None,
+        recv_actor: pin.recv_actor,
+        recv_ticket: None,
+        private: None,
+        clock_offset: pin.clock_offset,
+        witness: witness_pin,
+    })?;
+    Ok(json!({
+        "hub": hub_id.to_string(),
+        "coglet": local_coglet,
+        "device": witness.device.to_string(),
+    }))
+}
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3
-        || !matches!(args[1].as_str(), "identity" | "serve")
-        || (args[1] == "identity" && args.len() != 3)
-        || (args[1] == "serve" && args.len() != 4)
+        || !matches!(
+            args[1].as_str(),
+            "identity" | "coglet-identity" | "serve" | "pin-work"
+        )
+        || (matches!(args[1].as_str(), "identity" | "coglet-identity") && args.len() != 3)
+        || (matches!(args[1].as_str(), "serve" | "pin-work") && args.len() != 4)
     {
         return Err(
-            "usage: coglet-hub identity STATE_DIR | coglet-hub serve STATE_DIR CONFIG.json".into(),
+            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json".into(),
         );
     }
+    if args[1] == "coglet-identity" {
+        println!("{}", coglet_identity(Path::new(&args[2]))?);
+        return Ok(());
+    }
     let root = Path::new(&args[2]);
-    let (key, state_lock) = identity(root)?;
+    let (key, _state_lock) = identity(root)?;
     if args[1] == "identity" {
         println!("{}", json!({"hub":key.public().to_string()}));
         return Ok(());
     }
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
-    let config = read_config(Path::new(&args[3]), service_uid)?;
+    if args[1] == "pin-work" {
+        let pin: PinWorkConfig = read_private_json(Path::new(&args[3]), service_uid)?;
+        println!("{}", pin_work(root, &key, service_uid, pin)?);
+        return Ok(());
+    }
+    let state_lock = _state_lock;
+    let config: Config = read_private_json(Path::new(&args[3]), service_uid)?;
     if let Some(settings) = &config.gateway {
         settings.validate()?;
     }
@@ -153,11 +398,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if config.peering.is_some() {
         alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
     }
-    let endpoint = Endpoint::builder(presets::Minimal)
+    let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(key.clone())
-        .alpns(alpns)
-        .bind()
-        .await?;
+        .alpns(alpns);
+    if let Some(port) = config.bind_port {
+        builder = builder.bind_addr(std::net::SocketAddrV4::new(
+            std::net::Ipv4Addr::UNSPECIFIED,
+            port,
+        ))?;
+    }
+    let endpoint = builder.bind().await?;
     let kernel = Kernel::open(
         root,
         endpoint.id(),
@@ -233,6 +483,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = stopped.await;
         },
     ));
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     // Explicit local operator bootstrap output, not a log: redirect stdout to a
     // private file. Invite values never enter tracing, errors or the audit store.
     println!(
@@ -280,7 +532,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 gateway_failed = true;
                 break;
             },
-            _=tokio::signal::ctrl_c()=>break,
+            _=sigint.recv()=>break,
+            _=sigterm.recv()=>break,
             Some(_)=tasks.join_next(), if !tasks.is_empty()=>{},
             incoming=endpoint.accept()=> {
                 let Some(incoming)=incoming else {break};
@@ -317,10 +570,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     saga_task.abort();
     let _ = saga_task.await;
-    endpoint.close().await;
     let _ = operator_stop.send(());
     operator_task.await??;
     tasks.shutdown().await;
+    drop(peering);
+    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     if gateway_failed {
         return Err("gateway worker stopped; operator reconciliation required".into());
     }

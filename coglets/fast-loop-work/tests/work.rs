@@ -155,7 +155,7 @@ fn rejects_wrong_source_owner_executor_kind_and_closed_schema() {
             }
             3 => {
                 e.payload
-                    .insert("kind".into(), coglet_types::Value::Text("remember".into()));
+                    .insert("kind".into(), coglet_types::Value::Text("do".into()));
             }
             4 => {
                 e.payload
@@ -335,4 +335,83 @@ fn ledger_does_not_evict_and_private_observations_cannot_bypass_admission() {
     );
     run(&mut s, 131, 1, &[assign(1)]).unwrap();
     assert_eq!(s.actions.len(), 128);
+}
+#[test]
+fn remember_and_recall_persist_across_steps_and_query_seed() {
+    use coglet_fast_loop_work::{MEMORY_STATE_PATH, SEED_PATH};
+    use coglet_memory::index::{INDEX_VERSION, Index, IndexedRecord, Origin, Provenance};
+
+    let seed = Index::build(
+        INDEX_VERSION,
+        vec![
+            IndexedRecord {
+                id: "brain:mug".into(),
+                text: "favorite ceramic mug is cobalt blue".into(),
+                revision: 1,
+                provenance: Provenance {
+                    origin: Origin::Imported,
+                    source_id: "daveey/brain".into(),
+                    source_generation: 1,
+                    owner_principal: OWNER.into(),
+                    scope: "brain:notes".into(),
+                },
+            },
+            IndexedRecord {
+                id: "brain:foreign".into(),
+                text: "cobalt secret belongs to another principal".into(),
+                revision: 1,
+                provenance: Provenance {
+                    origin: Origin::Imported,
+                    source_id: "other/brain".into(),
+                    source_generation: 1,
+                    owner_principal: format!("coglet:{}", "f".repeat(64)),
+                    scope: "brain:notes".into(),
+                },
+            },
+        ],
+    )
+    .unwrap();
+    let mut s = sim();
+    s.files.insert(SEED_PATH.into(), seed.encode().unwrap());
+
+    let mut rem = assign(1);
+    rem.payload
+        .insert("kind".into(), coglet_types::Value::Text("remember".into()));
+    rem.payload.insert(
+        "text".into(),
+        coglet_types::Value::Text("spare studio key is under the terracotta pot".into()),
+    );
+    run(&mut s, 1, 1, &[rem]).unwrap();
+    assert_eq!(s.actions.len(), 1);
+    assert_eq!(s.actions[0]["args"]["status"], "succeeded");
+    assert!(s.files.contains_key(MEMORY_STATE_PATH));
+    assert!(s.llms.is_empty());
+
+    let mut rec1 = assign(2);
+    rec1.payload
+        .insert("kind".into(), coglet_types::Value::Text("recall".into()));
+    rec1.payload.insert(
+        "text".into(),
+        coglet_types::Value::Text("terracotta key".into()),
+    );
+    run(&mut s, 2, 1, &[rec1]).unwrap();
+    assert_eq!(s.actions.len(), 2);
+    assert_eq!(s.actions[1]["args"]["status"], "succeeded");
+    let summary1 = s.actions[1]["args"]["summary"].as_str().unwrap();
+    assert!(summary1.contains("terracotta pot"), "{summary1}");
+
+    let mut rec2 = assign(3);
+    rec2.payload
+        .insert("kind".into(), coglet_types::Value::Text("recall".into()));
+    rec2.payload.insert(
+        "text".into(),
+        coglet_types::Value::Text("cobalt mug".into()),
+    );
+    run(&mut s, 3, 1, &[rec2]).unwrap();
+    assert_eq!(s.actions.len(), 3);
+    assert_eq!(s.actions[2]["args"]["status"], "succeeded");
+    let summary2 = s.actions[2]["args"]["summary"].as_str().unwrap();
+    assert!(summary2.contains("brain:mug"), "{summary2}");
+    assert!(!summary2.contains("brain:foreign"), "{summary2}");
+    assert!(s.llms.is_empty());
 }

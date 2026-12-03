@@ -336,8 +336,15 @@ final class RuntimeExtensionAndWorkTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: workRouterCfg).write(to: root.appendingPathComponent("work_router.json"))
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: root.appendingPathComponent("work_router.json").path)
 
+        let previousHubHelper = ProcessInfo.processInfo.environment["COGLET_HUB_HELPER"]
         setenv("COGLET_HUB_HELPER", fakeHub.path, 1)
-        defer { unsetenv("COGLET_HUB_HELPER") }
+        defer {
+            if let previousHubHelper {
+                setenv("COGLET_HUB_HELPER", previousHubHelper, 1)
+            } else {
+                unsetenv("COGLET_HUB_HELPER")
+            }
+        }
 
         let host = RuntimeHost(directory: root)
         host.automaticallyPolls = false
@@ -346,7 +353,133 @@ final class RuntimeExtensionAndWorkTests: XCTestCase {
         XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
         let loggedArgs = try String(contentsOf: argsOut, encoding: .utf8).components(separatedBy: .newlines).filter { !$0.isEmpty }
         XCTAssertEqual(loggedArgs.first, "serve")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("helper/work_hub_config.json").path))
+        let serveConfigURL = root.appendingPathComponent("helper/work_hub_config.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: serveConfigURL.path))
+        let serveObj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: serveConfigURL)) as? [String: Any])
+        let adapterObj = try XCTUnwrap(serveObj["work_adapter"] as? [String: Any])
+        XCTAssertEqual(adapterObj["role"] as? String, "Origin")
+        let peeringObj = try XCTUnwrap(serveObj["peering"] as? [String: Any])
+        let driveObj = try XCTUnwrap(peeringObj["drive"] as? [String: Any])
+        XCTAssertNotEqual(driveObj["epoch"] as? String, String(repeating: "0", count: 32))
+        await host.stop()
+        XCTAssertEqual(host.state, .stopped)
+    }
+
+    @MainActor func testDualBindingRealCogletHubBinaryStartsAndRestartsCleanly() async throws {
+        let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
+        let hubExe = try XCTUnwrap(ProcessInfo.processInfo.environment["COGLET_HUB_HELPER"])
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/fwr-" + String(UUID().uuidString.prefix(8)), isDirectory: true)
+        let hubDir = root.appendingPathComponent("hub")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("surface"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createDirectory(at: hubDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        func runHub(_ args: [String]) throws -> [String: Any] {
+            let p = Process(), out = Pipe(), err = Pipe()
+            p.executableURL = URL(fileURLWithPath: hubExe)
+            p.arguments = args
+            p.standardOutput = out; p.standardError = err
+            try p.run(); p.waitUntilExit()
+            let stdoutData = out.fileHandleForReading.readDataToEndOfFile()
+            let stderrStr = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            XCTAssertEqual(p.terminationStatus, 0, "coglet-hub \(args) failed: \(stderrStr)")
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: stdoutData) as? [String: Any])
+        }
+
+        let localHub = try XCTUnwrap(runHub(["identity", hubDir.path])["hub"] as? String)
+        let faceKeyURL = hubDir.appendingPathComponent("face.key")
+        let owner = try XCTUnwrap(runHub(["coglet-identity", faceKeyURL.path])["coglet"] as? String)
+        let remoteHub = String(repeating: "b", count: 64)
+        let executor = "coglet:" + String(repeating: "d", count: 64)
+        let household = String(repeating: "7", count: 32)
+        let speech = "surface:" + String(repeating: "e", count: 64)
+        let router = "surface:" + String(repeating: "c", count: 64)
+
+        let pinFile = hubDir.appendingPathComponent("pin.json")
+        let pinPayload: [String: Any] = [
+            "role": "Origin",
+            "household": household,
+            "local_router": "hub:" + localHub,
+            "remote_router": "hub:" + remoteHub,
+            "attending": "hub:" + remoteHub,
+            "origin": owner,
+            "owner": owner,
+            "executor": executor,
+            "send_actor": localHub,
+            "recv_actor": remoteHub,
+            "coglet_key_path": faceKeyURL.path,
+        ]
+        try JSONSerialization.data(withJSONObject: pinPayload).write(to: pinFile)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pinFile.path)
+        _ = try runHub(["pin-work", hubDir.path, pinFile.path])
+        try? FileManager.default.removeItem(at: pinFile)
+
+        try Data(CBORCodec.encodeProfile(.map([]))).write(to: root.appendingPathComponent("surface/ledger.cbor"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: root.appendingPathComponent("surface/ledger.cbor").path)
+        let installed = URL(fileURLWithPath: source)
+        try JSONSerialization.data(withJSONObject: ["surface": speech, "permitted_coglets": [owner]])
+            .write(to: root.appendingPathComponent("binding.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: root.appendingPathComponent("binding.json").path)
+
+        var configuration = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: installed.appendingPathComponent("runtime.json"))) as? [String: Any])
+        var setup = try XCTUnwrap(configuration["setup"] as? [String: Any])
+        var manifest = try XCTUnwrap(setup["manifest"] as? [String: Any])
+        manifest["id"] = owner
+        manifest["subscriptions"] = ["speech.start", "speech.partial", "speech.end", "speech.barge_in", "action.outcome", "speech.position", "speech.work_intent", "speech.work_done", "intent.report"]
+        manifest["required_capabilities"] = ["speech.speak_chunk", "speech.session_open", "speech.session_close", "speech.work_result", "speech.work_state", "intent.request", "intent.cancel"]
+        setup["manifest"] = manifest
+        var initialFiles = (setup["initial_files"] as? [String: Any]) ?? [:]
+        initialFiles["/code/face/identity.json"] = try JSONSerialization.data(withJSONObject: ["coglet": owner]).map { String(format: "%02x", $0) }.joined()
+        initialFiles[FaceWorkProvisioning.path] = try JSONSerialization.data(withJSONObject: [
+            "catalog_sha256": FaceWorkProvisioning.catalogPin,
+            "speech_source": speech,
+            "router_source": router,
+            "executor": executor,
+            "timeout_us": 1_000_000,
+        ]).map { String(format: "%02x", $0) }.joined()
+        setup["initial_files"] = initialFiles
+        let catalog = try String(contentsOf: repoRoot().appendingPathComponent("spec/catalogs/intent.catalog.v1.json"), encoding: .utf8)
+        configuration["setup"] = setup
+        configuration["trusted_extension_catalog"] = ["json": catalog, "sha256": FaceWorkProvisioning.catalogPin]
+        configuration["wal"] = root.appendingPathComponent("state.wal").path
+        try JSONSerialization.data(withJSONObject: configuration, options: [.sortedKeys]).write(to: root.appendingPathComponent("runtime.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: root.appendingPathComponent("runtime.json").path)
+
+        try JSONSerialization.data(withJSONObject: ["surface": router, "permitted_coglets": [owner]])
+            .write(to: root.appendingPathComponent("router_binding.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: root.appendingPathComponent("router_binding.json").path)
+
+        let workRouterCfg: [String: Any] = [
+            "hub_state_dir": hubDir.path,
+            "peering": [
+                "links": [["household": household, "local_router": "hub:" + localHub, "remote_router": "hub:" + remoteHub, "attending": "hub:" + remoteHub]],
+                "drive": [
+                    "epoch": String(repeating: "0", count: 32),
+                    "initial_logical_us": 1000,
+                    "peers": ["hub:" + remoteHub: ["receiver_clock_offset": 0, "addresses": [String]()]],
+                ],
+            ],
+            "lifetime_s": 60,
+            "grant_ttl_us": 30_000_000,
+        ]
+        try JSONSerialization.data(withJSONObject: workRouterCfg).write(to: root.appendingPathComponent("work_router.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: root.appendingPathComponent("work_router.json").path)
+
+        let host = RuntimeHost(directory: root)
+        host.automaticallyPolls = false
+        addTeardownBlock { @MainActor in await host.stop() }
+        await host.start()
+        if host.state != .running {
+            let hubLog = (try? String(contentsOf: root.appendingPathComponent("logs/work-hub.log"), encoding: .utf8)) ?? "<none>"
+            let helperLog = (try? String(contentsOf: root.appendingPathComponent("logs/runtime-helper.log"), encoding: .utf8)) ?? "<none>"
+            let rtText = (try? String(contentsOf: root.appendingPathComponent("runtime.json"), encoding: .utf8)) ?? "<none>"
+            let bText = (try? String(contentsOf: root.appendingPathComponent("binding.json"), encoding: .utf8)) ?? "<none>"
+            XCTFail("state=\(host.state) err=\(host.errorMessage ?? "") root=\(root.standardizedFileURL) owner=\(owner) wal=\(root.appendingPathComponent("state.wal").path) binding=\(bText) rtPrefix=\(rtText.prefix(300)) hubLog=\(hubLog) helperLog=\(helperLog)")
+        }
+        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        await host.restart()
+        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
         await host.stop()
         XCTAssertEqual(host.state, .stopped)
     }
