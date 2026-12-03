@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Check internal Cargo layering and in-process control-message sealing rights.
+
+Python 3.11+, stdlib only. All manifests, including standalone coglets and nested
+workspaces, participate; optional, target, build and dev dependencies are read.
+Direct edges of every kind obey boundaries. Transitive checks and cycle detection
+use production/build edges: Cargo dev graphs intentionally contain cycles and the
+guest SDK's native test harness reaches the router through coglet-mock. This is
+not permission for a production guest dependency on that harness.
+
+The Rust check is a conservative source lint, NOT a Rust resolver or security
+sandbox: token identifiers (including imports/aliases, comments and strings) and
+explicit Type::seal references are reserved to the authority's canonical crate.
+Private fields and non-deserializable tokens complement this lint. Authorities
+must never export their tokens, sealing wrappers, or trust serialized envelopes.
+"""
+import argparse
+from collections import deque
+import os
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+SKIP_DIRS = {".git", "target", "node_modules", "__pycache__"}
+DEPENDENCY_KINDS = {"dependencies", "build-dependencies", "dev-dependencies"}
+# (authority package, canonical directory, token). Opening is read-only and not
+# exclusive: patch/rollback/set-aside -> fast-loop/installer; attestation -> router.
+MESSAGE_RIGHTS = {
+    "AcceptedPolicyPatch": ("coglet-gate", "crates/coglet-gate", "GateSealer"),
+    "GateAttestation": ("coglet-gate", "crates/coglet-gate", "GateSealer"),
+    "RollbackRequest": ("coglet-optimizer", "crates/coglet-optimizer", "OptimizerSealer"),
+    "SetAsideStatements": ("coglet-optimizer", "crates/coglet-optimizer", "OptimizerSealer"),
+}
+
+
+def files(root):
+    for directory, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(names):
+            if name == "Cargo.toml" or name.endswith(".rs"):
+                yield Path(directory) / name
+
+
+def dependency_tables(table):
+    for key, value in table.items():
+        if key in DEPENDENCY_KINDS:
+            yield key, value
+        elif key == "target":
+            for target in value.values():
+                yield from dependency_tables(target)
+
+
+def forbidden(source, destination, directory):
+    if source == "coglet-types":
+        return True
+    if source == "coglet-brane":
+        return destination != "coglet-types"
+    if source == "coglet-optimizer":
+        return destination == "coglet-hub" or destination.startswith("coglet-engine")
+    guest = directory in {"sdk/guest-rust", "sdk/fast-loop", "sdk/memory"}
+    # Match identities too, so a rename/move cannot silently drop the boundary.
+    guest |= source in {"coglet-guest-rust", "coglet-fast-loop", "coglet-memory"}
+    if guest or source.startswith("coglet-engine") or source == "coglet-gate":
+        return destination in {"coglet-hub", "coglet-llm"}
+    return False
+
+
+def inspect(root):
+    root = root.resolve()
+    inventory = list(files(root))
+    manifests = {p.parent: tomllib.loads(p.read_text()) for p in inventory if p.name == "Cargo.toml"}
+    packages = {p: m["package"]["name"] for p, m in manifests.items() if "package" in m}
+    names = {}
+    for path, name in packages.items():
+        if name in names:
+            raise ValueError(f"duplicate internal package identity {name}")
+        names[name] = path
+    graph = {name: set() for name in names}
+    edges = []
+    findings = []
+    for directory, source in packages.items():
+        manifest = manifests[directory]
+        for kind, dependencies in dependency_tables(manifest):
+            for alias, original in dependencies.items():
+                dep = original if isinstance(original, dict) else {}
+                base = directory
+                if dep.get("workspace"):
+                    owner = next((p for p in (directory, *directory.parents)
+                                  if p in manifests and "workspace" in manifests[p]), None)
+                    if owner is None:
+                        raise ValueError(f"{source}: no workspace for dependency {alias}")
+                    dep = manifests[owner]["workspace"].get("dependencies", {}).get(alias)
+                    if dep is None:
+                        raise ValueError(f"{source}: missing workspace dependency {alias}")
+                    dep = dep if isinstance(dep, dict) else {}
+                    base = owner
+                destination = dep.get("package", alias)
+                if "path" in dep:
+                    target = (base / dep["path"]).resolve()
+                    if target in packages:
+                        destination = packages[target]
+                    elif target.is_relative_to(root):
+                        raise ValueError(f"{source}: unresolved internal path dependency {alias}: {target}")
+                    else:
+                        # Legacy proof tools may refer outside this repository;
+                        # never mistake those for an internal package by alias.
+                        continue
+                if destination not in names:
+                    continue
+                edges.append((source, destination, kind))
+                relative = directory.relative_to(root).as_posix()
+                if forbidden(source, destination, relative):
+                    findings.append(f"{relative}/Cargo.toml: forbidden {kind}: {source} -> {destination}")
+                if kind != "dev-dependencies":
+                    graph[source].add(destination)
+
+    # Production/build reachability prevents routing through a new helper crate.
+    # Do not traverse dev edges: those are native qualification, not shipped code.
+    for source in sorted(graph):
+        queue = deque([(source, [source])])
+        seen = {source}
+        while queue:
+            node, chain = queue.popleft()
+            for destination in sorted(graph[node]):
+                if destination == source:
+                    findings.append("production dependency cycle: " + " -> ".join(chain + [source]))
+                if destination in seen:
+                    continue
+                seen.add(destination)
+                path = chain + [destination]
+                if len(path) > 2 and forbidden(source, destination, names[source].relative_to(root).as_posix()):
+                    findings.append("forbidden transitive dependency: " + " -> ".join(path))
+                queue.append((destination, path))
+
+    for path in inventory:
+        if path.suffix != ".rs":
+            continue
+        owner = next((p for p in path.parents if p in packages), None)
+        package = packages.get(owner)
+        relative_owner = owner.relative_to(root).as_posix() if owner else None
+        if package == "coglet-types" and relative_owner == "crates/coglet-types":
+            continue  # Definitions and contract tests must construct every type.
+        text = path.read_text()
+        for message, (authority, canonical, token) in MESSAGE_RIGHTS.items():
+            if package == authority and relative_owner == canonical:
+                continue
+            aliases = {message}
+            # Track conventional import/type aliases before checking associated
+            # calls. Tokens are reserved even when imported under another name.
+            while True:
+                found = set(aliases)
+                for alias in aliases:
+                    found.update(re.findall(rf"\b{alias}\s+as\s+(\w+)", text))
+                    found.update(re.findall(rf"\btype\s+(\w+)\s*=\s*(?:[\w]+\s*::\s*)*{alias}\s*;", text))
+                if found == aliases:
+                    break
+                aliases = found
+            alternatives = "|".join(re.escape(alias) for alias in sorted(aliases))
+            pattern = rf"\b{token}\b|\b(?:{alternatives})\s*>?\s*::\s*seal\b"
+            for match in re.finditer(pattern, text):
+                line = text.count("\n", 0, match.start()) + 1
+                findings.append(f"{path.relative_to(root)}:{line}: unauthorized {message} sealer reference; only {canonical}")
+    return findings, packages, edges
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--print-dag", action="store_true", help="print all internal edges with dependency kind")
+    args = parser.parse_args()
+    try:
+        findings, packages, edges = inspect(args.root)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"structure: {error}", file=sys.stderr)
+        return 1
+    if args.print_dag:
+        for source, destination, kind in sorted(set(edges)):
+            print(f"{source} -> {destination} [{kind}]")
+    for finding in sorted(set(findings)):
+        print(finding)
+    print(f"structure: {len(set(findings))} finding(s), {len(packages)} packages, {len(set(edges))} internal dependency edges")
+    return int(bool(findings))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
