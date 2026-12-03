@@ -39,8 +39,12 @@ pub struct UnixSurfaceLink(pub std::os::unix::net::UnixStream);
 #[cfg(unix)]
 impl SurfaceLink for UnixSurfaceLink {
     fn send(&mut self, message: &Value) -> Result<()> {
-        let raw = coglet_types_current::encode_typed("surface-message", message)
-            .map_err(|_| Error::Invalid)?;
+        // Match production Link: direct JSON-variant conversion prevents
+        // serde_json arbitrary_precision feature unification from turning
+        // integer fields into serde's private Number map on the CBOR wire.
+        let raw = coglet_proto::wire::encode(message).map_err(|_| Error::Invalid)?;
+        let value = coglet_types_current::decode_profile(&raw).map_err(|_| Error::Invalid)?;
+        coglet_types_current::validate("surface-message", &value).map_err(|_| Error::Invalid)?;
         if raw.len() > MAX_FRAME {
             return Err(Error::Full);
         }
