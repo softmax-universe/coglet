@@ -14,11 +14,10 @@ extension OpenAIRealtimeTransport: RealtimeVoiceTransport {
 }
 extension GeminiLiveTransport: RealtimeVoiceTransport {}
 
-/// Routes Face's replies back into the live provider session:
-/// `speech.tool_result` (the instant `started` ack) becomes the provider's
-/// function output; the later `speech.work_result` (ADR-0010 speech.work,
-/// produced from the matching `intent.report`) is injected exactly once so
-/// the voice can tell the user. Unknown or repeated calls are dropped.
+/// Routes admitted Face replies back to the exact provider function. The work
+/// profile completes it once with a verified terminal result, never a `started`
+/// acknowledgement followed by an unrelated injected message. Legacy
+/// speech.tool_result is separate; RealtimeVoiceSession rejects unknown calls.
 @MainActor public final class FaceWorkBridge {
     private weak var transport: RealtimeVoiceTransport?
     private var acked: Set<String> = []
@@ -38,8 +37,8 @@ extension GeminiLiveTransport: RealtimeVoiceTransport {}
     /// `speech.work_result {call, status, value}` from Face.
     @discardableResult
     public func workResult(call: String, status: String, value: [String: Any]) -> Bool {
-        guard let transport, finished.insert(call).inserted else { return false }
-        guard !acked.contains(call) else { return false }
+        guard ["succeeded", "failed"].contains(status),
+              let transport, !acked.contains(call), finished.insert(call).inserted else { return false }
         acked.insert(call)
         // Work profile holds the provider function open until verified completion.
         // Complete that exact function; an unrelated injected message would leave

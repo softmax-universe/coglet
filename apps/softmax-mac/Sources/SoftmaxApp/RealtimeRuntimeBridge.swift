@@ -18,10 +18,27 @@ import SoftmaxRuntime
             guard let self, let voice, voice.session.incarnation == sessionGeneration,
                   runtime.generation == generation else { return }
             let accepted = await runtime.submitSpeechObservation(kind: event.kind, payload: event.runtimePayload, providerGeneration: sessionGeneration.uuidString, generation: generation)
+            guard voice.session.incarnation == sessionGeneration, runtime.generation == generation else { return }
+            if accepted { paceRealtimeOverlay(event) }
             if !accepted, case .toolCall(_, let call, _, _) = event {
                 _ = voice.session.toolResult(call: call, status: "failed", value: ["code": "unavailable",
                     "message": "The installed Face runtime has no authorized tool route."])
             }
+        }
+    }
+    /// Local playback metadata only: this neither captures a screen nor grants
+    /// an overlay action. Those still require their installed SDK adapters.
+    private func paceRealtimeOverlay(_ event: SpeechSessionEvent) {
+        switch event {
+        case .position(let stream, let item, let played, let position, let state):
+            guard let state = OverlaySpeechPlaybackState(rawValue: state), played >= 0, position >= 0 else { return }
+            overlayAdapter.receiveSpeechPosition(.init(stream: stream, chunk: 0, item: item,
+                playedMS: UInt64(played), positionMS: UInt64(position), state: state))
+        case .bargeIn(let utterance, let stream, let item, let played, let position, let reflex):
+            guard let reflex = OverlaySpeechBargeInReflex(rawValue: reflex), played >= 0, position >= 0 else { return }
+            overlayAdapter.receiveSpeechBargeIn(.init(utterance: utterance, stream: stream, item: item,
+                playedMS: UInt64(played), positionMS: UInt64(position), reflex: reflex))
+        default: break
         }
     }
     func fenceRealtimeGeneration(_ incarnation: UUID) {
@@ -57,6 +74,9 @@ import SoftmaxRuntime
             let ok = action.arguments["ok"] == .boolean(true)
             accepted = voice.session.toolResult(call: call, status: ok ? "started" : "failed", value: value)
         } else {
+            guard action.speechProviderGeneration == voice.session.incarnation.uuidString else {
+                runtime.complete(action, error: "not_found"); return true
+            }
             guard case .text(let status)? = action.arguments["status"], ["succeeded", "failed"].contains(status) else {
                 runtime.complete(action, error: "invalid_argument"); return true
             }

@@ -225,6 +225,15 @@ jobs:
           release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
+      - name: Enable fast Linux linker (mold)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: |
+          if ! command -v mold >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+          fi
+          if command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@v2
         if: (inputs.bundle-mode || 'normal') == 'normal'
         with:
@@ -234,6 +243,55 @@ jobs:
           enable-cache: ${{ inputs.bundle-mode != 'proof' }}
       - name: Factory guest and real/mock runtime database qualification
         run: bash coglets/factory/check.sh
+
+  memory:
+    needs: [source]
+    timeout-minutes: 60
+    if: needs.source.outputs.run-rust == 'true'
+    # Independent runner/private target: preserve the standalone compiled-memory
+    # qualification while removing its serial cost from the rust-core critical path.
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: ./.github/actions/dependency-restore
+        with:
+          job: rust
+          mode: ${{ inputs.bundle-mode || 'normal' }}
+          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain
+      - name: Enable fast Linux linker (mold)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: |
+          if ! command -v mold >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+          fi
+          if command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+          fi
+      - uses: Swatinem/rust-cache@v2
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        with:
+          key: rust-memory
+      - name: Standalone compiled memory and sole-Store authority (synthetic, required)
+        if: needs.source.outputs.memory-required == 'true'
+        run: |
+          python3 coglets/memory/test_check.py
+          python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
+      - name: Retain standalone memory native evidence
+        if: always() && needs.source.outputs.memory-required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-native-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/memory-native/*.log
+            ${{ runner.temp }}/memory-native/*.json
+            ${{ runner.temp }}/memory-native/*.wasm
+            ${{ runner.temp }}/memory-native/*.lock
+            ${{ runner.temp }}/memory-native/rustc.txt
+          if-no-files-found: error
 
   r3-aggregate:
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
@@ -258,6 +316,15 @@ jobs:
           release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
+      - name: Enable fast Linux linker (mold)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: |
+          if ! command -v mold >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+          fi
+          if command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@v2
         if: (inputs.bundle-mode || 'normal') == 'normal'
         with:
@@ -299,6 +366,15 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
+      - name: Enable fast Linux linker (mold)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: |
+          if ! command -v mold >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+          fi
+          if command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@v2
         if: (inputs.bundle-mode || 'normal') == 'normal'
         with:
@@ -314,23 +390,6 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
-      - name: Standalone compiled memory and sole-Store authority (synthetic, required)
-        if: needs.source.outputs.memory-required == 'true'
-        run: |
-          python3 coglets/memory/test_check.py
-          python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
-      - name: Retain standalone memory native evidence
-        if: always() && needs.source.outputs.memory-required == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: memory-native-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/memory-native/*.log
-            ${{ runner.temp }}/memory-native/*.json
-            ${{ runner.temp }}/memory-native/*.wasm
-            ${{ runner.temp }}/memory-native/*.lock
-            ${{ runner.temp }}/memory-native/rustc.txt
-          if-no-files-found: error
       - name: AOT feature fails closed under ABI v0
         run: scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot
       - uses: astral-sh/setup-uv@v6
@@ -369,6 +428,15 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
+      - name: Enable fast Linux linker (mold)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: |
+          if ! command -v mold >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+          fi
+          if command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@v2
         if: (inputs.bundle-mode || 'normal') == 'normal'
         with:
@@ -439,7 +507,7 @@ jobs:
   rust:
     timeout-minutes: 10
     # Preserve the required context; fail closed on any unexpected skip/cancel/failure.
-    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-e2e, factory]
+    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-e2e, factory, memory]
     if: always()
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
@@ -456,6 +524,7 @@ jobs:
               test '${{ needs.rust-core.result }}' = 'success'
               test '${{ needs.rust-e2e.result }}' = 'success'
               test '${{ needs.factory.result }}' = 'success'
+              test '${{ needs.memory.result }}' = 'success'
               ;;
             false)
               test '${{ needs.transform-native.result }}' = 'skipped'
@@ -465,6 +534,7 @@ jobs:
               test '${{ needs.rust-core.result }}' = 'skipped'
               test '${{ needs.rust-e2e.result }}' = 'skipped'
               test '${{ needs.factory.result }}' = 'skipped'
+              test '${{ needs.memory.result }}' = 'skipped'
               ;;
             *)
               echo "Invalid or missing run-rust output" >&2

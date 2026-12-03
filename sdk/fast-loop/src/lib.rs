@@ -18,6 +18,10 @@
 //! manifest `compute` and `wall_time_us` budgets remain the hard bounds on a step.
 //! All loop state lives in one file under `/data`, so replaying the recorded events
 //! and inbox bytes reproduces every effect and every state byte.
+pub mod policy;
+
+pub use policy::{ExpectedResult, GuardedLoop, PolicyState, SurfaceState};
+
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};

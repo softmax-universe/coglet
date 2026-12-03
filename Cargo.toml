@@ -3,6 +3,7 @@ resolver = "3"
 exclude = ["coglets/echo", "coglets/counter"]
 members = [
     "crates/coglet-types",
+    "crates/coglet-brane",
     "crates/coglet-db",
     "crates/coglet-engine",
     "crates/coglet-engine-wamr",
@@ -12,6 +13,7 @@ members = [
     "crates/coglet-proto",
     "crates/coglet-hub",
     "crates/coglet-llm",
+    "crates/coglet-optimizer",
     "crates/coglet-gate",
     "crates/coglet-trace",
     "crates/coglet-transform",
@@ -19,6 +21,7 @@ members = [
     "crates/coglet-cli",
     "sdk/guest-rust",
     "sdk/fast-loop",
+    "coglets/fast-loop",
     "sdk/memory",
     "sdk/surface-rust",
 ]

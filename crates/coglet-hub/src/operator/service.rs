@@ -238,6 +238,16 @@ impl Service {
         self.wake.notify_one();
         Ok(())
     }
+    /// Snapshot only an actually selected enrolled connection. Gateway callers
+    /// retain the token and must reject loss/replacement rather than follow it.
+    pub fn gateway_session(&self, device: &str) -> Option<(u64, Session)> {
+        self.sessions
+            .lock()
+            .ok()?
+            .get(device)
+            .filter(|(_, session)| session.selected_version().is_some())
+            .cloned()
+    }
     pub fn detach(&self, peer: iroh::EndpointId, token: u64) {
         if let Ok(mut sessions) = self.sessions.lock()
             && sessions

@@ -1,9 +1,9 @@
 //! Provider speech-session tool validation (ADR-0049 §1, slice S1).
 //!
-//! Parsing `do`, `ask` or `remember` confers no execution authority. Until the
-//! application binding and installed authorized consumer proposed in ADR-0051
-//! exist, Face returns terminal `unavailable` for every well-formed call. It
-//! neither emits unbound intent actions nor trusts application reports.
+//! Parsing a tool confers no execution authority. ADR-0051 work routing is
+//! optional and bound to trusted installed source/executor configuration.
+//! Without it every well-formed call remains terminal unavailable; `do` is
+//! unavailable even when the finite ask/remember/recall route is configured.
 use ciborium::Value;
 
 pub const MAX_ARG_BYTES: usize = 4096;
@@ -16,6 +16,8 @@ pub enum FaceTool {
     Ask { question: String },
     /// Store a user note: `remember(note)`.
     Remember { note: String },
+    /// Query actor-authorized scoped memory, never an administrative read.
+    Recall { query: String },
 }
 
 fn field(args: &[(Value, Value)], key: &str) -> Option<String> {
@@ -43,6 +45,7 @@ pub fn normalize(name: &str, arguments: &Value) -> Option<FaceTool> {
         "face.do" => "do",
         "face.ask" => "ask",
         "face.remember" => "remember",
+        "face.recall" => "recall",
         other => other,
     };
     let args = arguments.as_map()?;
@@ -50,6 +53,7 @@ pub fn normalize(name: &str, arguments: &Value) -> Option<FaceTool> {
         "do" => &["app", "request"],
         "ask" => &["question"],
         "remember" => &["note"],
+        "recall" => &["query"],
         _ => return None,
     };
     if args.len() != allowed.len()
@@ -72,6 +76,9 @@ pub fn normalize(name: &str, arguments: &Value) -> Option<FaceTool> {
         }
         "ask" => FaceTool::Ask {
             question: field(args, "question")?,
+        },
+        "recall" => FaceTool::Recall {
+            query: field(args, "query")?,
         },
         _ => FaceTool::Remember {
             note: field(args, "note")?,

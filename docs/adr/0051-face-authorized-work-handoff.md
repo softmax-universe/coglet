@@ -1,6 +1,6 @@
 # ADR-0051: Authorized Face work handoff and honest asynchronous reports
 
-- Status: Proposed (ADR only; no execution authority or implementation qualification)
+- Status: Owner-approved cohesive implementation amendment; independent security review and CI required (see amendment)
 - Date: 2026-12-01
 - Authors: Coglet Face work-routing investigation
 - Related PR: This ADR's review PR; implementation prerequisite for PR #283
@@ -50,6 +50,95 @@ work if routing fails. Returning `started` and later a second result for the
 same provider function violates the single-result contract. Keeping the function
 open until terminal completion alone does not deliver the requested instant
 asynchronous acknowledgement.
+
+## Implementation amendment: actor-granted peering (2026-12-03)
+
+This amendment supersedes the local-only, ADR-only and deferred-memory clauses
+and proposed payloads below. David approved ADR-0048/0051 implementation in one
+cohesive PR; **independent security review and exact-head CI remain required**.
+Owner approval is not security approval or deployment qualification.
+
+The normative finite contract is `spec/messages/intent.cddl`, its closed JSON
+Schema, fixtures and ADR-0022 loader-format catalog under `spec/catalogs/`.
+Generate only these with `python spec/tests/build_intent.py` (or `--check`).
+In the pinned catalog IR, fixed-width `^...$` IDs/principals carry no end anchor
+(which Python search and ICU let match before a final LF, and which `\z`/lookahead
+cannot replace in the portable loader subset): each is an ASCII-tail regexp
+intersected with the exact UTF-8 `size`, so a trailing LF or any extra byte is
+refused by every validator. Fixtures cover trailing-LF request/owner/executor/
+turn/call; `schema_lint` stays unrelaxed.
+Operations are intent.request action, intent.assign event, intent.complete action,
+intent.report event and intent.cancel action. Outputs `{}` mean admission only.
+All hops use normal granted actions/events; no new hub RPC or direct callback.
+
+Request is `{request, owner, executor, turn, call, epoch, deadline, kind, text}`.
+Request equals action ID; owner/executor are exact coglet principals; IDs use
+lowercase fixed-length hex. Epoch/deadline are positive u64; deadline is logical
+microseconds. Kind is ask/remember/recall; text is 1–4096 UTF-8 bytes. Face
+normalizes question/note/query respectively. `do` stays unavailable. Report
+repeats the original seven identity/deadline fields plus status/summary/error;
+error is required exactly for failed/cancelled/needs_help (finite closed CDDL).
+Cancellation repeats the seven tuple fields. Request/report envelope correlation
+must match the admitted work. SDK `speech.work_done` is instead a fresh lifecycle
+observation with its own correlation: its authenticated source and exact
+turn/call/epoch tuple fence publication. Unknown fields and aliases are refused.
+Status mapping remains the table below. The initial bounded error subset retains
+all common error codes, bounds messages to 4096 bytes and permits only
+`details: {effect: "unknown"}` on failed reports; unsupported details are refused,
+never silently stripped or paraphrased.
+
+WorkRouter authenticates runtime-stamped owner and executor source, retaining
+request digest/action/correlation/deadline and authorization generations. Assign
+reaches only the exact granted consumer. Authority is checked before executor
+entry AND return disclosure. Receiving peers independently check current exact
+actor, owner and scope grants, **zero wildcards**. `remember` uses the
+[ADR-0048 actor-authorized amendment](0048-scoped-memory-query-boundary.md), never
+administrator write; recall uses scoped query custody; ask uses registered
+fast-loop consumers with independently authorized memory/model access. Neither
+writes nor query matches authorize provider export. Complete must come from the
+authenticated retained executor; payload claims prove nothing. Only validated
+durable receipts authorize reports. Peering is not a tunnel through unrelated
+hub methods. Current private-data/provider-disclosure gates apply on return.
+
+Optional trusted `/code/face/work.json` has exactly catalog_sha256, speech_source,
+router_source, executor, timeout_us. Pin must equal
+`7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346`;
+sources are distinct exact surface principals, executor an exact coglet, timeout
+1–30000000 microseconds. Only this WorkRouter source maps to executor provenance;
+arbitrary hub-shaped sources are refused. Config grants nothing: deployment
+must install the pinned catalog, exact subscriptions and normal action grants.
+Default speech-only manifest stays unchanged. Missing config remains unavailable;
+malformed config fails closed. Config replacement/removal drops publication
+mappings and must be coupled to speech adapter fencing, never rebinds old work.
+
+Only speech.work_intent dispatches. Legacy speech.tool_call stays unavailable.
+No started tool result or second completion. Working emits no result/cue in this
+slice. Authenticated failed action.outcome releases with unavailable, never
+success. Timeout releases with deadline_exceeded, retryable false and
+ details.effect unknown. Cancellation cannot undo an external effect.
+
+Face retains four metadata-only pending mappings, trusted source sequence,
+epoch/turn fences and a 128-call no-eviction ledger per speech work epoch,
+including refused calls. Call 129 in the same epoch fails closed; a strictly
+higher trusted epoch clears the ledger while the monotonic epoch rejects all
+older calls and reports. Mapping persists no note/query/request/transcript/
+summary/error text. State is bounded to 32768 bytes. Each admission schedules
+one timer at its original deadline. At most four requests are pending; retained
+timeout timers are bounded by 128 admissions per epoch. Every wake checks expiry too. State and staged emits
+commit atomically. Trusted speech.start/barge-in, higher epoch, matching
+speech.work_done fence publication and emit ordinary intent.cancel, before any
+report even in the same batch. New admission after a turn fence requires a newer
+epoch. Wrong, late, duplicate and malformed reports cannot complete work again;
+late receipts are audit-only.
+
+Focused actual guest tests cover configured routing/status mapping, identity/
+correlation rejection, admission failure, timeout, lifecycle fences and bounds;
+original default-unavailable tests remain. **Unfinished wiring:** RuntimeHost/
+Swift provisioning, durable WorkRouter remote relay/return custody, real memory/
+fast-loop execution, current grant/disclosure rechecks, crash receipt reconciliation
+and end-to-end native/provider tests remain work in this cohesive PR. No fake
+integration, independent security approval or exact-head CI success is claimed.
+Historical proposal below applies only where not superseded by this amendment.
 
 ## Decision
 
@@ -279,3 +368,52 @@ macOS/provider timing and acoustic proof remain separate from schema conformance
 
 Pending independent architecture/security review. Submission is a prerequisite,
 not acceptance or permission to bypass an executor's existing authority.
+
+## Implementation note: installed supervised adapter (`coglet-hub` `work_adapter`)
+
+Opt-in trusted STARTUP configuration (`work_adapter` in the `coglet-hub serve`
+config; no new hub wire RPC, no discovery) starts ONE supervised surface
+adapter for ONE role. Code: `crates/coglet-hub/src/work_service.rs`. This is a
+trusted deployment input, not automatic application integration.
+
+- Startup connects once to an explicitly pinned private Unix socket, before the
+  readiness line; any error refuses startup. Path controls (absolute, no
+  symlink/`..`, owner/mode of every ancestor, socket owned by the runtime UID),
+  kernel `SO_PEERCRED` UID equality and an unchanged path identity are enforced.
+  All I/O has absolute per-frame deadlines (not per-read timeouts).
+- No reconnect or resurrection: any connection failure ends the adapter and all
+  later disclosure for that process. A restart burns a new, strictly higher,
+  persisted grant epoch; old-epoch NEW action IDs are terminally rejected,
+  while exact retries of original IDs replay only admission metadata and the
+  original empty `action.outcome`, never work effects or result disclosure.
+- Acts use the production durable ledger. Event/outcome sequences are reserved
+  durably before sending; `action.outcome` has a sender ledger and is re-sent
+  for the original action ID with a fresh sequence after an unmarked send OR an
+  exact original-envelope retry, including after an earlier send was marked.
+  A socket write/mark is NOT receiver acknowledgement. `intent.assign` and
+  `intent.report` remain at-most-once: a crash between state change and receiver
+  admission can lose them; durable event-ack/reconciliation remains required.
+  A replayed
+  receipt is metadata, not current execution or disclosure authority.
+- Witness comes from the single active, non-private administrator-pinned link.
+  Assignment/report release recheck the calling connection's exact grant epoch
+  in their final Store writer transaction. Both peers independently send health;
+  inbound health does not cause a health reply loop.
+  Private links stay disabled; nonprivate grants are never treated as covering
+  private data.
+- Clocks (explicit; `hello_reply` carries no anchor and the runtime translates
+  only the OUTER `action.deadline`): `adapter_clock_at_start_us` anchors the
+  adapter clock (outer deadline, grant expiry, event clock);
+  `runtime_epoch_at_start_us` anchors the ACTUAL runtime epoch handed to the
+  WorkRouter as its logical clock, because nested `intent.args.deadline` stays in
+  the runtime epoch and the immutable intent tuple is never rewritten. They are
+  independent, nonzero and need not match. Both stop after `lifetime_s`
+  (at most 24 h) and every operation then fails closed. Peering
+  `WorkLink.clock_offset` maps router epochs separately.
+- Installed origin/executor adapters can drive synthetic native guests through
+  the ordinary granted event/action path; this does not establish compiled
+  Face/Fast-loop/provider or application integration. Not provided: combined
+  Face/Fast-loop required grants (the Softmax app startup guard is unchanged),
+  a private path, durable assign/report recovery or automatic runtime-epoch
+  discovery. Each startup must provision a freshly derived actual runtime map;
+  retaining a numeric config alone does not establish clock continuity.

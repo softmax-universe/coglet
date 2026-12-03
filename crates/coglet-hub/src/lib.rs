@@ -4,15 +4,20 @@ use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
 pub mod build;
+pub mod gateway_worker;
+mod intent_contract;
 pub mod kernel;
 pub mod memory_boundary;
 pub mod operator;
 pub mod peering;
+pub mod peering_service;
 pub mod presence;
 pub mod realtime;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
 mod scoped_memory;
 pub mod session_inbox;
+pub mod work_router;
+pub mod work_service;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
 
 #[derive(Debug, thiserror::Error)]
@@ -79,6 +84,7 @@ impl Store {
         memory_boundary::initialize(&db)?;
         presence::initialize(&db)?;
         peering::initialize(&db)?;
+        work_router::initialize(&db)?;
         Ok(Self { db })
     }
     /// Caller authorizes the authenticated relay binding before this atomic admission.

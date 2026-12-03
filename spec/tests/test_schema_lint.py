@@ -81,7 +81,8 @@ class SchemaLintTests(unittest.TestCase):
             'crates/coglet-types/src/generated.rs',
             'sdk/surface-python/coglet_surface/generated.py',
             'sdk/surface-go/types/generated.go',
-            'sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift',
+            'sdk/surface-swift/Sources/CogletTypes/Generated/GeneratedSchema.swift',
+            'sdk/surface-swift/Sources/CogletTypes/Generated/Types_abi.swift',
         ]
         for relative in paths:
             with self.subTest(path=relative), tempfile.TemporaryDirectory() as td:

@@ -10,6 +10,8 @@ wasmtime = { version = "=51.0.0", default-features = false, features = ["std", "
 
 
 [dev-dependencies]
+coglet-brane = { path = "../coglet-brane" }
+coglet-transform = { path = "../coglet-transform" }
 coglet-fs = { path = "../coglet-fs" }
 coglet-engine-wamr = { path = "../coglet-engine-wamr" }
 wat = "1.245.1"

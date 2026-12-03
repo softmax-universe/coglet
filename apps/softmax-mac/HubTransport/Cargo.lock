@@ -339,6 +339,7 @@ dependencies = [
  "coglet-engine",
  "coglet-llm",
  "coglet-proto",
+ "coglet-runtime",
  "coglet-transform",
  "coglet-types",
  "ed25519-dalek 2.2.0",
@@ -361,6 +362,7 @@ dependencies = [
 name = "coglet-llm"
 version = "0.1.0"
 dependencies = [
+ "coglet-proto",
  "coglet-types",
  "reqwest",
  "rusqlite",
@@ -409,6 +411,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "wasmparser 0.245.1",
+]
+
+[[package]]
+name = "coglet-runtime"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-fs",
+ "coglet-proto",
+ "coglet-types",
+ "hex",
+ "iroh",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
 ]
 
 [[package]]

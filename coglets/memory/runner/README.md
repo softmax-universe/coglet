@@ -57,6 +57,80 @@ provide its trusted clock. Fixture values 10–100 are explicit synthetic test
 controls only; tests do not claim these values authenticate anyone. Missing time,
 rollback, deadline, expired/replaced/revoked grants and foreign audience refuse.
 
+## Actor-authorized execution amendment (ADR-0048/0051)
+
+`QueryPlan::prepare_actor` and `Runner::{create_actor,reopen_actor,query_actor}`
+provide a distinct scoped-actor entry path; they never construct `TrustedLocal`.
+The embedding must independently authenticate the supplied Witness. Each write
+also pins its exact `Purpose::Write` grant generation, separate from Query and
+ProviderDisclosure. Store admits the write receipt before any WAL byte exists,
+then the real compiled guest applies it under the existing unresolved-before-step
+custody fence. Reopen and execution recheck current write authority. A revoked or
+replaced Write grant refuses entry even while Query authority stays valid.
+
+Actor input cannot import arbitrary data under Query authority. Every imported
+seed record must match exact independently retained metadata (including its text
+digest); only the trusted importer/admin path can establish those records. Actor
+mode and write-grant generations are included in the runtime configuration pin,
+so actor reopen cannot adopt an administrator WAL. All returned records remain
+local-only: no method here authorizes a peering reply or provider disclosure.
+
+This section's original entry path is the finite, single-step runner (epoch 0).
+Persistent continuation is below; neither is a long-lived memory daemon.
+
+### Persistent actor commands (continuation epochs)
+
+`Runner::{continue_actor, reopen_continuation}` with `ContinuationRequest` run a
+LATER write*/query batch on the SAME target and Store custody. `write_receipts()`
+returns the Store's immutable original-operation-ID receipts (grant generation,
+expiry, delegation, digest). `epoch()` is 0 for the original plan.
+
+Mechanism and why: the runtime exposes no public way to append inbox rows or wakes
+to a live, unsealed WAL (`seal_boundary` ends the trace; receiver/`hub.inbox` is
+`pub(crate)`/device-only). So each batch is a NEW runtime epoch (its own WAL path,
+`next_wal` must not exist) whose initial files are the previous epoch's verified
+final files (`output_hash` equals the Store-pinned snapshot, and the previous epoch
+was custody-checked and observed immediately before) plus the full prior inbox and
+only the new wakes. The compiled guest's own cursor, persisted index and original
+IDs continue; the host does not re-derive any guest effect, it only resolves the
+guest's candidate IDs against known records (host `Index` mirror validates requests
+only). Nothing mints `TrustedLocal`; administrator plans and runners are refused.
+
+Store (`memory_boundary/epoch_custody.rs`, new append-only `scoped_memory_epochs`
+table, update/delete/replace triggers; epoch-0 `scoped_memory_runtime` untouched):
+reserve/installed/begin/complete per epoch >= 1, each entry bound to the epoch's own
+admitted intent, exact runtime configuration, and the previous epoch's exact FINAL
+pin (`parent`). Epochs are strictly sequential (no skip, one open epoch, no reset),
+intents are never reused across epochs, fresh Query authority is checked at every
+boundary, pending custody blocks both new writes and new epochs. Later writes use
+`Store::memory_actor_epoch_admit`: all Write-grant/binding/CAS checks, revisions,
+original-ID receipts, audits and next-epoch reserve commit in ONE Immediate
+transaction. A denied sibling, stale historical parent or reserve-audit failure
+rolls back the entire batch. `memory_actor_continuation_write_admit` is lookup-only
+for an already retained receipt, with fresh independent Write-grant checks; a new
+ID refuses outside the atomic batch. The original `memory_actor_write_admit` still
+refuses new revisions once custody exists. No wildcard variant.
+
+Limitations: restart recovery requires the caller to re-supply the same requests
+(chain reopen epoch 0, 1, ...) because the runner keeps no durable request journal;
+each historical intent must still be live when reopening/continuing its epoch, so
+this is a bounded multi-command chain, not yet indefinite long-lived session memory.
+Each epoch carries the full retained files,
+so per-epoch cost grows with state (index/inbox bounds still apply, 1,024 epochs
+max); WAL+SQLite are not one transaction and whole-Store+WAL rollback is not
+resisted; results stay local-only; not an authenticated receiver, voice path,
+provider/peer disclosure, or full-app acceptance.
+
+Named tests (`tests/support/actor_persist.rs`, real compiled guest, WAMR):
+`compiled_actor_persistent_commands_share_custody_reopen_and_replay` (3 epochs: CAS
+update + new note + query, then query-only seeing guest-persisted state; receipts;
+retry and full-chain reopen never re-execute, WAL bytes unchanged; append-only
+triggers; independent `Runtime::replay` of every epoch WAL),
+`compiled_actor_continuation_refuses_unauthorized_or_inconsistent_batches`,
+`compiled_actor_continuation_revocation_and_changed_request_never_enter_guest`,
+`compiled_actor_continuation_changed_request_or_foreign_audience_refuses_reopen`.
+Mutation-checked: removing the parent-final-pin check fails the first refusal test.
+
 ## Durable custody ordering
 
 1. Check actual Authority + exact private grants for **all** mounted seed records
@@ -157,6 +231,14 @@ cargo +1.100.0 clippy --offline --locked -p coglet-hub --all-targets -- -D warni
 Native-engine-only dependency builds currently emit pre-existing runtime dead-code/
 unused-import warnings; runner/hub strict Clippy selectors do not suppress these
 and pass for selected packages. Do not claim dependency-wide `-D warnings` coverage.
+
+The `brain_sync_retention_fixture` example is synthetic-only test support for the
+runtime's explicit `configured_compiled_product_with_current_memory_git_retention`
+selector (see `crates/coglet-hub/README.md` for the two-binary setup). It uses a
+fixed public local corpus, exercises this production fetch-only adapter, and scans
+all raw/decompressed Git bytes before/after packing with the gateway's synthetic
+canary supplied on stdin. It is not an authenticated administrator CLI, a real
+brain sync, a memory export lease, or native product log qualification.
 Full memory authority/privacy is not implied by the following finite gate.
 
 ### Required hosted standalone native gate

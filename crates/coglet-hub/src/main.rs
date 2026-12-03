@@ -20,6 +20,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Config {
     #[serde(default)]
+    peering: Option<coglet_hub::peering_service::Settings>,
+    #[serde(default)]
     operator: Option<coglet_hub::operator::service::Provisioning>,
     #[serde(default)]
     observation: Option<coglet_hub::operator::service::ObservationPolicy>,
@@ -29,9 +31,16 @@ struct Config {
     peers: Vec<Peer>,
     #[serde(default)]
     coglets: Vec<Registration>,
+    /// Trusted-local fixed-origin LLM worker; absent = disabled.
+    #[serde(default)]
+    gateway: Option<coglet_hub::gateway_worker::Settings>,
     /// Trusted host policy for `hub.realtime_token` (ADR-0050); absent = disabled.
     #[serde(default)]
     realtime: Option<coglet_hub::realtime::RealtimeSettings>,
+    /// Opt-in trusted supervised WorkRouter surface adapter (one role, one
+    /// pinned private runtime socket); absent = disabled. See `work_service`.
+    #[serde(default)]
+    work_adapter: Option<coglet_hub::work_service::Settings>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,15 +140,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
     let config = read_config(Path::new(&args[3]), service_uid)?;
+    if let Some(settings) = &config.gateway {
+        settings.validate()?;
+    }
     if let Some(policy) = &config.observation {
         policy.validate(service_uid)?;
     }
     if let Some(provisioning) = &config.operator {
         provisioning.validate(service_uid)?;
     }
+    let mut alpns = vec![ALPN.to_vec()];
+    if config.peering.is_some() {
+        alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
+    }
     let endpoint = Endpoint::builder(presets::Minimal)
         .secret_key(key.clone())
-        .alpns(vec![ALPN.to_vec()])
+        .alpns(alpns)
         .bind()
         .await?;
     let kernel = Kernel::open(
@@ -157,6 +173,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => kernel,
     };
     let mut invites = BTreeMap::new();
+    let peering = config
+        .peering
+        .map(|settings| {
+            coglet_hub::peering_service::Service::open(root, endpoint.id(), settings).map(Arc::new)
+        })
+        .transpose()?;
     if !config.peers.is_empty() {
         kernel.open_window(Duration::from_secs(60)).await?;
     }
@@ -193,6 +215,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let socket = coglet_hub::operator::socket::OperatorSocket::bind_locked(&state_lock).await?;
+    // Connect + negotiate BEFORE readiness; any failure refuses startup. The
+    // supervised loop is dropped (never restarted) when its task ends.
+    let mut work = match config.work_adapter {
+        Some(settings) => {
+            Some(coglet_hub::work_service::Running::start(root.to_path_buf(), settings).await?)
+        }
+        None => None,
+    };
     let (operator_stop, stopped) = tokio::sync::oneshot::channel();
     let saga_task = tokio::spawn(service.clone().run());
     let mut operator_task = tokio::spawn(coglet_hub::operator::server::serve(
@@ -207,24 +237,63 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // private file. Invite values never enter tracing, errors or the audit store.
     println!(
         "{}",
-        json!({"hub":endpoint.id().to_string(),"address":format!("{:?}",endpoint.addr()),"invites":invites})
+        json!({"hub":endpoint.id().to_string(),"address":format!("{:?}",endpoint.addr()),"direct_addresses":endpoint.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),"invites":invites})
     );
     std::io::stdout().flush()?;
+    let gateway_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut gateway_task = config.gateway.map(|settings| {
+        let root = root.to_path_buf();
+        let hub = endpoint.id();
+        let service = service.clone();
+        let stop = gateway_stop.clone();
+        let handle = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            coglet_hub::gateway_worker::run(settings, &root, hub, service, stop, handle)
+        })
+    });
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     let mut tasks = tokio::task::JoinSet::new();
+    let mut gateway_failed = false;
+    if let Some(peering) = peering.clone() {
+        let endpoint = endpoint.clone();
+        tasks.spawn(async move {
+            peering.dial(endpoint).await;
+        });
+    }
     loop {
         tokio::select! {
-            result=&mut operator_task=> { result??; return Err("operator listener ended unexpectedly".into()); },
+            result=&mut operator_task=> {
+                gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                if let Some(task) = gateway_task { let _ = task.await?; }
+                result??; return Err("operator listener ended unexpectedly".into());
+            },
+            result = async { gateway_task.as_mut().expect("enabled gateway task").await }, if gateway_task.is_some() => {
+                // Do not keep advertising a healthy host after its configured
+                // worker has stopped or panicked. Emit only a closed static code.
+                let code = match result {
+                    Ok(Err(error)) => coglet_hub::gateway_worker::failure_code(&error),
+                    Ok(Ok(())) => "worker_stopped",
+                    Err(_) => "worker_panicked",
+                };
+                eprintln!("gateway worker stopped: {code}");
+                gateway_task = None;
+                gateway_failed = true;
+                break;
+            },
             _=tokio::signal::ctrl_c()=>break,
             Some(_)=tasks.join_next(), if !tasks.is_empty()=>{},
             incoming=endpoint.accept()=> {
                 let Some(incoming)=incoming else {break};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {drop(incoming);continue};
-                let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone();
+                let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone(); let peering=peering.clone();
                 tasks.spawn(async move {
                     let _permit=permit;
-                    if let Ok(Ok(connection))=tokio::time::timeout(Duration::from_secs(10),incoming).await
-                        && let Ok(session)=Session::new(connection,local,Role::Hub) {
+                    if let Ok(Ok(connection))=tokio::time::timeout(Duration::from_secs(10),incoming).await {
+                        if connection.alpn() == coglet_proto::peering::PEERING_ALPN {
+                            if let Some(peering) = peering { peering.serve(connection).await; }
+                            return;
+                        }
+                        if let Ok(session)=Session::new(connection,local,Role::Hub) {
                             let peer=session.peer();
                             if let Ok(token)=kernel.transport_connected(peer).await {
                                 let _=session.clone().serve(service.connection(session,token)).await;
@@ -232,9 +301,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 let _=kernel.transport_disconnected(peer,token).await;
                             }
                         }
+                    }
                 });
             }
         }
+    }
+    gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(task) = gateway_task
+        && !matches!(task.await, Ok(Ok(())))
+    {
+        gateway_failed = true;
+    }
+    if let Some(running) = work.take() {
+        running.shutdown().await;
     }
     saga_task.abort();
     let _ = saga_task.await;
@@ -242,5 +321,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = operator_stop.send(());
     operator_task.await??;
     tasks.shutdown().await;
+    if gateway_failed {
+        return Err("gateway worker stopped; operator reconciliation required".into());
+    }
     Ok(())
 }

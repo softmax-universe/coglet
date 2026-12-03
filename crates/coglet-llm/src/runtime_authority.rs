@@ -32,6 +32,7 @@ pub struct RuntimeAuthority {
     pins: RuntimePins,
     grants: Value,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    require_confirmation: bool,
 }
 impl RuntimeAuthority {
     pub fn new(
@@ -45,9 +46,16 @@ impl RuntimeAuthority {
             pins,
             grants,
             clock,
+            require_confirmation: false,
         };
         this.local_policy(&this.pins.coglet)?;
         Ok(this)
+    }
+    /// Require the ordinary receipt and read grants used by a confirming host.
+    /// This only tightens the trusted-local adapter; it grants no remote authority.
+    pub fn requiring_confirmation(mut self) -> Self {
+        self.require_confirmation = true;
+        self
     }
     fn local_policy(&self, coglet: &str) -> Result<()> {
         if coglet != self.pins.coglet
@@ -87,6 +95,12 @@ impl RuntimeAuthority {
     /// The fence ends before network I/O: revocation during a sent request cannot
     /// undo billing, but it fences subsequent sends/cache hits and reply disclosure.
     pub fn authorize(&self, coglet: &str) -> Result<()> {
+        if self.require_confirmation {
+            // Each check acquires its own current writer-fenced SQL snapshot;
+            // this is not an authority lease held across transport I/O.
+            self.check_method(coglet, "manage.read")?;
+            self.check_method(coglet, "hub.receipt")?;
+        }
         self.check_method(coglet, "hub.inbox")
     }
     pub fn receiver<R: Receiver>(&self, inner: R) -> AuthorizedReceiver<R> {
@@ -103,11 +117,8 @@ impl RuntimeAuthority {
         secrets: S,
         provider: String,
     ) -> Result<AuthorizedPool<S>> {
-        let url = reqwest::Url::parse(&config.endpoint).map_err(|_| "invalid pool endpoint")?;
-        if url.scheme() != "http"
-            || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "::1"))
-            || provider.is_empty()
-        {
+        config.validate_loopback()?;
+        if provider.is_empty() {
             return Err("subscription pool must be literal loopback".into());
         }
         Ok(AuthorizedPool {
@@ -154,14 +165,28 @@ impl<S: SecretStore> AuthorizedPool<S> {
     pub fn required_ceiling(&self) -> i64 {
         self.inner.required_ceiling()
     }
-}
-impl<S: SecretStore> Provider for AuthorizedPool<S> {
-    fn complete(&mut self, call: &Call) -> Result<Completion> {
+    /// Intersect current runtime authority with an embedder-owned live transport
+    /// or process fence before secret access AND after that blocking lookup.
+    /// The guard cannot grant permission. Sample SQL authority after the guard,
+    /// which may itself block; neither lock is held across HTTP I/O. A denial
+    /// remains uncertain after claim and cannot manufacture a provider receipt.
+    pub fn complete_checked(
+        &mut self,
+        call: &Call,
+        mut guard: impl FnMut() -> Result<()>,
+    ) -> Result<Completion> {
         if call.provider != self.provider {
             return Err("unsupported pool route".into());
         }
         let authority = &self.authority;
-        self.inner
-            .complete_checked(call, || authority.authorize(&call.coglet))
+        self.inner.complete_checked(call, || {
+            guard()?;
+            authority.authorize(&call.coglet)
+        })
+    }
+}
+impl<S: SecretStore> Provider for AuthorizedPool<S> {
+    fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_checked(call, || Ok(()))
     }
 }

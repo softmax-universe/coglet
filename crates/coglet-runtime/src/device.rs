@@ -705,6 +705,22 @@ impl DeviceHandler {
         Ok(receipt)
     }
 
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn test_apply_start(
+        &self,
+        target: &str,
+        request: &Value,
+        setup: &Value,
+        service: Arc<Mutex<RuntimeService>>,
+    ) -> Result<Value> {
+        self.inner
+            .services
+            .lock()
+            .unwrap()
+            .insert(target.into(), service);
+        self.apply_start(target, request, setup, &json!({}), &|| Ok(100))
+    }
+
     fn apply_start(
         &self,
         coglet: &str,
@@ -730,7 +746,9 @@ impl DeviceHandler {
         let id = request["correlation_id"]
             .as_str()
             .ok_or("invalid_argument")?;
-        if let Some(receipt) = locked.managed_operation_receipt(id, &intent)? {
+        // Resolve retained operation identity before native initialization can
+        // refuse a concurrent detached guest with a transient busy error.
+        if let Some(receipt) = locked.managed_start_receipt(id, &intent, &receipt_scope(request))? {
             return Ok(receipt);
         }
         locked.managed_verify_code(setup)?;

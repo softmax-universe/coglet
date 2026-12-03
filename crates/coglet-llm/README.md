@@ -91,6 +91,16 @@ stays uncertain; it cannot invent an unbilled receipt or authorize a resend. The
 receiver rechecks before append/readback; only the receiving runtime allocates
 the inbox index. Its ordinary authenticated `hub.inbox` remains the final fence.
 
+Hosts with a live connection/process requirement use
+`AuthorizedPool::complete_checked(call, guard)`. The additional guard is an
+intersection, never permission: it runs before secret access and after lookup,
+then current SQL authority is sampled after it returns. A blocking guard cannot
+reuse a pre-guard SQL observation. Guard refusal after claim stays uncertain and
+cannot manufacture a terminal provider receipt. The default Provider method
+retains the SQL-only embedding for hosts that fence transport separately.
+`HttpConfig::validate_loopback` supplies the same pure URL/pricing validation
+without constructing a blocking client or resolving a secret.
+
 No database/State lock crosses a network wait. A send authorized just before
 revocation may finish and be billed; its outcome is retained but subsequent
 reply disclosure is refused. This is not transport cancellation or distributed

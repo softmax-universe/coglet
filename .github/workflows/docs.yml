@@ -12,8 +12,13 @@ concurrency:
 jobs:
   docs:
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Enforce crate layering and control-message authorities
+        run: |
+          python3 scripts/check_structure.py
+          python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
       - name: Validate Softmax Mac design assets
         run: bash scripts/check-assets.sh
       - uses: lycheeverse/lychee-action@v2

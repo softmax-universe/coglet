@@ -1,0 +1,428 @@
+//! Optional ADR-0051 publication mapping. No request/answer text is persisted.
+use super::*;
+const PATH: &str = "/code/face/work.json";
+const PIN: &str = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346";
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    catalog_sha256: String,
+    speech_source: String,
+    router_source: String,
+    executor: String,
+    timeout_us: u64,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WorkState {
+    config: Option<Config>,
+    seq: Option<u64>,
+    epoch: u64,
+    turn: Option<String>,
+    fenced: bool,
+    ledger: Vec<String>,
+    pending: BTreeMap<String, Binding>,
+}
+impl WorkState {
+    pub(super) fn is_empty(&self) -> bool {
+        self.config.is_none() && self.ledger.is_empty()
+    }
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    request: String,
+    turn: String,
+    call: String,
+    epoch: u64,
+    correlation: String,
+    deadline: u64,
+}
+fn tuple(p: &Binding, own: &str, c: &Config) -> BTreeMap<String, Value> {
+    BTreeMap::from([
+        ("request".into(), Value::Text(p.request.clone())),
+        ("owner".into(), Value::Text(own.into())),
+        ("executor".into(), Value::Text(c.executor.clone())),
+        ("turn".into(), Value::Text(p.turn.clone())),
+        ("call".into(), Value::Text(p.call.clone())),
+        ("epoch".into(), Value::Integer(p.epoch.into())),
+        ("deadline".into(), Value::Integer(p.deadline.into())),
+    ])
+}
+fn finish<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    p: &Binding,
+    status: &str,
+    value: Value,
+) -> Result<(), HostError> {
+    emit_action(
+        ctx,
+        own,
+        "speech.work_result",
+        work_result(&p.turn, &p.call, p.epoch, status, value),
+        &p.correlation,
+    )
+}
+fn cancel<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    c: &Config,
+    p: &Binding,
+) -> Result<(), HostError> {
+    emit_action(ctx, own, "intent.cancel", tuple(p, own, c), &p.correlation)
+}
+fn unknown() -> Value {
+    Value::Map(vec![
+        (
+            Value::Text("code".into()),
+            Value::Text("deadline_exceeded".into()),
+        ),
+        (
+            Value::Text("message".into()),
+            Value::Text("work deadline elapsed; effect unknown".into()),
+        ),
+        (Value::Text("retryable".into()), Value::Bool(false)),
+        (
+            Value::Text("details".into()),
+            Value::Map(vec![(
+                Value::Text("effect".into()),
+                Value::Text("unknown".into()),
+            )]),
+        ),
+    ])
+}
+fn error_valid(v: &Value, status: &str) -> bool {
+    let Some(m) = v.as_map() else {
+        return false;
+    };
+    if m.len() != 3 && !(status == "failed" && m.len() == 4) {
+        return false;
+    }
+    if m.len() == 4 {
+        let expected = Value::Map(vec![(
+            Value::Text("effect".into()),
+            Value::Text("unknown".into()),
+        )]);
+        if !m
+            .iter()
+            .any(|(k, v)| k.as_text() == Some("details") && *v == expected)
+        {
+            return false;
+        }
+    }
+    let get = |key: &str| {
+        m.iter()
+            .find(|(k, _)| k.as_text() == Some(key))
+            .map(|(_, v)| v)
+    };
+    let Some(code) = get("code").and_then(Value::as_text) else {
+        return false;
+    };
+    matches!(
+        code,
+        "invalid_argument"
+            | "unsupported_version"
+            | "unauthenticated"
+            | "not_found"
+            | "conflict"
+            | "permission_denied"
+            | "resource_exhausted"
+            | "unavailable"
+            | "deadline_exceeded"
+            | "cancelled"
+            | "internal"
+    ) && (status != "cancelled" || code == "cancelled")
+        && (status != "needs_help" || code == "unavailable")
+        && get("message")
+            .and_then(Value::as_text)
+            .is_some_and(|s| !s.is_empty() && s.len() <= 4096)
+        && matches!(get("retryable"), Some(Value::Bool(_)))
+}
+pub(super) fn route<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    s: &mut WorkState,
+    events: &[Event],
+) -> Result<bool, HostError> {
+    let config = ctx
+        .read_file(PATH)?
+        .map(|raw| {
+            if raw.len() > 2048 {
+                return Err(HostError::ResourceExhausted);
+            }
+            let c: Config = serde_json::from_slice(&raw).map_err(|_| HostError::InvalidArgument)?;
+            if c.catalog_sha256 != PIN
+                || !valid_source(&c.speech_source)
+                || !valid_source(&c.router_source)
+                || c.speech_source == c.router_source
+                || !c
+                    .executor
+                    .strip_prefix("coglet:")
+                    .is_some_and(|v| hex_id(v, 64))
+                || c.timeout_us == 0
+                || c.timeout_us > 30_000_000
+            {
+                return Err(HostError::InvalidArgument);
+            }
+            Ok(c)
+        })
+        .transpose()?;
+    if s.pending.len() > 4 || s.ledger.len() > 128 || s.ledger.iter().any(|v| !hex_id(v, 32)) {
+        return Err(HostError::InvalidArgument);
+    }
+    if config != s.config {
+        // Re-provisioning invalidates return authority; never rebind old work.
+        s.pending.clear();
+        s.fenced = true;
+        s.config = config.clone();
+    }
+    let Some(c) = config else {
+        return Ok(false);
+    };
+    // Fence before processing any report, even a report earlier in this batch.
+    let fence = events.iter().any(|e| {
+        e.source == c.speech_source
+            && s.seq.is_none_or(|n| e.seq > n)
+            && (matches!(e.kind.as_str(), "speech.start" | "speech.barge_in")
+                || (e.kind == "speech.work_intent"
+                    && epoch(&e.payload).is_ok_and(|ep| ep > s.epoch)))
+    });
+    if fence {
+        for p in s.pending.values() {
+            cancel(ctx, own, &c, p)?;
+        }
+        s.pending.clear();
+        s.fenced = true;
+    }
+    for e in events {
+        if e.source == c.speech_source
+            && e.kind == "speech.work_done"
+            && s.seq.is_none_or(|n| e.seq > n)
+        {
+            let calls: Vec<_> = s
+                .pending
+                .iter()
+                .filter(|(_, p)| {
+                    text(&e.payload, "call").ok() == Some(p.call.as_str())
+                        && text(&e.payload, "turn").ok() == Some(p.turn.as_str())
+                        // work_done is a fresh SDK lifecycle observation, not
+                        // a reply: Session.swift assigns a NEW correlation ID.
+                        // Its authenticated source and exact work tuple fence it.
+                        && epoch(&e.payload).ok() == Some(p.epoch)
+                })
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in calls {
+                let p = s.pending.remove(&k).unwrap();
+                cancel(ctx, own, &c, &p)?;
+            }
+        }
+    }
+    if let Some(n) = events
+        .iter()
+        .filter(|e| {
+            e.source == c.speech_source
+                && matches!(
+                    e.kind.as_str(),
+                    "speech.start" | "speech.barge_in" | "speech.work_done"
+                )
+        })
+        .map(|e| e.seq)
+        .max()
+    {
+        s.seq = Some(s.seq.map_or(n, |v| v.max(n)));
+    }
+    let expired: Vec<_> = s
+        .pending
+        .iter()
+        .filter(|(_, p)| ctx.logical_time >= p.deadline)
+        .map(|(k, _)| k.clone())
+        .collect();
+    for k in expired {
+        let p = s.pending.remove(&k).unwrap();
+        cancel(ctx, own, &c, &p)?;
+        finish(ctx, own, &p, "failed", unknown())?;
+    }
+    for e in events {
+        if e.kind == "speech.work_intent" {
+            if e.source != c.speech_source || s.seq.is_some_and(|n| e.seq <= n) {
+                continue;
+            }
+            s.seq = Some(e.seq);
+            let turn = text(&e.payload, "turn")?;
+            let call = text(&e.payload, "call")?;
+            let ep = epoch(&e.payload)?;
+            if !hex_id(turn, 32) || !hex_id(call, 32) || !hex_id(&e.correlation_id, 32) {
+                return Err(HostError::InvalidArgument);
+            }
+            if ep < s.epoch
+                || (ep == s.epoch && (s.fenced || s.turn.as_deref() != Some(turn)))
+                || s.ledger.iter().any(|id| id == call)
+            {
+                continue;
+            }
+            if ep > s.epoch {
+                for p in s.pending.values() {
+                    cancel(ctx, own, &c, p)?;
+                }
+                s.pending.clear();
+                s.epoch = ep;
+                s.turn = Some(turn.into());
+                // The monotonic epoch itself fences older calls. Retain all
+                // call IDs within this epoch, without exhausting future turns.
+                s.ledger.clear();
+                s.fenced = false;
+            }
+            // Never evict an in-epoch replay fence, including rejected calls.
+            if s.ledger.len() == 128 {
+                return Err(HostError::ResourceExhausted);
+            }
+            s.ledger.push(call.into());
+            let p = Binding {
+                request: ctx.next_id()?,
+                turn: turn.into(),
+                call: call.into(),
+                epoch: ep,
+                correlation: e.correlation_id.clone(),
+                deadline: ctx
+                    .logical_time
+                    .checked_add(c.timeout_us)
+                    .ok_or(HostError::InvalidArgument)?,
+            };
+            let normalized = e
+                .payload
+                .get("arguments")
+                .and_then(|a| tools::normalize(text(&e.payload, "name").unwrap_or(""), a));
+            let (kind, body) = match normalized {
+                Some(tools::FaceTool::Ask { question }) => ("ask", question),
+                Some(tools::FaceTool::Remember { note }) => ("remember", note),
+                Some(tools::FaceTool::Recall { query }) => ("recall", query),
+                Some(tools::FaceTool::Do { .. }) => {
+                    finish(ctx, own, &p, "failed", tools::error_value("unavailable"))?;
+                    continue;
+                }
+                None => {
+                    finish(
+                        ctx,
+                        own,
+                        &p,
+                        "failed",
+                        tools::error_value("invalid_argument"),
+                    )?;
+                    continue;
+                }
+            };
+            if s.pending.len() == 4 {
+                finish(
+                    ctx,
+                    own,
+                    &p,
+                    "failed",
+                    tools::error_value("resource_exhausted"),
+                )?;
+                continue;
+            }
+            let mut args = tuple(&p, own, &c);
+            args.insert("kind".into(), Value::Text(kind.into()));
+            args.insert("text".into(), Value::Text(body));
+            ctx.emit(&Action {
+                id: p.request.clone(),
+                coglet: own.into(),
+                capability: "intent.request".into(),
+                args,
+                deadline: p.deadline,
+                correlation_id: p.correlation.clone(),
+            })?;
+            ctx.timer(&p.request, p.deadline)?;
+            s.pending.insert(p.request.clone(), p);
+        } else if e.source == c.router_source
+            && matches!(e.kind.as_str(), "intent.report" | "action.outcome")
+        {
+            let key = if e.kind == "action.outcome" {
+                "id"
+            } else {
+                "request"
+            };
+            let Ok(id) = text(&e.payload, key) else {
+                continue;
+            };
+            let Some(p) = s.pending.get(id) else {
+                continue;
+            };
+            if e.correlation_id != p.correlation || ctx.logical_time >= p.deadline {
+                continue;
+            }
+            if e.kind == "action.outcome" {
+                // A successful admission is NOT task success. Rejected admission releases the slot.
+                if text(&e.payload, "status").ok() != Some("failed") {
+                    continue;
+                }
+                let p = s.pending.remove(id).unwrap();
+                finish(ctx, own, &p, "failed", tools::error_value("unavailable"))?;
+                continue;
+            }
+            let expected = tuple(p, own, &c);
+            if expected.iter().any(|(k, v)| e.payload.get(k) != Some(v)) {
+                continue;
+            }
+            let Ok(status) = text(&e.payload, "status") else {
+                continue;
+            };
+            let Ok(summary) = text(&e.payload, "summary") else {
+                continue;
+            };
+            if summary.len() > 4096 {
+                continue;
+            }
+            let error = e.payload.get("error");
+            let bad = matches!(status, "failed" | "cancelled" | "needs_help");
+            if !matches!(
+                status,
+                "working" | "succeeded" | "failed" | "cancelled" | "needs_help"
+            ) || e.payload.len() != if bad { 10 } else { 9 }
+                || (bad && !error.is_some_and(|v| error_valid(v, status)))
+                || (!bad && error.is_some())
+            {
+                continue;
+            }
+            if status == "working" {
+                continue;
+            }
+            let value = if bad {
+                error.unwrap().clone()
+            } else {
+                Value::Map(vec![
+                    (
+                        Value::Text("status".into()),
+                        Value::Text("succeeded".into()),
+                    ),
+                    (Value::Text("summary".into()), Value::Text(summary.into())),
+                ])
+            };
+            let p = s.pending.remove(id).unwrap();
+            finish(
+                ctx,
+                own,
+                &p,
+                if bad { "failed" } else { "succeeded" },
+                value,
+            )?;
+        }
+    }
+    // All trusted lifecycle events advance the source sequence fence.
+    if let Some(n) = events
+        .iter()
+        .filter(|e| {
+            e.source == c.speech_source
+                && matches!(
+                    e.kind.as_str(),
+                    "speech.start" | "speech.barge_in" | "speech.work_done"
+                )
+        })
+        .map(|e| e.seq)
+        .max()
+    {
+        s.seq = Some(s.seq.map_or(n, |v| v.max(n)));
+    }
+    Ok(true)
+}

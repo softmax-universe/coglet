@@ -436,6 +436,7 @@ final class ShellModel: ObservableObject {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
     }
     @Published var overlayVisible: Bool = false
+    lazy var screenAdapter = ScreenCaptureAdapter()
     private var overlayAdapterStorage: OverlayAdapter?
     var overlayAdapter: OverlayAdapter {
         if let existing = overlayAdapterStorage { return existing }
@@ -898,6 +899,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.model.appControls.onChange = handler
             })
         }
+        model.runtime.installScreenSurface(ScreenSurfaceOwner(adapter: model.screenAdapter))
+        model.runtime.installOverlaySurface(OverlaySurfaceOwner { [weak self] in
+            guard let self else { return OverlayAdapter() }
+            return self.model.overlayAdapter
+        })
     }
 
     #if DEBUG
