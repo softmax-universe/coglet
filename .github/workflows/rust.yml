@@ -57,8 +57,8 @@ jobs:
           SOURCE_BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
         run: python3 scripts/ci/rust_source.py
   transform-native:
-    timeout-minutes: 60
     needs: [source]
+    timeout-minutes: 60
     if: needs.source.outputs.run-rust == 'true'
     name: transform-native (${{ matrix.label }}, ${{ matrix.arch }})
     strategy:
@@ -97,8 +97,8 @@ jobs:
           path: ${{ runner.temp }}/transform-proof
           if-no-files-found: error
   transform-publication:
-    timeout-minutes: 90
     needs: [source]
+    timeout-minutes: 90
     if: needs.source.outputs.run-rust == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
@@ -158,8 +158,8 @@ jobs:
           path: ${{ runner.temp }}/r3-runtime-x86_64-diagnostics
           if-no-files-found: warn
   transform-runtime-arm:
-    timeout-minutes: 180
     needs: [source, transform-publication]
+    timeout-minutes: 180
     if: needs.source.outputs.run-rust == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     steps:
@@ -206,8 +206,8 @@ jobs:
           path: ${{ runner.temp }}/r3-runtime-aarch64-diagnostics
           if-no-files-found: warn
   factory:
-    timeout-minutes: 90
     needs: [source]
+    timeout-minutes: 90
     if: needs.source.outputs.run-rust == 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
@@ -236,8 +236,8 @@ jobs:
         run: bash coglets/factory/check.sh
 
   r3-aggregate:
-    timeout-minutes: 30
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
+    timeout-minutes: 30
     if: always() && needs.source.outputs.run-rust == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
@@ -281,8 +281,8 @@ jobs:
         run: python3 crates/coglet-hub/check_r3.py --aggregate "$RUNNER_TEMP/r3-runtime-pair"
 
   rust-core:
-    timeout-minutes: 180
     needs: [source]
+    timeout-minutes: 180
     if: needs.source.outputs.run-rust == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
@@ -352,8 +352,8 @@ jobs:
           job: rust
 
   rust-e2e:
-    timeout-minutes: 120
     needs: [source]
+    timeout-minutes: 120
     if: needs.source.outputs.run-rust == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
