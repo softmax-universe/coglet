@@ -1417,6 +1417,17 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, &id)?;
         check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        // A crash can happen after durable completion but before the ordinary
+        // adapter outcome reaches its runtime. Reconcile only the identical
+        // original terminal under the SAME current authenticated Witness; this
+        // lookup neither executes again nor renews a publication deadline.
+        if let Some(terminal) = &item.terminal {
+            if terminal == report {
+                tx.commit()?; // retain the successful current-clock observation
+                return Ok("terminal".into());
+            }
+            return Err(Error::Conflict(0));
+        }
         if item.state != "assigned" || tuple(&skeleton(&item)?)? != tuple(report)? {
             return Err(Error::Denied);
         }

@@ -21,6 +21,8 @@ use std::{
     time::Duration,
 };
 const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
+#[path = "support/peering_drive.rs"]
+mod drive;
 
 struct Node {
     _dir: tempfile::TempDir,

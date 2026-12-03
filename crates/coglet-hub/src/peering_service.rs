@@ -1,4 +1,5 @@
-//! Opt-in daemon ingress only. No executor, outbound replay or private transport.
+//! Opt-in nonprivate daemon peering. No executor or private transport.
+mod drive;
 use crate::{
     Error, Store,
     peering::{PeerLinkPin, PeeringLimits, PeeringRouter},
@@ -22,6 +23,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub links: Vec<Link>,
+    #[serde(default)]
+    pub drive: Option<drive::Settings>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,13 +40,14 @@ pub struct Service {
     links: Arc<BTreeMap<EndpointId, PeerLinkPin>>,
     router: PeeringRouter,
     operations: Arc<tokio::sync::Semaphore>,
+    driver: Option<Arc<drive::Driver>>,
 }
 impl Service {
     pub fn open(root: &Path, local: EndpointId, settings: Settings) -> crate::Result<Self> {
         if settings.links.is_empty() || settings.links.len() > 64 {
             return Err(Error::Invalid);
         }
-        let store = Store::open(root.join("kernel.db"))?;
+        let mut store = Store::open(root.join("kernel.db"))?;
         let mut links = BTreeMap::new();
         for link in settings.links {
             let remote: EndpointId = link
@@ -74,11 +78,19 @@ impl Service {
         // Receiver-local logical clock, NEVER Unix time. Senders must already
         // possess this process epoch's explicit clock mapping; ingress does not
         // discover a runtime map or authorize replay across receiver restart.
+        let driver = settings
+            .drive
+            .map(|s| drive::Driver::open(&mut store, s, &links).map(Arc::new))
+            .transpose()?;
         let started = Instant::now();
+        let clock = driver
+            .as_ref()
+            .map(|d| d.clock.clone())
+            .unwrap_or_else(|| Arc::new(move || u64::try_from(started.elapsed().as_micros()).ok()));
         let router = PeeringRouter::new(
             local,
             Arc::new(Mutex::new(store)),
-            Arc::new(move || u64::try_from(started.elapsed().as_micros()).ok()),
+            clock,
             Arc::new(|| true),
             PeeringLimits::default(),
         );
@@ -87,12 +99,47 @@ impl Service {
             links: Arc::new(links),
             router,
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
+            driver,
         })
+    }
+    /// Connect to finitely configured exact peers once. Failure consumes this
+    /// attempt; there is no inferred runtime epoch or automatic reconnect.
+    pub async fn dial(self: Arc<Self>, endpoint: iroh::Endpoint) {
+        let Some(driver) = &self.driver else {
+            return;
+        };
+        let mut tasks = tokio::task::JoinSet::new();
+        for address in driver.dial.clone() {
+            let (service, endpoint) = (self.clone(), endpoint.clone());
+            tasks.spawn(async move {
+                if let Ok(Ok(connection)) = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
+                )
+                .await
+                {
+                    service.serve(connection).await;
+                }
+            });
+        }
+        while tasks.join_next().await.is_some() {}
     }
     pub async fn serve(self: Arc<Self>, connection: Connection) {
         let Some(pin) = self.links.get(&connection.remote_id()).cloned() else {
             connection.close(1u32.into(), b"unprovisioned peer");
             return;
+        };
+        let driver = match self
+            .driver
+            .as_ref()
+            .map(|d| d.acquire(connection.remote_id()))
+            .transpose()
+        {
+            Ok(driver) => driver.flatten(),
+            Err(_) => {
+                connection.close(1u32.into(), b"clock mapping consumed");
+                return;
+            }
         };
         let Ok(session) = PeeringSession::new(connection.clone(), self.local) else {
             return;
@@ -109,7 +156,20 @@ impl Service {
                 connection.close(1u32.into(), b"enrollment refused");
             }
         };
-        let _ = tokio::join!(serving, enroll);
+        let serving = async {
+            let _ = tokio::join!(serving, enroll);
+        };
+        if let Some(driver) = driver {
+            tokio::select! {
+                _ = serving => {},
+                _ = drive::run(self.clone(), session.clone(), driver, pin.remote_router.clone()) => {
+                    session.revoke();
+                    connection.close(1u32.into(), b"work driver ended");
+                }
+            }
+        } else {
+            serving.await;
+        }
     }
 }
 fn enrollment(pin: &PeerLinkPin, outbound: bool) -> Value {

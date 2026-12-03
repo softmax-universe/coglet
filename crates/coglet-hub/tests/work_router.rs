@@ -23,6 +23,8 @@ use std::{
 };
 
 const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
+#[path = "support/work_complete_retry.rs"]
+mod complete_retry;
 
 struct Node {
     _dir: tempfile::TempDir,

@@ -224,6 +224,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::io::stdout().flush()?;
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     let mut tasks = tokio::task::JoinSet::new();
+    if let Some(peering) = peering.clone() {
+        let endpoint = endpoint.clone();
+        tasks.spawn(async move {
+            peering.dial(endpoint).await;
+        });
+    }
     loop {
         tokio::select! {
             result=&mut operator_task=> { result??; return Err("operator listener ended unexpectedly".into()); },
