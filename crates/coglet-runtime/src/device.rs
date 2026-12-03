@@ -5,10 +5,15 @@ use crate::policy_local::ProducerProfile;
 use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, validate};
 #[path = "code_recovery.rs"]
 mod code_recovery;
+#[cfg(unix)]
+#[path = "gateway_readiness.rs"]
+mod gateway_readiness;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
 #[path = "producer_ops.rs"]
 mod producer_ops;
+#[cfg(unix)]
+pub use gateway_readiness::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
 #[path = "receipt.rs"]
 mod receipt;
 #[cfg(test)]
@@ -134,6 +139,10 @@ struct Inner {
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
+    /// Epoch of the currently serving authenticated hub connection, if any.
+    /// Never persisted; see `gateway_readiness`.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    serving: Mutex<Option<String>>,
     /// ADR-0045 runtime-local presence tracker learned from the configured hub.
     presence: Mutex<crate::presence::PresenceTracker>,
     /// Per target: the debug step whose trace receipt this process has
@@ -217,6 +226,7 @@ impl DeviceHandler {
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
+                serving: Mutex::new(None),
                 presence: Mutex::new(presence),
                 #[cfg(feature = "native-engine")]
                 trace_published: Mutex::new(BTreeMap::new()),
