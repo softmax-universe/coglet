@@ -1,5 +1,5 @@
 name: swift
-# Runs on the coglet Mac minis (self-hosted, label coglet-mac) only when something
+# Runs on Blacksmith hosted Macs (blacksmith-12vcpu-macos-27) only when something
 # it tests changes. The Linux swift-codegen and apple-check jobs cover every PR.
 on:
   push:
@@ -49,7 +49,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   swift:
-    runs-on: [self-hosted, macOS, coglet-mac]
+    runs-on: blacksmith-12vcpu-macos-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: swift build --package-path sdk/surface-swift

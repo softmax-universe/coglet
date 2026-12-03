@@ -121,7 +121,7 @@ jobs:
   swift-startup-budget:
     needs: changes
     if: needs.changes.outputs.swift == 'true'
-    runs-on: [self-hosted, macOS, coglet-mac]
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
