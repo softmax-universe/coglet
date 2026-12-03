@@ -12,6 +12,7 @@ pub mod presence;
 pub mod realtime;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
 mod scoped_memory;
+pub mod session_inbox;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
 
 #[derive(Debug, thiserror::Error)]
