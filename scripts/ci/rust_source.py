@@ -36,6 +36,24 @@ R3_INPUTS = (
     "crates/coglet-hub/tests/build/r3_runtime.rs",
 )
 
+# PR315 introduces the standalone compiled-memory checker. This immutable source
+# boundary also classifies PR heads selected by a later workflow merge.
+MEMORY_BOUNDARY = "067fa13044e9e9f5bf49b9df1b888dd5886daa90"
+MEMORY_INPUTS = (
+    "coglets/memory/check.py",
+    "coglets/memory/test_check.py",
+    "coglets/memory/Cargo.toml",
+    "coglets/memory/Cargo.lock",
+    "coglets/memory/host/Cargo.toml",
+    "coglets/memory/host/Cargo.lock",
+    "coglets/memory/host/tests/native.rs",
+    "coglets/memory/host/tests/native_review.rs",
+    "coglets/memory/runner/Cargo.toml",
+    "coglets/memory/runner/Cargo.lock",
+    "coglets/memory/runner/tests/compiled.rs",
+    "coglets/memory/runner/tests/brain_sync.rs",
+)
+
 
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, text=True, capture_output=True).stdout.strip()
@@ -98,12 +116,17 @@ def r3_required(repo, selected, *, boundary=R3_BOUNDARY):
     return generation_required(repo, selected, boundary, R3_INPUTS, "r3")
 
 
+def memory_required(repo, selected, *, boundary=MEMORY_BOUNDARY):
+    return generation_required(repo, selected, boundary, MEMORY_INPUTS, "memory")
+
+
 if __name__ == "__main__":
     import importlib.util
 
     sha, scope = select_source(Path.cwd(), os.environ["SOURCE_EVENT"], os.environ["SOURCE_RUN_SHA"], os.environ.get("SOURCE_PR_HEAD", ""))
     required = profile_required(Path.cwd(), sha)
     r3 = r3_required(Path.cwd(), sha)
+    memory = memory_required(Path.cwd(), sha)
     paths_spec = importlib.util.spec_from_file_location("ci_paths", Path(__file__).with_name("ci_paths.py"))
     assert paths_spec is not None and paths_spec.loader is not None
     ci_paths = importlib.util.module_from_spec(paths_spec)
@@ -122,7 +145,11 @@ if __name__ == "__main__":
     print(f"Rust legs required by changed paths: {run_rust}")
     print(f"Selected-profile qualification: {profile_status}")
     print(f"R3 publication/runtime qualification: {r3_status}")
+    memory_status = "required" if memory else f"NOT EXECUTED/QUALIFIED (selected source predates {MEMORY_BOUNDARY})"
+    print(f"Standalone memory qualification: {memory_status}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"memory-required={str(memory).lower()}\nmemory-boundary={MEMORY_BOUNDARY}\n")
         output.write(f"sha={sha}\nscope={scope}\nrun-rust={str(run_rust).lower()}\nprofile-required={str(required).lower()}\nprofile-boundary={PROFILE_BOUNDARY}\nr3-required={str(r3).lower()}\nr3-boundary={R3_BOUNDARY}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        summary.write(f"## Standalone memory\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{MEMORY_BOUNDARY}`\n- Qualification: **{memory_status}**\n\n")
         summary.write(f"## Required Rust source\n\n- Event SHA: `{os.environ['SOURCE_RUN_SHA']}`\n- PR head: `{os.environ.get('SOURCE_PR_HEAD', '')}`\n- Actual selected checkout: `{sha}`\n- Scope: **{scope}**\n- Rust legs required by changed paths: **{str(run_rust).lower()}**\n- Selected-profile generation boundary: `{PROFILE_BOUNDARY}`\n- Selected-profile qualification: **{profile_status}**\n- R3 generation boundary: `{R3_BOUNDARY}`\n- R3 publication/runtime qualification: **{r3_status}**\n\nBoth native architectures and the Rust aggregate use this SHA. Merge-integration-only artifacts do **not** qualify the PR head for transform publication. Manifest checkout identities and the publication verifier remain authoritative.\n")
