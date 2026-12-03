@@ -6,6 +6,8 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-hub-helper.sh'
+RUNTIME_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-runtime-helper.sh'
+WORK_HUB_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-work-hub-helper.sh'
 
 
 class HubPackagingTests(unittest.TestCase):
@@ -17,12 +19,26 @@ class HubPackagingTests(unittest.TestCase):
 set -eu
 printf 'cargo %s\\n' "$*" >> "$BUILD_LOG"
 target=''
+profile_dir='release'
+bin_name='softmax-hub-link'
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == '--target' ]]; then target="$2"; shift; fi
+  if [[ "$1" == '--profile' && "${2:-}" == 'dev' ]]; then profile_dir='debug'; shift; fi
+  if [[ "$1" == '--bin' ]]; then bin_name="$2"; shift; fi
   shift
 done
-mkdir -p "$CARGO_TARGET_DIR/$target/release"
-printf '%s' "$target" > "$CARGO_TARGET_DIR/$target/release/softmax-hub-link"
+mkdir -p "$CARGO_TARGET_DIR/$target/$profile_dir"
+if [[ "$bin_name" == 'cogletd' ]]; then
+  cat > "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == '--features' ]]; then
+  printf 'engine=wamr host=%s\n' "$0"
+fi
+EOF
+  chmod 755 "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name"
+else
+  printf '%s' "$target:$profile_dir" > "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name"
+fi
 ''',
             'rustc': f'''#!/bin/bash
 set -eu
@@ -33,7 +49,13 @@ set -eu
 printf 'lipo %s\\n' "$*" >> "$BUILD_LOG"
 if [[ "$1" == '-create' ]]; then
   while [[ "$1" != '-output' ]]; do shift; done
-  printf 'fixture universal bytes' > "$2"
+  cat > "$2" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == '--features' ]]; then
+  printf 'engine=wamr universal\n'
+fi
+EOF
+  chmod 755 "$2"
 else
   # Apple lipo requires one architecture per -verify_arch invocation.
   [[ $# == 3 && -f "$1" && "$2" == '-verify_arch' && ( "$3" == 'arm64' || "$3" == 'x86_64' ) ]] || exit 64
@@ -53,6 +75,8 @@ fi
             env = dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH'],
                        CARGO_TARGET_DIR=str(root / 'target'), BUILD_LOG=str(root / 'build.log'))
             env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
+            env.pop('COGLET_HELPER_HOST_ONLY', None)
+            env.pop('COGLET_HELPER_DEV_DEBUG', None)
             result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
                                     text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -68,23 +92,67 @@ fi
             self.assertTrue(any(' -verify_arch x86_64' in line for line in log))
 
     def test_host_only_builds_only_host_architecture(self):
-        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
-            root = Path(tmp)
-            tools = self._make_fake_tools(root, host_triple='aarch64-apple-darwin')
-            destination = root / 'App.app/Contents/Helpers/softmax-hub-link'
-            env = dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH'],
-                       CARGO_TARGET_DIR=str(root / 'target'), BUILD_LOG=str(root / 'build.log'),
-                       SOFTMAX_HUB_HELPER_HOST_ONLY='1')
-            result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
-                                    text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue(destination.is_file())
-            self.assertTrue(os.access(destination, os.X_OK))
-            log = (root / 'build.log').read_text().splitlines()
-            cargo = [line for line in log if line.startswith('cargo ')]
-            self.assertEqual(len(cargo), 1)
-            self.assertIn('--target aarch64-apple-darwin', cargo[0])
-            self.assertFalse(any('x86_64' in line for line in log))
+        for flag in ('SOFTMAX_HUB_HELPER_HOST_ONLY', 'COGLET_HELPER_HOST_ONLY'):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
+                root = Path(tmp)
+                tools = self._make_fake_tools(root, host_triple='aarch64-apple-darwin')
+                destination = root / 'App.app/Contents/Helpers/softmax-hub-link'
+                env = dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH'],
+                           CARGO_TARGET_DIR=str(root / 'target'), BUILD_LOG=str(root / 'build.log'))
+                env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
+                env.pop('COGLET_HELPER_HOST_ONLY', None)
+                env.pop('COGLET_HELPER_DEV_DEBUG', None)
+                env[flag] = '1'
+                result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(destination.is_file())
+                self.assertTrue(os.access(destination, os.X_OK))
+                log = (root / 'build.log').read_text().splitlines()
+                cargo = [line for line in log if line.startswith('cargo ')]
+                self.assertEqual(len(cargo), 1)
+                self.assertIn('--target aarch64-apple-darwin', cargo[0])
+                self.assertIn('--release', cargo[0])
+                self.assertFalse(any('x86_64' in line for line in log))
+
+    def test_dev_debug_profile_applies_only_when_host_only_enabled(self):
+        for script, helper_name in (
+            (SCRIPT, 'softmax-hub-link'),
+            (RUNTIME_SCRIPT, 'cogletd'),
+            (WORK_HUB_SCRIPT, 'coglet-hub'),
+        ):
+            with self.subTest(helper=helper_name, mode='host_only_debug'), tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
+                root = Path(tmp)
+                tools = self._make_fake_tools(root, host_triple='aarch64-apple-darwin')
+                destination = root / 'App.app/Contents/Helpers' / helper_name
+                env = dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH'],
+                           CARGO_TARGET_DIR=str(root / 'target'), BUILD_LOG=str(root / 'build.log'),
+                           COGLET_HELPER_HOST_ONLY='1', COGLET_HELPER_DEV_DEBUG='1')
+                env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
+                result = subprocess.run(['bash', str(script), str(destination)], env=env,
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(destination.is_file())
+                cargo = [line for line in (root / 'build.log').read_text().splitlines() if line.startswith('cargo ')]
+                self.assertEqual(len(cargo), 1)
+                self.assertIn('--profile dev', cargo[0])
+                self.assertNotIn('--release', cargo[0])
+                self.assertIn('--target aarch64-apple-darwin', cargo[0])
+            with self.subTest(helper=helper_name, mode='universal_ignores_dev_debug'), tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
+                root = Path(tmp)
+                tools = self._make_fake_tools(root, host_triple='aarch64-apple-darwin')
+                destination = root / 'App.app/Contents/Helpers' / helper_name
+                env = dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH'],
+                           CARGO_TARGET_DIR=str(root / 'target'), BUILD_LOG=str(root / 'build.log'),
+                           COGLET_HELPER_DEV_DEBUG='1')
+                env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
+                env.pop('COGLET_HELPER_HOST_ONLY', None)
+                result = subprocess.run(['bash', str(script), str(destination)], env=env,
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                cargo = [line for line in (root / 'build.log').read_text().splitlines() if line.startswith('cargo ')]
+                self.assertEqual(len(cargo), 2)
+                self.assertTrue(all('--release' in line and '--profile dev' not in line for line in cargo))
 
 
 if __name__ == '__main__':
