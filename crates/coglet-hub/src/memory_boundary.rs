@@ -15,7 +15,7 @@ mod runtime_custody;
 #[cfg(test)]
 mod tests;
 pub use actor_write::{ActorWrite, WriteReceipt};
-pub use epoch_custody::MAX_EPOCHS;
+pub use epoch_custody::{ActorEpochPreflight, MAX_EPOCHS};
 pub use runtime_custody::RuntimePin;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

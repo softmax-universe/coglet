@@ -446,7 +446,15 @@ impl RuntimeService {
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
     ) -> Result<Self> {
-        Self::open_configured(path, setup, queue_capacity, catalog, None, None, &|| Ok(0))
+        Self::open_configured(
+            (path, None),
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            None,
+            &|| Ok(0),
+        )
     }
 
     /// Open under an immutable trusted-local origin policy before any WAL effects.
@@ -459,9 +467,15 @@ impl RuntimeService {
         let catalog = crate::TrustedExtensionCatalog::without_artifact(
             crate::ContractProfile::from_setup(setup)?,
         );
-        Self::open_configured(path, setup, queue_capacity, catalog, None, policy, &|| {
-            Ok(0)
-        })
+        Self::open_configured(
+            (path, None),
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            policy,
+            &|| Ok(0),
+        )
     }
 
     /// Construct and pin the stopped identity in the very first state frame.
@@ -477,7 +491,7 @@ impl RuntimeService {
         gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
         Self::open_configured(
-            path,
+            (path, None),
             setup,
             queue_capacity,
             crate::TrustedExtensionCatalog::default(),
@@ -487,8 +501,41 @@ impl RuntimeService {
         )
     }
 
-    fn open_configured(
+    /// Open a canonical WAL under its exclusive lock, refusing torn frames and
+    /// existing empty WALs. Optionally require exactly one initial state frame.
+    /// Creation uses an exclusive create and retains that same locked file.
+    pub fn open_strict(
         path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        create_new: bool,
+        validate_initial: Option<&dyn Fn(&Value) -> Result<()>>,
+    ) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        let mode = crate::journal::StrictWalOpen {
+            create_new,
+            validate_initial,
+        };
+        Self::open_configured(
+            (path, Some(mode)),
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            None,
+            &|| Ok(0),
+        )
+    }
+
+    /// Confirm the canonical path still names the locked WAL and its length is unchanged.
+    pub fn verify_wal_custody(&mut self, path: &Path) -> Result<()> {
+        self.store.verify_wal_custody(path)
+    }
+
+    fn open_configured(
+        wal: (&Path, Option<crate::journal::StrictWalOpen<'_>>),
         setup: &Value,
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
@@ -500,7 +547,8 @@ impl RuntimeService {
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
             return Err("setup and catalog contract profiles differ".into());
         }
-        let store = DurableStore::open(path)?;
+        let strict = wal.1.is_some();
+        let store = DurableStore::open_configured(wal.0, wal.1)?;
         let fresh = store.state().is_none();
         let configured = Runtime::from_fixture(setup)?;
         let configured_reads = Self::configured_reads(setup, &catalog)?;
@@ -639,6 +687,12 @@ impl RuntimeService {
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
+        if strict {
+            if normalized || upgrading {
+                return Err("strict WAL open requires an already normalized runtime".into());
+            }
+            service.verify_wal_custody(wal.0)?;
+        }
         service.upgrade_hash_if_ready()?;
         if normalized && !upgrading {
             service.store.commit(

@@ -10,6 +10,11 @@ use std::{
     path::Path,
 };
 
+pub(crate) struct StrictWalOpen<'a> {
+    pub create_new: bool,
+    pub validate_initial: Option<&'a dyn Fn(&Value) -> Result<()>>,
+}
+
 const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
@@ -76,6 +81,25 @@ impl std::ops::DerefMut for LockedFile {
     }
 }
 
+fn verify_file_path(file: &File, path: &Path) -> Result<()> {
+    let opened = file.metadata().map_err(|e| e.to_string())?;
+    let named = path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !opened.is_file()
+        || !named.is_file()
+        || path.canonicalize().map_err(|e| e.to_string())? != path
+    {
+        return Err("WAL path changed or is not a canonical regular file".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened.dev(), opened.ino()) != (named.dev(), named.ino()) {
+            return Err("WAL path no longer names the locked file".into());
+        }
+    }
+    Ok(())
+}
+
 impl DurableStore {
     pub(crate) fn phase_sink(&self) -> Option<crate::phase_evidence::Sink> {
         self.phase.clone()
@@ -85,14 +109,34 @@ impl DurableStore {
             .get_or_insert_with(crate::phase_evidence::Recorder::new);
     }
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_configured(path, None)
+    }
+
+    pub(crate) fn open_configured(path: &Path, strict: Option<StrictWalOpen<'_>>) -> Result<Self> {
         let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
+        options.read(true).write(true);
+        if let Some(strict) = &strict {
+            #[cfg(unix)]
+            options.custom_flags(libc::O_NOFOLLOW);
+            // Keep Windows pathname custody while the descriptor is live.
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.share_mode(3); // FILE_SHARE_READ | FILE_SHARE_WRITE
+            }
+            options.create_new(strict.create_new);
+        } else {
+            options.create(true);
+        }
         #[cfg(unix)]
         options.mode(0o600);
         let file = options.open(path).map_err(|e| e.to_string())?;
         file.try_lock()
             .map_err(|e| format!("WAL already owned: {e}"))?;
         let mut file = LockedFile(file);
+        if strict.is_some() {
+            verify_file_path(&file, path)?;
+        }
         // Also persist a newly created directory entry before admitting work.
         file.sync_all().map_err(|e| e.to_string())?;
         File::open(path.parent().ok_or("WAL needs a parent directory")?)
@@ -261,14 +305,35 @@ impl DurableStore {
                 raw_records.push(None);
                 db_artifacts_hashes.push(None);
             }
-            state = Some(transaction.get("state").ok_or("missing WAL state")?.clone());
+            let saved = transaction.get("state").ok_or("missing WAL state")?;
+            if let Some(validate) = strict.as_ref().and_then(|mode| mode.validate_initial) {
+                if complete != 0 || !record.is_null() || !journal.is_empty() {
+                    return Err("WAL has advanced beyond installation".into());
+                }
+                validate(saved)?;
+            }
+            state = Some(saved.clone());
             previous = hash;
             complete = file.stream_position().map_err(|e| e.to_string())?;
         }
-        file.set_len(complete)
-            .and_then(|_| file.sync_all())
+        if let Some(strict) = strict {
+            if file.metadata().map_err(|e| e.to_string())?.len() != complete {
+                return Err("torn WAL frame".into());
+            }
+            if strict.create_new && complete != 0 {
+                return Err("new WAL already contains data".into());
+            }
+            if !strict.create_new && complete == 0 {
+                return Err("empty WAL".into());
+            }
+            verify_file_path(&file, path)?;
+        } else {
+            file.set_len(complete)
+                .and_then(|_| file.sync_all())
+                .map_err(|e| e.to_string())?;
+        }
+        file.seek(SeekFrom::Start(complete))
             .map_err(|e| e.to_string())?;
-        file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(Self {
             file,
             state,
@@ -282,6 +347,16 @@ impl DurableStore {
             #[cfg(test)]
             before_commit: None,
         })
+    }
+
+    pub(crate) fn verify_wal_custody(&mut self, path: &Path) -> Result<()> {
+        verify_file_path(&self.file, path)?;
+        if self.file.metadata().map_err(|e| e.to_string())?.len()
+            != self.file.stream_position().map_err(|e| e.to_string())?
+        {
+            return Err("WAL length changed while owned".into());
+        }
+        Ok(())
     }
 
     /// Dispatch is allowed only after this returns Ok. Any ambiguous I/O failure

@@ -3,6 +3,7 @@
 use super::*;
 use coglet_hub::memory_boundary::{ActorWrite, Intent, RuntimePin};
 use coglet_memory_runner::{ActorWriteInput, ContinuationRequest};
+use std::path::Path;
 
 fn hex32(prefix: &str) -> String {
     prefix.repeat(16)
@@ -281,6 +282,539 @@ fn compiled_actor_continuation_batch_and_epoch_reserve_rollback_together() {
     );
     assert_eq!(baseline("SELECT count(*) FROM scoped_memory_epochs"), 4);
     assert!(!f.epoch_wal(2).exists());
+}
+
+fn retained_rows(f: &Fixture, table: &str) -> Vec<String> {
+    f.db()
+        .prepare(&format!("SELECT body FROM {table} ORDER BY body"))
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn check_reservation_read_only(f: &Fixture) {
+    let db = f.db();
+    let body: Value = serde_json::from_str(&retained_rows(f, "scoped_memory_epochs")[0]).unwrap();
+    let original: Value = serde_json::from_str(body["original"].as_str().unwrap()).unwrap();
+    let intent: Intent = serde_json::from_value(original["intent"].clone()).unwrap();
+    let parent: RuntimePin = serde_json::from_value(body["parent"].clone()).unwrap();
+    let pin: RuntimePin = serde_json::from_value(body["pin"].clone()).unwrap();
+    let writes: Vec<ActorWrite> = f
+        .req1()
+        .writes
+        .into_iter()
+        .map(|write| ActorWrite {
+            id: write.write.id,
+            record: Record {
+                id: write.write.record.id,
+                revision: write.write.record.revision,
+                source: f.source.clone(),
+                text_digest: digest(write.write.record.text.as_bytes()),
+            },
+            expected_revision: write.write.expected_revision,
+            grant_generation: write.grant_generation,
+        })
+        .collect();
+    let location = body["wal_location"].as_str().unwrap();
+    let audit_before = count(&db, "SELECT count(*) FROM audit");
+    let high = || {
+        db.query_row("SELECT high FROM scoped_memory_clock", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    let high_before = high();
+    let mut store = f.store();
+    let receipts = store
+        .memory_actor_epoch_verify_reservation(
+            &f.w,
+            &intent,
+            1,
+            &parent,
+            &pin,
+            &writes,
+            location,
+            Some(21),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        receipts
+            .receipts()
+            .iter()
+            .map(|r| &r.id)
+            .collect::<Vec<_>>(),
+        writes.iter().map(|w| &w.id).collect::<Vec<_>>()
+    );
+    assert!(
+        store
+            .memory_actor_epoch_verify_reservation(
+                &f.w,
+                &intent,
+                1,
+                &parent,
+                &pin,
+                &writes[..1],
+                location,
+                Some(21)
+            )
+            .is_err()
+    );
+    let mut changed = pin.clone();
+    changed.trace = digest(b"wrong initial trace");
+    assert!(
+        store
+            .memory_actor_epoch_verify_reservation(
+                &f.w,
+                &intent,
+                1,
+                &parent,
+                &changed,
+                &writes,
+                location,
+                Some(21)
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .memory_epoch_installed(&f.w, &intent, 1, &parent, &pin, Some(21))
+            .is_err(),
+        "generic Query-only installation bypassed the receipt fence"
+    );
+    assert_eq!(count(&db, "SELECT count(*) FROM audit"), audit_before);
+    assert_eq!(count(&db, "SELECT count(*) FROM scoped_memory_epochs"), 1);
+    assert_eq!(high(), high_before);
+}
+
+fn reserved_wal_missing(f: &Fixture, r0: Runner) -> PathBuf {
+    let dir = f.root.path().join("missing");
+    let wal = dir.join("runtime.e1.wal");
+    let error = r0
+        .continue_actor(&wal, &f.w, f.req1(), || Some(20))
+        .err()
+        .expect("WAL creation must fail after reserve");
+    assert!(error.to_string().contains("runtime refused"), "{error}");
+    std::fs::create_dir(dir).unwrap();
+    assert_eq!(
+        count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+        1
+    );
+    wal
+}
+
+fn check_recovered_epoch(f: &Fixture, wal: &Path, mut runner: Runner) {
+    assert_eq!(runner.epoch(), 1);
+    assert_eq!(runner.write_receipts().len(), 2);
+    let retained = retained_rows(f, "scoped_memory_writes");
+    for receipt in runner.write_receipts() {
+        assert_eq!(receipt.admitted_unix_s, 20);
+        assert_eq!(
+            retained
+                .iter()
+                .filter(|body| {
+                    serde_json::from_str::<Value>(body).unwrap()["receipt"] == json!(receipt)
+                })
+                .count(),
+            1
+        );
+    }
+    assert_eq!(
+        count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+        2
+    );
+    assert_eq!(runner.query_actor(&f.w, || Some(25)).unwrap().len(), 3);
+    drop(runner);
+    f.replay_all(wal.into(), 1);
+    let db = f.db();
+    let rows = db
+        .prepare("SELECT epoch,sequence FROM scoped_memory_epochs ORDER BY epoch,sequence")
+        .unwrap()
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(rows, [(1, 0), (1, 1), (1, 2), (1, 3)]);
+}
+
+#[test]
+fn compiled_actor_recovers_missing_reserved_wal() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    for reopen in [false, true] {
+        let f = Fixture::new();
+        let r0 = f.actor_epoch0_done();
+        let writes = retained_rows(&f, "scoped_memory_writes");
+        let records = retained_rows(&f, "scoped_memory_records");
+        let wal = reserved_wal_missing(&f, r0);
+        check_reservation_read_only(&f);
+        let reserved = retained_rows(&f, "scoped_memory_writes");
+        let revisions = retained_rows(&f, "scoped_memory_records");
+        assert_eq!(reserved.len(), writes.len() + 2);
+        assert_eq!(revisions.len(), records.len() + 2);
+
+        // Write IDs affect the initial inbox/configuration, but changing one
+        // leaves the command digest and the rest of the Query intent identical.
+        let mut changed = f.req1();
+        changed.writes[0].write.id = hex32("ee");
+        assert!(
+            f.reopen0(1, 21)
+                .unwrap()
+                .reopen_continuation(&wal, &f.w, changed, || Some(22))
+                .is_err()
+        );
+        assert!(!wal.exists());
+        assert_eq!(
+            count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+            1
+        );
+
+        let r0 = f.reopen0(1, 23).unwrap();
+        let recovered = if reopen {
+            r0.reopen_continuation(&wal, &f.w, f.req1(), || Some(24))
+        } else {
+            r0.continue_actor(&wal, &f.w, f.req1(), || Some(24))
+        }
+        .unwrap();
+        check_recovered_epoch(&f, &wal, recovered);
+        assert_eq!(retained_rows(&f, "scoped_memory_writes"), reserved);
+        assert_eq!(retained_rows(&f, "scoped_memory_records"), revisions);
+        assert_eq!(count(&f.db(), INTENTS), 2);
+    }
+}
+
+fn reserved_pristine_wal(f: &Fixture) -> (PathBuf, Vec<u8>) {
+    let r0 = f.actor_epoch0_done();
+    let wal = f.epoch_wal(1);
+    let db = f.db();
+    db.execute_batch(
+        "CREATE TRIGGER fail_install BEFORE INSERT ON audit
+         WHEN json_extract(NEW.record,'$.method')='memory.epoch.custody'
+         AND json_extract(NEW.record,'$.boundary')=1
+         BEGIN SELECT RAISE(ABORT,'injected installation audit failure'); END",
+    )
+    .unwrap();
+    assert!(
+        r0.continue_actor(&wal, &f.w, f.req1(), || Some(20))
+            .is_err()
+    );
+    let before = std::fs::read(&wal).unwrap();
+    assert!(!before.is_empty());
+    assert_eq!(count(&db, "SELECT count(*) FROM scoped_memory_epochs"), 1);
+    db.execute_batch("DROP TRIGGER fail_install").unwrap();
+    (wal, before)
+}
+
+#[test]
+fn compiled_actor_recovers_pristine_reserved_wal_without_rewriting() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let (wal, before) = reserved_pristine_wal(&f);
+    let writes = retained_rows(&f, "scoped_memory_writes");
+    let revisions = retained_rows(&f, "scoped_memory_records");
+
+    // Exercise strict parsing at the retained path, not just the location fence.
+    let empty = f.root.path().join("empty");
+    std::fs::write(&empty, []).unwrap();
+    let torn = f.root.path().join("torn");
+    std::fs::write(&torn, [before.as_slice(), &[0, 0]].concat()).unwrap();
+    let advanced = f.root.path().join("advanced");
+    std::fs::write(&advanced, &before).unwrap();
+    // Simulate post-guest bytes at sequence 0 by directly driving the test
+    // copy of the WAL. No Store installation or begin row exists for it.
+    let setup = {
+        let store = DurableStore::open(&advanced).unwrap();
+        store.state().unwrap()["runtime"]["initial_setup"].clone()
+    };
+    let budgets = &setup["manifest"]["budgets"];
+    let mut service = coglet_runtime::RuntimeService::open(&advanced, &setup, 16).unwrap();
+    let mut engine = NativeEngine::new(f.wasm.clone(), budgets, 32000000, 262144).unwrap();
+    let context = json!({"trace_id":f.req1().id,"coglet":f.w.target,"step":0,"logical_time":10,
+        "seed":7,"previous":null,"engine":f.template["inputs"]["engine"],"budgets":budgets,
+        "grants":[],"events":[],"boundary":[]});
+    let result = service.run_next(&context, &mut engine).unwrap().unwrap();
+    assert_eq!(result["journal"]["status"], "committed");
+    drop(service);
+    for invalid in [empty, torn, advanced] {
+        let bytes = std::fs::read(&invalid).unwrap();
+        std::fs::write(&wal, &bytes).unwrap();
+        assert!(
+            f.reopen0(1, 22)
+                .unwrap()
+                .reopen_continuation(&wal, &f.w, f.req1(), || Some(22))
+                .is_err(),
+            "{invalid:?}"
+        );
+        assert_eq!(std::fs::read(&wal).unwrap(), bytes);
+        assert_eq!(
+            count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+            1
+        );
+        let alternate = f.root.path().join("alternate.wal");
+        assert!(
+            f.reopen0(1, 22)
+                .unwrap()
+                .continue_actor(&alternate, &f.w, f.req1(), || Some(22))
+                .is_err()
+        );
+        assert!(!alternate.exists());
+        assert_eq!(std::fs::read(&wal).unwrap(), bytes);
+    }
+    std::fs::write(&wal, &before).unwrap();
+
+    #[cfg(unix)]
+    let retry_path = {
+        let alias = f.root.path().join("parent-alias");
+        std::os::unix::fs::symlink(f.root.path(), &alias).unwrap();
+        let leaf_alias = f.root.path().join("leaf-alias");
+        std::os::unix::fs::symlink(&wal, &leaf_alias).unwrap();
+        assert!(
+            f.reopen0(1, 23)
+                .unwrap()
+                .reopen_continuation(&leaf_alias, &f.w, f.req1(), || Some(23))
+                .is_err()
+        );
+        alias.join(wal.file_name().unwrap())
+    };
+    #[cfg(not(unix))]
+    let retry_path = wal.clone();
+    let recovered = f
+        .reopen0(1, 23)
+        .unwrap()
+        .reopen_continuation(&retry_path, &f.w, f.req1(), || Some(24))
+        .unwrap();
+    assert_eq!(std::fs::read(&wal).unwrap(), before);
+    check_recovered_epoch(&f, &wal, recovered);
+    assert_eq!(retained_rows(&f, "scoped_memory_writes"), writes);
+    assert_eq!(retained_rows(&f, "scoped_memory_records"), revisions);
+    assert_eq!(count(&f.db(), INTENTS), 2);
+}
+
+#[test]
+fn compiled_actor_strict_open_keeps_lock_and_refuses_tail_after_initial_validation() {
+    use std::io::Write;
+
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let (wal, before) = reserved_pristine_wal(&f);
+    let wal = wal.canonicalize().unwrap();
+    let setup =
+        DurableStore::open(&wal).unwrap().state().unwrap()["runtime"]["initial_setup"].clone();
+    let check = |_: &Value| {
+        // The validator runs while the same inode is locked. Deliberately
+        // ignore the advisory lock to inject a partial header at this boundary.
+        assert!(
+            DurableStore::open(&wal)
+                .err()
+                .unwrap()
+                .contains("already owned")
+        );
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&wal)
+            .unwrap()
+            .write_all(&[0, 0])
+            .unwrap();
+        Ok(())
+    };
+    let error = coglet_runtime::RuntimeService::open_strict(&wal, &setup, 16, false, Some(&check))
+        .err()
+        .unwrap();
+    assert!(error.contains("torn WAL"), "{error}");
+    assert_eq!(
+        std::fs::read(&wal).unwrap(),
+        [before.as_slice(), &[0, 0]].concat()
+    );
+    assert_eq!(
+        count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+        1
+    );
+}
+
+#[test]
+fn compiled_actor_install_refuses_decreasing_clock_and_rechecks_write_authority() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let (wal, before) = reserved_pristine_wal(&f);
+    let clock_calls = std::cell::Cell::new(0);
+    let error = f
+        .reopen0(1, 21)
+        .unwrap()
+        .reopen_continuation(&wal, &f.w, f.req1(), || {
+            let call = clock_calls.get();
+            clock_calls.set(call + 1);
+            Some([21, 21, 25, 22][call])
+        })
+        .err()
+        .unwrap();
+    assert_eq!(clock_calls.get(), 4);
+    assert!(matches!(
+        error.downcast_ref::<coglet_hub::Error>(),
+        Some(coglet_hub::Error::Denied)
+    ));
+    assert_eq!(std::fs::read(&wal).unwrap(), before);
+    assert_eq!(
+        count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+        1
+    );
+
+    clock_calls.set(0);
+    let error = f
+        .reopen0(1, 23)
+        .unwrap()
+        .reopen_continuation(&wal, &f.w, f.req1(), || {
+            let call = clock_calls.get();
+            clock_calls.set(call + 1);
+            if call == 3 {
+                assert!(
+                    DurableStore::open(&wal)
+                        .err()
+                        .unwrap()
+                        .contains("already owned")
+                );
+                f.store()
+                    .memory_revoke_grant(&f.write_grant(), 2, Some(24))
+                    .unwrap();
+            }
+            Some(24)
+        })
+        .err()
+        .unwrap();
+    assert_eq!(clock_calls.get(), 4);
+    assert!(matches!(
+        error.downcast_ref::<coglet_hub::Error>(),
+        Some(coglet_hub::Error::Denied)
+    ));
+    assert_eq!(std::fs::read(&wal).unwrap(), before);
+    assert_eq!(
+        count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+        1
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn compiled_actor_install_refuses_path_substitution_after_strict_open() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let (wal, before) = reserved_pristine_wal(&f);
+    let moved = f.root.path().join("original.wal");
+    let clock_calls = std::cell::Cell::new(0);
+    let error = f
+        .reopen0(1, 21)
+        .unwrap()
+        .reopen_continuation(&wal, &f.w, f.req1(), || {
+            let call = clock_calls.get();
+            clock_calls.set(call + 1);
+            if call == 3 {
+                std::fs::rename(&wal, &moved).unwrap();
+                assert!(
+                    DurableStore::open(&moved)
+                        .err()
+                        .unwrap()
+                        .contains("already owned")
+                );
+                std::fs::write(&wal, &before).unwrap();
+            }
+            Some(22)
+        })
+        .err()
+        .unwrap();
+    assert_eq!(clock_calls.get(), 4);
+    assert!(
+        error
+            .to_string()
+            .contains("no longer names the locked file"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&moved).unwrap(), before);
+    assert_eq!(std::fs::read(&wal).unwrap(), before);
+    assert_eq!(
+        count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+        1
+    );
+}
+
+#[test]
+fn compiled_actor_reserved_wal_requires_current_source_and_write_authority() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    for expire in [false, true] {
+        let f = Fixture::new();
+        if expire {
+            let mut source_grant = f.access.clone();
+            source_grant.generation = 2;
+            source_grant.expires_unix_s = 22;
+            f.store()
+                .memory_provision_grant(&source_grant, Some(10))
+                .unwrap();
+        }
+        let r0 = f.actor_epoch0_done();
+        let wal = reserved_wal_missing(&f, r0);
+        let r0 = f.reopen0(1, 21).unwrap();
+        let writes = retained_rows(&f, "scoped_memory_writes");
+        if !expire {
+            f.store()
+                .memory_revoke_grant(&f.write_grant(), 2, Some(21))
+                .unwrap();
+            let mut replacement = f.write_grant();
+            replacement.generation = 3;
+            f.store()
+                .memory_provision_grant(&replacement, Some(21))
+                .unwrap();
+        }
+        // The parent check still has live Query authority. Expiry is
+        // observed when checking the continuation itself.
+        let time = std::cell::Cell::new(21);
+        assert!(
+            r0.reopen_continuation(&wal, &f.w, f.req1(), || Some(time.replace(22)))
+                .is_err()
+        );
+        assert!(!wal.exists());
+        assert_eq!(
+            count(&f.db(), "SELECT count(*) FROM scoped_memory_epochs"),
+            1
+        );
+        assert_eq!(retained_rows(&f, "scoped_memory_writes"), writes);
+    }
+}
+
+#[test]
+fn compiled_actor_continuation_with_uncertain_attempt_stays_fenced() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let wal = f.epoch_wal(1);
+    let mut r1 = f
+        .actor_epoch0_done()
+        .continue_actor(&wal, &f.w, f.req1(), || Some(20))
+        .unwrap();
+    f.db()
+        .execute_batch(
+            "CREATE TRIGGER fail_epoch_complete BEFORE INSERT ON audit
+         WHEN json_extract(NEW.record,'$.method')='memory.epoch.custody'
+         AND json_extract(NEW.record,'$.boundary')=3
+         BEGIN SELECT RAISE(ABORT,'injected epoch completion failure'); END",
+        )
+        .unwrap();
+    assert!(r1.query_actor(&f.w, || Some(21)).is_err());
+    drop(r1);
+    let db = f.db();
+    db.execute_batch("DROP TRIGGER fail_epoch_complete")
+        .unwrap();
+    assert_eq!(count(&db, "SELECT count(*) FROM scoped_memory_epochs"), 3);
+    assert_eq!(DurableStore::open(&wal).unwrap().records().len(), 1);
+    let before = std::fs::read(&wal).unwrap();
+    let error = f
+        .reopen0(1, 22)
+        .unwrap()
+        .reopen_continuation(&wal, &f.w, f.req1(), || Some(23))
+        .err()
+        .expect("attempt without Store completion must deny reopen");
+    assert!(matches!(
+        error.downcast_ref::<coglet_hub::Error>(),
+        Some(coglet_hub::Error::Denied)
+    ));
+    assert_eq!(std::fs::read(&wal).unwrap(), before);
 }
 
 #[test]

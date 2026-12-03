@@ -108,7 +108,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let receipt = actor_write_admit_tx(&tx, w, write, now, continuation, !continuation)?;
+        let receipt = actor_write_admit_tx(&tx, w, write, now, continuation, !continuation, true)?;
         tx.commit()?;
         Ok(receipt)
     }
@@ -124,6 +124,7 @@ pub(super) fn actor_write_admit_tx(
     now: Option<u64>,
     continuation: bool,
     allow_new: bool,
+    audit_retry: bool,
 ) -> Result<WriteReceipt> {
     let r = &write.record;
     if !valid("correlation-id", &write.id)
@@ -165,10 +166,12 @@ pub(super) fn actor_write_admit_tx(
         let receipt: WriteReceipt =
             serde_json::from_value(stored.get("receipt").cloned().ok_or(Error::Denied)?)?;
         receipt.intact()?;
-        audit(
-            tx,
-            json!({"method":"memory.write.actor.admit","target":w.target,"operation_id":write.id,"actor":w.scope.actor,"source":r.source.source,"outcome":"retained"}),
-        )?;
+        if audit_retry {
+            audit(
+                tx,
+                json!({"method":"memory.write.actor.admit","target":w.target,"operation_id":write.id,"actor":w.scope.actor,"source":r.source.source,"outcome":"retained"}),
+            )?;
+        }
         return Ok(receipt);
     }
     if !allow_new {

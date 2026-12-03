@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+coglet-types = { path = "../../../crates/coglet-types" }
 coglet-hub = { path = "../../../crates/coglet-hub" }
 coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["native-engine"] }
 coglet-memory = { path = "../../../sdk/memory" }
@@ -15,7 +16,6 @@ anyhow = "1"
 
 [dev-dependencies]
 coglet-proto = { path = "../../../crates/coglet-proto" }
-coglet-types = { path = "../../../crates/coglet-types" }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 tempfile = "3"
 rusqlite = { version = "0.38", features = ["bundled"] }

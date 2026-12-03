@@ -115,6 +115,28 @@ Limitations: restart recovery requires the caller to re-supply the same requests
 (chain reopen epoch 0, 1, ...) because the runner keeps no durable request journal;
 each historical intent must still be live when reopening/continuing its epoch, so
 this is a bounded multi-command chain, not yet indefinite long-lived session memory.
+If reservation commits and WAL creation or installation fails, the continuation
+remains at sequence 0 with its original write receipts and WAL location retained.
+An identical retry checks the exact parent and initial runtime pins, along with
+current Query and Write authority, before opening the child WAL. The location
+uses the canonical parent directory plus the original filename. Aliases of the
+parent directory resolve to the same location. A symlink at the WAL filename
+or a different filename is refused, including another hard link to the WAL.
+
+The runner can create a missing WAL at the retained location or adopt a fully
+initialized pristine WAL. The strict open validates the frames while holding the
+child file lock and retains that descriptor through installation. Publication
+rechecks Query and Write authority with a clock sample at least as high as the
+successful preflight sample. The Query-only installation route refuses
+receipt-bound reservations.
+
+Existing empty, torn, or advanced WALs fail closed. This includes a crash
+between exclusive creation and the first durable frame, because the reservation
+does not prove the identity of an empty inode across restart. Older pending
+reservations without both location and receipt bindings require separate
+recovery. The sequence-2 fence continues to deny replay after an uncertain guest
+attempt. The caller must protect the private WAL directory against deletion or
+replacement outside the runner.
 Each epoch carries the full retained files,
 so per-epoch cost grows with state (index/inbox bounds still apply, 1,024 epochs
 max); WAL+SQLite are not one transaction and whole-Store+WAL rollback is not
@@ -129,6 +151,17 @@ triggers; independent `Runtime::replay` of every epoch WAL),
 `compiled_actor_continuation_refuses_unauthorized_or_inconsistent_batches`,
 `compiled_actor_continuation_revocation_and_changed_request_never_enter_guest`,
 `compiled_actor_continuation_changed_request_or_foreign_audience_refuses_reopen`.
+`compiled_actor_continuation_batch_and_epoch_reserve_rollback_together`,
+`compiled_actor_recovers_missing_reserved_wal`,
+`compiled_actor_recovers_pristine_reserved_wal_without_rewriting`,
+`compiled_actor_reserved_wal_requires_current_source_and_write_authority`, and
+`compiled_actor_continuation_with_uncertain_attempt_stays_fenced` cover reserve
+and install audit failures, recovery with unchanged write receipts and revisions,
+and refusal after a guest commit whose completion audit failed.
+`compiled_actor_strict_open_keeps_lock_and_refuses_tail_after_initial_validation`,
+`compiled_actor_install_refuses_decreasing_clock_and_rechecks_write_authority`,
+and `compiled_actor_install_refuses_path_substitution_after_strict_open` exercise
+the installation interleavings.
 Mutation-checked: removing the parent-final-pin check fails the first refusal test.
 
 ## Durable custody ordering

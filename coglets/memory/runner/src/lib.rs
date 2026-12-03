@@ -4,15 +4,18 @@ use anyhow::{Result, anyhow, ensure};
 use coglet_hub::{
     Store,
     memory_boundary::{
-        ActorWrite, Intent, LocalWrite, MAX_EPOCHS, Purpose, Record, RuntimePin, SourceBinding,
-        Witness, WriteReceipt,
+        ActorEpochPreflight, ActorWrite, Intent, LocalWrite, MAX_EPOCHS, Purpose, Record,
+        RuntimePin, SourceBinding, Witness, WriteReceipt,
     },
 };
 use coglet_memory::index::{Index, IndexedRecord, MAX_TEXT_BYTES, Origin};
 use coglet_runtime::{NativeEngine, Runtime, RuntimeService, digest};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{fs::OpenOptions, path::Path};
+use std::{
+    fs::OpenOptions,
+    path::{Path, PathBuf},
+};
 pub mod brain_sync;
 
 /// Non-serializable capability for an already authenticated local administrator.
@@ -333,6 +336,35 @@ impl QueryPlan {
                 expected_revision: w.expected_revision,
             })
             .collect()
+    }
+    fn actor_writes(&self) -> Result<Vec<ActorWrite>> {
+        let generations = self
+            .actor_generations
+            .as_ref()
+            .ok_or_else(|| anyhow!("actor plan required"))?;
+        ensure!(
+            generations.len() == self.writes.len(),
+            "write grant mismatch"
+        );
+        Ok(self
+            .local_writes()
+            .into_iter()
+            .zip(generations)
+            .map(|(write, generation)| ActorWrite {
+                id: write.id,
+                record: write.record,
+                expected_revision: write.expected_revision,
+                grant_generation: *generation,
+            })
+            .collect())
+    }
+
+    fn initial_pin(&self) -> Result<RuntimePin> {
+        let trace = Runtime::from_fixture(&self.setup)
+            .map_err(|_| anyhow!("runtime refused"))?
+            .export_trace(&json!(self.intent.id))
+            .map_err(|_| anyhow!("trace refused"))?;
+        self.pin_trace(&trace)
     }
     fn configuration(&self) -> Result<String> {
         Ok(digest(&serde_json::to_vec(&self.setup)?))
@@ -860,7 +892,7 @@ impl Runner {
     /// completed epoch (its WAL is left untouched). The new writes are admitted
     /// under their own exact Write grants with durable original-ID receipts, the
     /// new epoch is reserved against this epoch's exact final pin, and only then
-    /// does a new WAL exist. `next_wal` must not exist.
+    /// does a new WAL exist. An identical retry can finish a pending installation.
     pub fn continue_actor(
         mut self,
         next_wal: &Path,
@@ -869,57 +901,113 @@ impl Runner {
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Self> {
         let plan = self.next_plan(w, &req, &clock)?;
-        let mut store = self.store;
-        drop(self.service);
-        ensure!(!next_wal.exists(), "runtime path occupied");
         let parent = plan
             .parent
-            .clone()
+            .as_ref()
             .ok_or_else(|| anyhow!("missing parent"))?;
-        store.memory_append_dependencies(w, &Purpose::Query, &plan.dependencies, clock())?;
-        store.memory_admit(w, &plan.intent, clock())?;
-        let writes: Vec<ActorWrite> = plan
-            .writes
-            .iter()
-            .zip(
-                plan.actor_generations
-                    .as_ref()
-                    .ok_or_else(|| anyhow!("actor plan required"))?,
-            )
-            .map(|(write, generation)| ActorWrite {
-                id: write.id.clone(),
-                record: plan.metadata(&write.record),
-                expected_revision: write.expected_revision,
-                grant_generation: *generation,
-            })
-            .collect();
-        let initial = Runtime::from_fixture(&plan.setup)
-            .map_err(|_| anyhow!("runtime refused"))?
-            .export_trace(&json!(plan.intent.id))
-            .map_err(|_| anyhow!("trace refused"))?;
-        let pin = plan.pin_trace(&initial)?;
-        let receipts = store.memory_actor_epoch_admit(
+        let pin = plan.initial_pin()?;
+        let writes = plan.actor_writes()?;
+        let location = stable_wal_location(next_wal)?;
+        let next_wal = Path::new(&location);
+        let mut store = self.store;
+        let preflight = store.memory_actor_epoch_verify_reservation(
             w,
             &plan.intent,
             plan.epoch,
-            &parent,
+            parent,
             &pin,
             &writes,
+            &location,
             clock(),
         )?;
-        drop(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(next_wal)?,
-        );
-        let mut service = RuntimeService::open(next_wal, &plan.setup, 16)
-            .map_err(|_| anyhow!("runtime refused"))?;
+        let (preflight, create_new) = match preflight {
+            Some(preflight) => (preflight, wal_missing(next_wal)?),
+            None => {
+                ensure!(wal_missing(next_wal)?, "runtime path occupied");
+                store.memory_append_dependencies(
+                    w,
+                    &Purpose::Query,
+                    &plan.dependencies,
+                    clock(),
+                )?;
+                store.memory_admit(w, &plan.intent, clock())?;
+                store.memory_actor_epoch_admit(
+                    w,
+                    &plan.intent,
+                    plan.epoch,
+                    parent,
+                    &pin,
+                    &writes,
+                    &location,
+                    clock(),
+                )?;
+                let preflight = store
+                    .memory_actor_epoch_verify_reservation(
+                        w,
+                        &plan.intent,
+                        plan.epoch,
+                        parent,
+                        &pin,
+                        &writes,
+                        &location,
+                        clock(),
+                    )?
+                    .ok_or(coglet_hub::Error::Denied)?;
+                (preflight, true)
+            }
+        };
+        Self::install_continuation(
+            store,
+            (next_wal, create_new),
+            w,
+            plan,
+            pin,
+            (&writes, preflight),
+            &clock,
+        )
+    }
+
+    fn install_continuation(
+        mut store: Store,
+        wal: (&Path, bool),
+        w: &Witness,
+        plan: QueryPlan,
+        pin: RuntimePin,
+        authorization: (&[ActorWrite], ActorEpochPreflight),
+        clock: &impl Fn() -> Option<u64>,
+    ) -> Result<Self> {
+        let (next_wal, create_new) = wal;
+        let (writes, preflight) = authorization;
+        let location = stable_wal_location(next_wal)?;
+        ensure!(Path::new(&location) == next_wal, "runtime path changed");
+        let validate = |state: &Value| {
+            check_initial_wal_state(state, &plan.setup).map_err(|error| error.to_string())
+        };
+        let mut service =
+            RuntimeService::open_strict(next_wal, &plan.setup, 16, create_new, Some(&validate))
+                .map_err(|error| anyhow!("runtime refused: {error}"))?;
         ensure!(
-            Self::observe(&mut service, &plan)? == pin,
+            service.records().is_empty() && Self::observe(&mut service, &plan)? == pin,
             "initial runtime mismatch"
         );
-        store.memory_epoch_installed(w, &plan.intent, plan.epoch, &parent, &pin, clock())?;
+        let parent = plan
+            .parent
+            .as_ref()
+            .ok_or_else(|| anyhow!("missing parent"))?;
+        let now = clock();
+        service
+            .verify_wal_custody(next_wal)
+            .map_err(|error| anyhow!("runtime refused: {error}"))?;
+        let receipts = store.memory_actor_epoch_install(
+            w,
+            &plan.intent,
+            plan.epoch,
+            parent,
+            &pin,
+            writes,
+            preflight,
+            now,
+        )?;
         Ok(Self {
             store,
             service,
@@ -941,27 +1029,65 @@ impl Runner {
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Self> {
         let plan = self.next_plan(w, &req, &clock)?;
+        let location = stable_wal_location(next_wal)?;
+        let next_wal = Path::new(&location);
         let mut store = self.store;
-        drop(self.service);
         let parent = plan
             .parent
-            .clone()
+            .as_ref()
             .ok_or_else(|| anyhow!("missing parent"))?;
+        let (pin, completed) = match store.memory_epoch_expected(
+            w,
+            &plan.intent,
+            plan.epoch,
+            parent,
+            &location,
+            clock(),
+        ) {
+            Ok(expected) => expected,
+            Err(coglet_hub::Error::Denied) => {
+                let pin = plan.initial_pin()?;
+                let writes = plan.actor_writes()?;
+                let preflight = store
+                    .memory_actor_epoch_verify_reservation(
+                        w,
+                        &plan.intent,
+                        plan.epoch,
+                        parent,
+                        &pin,
+                        &writes,
+                        &location,
+                        clock(),
+                    )?
+                    .ok_or(coglet_hub::Error::Denied)?;
+                return Self::install_continuation(
+                    store,
+                    (next_wal, wal_missing(next_wal)?),
+                    w,
+                    plan,
+                    pin,
+                    (&writes, preflight),
+                    &clock,
+                );
+            }
+            Err(error) => return Err(error.into()),
+        };
         let receipts = plan.check_actor_writes(&mut store, w, &clock)?;
-        let (pin, completed) =
-            store.memory_epoch_expected(w, &plan.intent, plan.epoch, &parent, clock())?;
         ensure!(
             pin.configuration == plan.configuration()?,
             "configuration mismatch"
         );
-        ensure!(next_wal.is_file(), "runtime missing");
-        let mut service = RuntimeService::open(next_wal, &plan.setup, 16)
-            .map_err(|_| anyhow!("runtime refused"))?;
+        let mut service = RuntimeService::open_strict(next_wal, &plan.setup, 16, false, None)
+            .map_err(|error| anyhow!("runtime refused: {error}"))?;
         ensure!(
             Self::observe(&mut service, &plan)? == pin,
             "runtime custody mismatch"
         );
-        store.memory_epoch_check(w, &plan.intent, plan.epoch, &parent, &pin, clock())?;
+        let now = clock();
+        service
+            .verify_wal_custody(next_wal)
+            .map_err(|error| anyhow!("runtime refused: {error}"))?;
+        store.memory_epoch_check(w, &plan.intent, plan.epoch, parent, &pin, now)?;
         Ok(Self {
             store,
             service,
@@ -972,6 +1098,96 @@ impl Runner {
         })
     }
 }
+fn wal_missing(path: &Path) -> Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error.into()),
+    }
+}
+
+// Canonicalize the parent, keeping the leaf name as the location identity.
+// Missing parent components are pinned beneath the nearest existing ancestor.
+fn stable_wal_location(path: &Path) -> Result<String> {
+    fn canonical_directory(path: &Path) -> Result<PathBuf> {
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
+        match path.canonicalize() {
+            Ok(path) => Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && wal_missing(path)? => {
+                let leaf = path.file_name().ok_or(error)?;
+                Ok(canonical_directory(
+                    path.parent().ok_or_else(|| anyhow!("missing WAL parent"))?,
+                )?
+                .join(leaf))
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    let leaf = path
+        .file_name()
+        .ok_or_else(|| anyhow!("missing WAL filename"))?;
+    let parent = path.parent().ok_or_else(|| anyhow!("missing WAL parent"))?;
+    if !wal_missing(path)? {
+        ensure!(
+            path.symlink_metadata()?.is_file(),
+            "runtime path is not a regular file"
+        );
+    }
+    canonical_directory(parent)?
+        .join(leaf)
+        .into_os_string()
+        .into_string()
+        .map_err(|_| anyhow!("WAL location must be valid UTF-8"))
+}
+
+fn check_initial_wal_state(state: &Value, setup: &Value) -> Result<()> {
+    let runtime = Runtime::from_fixture(setup).map_err(|_| anyhow!("runtime refused"))?;
+    let mut expected = serde_json::to_value(runtime)?;
+    let wake_count = setup["initial_inbox_wakes"]
+        .as_array()
+        .ok_or_else(|| anyhow!("invalid inbox wakes"))?
+        .len();
+    expected["next_source_seq"] = json!(wake_count);
+    // Runtime recovery validates each wake against the inbox. Require
+    // the original queue length and ordering as well.
+    let router = &state["router"];
+    let initial_queue = router["queue"].as_array().is_some_and(|queue| {
+        queue.len() == wake_count
+            && queue.iter().enumerate().all(|(n, entry)| {
+                entry[0] == json!(n)
+                    && entry[1]["seq"] == json!(n)
+                    && entry[1]["kind"] == "runtime.inbox"
+                    && entry[1]["logical_time"] == 0
+            })
+    });
+    ensure!(
+        state["runtime"] == expected
+            && initial_queue
+            && router["next_ordinal"] == json!(wake_count)
+            && router["capacity"] == 16
+            && state["gateway_origin"].is_null()
+            && state["managed"].is_null()
+            && state["staged_boundary"].is_null()
+            && state["fenced_staged_prefix"].is_null()
+            && state["dispatch_order"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+            && state["private_events"]
+                .as_object()
+                .is_none_or(serde_json::Map::is_empty)
+            && state["heard_pending"]
+                .as_object()
+                .is_none_or(serde_json::Map::is_empty),
+        "WAL is not an initial installation"
+    );
+    Ok(())
+}
+
 /// Result bounds enforced by this runner (count and text size are ALSO enforced
 /// upstream by `coglet_memory::index`; both layers refuse independently).
 const MAX_RESULTS: usize = 8;

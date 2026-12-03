@@ -17,6 +17,24 @@ struct EpochEntry {
     original: String,
     parent: RuntimePin,
     pin: RuntimePin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    write_receipts: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wal_location: Option<String>,
+}
+
+pub struct ActorEpochPreflight {
+    target: String,
+    epoch: u64,
+    wal_location: String,
+    clock_floor: u64,
+    receipts: Vec<WriteReceipt>,
+}
+
+impl ActorEpochPreflight {
+    pub fn receipts(&self) -> &[WriteReceipt] {
+        &self.receipts
+    }
 }
 
 /// Hard bound on continuation epochs per target (also bounds the chain walk).
@@ -158,6 +176,7 @@ impl Store {
         i: &Intent,
         epoch: u64,
         parent: &RuntimePin,
+        wal_location: &str,
         now: Option<u64>,
     ) -> Result<(RuntimePin, bool)> {
         if epoch == 0 || epoch > MAX_EPOCHS {
@@ -171,6 +190,13 @@ impl Store {
             return Err(Error::Denied);
         }
         let rows = epoch_rows(&tx, &w.target, epoch)?;
+        let (_, reservation) = rows.first().ok_or(Error::Denied)?;
+        if decode::<EpochEntry>(reservation)?
+            .wal_location
+            .is_some_and(|location| location != wal_location)
+        {
+            return Err(Error::Denied);
+        }
         let (seq, body) = rows.last().ok_or(Error::Denied)?;
         let e: EpochEntry = decode(body)?;
         if !matches!(seq, 1 | 3) || e.original != intent_body(w, i, &o)? || &e.parent != parent {
@@ -195,14 +221,101 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let result = epoch_transition_tx(&tx, w, i, epoch, parent, pin, expected, action, now)?;
+        let result =
+            epoch_transition_tx(&tx, w, i, epoch, parent, pin, expected, action, now, None)?;
         tx.commit()?;
         Ok(result)
+    }
+
+    /// Verify an exact pending actor reservation without any durable mutation.
+    /// Absence is distinguished from an existing reservation that cannot recover.
+    #[allow(clippy::too_many_arguments)]
+    pub fn memory_actor_epoch_verify_reservation(
+        &mut self,
+        w: &Witness,
+        i: &Intent,
+        epoch: u64,
+        parent: &RuntimePin,
+        pin: &RuntimePin,
+        writes: &[ActorWrite],
+        wal_location: &str,
+        now: Option<u64>,
+    ) -> Result<Option<ActorEpochPreflight>> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let receipts =
+            verify_reservation(&tx, w, i, epoch, parent, pin, writes, wal_location, now)?;
+        // Authority observation uses the usual clock fence. Roll it back too.
+        tx.rollback()?;
+        receipts
+            .map(|receipts| {
+                Ok(ActorEpochPreflight {
+                    target: w.target.clone(),
+                    epoch,
+                    wal_location: wal_location.into(),
+                    clock_floor: now.ok_or(Error::Denied)?,
+                    receipts,
+                })
+            })
+            .transpose()
+    }
+
+    /// Publish installation after the runner verifies the initial WAL. Resample
+    /// Query and Write authority in the same transaction as the custody append.
+    #[allow(clippy::too_many_arguments)]
+    pub fn memory_actor_epoch_install(
+        &mut self,
+        w: &Witness,
+        i: &Intent,
+        epoch: u64,
+        parent: &RuntimePin,
+        pin: &RuntimePin,
+        writes: &[ActorWrite],
+        preflight: ActorEpochPreflight,
+        now: Option<u64>,
+    ) -> Result<Vec<WriteReceipt>> {
+        if preflight.target != w.target
+            || preflight.epoch != epoch
+            || now.is_none_or(|sample| sample < preflight.clock_floor)
+        {
+            return Err(Error::Denied);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let receipts = verify_reservation(
+            &tx,
+            w,
+            i,
+            epoch,
+            parent,
+            pin,
+            writes,
+            &preflight.wal_location,
+            now,
+        )?
+        .ok_or(Error::Denied)?;
+        epoch_transition_tx(
+            &tx,
+            w,
+            i,
+            epoch,
+            parent,
+            pin,
+            Some(pin),
+            1,
+            now,
+            Some((&preflight.wal_location, &receipts)),
+        )?;
+        tx.commit()?;
+        Ok(receipts)
     }
 
     /// Admit a whole continuation write batch AND reserve its exact next epoch
     /// in one writer transaction. No partial sibling write or stale-parent fork
     /// may advance record revisions before the next runtime is reserved.
+    /// The trusted runner supplies the canonical absolute WAL location.
     #[allow(clippy::too_many_arguments)]
     pub fn memory_actor_epoch_admit(
         &mut self,
@@ -212,10 +325,14 @@ impl Store {
         parent: &RuntimePin,
         pin: &RuntimePin,
         writes: &[ActorWrite],
+        wal_location: &str,
         now: Option<u64>,
     ) -> Result<Vec<WriteReceipt>> {
         if writes.len() > 8 {
             return Err(Error::Full);
+        }
+        if !std::path::Path::new(wal_location).is_absolute() {
+            return Err(Error::Invalid);
         }
         let tx = self
             .db
@@ -223,13 +340,74 @@ impl Store {
         let mut receipts = Vec::new();
         for write in writes {
             receipts.push(super::actor_write::actor_write_admit_tx(
-                &tx, w, write, now, true, true,
+                &tx, w, write, now, true, true, true,
             )?);
         }
-        epoch_transition_tx(&tx, w, i, epoch, parent, pin, None, 0, now)?;
+        epoch_transition_tx(
+            &tx,
+            w,
+            i,
+            epoch,
+            parent,
+            pin,
+            None,
+            0,
+            now,
+            Some((wal_location, &receipts)),
+        )?;
         tx.commit()?;
         Ok(receipts)
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_reservation(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    epoch: u64,
+    parent: &RuntimePin,
+    pin: &RuntimePin,
+    writes: &[ActorWrite],
+    wal_location: &str,
+    now: Option<u64>,
+) -> Result<Option<Vec<WriteReceipt>>> {
+    if epoch == 0 || epoch > MAX_EPOCHS || writes.len() > 8 {
+        return Err(Error::Denied);
+    }
+    let rows = epoch_rows(tx, &w.target, epoch)?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let [(0, body)] = rows.as_slice() else {
+        return Err(Error::Denied);
+    };
+    let entry: EpochEntry = decode(body)?;
+    if entry.wal_location.as_deref() != Some(wal_location)
+        || &entry.pin != pin
+        || &entry.parent != parent
+        || &final_pin_of_previous(tx, &w.target, epoch)? != parent
+        || entry.original != authorized_epoch_intent(tx, w, i, now)?
+    {
+        return Err(Error::Denied);
+    }
+    let retained = entry.write_receipts.ok_or(Error::Denied)?;
+    if retained.len() != writes.len() {
+        return Err(Error::Denied);
+    }
+    let receipts = writes
+        .iter()
+        .zip(retained)
+        .map(|(write, digest)| {
+            let receipt =
+                super::actor_write::actor_write_admit_tx(tx, w, write, now, true, false, false)?;
+            if receipt.digest != digest {
+                return Err(Error::Denied);
+            }
+            Ok(receipt)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Some(receipts))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -243,6 +421,7 @@ fn epoch_transition_tx(
     expected: Option<&RuntimePin>,
     action: usize,
     now: Option<u64>,
+    actor_binding: Option<(&str, &[WriteReceipt])>,
 ) -> Result<bool> {
     if epoch == 0 || epoch > MAX_EPOCHS {
         return Err(Error::Denied);
@@ -259,21 +438,7 @@ fn epoch_transition_tx(
             return Err(Error::Invalid);
         }
     }
-    let o = observe(tx, w, &i.purpose, now, &[])?;
-    if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
-        return Err(Error::Denied);
-    }
-    let original = intent_body(w, i, &o)?;
-    let admitted: Option<String> = tx
-        .query_row(
-            "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
-            params![w.target, i.id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if admitted.as_deref() != Some(&original) {
-        return Err(Error::Denied);
-    }
+    let original = authorized_epoch_intent(tx, w, i, now)?;
     let entries = epoch_rows(tx, &w.target, epoch)?;
     if entries.len() > 4 {
         return Err(Error::Denied);
@@ -306,6 +471,14 @@ fn epoch_transition_tx(
         }
         previous = Some(e);
     }
+    if action == 1
+        && actor_binding.is_none()
+        && previous
+            .as_ref()
+            .is_some_and(|e| e.write_receipts.is_some() || e.wal_location.is_some())
+    {
+        return Err(Error::Denied);
+    }
     if action == 4 {
         if !matches!(entries.len(), 2 | 4)
             || previous.as_ref().is_none_or(|e| Some(&e.pin) != expected)
@@ -325,7 +498,13 @@ fn epoch_transition_tx(
                 encode(&EpochEntry {
                     original,
                     parent: parent.clone(),
-                    pin: pin.clone()
+                    pin: pin.clone(),
+                    write_receipts: actor_binding
+                        .filter(|_| action == 0)
+                        .map(|(_, batch)| batch.iter().map(|r| r.digest.clone()).collect()),
+                    wal_location: actor_binding
+                        .filter(|_| action == 0)
+                        .map(|(location, _)| location.into()),
                 })?
             ],
         )?;
@@ -335,4 +514,28 @@ fn epoch_transition_tx(
         json!({"method":"memory.epoch.custody","target":w.target,"operation_id":i.id,"epoch":epoch,"boundary":action,"outcome":"retained"}),
     )?;
     Ok(entries.len() == 4 || action == 3)
+}
+
+fn authorized_epoch_intent(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    now: Option<u64>,
+) -> Result<String> {
+    let o = observe(tx, w, &i.purpose, now, &[])?;
+    if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        return Err(Error::Denied);
+    }
+    let original = intent_body(w, i, &o)?;
+    let admitted: Option<String> = tx
+        .query_row(
+            "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
+            params![w.target, i.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if admitted.as_deref() != Some(&original) {
+        return Err(Error::Denied);
+    }
+    Ok(original)
 }
