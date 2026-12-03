@@ -1,6 +1,6 @@
 //! Actual `cogletd --router-service` qualification of the trusted-local live
 //! gateway-origin readiness seam (`gateway_readiness.rs`). Synthetic fixtures only:
-//! no gateway, provider, network peer or secret exists. The fixture helpers below
+//! no gateway, provider, external network peer or private secret exists. The fixture helpers below
 //! are copied from the reviewed `gateway_origin_daemon.rs` (PR 337, head 7060c942)
 //! so this file stands alone. This is NOT a configured gateway host qualification.
 #![allow(dead_code)]
@@ -27,6 +27,9 @@ use std::{
 #[path = "support/manage_tail_daemon.rs"]
 mod support;
 use coglet_runtime::GatewayReadiness;
+#[allow(dead_code)]
+#[path = "../../coglet-proto/tests/support/channel_binding.rs"]
+mod binding_support;
 use support::{Daemon, correlation, hash, identity, patch_at, session};
 
 const TICKET: &str = "abababababababababababababababab";
@@ -291,7 +294,16 @@ impl Rig {
         }
     }
     async fn connect(&self, child: &mut Daemon) -> Session {
-        session(&self.hub, self.device, child).await
+        let session = session(&self.hub, self.device, child).await;
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while session.selected_version().is_none() {
+                child.alive();
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("actual daemon enrollment selected");
+        session
     }
     /// SIGKILL, wait for transport retirement, then reopen with committed enrollment.
     async fn restart(&mut self, mut child: Daemon, log: &str) -> Daemon {
@@ -431,8 +443,9 @@ fn ask(
     rig: &Rig,
     challenge: &str,
     expect: Option<&str>,
+    session: &Session,
 ) -> Result<GatewayReadiness, String> {
-    GatewayReadiness::query(socket, euid(), &rig.coglet, challenge, expect)
+    GatewayReadiness::query(socket, euid(), &rig.coglet, challenge, expect, session)
 }
 
 fn chal() -> String {
@@ -458,7 +471,7 @@ fn raw(socket: &Path, bytes: &[u8]) -> Option<Value> {
 }
 
 fn request_frame(rig: &Rig, mutate: impl FnOnce(&mut Value)) -> Vec<u8> {
-    let mut frame = json!({"version":1,"method":"gateway_origin_ready","target":rig.coglet,
+    let mut frame = json!({"version":2,"method":"gateway_origin_ready","target":rig.coglet,
         "challenge":chal(),"expect_instance":null});
     mutate(&mut frame);
     let mut bytes = serde_json::to_vec(&frame).unwrap();
@@ -491,7 +504,7 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
         let first = rig.connect(&mut child).await;
 
         // Nothing installed/opened yet: never ready, whatever the config says.
-        let early = ask(&socket, &rig, &chal(), None).unwrap_err();
+        let early = ask(&socket, &rig, &chal(), None, &first).unwrap_err();
         assert!(early.contains("unavailable"), "{early}");
 
         let up = bring_up(&mut rig, &first, base.clone()).await;
@@ -506,17 +519,21 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
 
         // Positive: the live service's actual adopted tuple, challenge-bound.
         let c1 = chal();
-        let one = ask(&socket, &rig, &c1, None).expect("pinned running daemon is ready");
+        let one = ask(&socket, &rig, &c1, None, &first).expect("pinned running daemon is ready");
         one.require_origin(&pin).unwrap();
+        assert_eq!(one.session_binding, hex::encode(first.channel_binding().unwrap()));
         assert_eq!(one.gateway_origin, pin);
         assert_eq!(one.target, rig.coglet);
         assert_eq!(one.lifecycle, "paused");
         assert_ne!(one.daemon_instance, one.session_epoch);
-        let two = ask(&socket, &rig, &chal(), Some(&one.daemon_instance)).unwrap();
+        let two = ask(&socket, &rig, &chal(), Some(&one.daemon_instance), &first).unwrap();
         assert_eq!(
             (&two.daemon_instance, &two.session_epoch),
             (&one.daemon_instance, &one.session_epoch)
         );
+        let foreign = binding_support::Pair::new(0x51, true).await;
+        let foreign_error = ask(&socket, &rig, &chal(), None, &foreign.hub).unwrap_err();
+        assert!(foreign_error.contains("session binding mismatch"), "{foreign_error}");
         // A different expected tuple is refused by the host-side comparison.
         for field in ["trace_id", "code_hash", "manifest_hash", "code_tree_hash"] {
             let mut skew = pin_json.clone();
@@ -525,9 +542,9 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
             assert!(one.require_origin(&skew).is_err(), "{field}");
         }
         // Wrong trusted-server UID is refused before any frame is sent.
-        assert!(GatewayReadiness::query(&socket, euid() + 1, &rig.coglet, &chal(), None).is_err());
+        assert!(GatewayReadiness::query(&socket, euid() + 1, &rig.coglet, &chal(), None, &first).is_err());
         // A wrong challenge shape never reaches the service.
-        assert!(GatewayReadiness::query(&socket, euid(), &rig.coglet, "short", None).is_err());
+        assert!(GatewayReadiness::query(&socket, euid(), &rig.coglet, "short", None, &first).is_err());
 
         // Exact input ceiling, including valid trailing JSON whitespace.
         for size in [1024, 1025] {
@@ -542,7 +559,7 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
 
         // Closed, bounded framing: every refusal is generic and discloses nothing.
         refused(raw(&socket, &request_frame(&rig, |f| f["target"] = json!("coglet:other"))), "permission_denied");
-        refused(raw(&socket, &request_frame(&rig, |f| f["version"] = json!(2))), "invalid_argument");
+        refused(raw(&socket, &request_frame(&rig, |f| f["version"] = json!(1))), "invalid_argument");
         refused(raw(&socket, &request_frame(&rig, |f| f["method"] = json!("attest_applied"))), "invalid_argument");
         refused(raw(&socket, &request_frame(&rig, |f| f["challenge"] = json!("AA".repeat(32)))), "invalid_argument");
         refused(raw(&socket, &request_frame(&rig, |f| f["extra"] = json!(1))), "invalid_argument");
@@ -573,12 +590,12 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
         // Real SIGKILL: the stale socket answers nothing; a restarted process is a
         // NEW instance/epoch, and a caller pinned to the old instance is refused.
         let mut restarted = rig.restart(child, "restart.log").await;
-        let stale = ask(&socket, &rig, &chal(), None);
+        let stale = ask(&socket, &rig, &chal(), None, &first);
         assert!(stale.is_err(), "no reply from a killed daemon: {stale:?}");
         let second = rig.connect(&mut restarted).await;
         let mut after = None;
         for _ in 0..200 {
-            if let Ok(ready) = ask(&socket, &rig, &chal(), None) {
+            if let Ok(ready) = ask(&socket, &rig, &chal(), None, &second) {
                 after = Some(ready);
                 break;
             }
@@ -587,9 +604,12 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
         }
         let after = after.expect("restarted daemon becomes ready after recovery + serving");
         after.require_origin(&pin).unwrap();
+        assert_eq!(after.session_binding, hex::encode(second.channel_binding().unwrap()));
+        assert_ne!(after.session_binding, one.session_binding);
+        assert!(ask(&socket, &rig, &chal(), None, &first).is_err());
         assert_ne!(after.daemon_instance, one.daemon_instance);
         assert_ne!(after.session_epoch, one.session_epoch);
-        let err = ask(&socket, &rig, &chal(), Some(&one.daemon_instance)).unwrap_err();
+        let err = ask(&socket, &rig, &chal(), Some(&one.daemon_instance), &second).unwrap_err();
         assert!(err.contains("conflict"), "{err}");
         assert_eq!(rig.status(&second).await["live_tree"], up.tree);
 
@@ -598,7 +618,7 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
         assert!(rig.hub.disconnect_device(rig.device).await);
         let mut closed = false;
         for _ in 0..400 {
-            if ask(&socket, &rig, &chal(), None).is_err() {
+            if ask(&socket, &rig, &chal(), None, &second).is_err() {
                 closed = true;
                 break;
             }
@@ -606,7 +626,7 @@ async fn live_readiness_reads_adopted_origin_and_fails_closed_on_stale_lifecycle
         }
         assert!(closed, "readiness must fail closed after the hub session ends");
         for _ in 0..20 {
-            assert!(ask(&socket, &rig, &chal(), None).is_err());
+            assert!(ask(&socket, &rig, &chal(), None, &second).is_err());
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })

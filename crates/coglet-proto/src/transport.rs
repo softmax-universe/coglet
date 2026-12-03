@@ -406,6 +406,46 @@ impl Session {
             clock,
         })
     }
+    /// Local identity supplied by the trusted endpoint owner at construction.
+    pub fn local(&self) -> EndpointId {
+        self.local
+    }
+
+    /// Public connection identifier, NOT an authorization grant or secret.
+    /// Uses TLS exporter secrets; stable across clones, fresh on reconnect.
+    /// The constructor's local ID must be the actual owning endpoint's ID.
+    /// Enrollment must have selected a version and the connection must be live.
+    pub fn channel_binding(&self) -> Result<[u8; 32], TransportError> {
+        let version = self
+            .selected_version()
+            .ok_or_else(|| error("session not enrolled"))?;
+        if self.connection.close_reason().is_some() {
+            return Err(error("session closed"));
+        }
+        let mut identities = [self.local, self.peer()];
+        identities.sort();
+        // Fixed-width identities, fixed ALPN domain and selected version. Sorting
+        // makes the context identical at both authenticated TLS endpoints.
+        let mut context = b"coglet/session-channel-binding/v1\0".to_vec();
+        context.extend_from_slice(identities[0].as_bytes());
+        context.extend_from_slice(identities[1].as_bytes());
+        context.extend_from_slice(ALPN);
+        context.push(0);
+        context.extend_from_slice(version.as_bytes());
+        let mut binding = [0; 32];
+        self.connection
+            .export_keying_material(
+                &mut binding,
+                b"EXPORTER-coglet-session-channel-binding-v1",
+                &context,
+            )
+            .map_err(|_| error("session exporter unavailable"))?;
+        if self.connection.close_reason().is_some() {
+            return Err(error("session closed"));
+        }
+        Ok(binding)
+    }
+
     pub fn peer(&self) -> EndpointId {
         self.connection.remote_id()
     }

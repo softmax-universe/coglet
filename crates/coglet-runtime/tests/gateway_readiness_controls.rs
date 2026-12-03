@@ -15,15 +15,28 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+#[allow(dead_code)]
+#[path = "../../coglet-proto/tests/support/channel_binding.rs"]
+mod binding_support;
 const C: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 fn reply() -> String {
-    json!({"version":1,"ok":true,"challenge":C,"daemon_instance":"d".repeat(64),
-        "session_epoch":"e".repeat(64),"target":"t","lifecycle":"running",
+    json!({"version":2,"ok":true,"challenge":C,"daemon_instance":"d".repeat(64),
+        "session_epoch":"e".repeat(64),"session_binding":"f".repeat(64),"target":"t","lifecycle":"running",
         "gateway_origin":{"trace_id":"11".repeat(16),"coglet":"t","code_hash":"a".repeat(64),
         "manifest_hash":"b".repeat(64),"code_tree_hash":"c".repeat(40)}})
     .to_string()
 }
 fn query_with(text: String, fragmented: bool) -> Result<GatewayReadiness, String> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let pair = rt.block_on(binding_support::Pair::new(0x41, true));
+    let text = text.replace(
+        &"f".repeat(64),
+        &hex::encode(pair.hub.channel_binding().unwrap()),
+    );
     let dir = tempfile::Builder::new().prefix("rr-").tempdir().unwrap();
     let socket = dir.path().join("s");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -52,7 +65,8 @@ fn query_with(text: String, fragmented: bool) -> Result<GatewayReadiness, String
             let _ = stream.write_all(text.as_bytes());
         }
     });
-    let result = GatewayReadiness::query(&socket, unsafe { libc::geteuid() }, "t", C, None);
+    let result =
+        GatewayReadiness::query(&socket, unsafe { libc::geteuid() }, "t", C, None, &pair.hub);
     server.join().unwrap();
     result
 }
@@ -83,6 +97,12 @@ fn readiness_reply_limit_is_checked_before_newline_parsing() {
 }
 #[test]
 fn readiness_query_refuses_saturated_listener_without_waiting() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let pair = rt.block_on(binding_support::Pair::new(0x43, true));
     let dir = tempfile::Builder::new().prefix("rc-").tempdir().unwrap();
     let socket = dir.path().join("s");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -97,6 +117,7 @@ fn readiness_query_refuses_saturated_listener_without_waiting() {
             "t",
             C,
             None,
+            &pair.hub,
         ))
         .unwrap();
     });
@@ -162,6 +183,7 @@ async fn readiness_bind_refuses_saturated_live_probe_without_unlinking() {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn readiness_owner_serializes_reclaim_and_releases_on_shutdown() {
+    let pair = binding_support::Pair::new(0x45, true).await;
     let dir = tempfile::Builder::new().prefix("ro-").tempdir().unwrap();
     let h = handler(dir.path());
     let p = profile(dir.path());
@@ -181,8 +203,15 @@ async fn readiness_owner_serializes_reclaim_and_releases_on_shutdown() {
     idle.write_all(b"{").unwrap();
     // A subsequent completed sample proves the accept loop passed the earlier
     // idle connection. Shutdown must join its still-bounded reader, not orphan it.
-    let err =
-        GatewayReadiness::query(&p.socket, unsafe { libc::geteuid() }, "t", C, None).unwrap_err();
+    let err = GatewayReadiness::query(
+        &p.socket,
+        unsafe { libc::geteuid() },
+        "t",
+        C,
+        None,
+        &pair.hub,
+    )
+    .unwrap_err();
     assert!(err.contains("unavailable"));
     let start = std::time::Instant::now();
     drop(worker);
@@ -200,17 +229,44 @@ async fn readiness_owner_serializes_reclaim_and_releases_on_shutdown() {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn readiness_denies_configured_caller_uid_before_disclosure() {
+    let pair = binding_support::Pair::new(0x47, true).await;
     let dir = tempfile::Builder::new().prefix("ra-").tempdir().unwrap();
     let h = handler(dir.path());
     let mut p = profile(dir.path());
     p.uid += 1;
     let worker = h.bind_readiness_endpoint(&p).unwrap().start().unwrap();
-    let err =
-        GatewayReadiness::query(&p.socket, unsafe { libc::geteuid() }, "t", C, None).unwrap_err();
+    let err = GatewayReadiness::query(
+        &p.socket,
+        unsafe { libc::geteuid() },
+        "t",
+        C,
+        None,
+        &pair.hub,
+    )
+    .unwrap_err();
     assert!(
         !err.contains("readiness refused:"),
         "unauthorized caller received JSON"
     );
     drop(worker);
     assert!(!p.socket.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn serving_requires_pinned_enrolled_live_session() {
+    let dir = tempfile::Builder::new()
+        .prefix("binding-guard-")
+        .tempdir()
+        .unwrap();
+    let h = handler(dir.path());
+    let unenrolled = binding_support::Pair::new(1, false).await;
+    assert!(h.begin_serving(&unenrolled.device).is_err());
+    let pair = binding_support::Pair::new(1, true).await;
+    assert!(h.begin_serving(&pair.hub).is_err());
+    let foreign = binding_support::Pair::new(3, true).await;
+    assert!(h.begin_serving(&foreign.device).is_err());
+    let guard = h.begin_serving(&pair.device).unwrap();
+    pair.connection.close(0u32.into(), b"fixture close");
+    assert!(h.begin_serving(&pair.device).is_err());
+    drop(guard);
 }

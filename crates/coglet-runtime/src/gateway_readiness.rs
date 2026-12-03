@@ -1,4 +1,4 @@
-//! Trusted-local LIVE gateway-origin readiness seam (`coglet-gateway-readiness/1`).
+//! Trusted-local LIVE gateway-origin readiness seam (`coglet-gateway-readiness/2`).
 //!
 //! Prerequisite only, NOT a configured gateway host and NOT a hub, adapter or
 //! guest method. It is separate from the closed ADR-0033 producer interface and
@@ -15,14 +15,9 @@
 //! echoes the caller's fresh challenge and carries the per-process
 //! `daemon_instance` plus a per-serving-connection `session_epoch`.
 //!
-//! What it does NOT prove (explicit limits): the epoch is not cryptographically
-//! bound to the hub host's own transport connection (that needs a channel
-//! binding accessor on `coglet_proto::Session`, a separate reviewed change);
-//! nothing authenticates a same-UID local process beyond kernel peer
-//! credentials plus the owner-only directory; and a reply is a point-in-time
-//! sample. A host MUST re-check after every reconnect and must not treat an
-//! older reply as live. Never a mutating probe: no successor patch or
-//! challenge-bearing write exists here.
+//! The TLS exporter binding identifies the actual enrolled Session at both
+//! endpoints. A reply remains a point-in-time sample, not a liveness lease.
+//! Same-UID local processes remain trusted; no host/provider is qualified here.
 use super::*;
 use crate::GatewayOriginPin;
 use std::{
@@ -37,7 +32,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const READINESS_VERSION: u64 = 1;
+pub const READINESS_VERSION: u64 = 2;
 const METHOD: &str = "gateway_origin_ready";
 /// Request and reply frames are far below this; anything larger is refused.
 const MAX_REQUEST: usize = 1024;
@@ -169,6 +164,12 @@ fn failure(code: &str) -> Value {
 
 /// Marks the authenticated hub connection as serving; dropping it (serve ended
 /// or connection replaced) makes readiness fail closed.
+#[derive(Clone)]
+pub(super) struct ServingSession {
+    epoch: String,
+    session: coglet_proto::transport::Session,
+}
+
 pub struct ServingGuard {
     inner: Arc<Inner>,
     epoch: String,
@@ -176,7 +177,7 @@ pub struct ServingGuard {
 impl Drop for ServingGuard {
     fn drop(&mut self) {
         if let Ok(mut serving) = self.inner.serving.lock()
-            && serving.as_deref() == Some(self.epoch.as_str())
+            && serving.as_ref().is_some_and(|s| s.epoch == self.epoch)
         {
             *serving = None;
         }
@@ -214,13 +215,23 @@ impl Drop for Slot {
 impl DeviceHandler {
     /// Mint a fresh serving epoch after the hub connection is authenticated.
     /// Replaces any earlier epoch (an old guard can no longer clear the new one).
-    pub fn begin_serving(&self) -> Result<ServingGuard> {
+    pub fn begin_serving(
+        &self,
+        session: &coglet_proto::transport::Session,
+    ) -> Result<ServingGuard> {
+        if session.local() != self.inner.config.device || session.peer() != self.inner.config.hub {
+            return Err("serving session identity mismatch".into());
+        }
+        session.channel_binding().map_err(|e| e.to_string())?;
         let epoch = producer_ops::random_hex32()?;
         *self
             .inner
             .serving
             .lock()
-            .map_err(|_| "unavailable".to_owned())? = Some(epoch.clone());
+            .map_err(|_| "unavailable".to_owned())? = Some(ServingSession {
+            epoch: epoch.clone(),
+            session: session.clone(),
+        });
         Ok(ServingGuard {
             inner: self.inner.clone(),
             epoch,
@@ -347,7 +358,8 @@ impl DeviceHandler {
             .clone()
             .ok_or("unavailable")?;
         Ok(
-            json!({"target":target,"lifecycle":lifecycle,"session_epoch":epoch,
+            json!({"target":target,"lifecycle":lifecycle,"session_epoch":epoch.epoch,
+            "session_binding":hex::encode(epoch.session.channel_binding().map_err(|_| "unavailable")?),
             "gateway_origin":serde_json::to_value(adopted).map_err(|_| "unavailable")?}),
         )
     }
@@ -523,6 +535,7 @@ impl ReadinessEndpoint {
 pub struct GatewayReadiness {
     pub daemon_instance: String,
     pub session_epoch: String,
+    pub session_binding: String,
     pub target: String,
     pub lifecycle: String,
     pub gateway_origin: GatewayOriginPin,
@@ -546,7 +559,9 @@ impl GatewayReadiness {
         target: &str,
         challenge: &str,
         expect_instance: Option<&str>,
+        session: &coglet_proto::transport::Session,
     ) -> Result<Self> {
+        let binding = hex::encode(session.channel_binding().map_err(|e| e.to_string())?);
         if !hex64(challenge) {
             return Err("invalid challenge".into());
         }
@@ -601,7 +616,13 @@ impl GatewayReadiness {
         if end > MAX_REPLY || end + 1 != buffer.len() {
             return Err("trailing bytes after readiness reply".into());
         }
-        Self::parse(&buffer[..end], target, challenge, expect_instance)
+        let reply = Self::parse(&buffer[..end], target, challenge, expect_instance)?;
+        if reply.session_binding != binding
+            || hex::encode(session.channel_binding().map_err(|e| e.to_string())?) != binding
+        {
+            return Err("readiness session binding mismatch".into());
+        }
+        Ok(reply)
     }
 
     fn parse(
@@ -618,6 +639,7 @@ impl GatewayReadiness {
             challenge: String,
             daemon_instance: String,
             session_epoch: String,
+            session_binding: String,
             target: String,
             lifecycle: String,
             gateway_origin: GatewayOriginPin,
@@ -661,6 +683,7 @@ impl GatewayReadiness {
             || reply.target != target
             || !hex64(&reply.daemon_instance)
             || !hex64(&reply.session_epoch)
+            || !hex64(&reply.session_binding)
             || !matches!(reply.lifecycle.as_str(), "running" | "paused")
             || expect_instance.is_some_and(|i| i != reply.daemon_instance)
         {
@@ -669,6 +692,7 @@ impl GatewayReadiness {
         Ok(Self {
             daemon_instance: reply.daemon_instance,
             session_epoch: reply.session_epoch,
+            session_binding: reply.session_binding,
             target: reply.target,
             lifecycle: reply.lifecycle,
             gateway_origin: reply.gateway_origin,
@@ -694,8 +718,8 @@ mod tests {
     fn reply_binding_rejects_wrong_challenge_target_instance_and_unknown_members() {
         let pin = json!({"trace_id":"11".repeat(16),"coglet":"t","code_hash":"a".repeat(64),
             "manifest_hash":"b".repeat(64),"code_tree_hash":"c".repeat(40)});
-        let good = json!({"version":1,"ok":true,"challenge":C,"daemon_instance":"d".repeat(64),
-            "session_epoch":"e".repeat(64),"target":"t","lifecycle":"running","gateway_origin":pin});
+        let good = json!({"version":2,"ok":true,"challenge":C,"daemon_instance":"d".repeat(64),
+            "session_epoch":"e".repeat(64),"session_binding":"f".repeat(64),"target":"t","lifecycle":"running","gateway_origin":pin});
         let parse = |v: &Value, c: &str, t: &str, i: Option<&str>| {
             GatewayReadiness::parse(&serde_json::to_vec(v).unwrap(), t, c, i)
         };
