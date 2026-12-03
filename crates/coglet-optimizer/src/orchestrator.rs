@@ -110,6 +110,8 @@ impl TryFrom<SchedulerState> for Orchestrator {
         validate_requests(&s.waiting)?;
         if s.next_id == 0
             || s.cap.is_some_and(|c| s.window_used > c.microunits)
+            // Recorded capped usage must never be mistaken for first use by clock().
+            || (s.cap.is_some() && s.window_used > 0 && s.window_start.is_none())
             || s.window_start
                 .is_some_and(|w| s.last_ms.is_none_or(|last| w > last))
         {

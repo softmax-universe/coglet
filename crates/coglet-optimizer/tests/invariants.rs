@@ -305,6 +305,54 @@ fn errors_bounds_and_estimate_overflow_do_not_mutate_scheduler() {
     assert_eq!(o, before);
 }
 #[test]
+fn restored_used_window_requires_anchor_and_compatible_clock() {
+    let mut o = Orchestrator::new(
+        "test",
+        Some(WindowCap {
+            duration_ms: 100,
+            microunits: 1,
+        }),
+    )
+    .unwrap();
+    let Ruling::Start(t) = o.ask(req("a"), 0, &Money).unwrap() else {
+        panic!()
+    };
+    o.complete(t.id, 1, &Money).unwrap();
+    let snapshot = serde_json::to_value(&o).unwrap();
+    for field in ["window_start", "last_ms"] {
+        let mut missing = snapshot.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(serde_json::from_value::<Orchestrator>(missing).is_err());
+        let mut null = snapshot.clone();
+        null[field] = json!(null);
+        assert!(serde_json::from_value::<Orchestrator>(null).is_err());
+    }
+    let mut future = snapshot.clone();
+    future["window_start"] = json!(2);
+    assert!(serde_json::from_value::<Orchestrator>(future).is_err());
+    let mut restored: Orchestrator = serde_json::from_value(snapshot).unwrap();
+    assert_eq!(
+        restored.ask(req("b"), 2, &Money).unwrap(),
+        Ruling::CapReached
+    );
+    assert!(matches!(
+        restored.ask(req("b"), 100, &Money).unwrap(),
+        Ruling::Start(_)
+    ));
+    let fresh = Orchestrator::new(
+        "test",
+        Some(WindowCap {
+            duration_ms: 100,
+            microunits: 1,
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_value::<Orchestrator>(serde_json::to_value(&fresh).unwrap()).unwrap(),
+        fresh
+    );
+}
+#[test]
 fn merged_and_preempted_costs_cannot_bypass_window_cap() {
     let mut o = Orchestrator::new(
         "test",
