@@ -169,18 +169,13 @@ fn dispatch_methods(mode: u8, confirmation: bool) {
     }
     if mode == 3 {
         waiting.recv_timeout(Duration::from_secs(10)).unwrap();
-        independent
-            .provision_scope(
-                scope.actor.strip_prefix("hub:").unwrap().parse().unwrap(),
-                &scope,
-                &Grant {
-                    method: "hub.receipt".into(),
-                    target: Some(receiver_target),
-                    expires: 1000,
-                    generation: 2,
-                },
-            )
-            .unwrap();
+        // Deliberate synthetic stored-authority mutation on an independent SQL
+        // connection. provision_scope is insert-only, not a replacement API.
+        let sql = rusqlite::Connection::open(dir.path().join("authority.db")).unwrap();
+        assert_eq!(sql.execute(
+            "UPDATE proto_scopes SET generation='2' WHERE actor=?1 AND ticket=?2 AND method='hub.receipt' AND target=?3",
+            rusqlite::params![scope.actor, scope.ticket.as_deref().unwrap(), receiver_target],
+        ).unwrap(), 1);
         release.send(()).unwrap();
     }
     if mode == 2 {
