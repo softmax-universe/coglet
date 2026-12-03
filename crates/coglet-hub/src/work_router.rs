@@ -4,9 +4,10 @@
 //! reuses the existing peering APIs (`peering_prepare_outbound_route`,
 //! `peering_admit_route` on the receiver, `peering_dequeue_authorized`,
 //! `peering_authorize_disclosure`). Nothing here mints trust: callers present an
-//! authenticated shared-Authority [`Witness`], and every stage re-intersects it
-//! with CURRENT Authority state inside the same Immediate transaction as the
-//! custody mutation. Local administrators pin [`WorkLink`]s (exact owner,
+//! authenticated shared-Authority [`Witness`], and custody mutations re-intersect
+//! it with current Authority state. Peering authorization and transport polling
+//! remain separate boundaries: the bounded-lease driver is nonprivate-only, not
+//! an atomic cross-layer revoke-and-drain implementation. Local administrators pin [`WorkLink`]s (exact owner,
 //! executor, origin coglet, routers, peering actors and the Witness pin); a link
 //! installs no grant and has no wildcard form.
 //!
@@ -419,6 +420,32 @@ fn counts(tx: &Transaction<'_>, role: WorkRole) -> Result<(i64, i64)> {
         [role.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
+}
+fn build_route(
+    link: &WorkLink,
+    kind: MsgKind,
+    corr: &str,
+    deadline: u64,
+    payload: &Value,
+) -> Value {
+    let (origin, target) = if kind == MsgKind::Report {
+        (&link.executor, &link.origin)
+    } else {
+        (&link.origin, &link.executor)
+    };
+    let mut route = json!({
+        "method": "peer.route", "correlation_id": corr, "household": link.household,
+        "sender": link.local_router, "receiver": link.remote_router,
+        "origin": origin, "target": target, "actor": link.send_actor,
+        "capability": kind.capability(), "deadline": deadline, "payload": payload,
+    });
+    if let Some(t) = &link.send_ticket {
+        route["ticket"] = json!(t);
+    }
+    if let Some(p) = private_claim(link) {
+        route["private"] = p;
+    }
+    route
 }
 fn private_claim(link: &WorkLink) -> Option<Value> {
     link.private
@@ -834,6 +861,32 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Option<DispatchPlan>> {
+        Ok(self
+            .begin_dispatch_impl(
+                role,
+                request,
+                kind,
+                peer_ready,
+                clock_offset,
+                authority_current,
+                now,
+            )?
+            .map(|(plan, _)| plan))
+    }
+
+    /// Shared by the boundary-sampled seam and the live driver. Also returns the
+    /// item's LOCAL logical deadline (unmapped) for per-poll deadline fencing.
+    #[allow(clippy::too_many_arguments)]
+    fn begin_dispatch_impl(
+        &mut self,
+        role: WorkRole,
+        request: &str,
+        kind: MsgKind,
+        peer_ready: bool,
+        clock_offset: Option<i64>,
+        authority_current: bool,
+        now: &WorkClock,
+    ) -> Result<Option<(DispatchPlan, u64)>> {
         if !authority_current
             || matches!((role, kind), (WorkRole::Origin, MsgKind::Report))
             || matches!(
@@ -902,23 +955,7 @@ impl Store {
             Ok(())
         };
         fence(self)?;
-        let (origin, target) = if report {
-            (&link.executor, &link.origin)
-        } else {
-            (&link.origin, &link.executor)
-        };
-        let mut route = json!({
-            "method": "peer.route", "correlation_id": corr, "household": link.household,
-            "sender": link.local_router, "receiver": link.remote_router,
-            "origin": origin, "target": target, "actor": link.send_actor,
-            "capability": kind.capability(), "deadline": deadline, "payload": payload,
-        });
-        if let Some(t) = &link.send_ticket {
-            route["ticket"] = json!(t);
-        }
-        if let Some(p) = private_claim(&link) {
-            route["private"] = p;
-        }
+        let route = build_route(&link, kind, &corr, deadline, &payload);
         let prepared = self.peering_prepare_outbound_route(peer_ready, route, clock_offset)?;
         let attempt = {
             let tx = self
@@ -972,12 +1009,124 @@ impl Store {
             tx.commit()?;
             return Err(e);
         }
-        Ok(Some(DispatchPlan {
-            corr,
-            kind,
-            attempt,
-            route: prepared.request,
-        }))
+        Ok(Some((
+            DispatchPlan {
+                corr,
+                kind,
+                attempt,
+                route: prepared.request,
+            },
+            deadline,
+        )))
+    }
+
+    /// LIVE per-poll fence input for the attempt returned by `begin_dispatch`.
+    /// Re-derives EVERY authority from current durable state in one Immediate
+    /// transaction (SQLite writer fence, so an independent Authority/peering
+    /// writer is either visible or blocked): pinned link + witness against the
+    /// shared Authority tables, the item/message still fenced for exactly this
+    /// attempt, the logical deadline (non-report), and the peering link/route/
+    /// sending policy (outbound) or disclosure authority (report). No caller
+    /// supplied "authority is current" boolean is accepted: the report disclosure
+    /// check receives `true` only after the Authority check in this same
+    /// transaction passed. Authority/item checks share one Immediate transaction;
+    /// the peering checks below use separate snapshots, and the transport poll
+    /// happens later. This is NOT an atomic all-layer or revoke-and-drain fence.
+    /// Writes nothing but the zero-row Authority writer fence.
+    pub fn work_router_check_dispatch(
+        &mut self,
+        role: WorkRole,
+        request: &str,
+        plan: &DispatchPlan,
+        clock_offset: Option<i64>,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let kind = plan.kind;
+        let (payload, link, deadline) = {
+            let tx = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let (item, link) = guard_item(&tx, role, request)?;
+            check_witness(&tx, &link.witness, None, now.unix_s)?;
+            let corr = match kind {
+                MsgKind::Request => request.to_owned(),
+                k => derived_corr(k.as_str(), request),
+            };
+            if corr != plan.corr {
+                return Err(Error::Denied);
+            }
+            let (state, attempts): (String, u32) = tx
+                .query_row(
+                    "SELECT state,attempts FROM work_router_msgs WHERE corr=?1 AND role=?2",
+                    params![corr, role.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or(Error::Denied)?;
+            if state != "attempted" || attempts != plan.attempt {
+                return Err(Error::Denied);
+            }
+            let payload = match kind {
+                MsgKind::Request if item.state == "admitted" && !item.cancel => {
+                    item.body.clone().ok_or(Error::Denied)?
+                }
+                MsgKind::Cancel if item.cancel && item.terminal.is_none() => {
+                    tuple(&skeleton(&item)?)?
+                }
+                MsgKind::Report if item.state == "terminal" => {
+                    item.terminal.clone().ok_or(Error::Denied)?
+                }
+                _ => return Err(Error::Denied),
+            };
+            if kind != MsgKind::Report
+                && now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.deadline
+            {
+                return Err(Error::DeadlineExceeded);
+            }
+            (payload, link, item.deadline)
+        };
+        // The Authority check above (same code path as begin_dispatch) is the
+        // sole source of `authority_current` for the peering layer.
+        if kind == MsgKind::Report {
+            self.peering_authorize_disclosure(
+                &inbound_pin(&link, false),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                private_claim(&link).as_ref(),
+                true,
+            )?;
+        }
+        let route = build_route(&link, kind, &plan.corr, deadline, &payload);
+        // The retained row makes this re-prepare a pure re-check: kill latch,
+        // bilateral link, exact route and sending policy are re-evaluated and
+        // the identical retained bytes (deadline mapped once) are returned.
+        let prepared = self.peering_prepare_outbound_route(true, route, clock_offset)?;
+        if prepared.request != plan.route {
+            return Err(Error::Conflict(0));
+        }
+        Ok(())
+    }
+
+    /// The first transport poll never happened (fence refused or the caller was
+    /// cancelled before I/O): no byte left this host, so the attempt returns to
+    /// `prepared` instead of the unknown-effect state. Never use after any poll.
+    pub fn work_router_abort_unsent(&mut self, role: WorkRole, plan: &DispatchPlan) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute(
+            "UPDATE work_router_msgs SET state='prepared' WHERE corr=?1 AND role=?2 AND state='attempted' AND attempts=?3",
+            params![plan.corr, role.as_str(), plan.attempt],
+        )?;
+        if n == 1 {
+            audit(
+                &tx,
+                json!({"method":"work_router.dispatch.record","role":role.as_str(),"kind":plan.kind.as_str(),
+                       "attempt":plan.attempt,"outcome":"unsent"}),
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Record the transport outcome for the attempt returned by `begin_dispatch`.
@@ -1468,13 +1617,22 @@ pub mod drive {
     //! `PeeringSession`. The Store mutex is never held across network I/O.
     //!
     //! This is a component dispatch seam, NOT a qualified installed driver.
-    //! Its boundary samples do not provide a per-transport-poll authority lease:
-    //! production must fence revocation/deadlines throughout blocked I/O before
-    //! enabling private work. Store and peering checks are separate transactions;
-    //! external writers require a shared live fence, not mutex assumptions.
+    //! [`dispatch`] samples its boundary once per send and takes an authority
+    //! bool from the caller: it does NOT fence revocation/deadlines throughout
+    //! blocked I/O and stays unqualified for private work. Use
+    //! [`LiveDriver::dispatch`], which derives authority only from the Store's
+    //! durable Authority/peering state and fences every transport poll.
     use super::*;
-    use coglet_proto::peering::PeeringSession;
-    use std::sync::{Arc, Mutex};
+    use coglet_proto::{
+        peering::{PeeringSession, RouteFence},
+        transport::TransportError,
+    };
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU8, Ordering},
+    };
+    use std::time::{Duration, Instant};
+    use tokio::sync::{Notify, Semaphore};
 
     /// Boundary samples taken fresh by the driver for every send.
     #[derive(Clone)]
@@ -1523,5 +1681,352 @@ pub mod drive {
         .await
         .map_err(|_| Error::Unavailable)?
         .map(Some)
+    }
+
+    /// Bounds for the live driver. `freshness` is the absolute age limit of the
+    /// last successful durable authority check at ANY transport poll (it covers
+    /// blocking-pool and Store-mutex queueing because the age is measured from
+    /// before the check was submitted); `check_interval` is the monitor cadence
+    /// and the maximum time a `Pending` transport goes without a fence sample.
+    #[derive(Clone, Copy, Debug)]
+    pub struct LiveLimits {
+        pub max_in_flight: usize,
+        pub freshness: Duration,
+        pub check_interval: Duration,
+    }
+    impl Default for LiveLimits {
+        fn default() -> Self {
+            Self {
+                max_in_flight: 4,
+                freshness: Duration::from_millis(1000),
+                check_interval: Duration::from_millis(100),
+            }
+        }
+    }
+
+    const REASON_NONE: u8 = 0;
+    const REASON_DENIED: u8 = 1;
+    const REASON_DEADLINE: u8 = 2;
+    const REASON_CANCELLED: u8 = 3;
+
+    /// Caller-drop/explicit cancellation, shared by caller, child and fence.
+    struct Cancel {
+        flag: AtomicBool,
+        notify: Notify,
+    }
+    impl Cancel {
+        fn fire(&self) {
+            self.flag.store(true, Ordering::Release);
+            self.notify.notify_waiters();
+        }
+        async fn fired(&self) {
+            loop {
+                let waiting = self.notify.notified();
+                tokio::pin!(waiting);
+                waiting.as_mut().enable();
+                if self.flag.load(Ordering::Acquire) {
+                    return;
+                }
+                waiting.await;
+            }
+        }
+    }
+    /// Dropped caller => cancel the child driver (which resets the stream and
+    /// records the unknown effect). The child still owns the capacity permit.
+    struct CancelOnDrop(Arc<Cancel>);
+    impl Drop for CancelOnDrop {
+        fn drop(&mut self) {
+            self.0.fire();
+        }
+    }
+
+    /// Sticky, reactor-safe fence: reads only atomics, a lease instant and the
+    /// trusted clock closure (which must be a cheap sample). Refusal can never be
+    /// cleared; a late successful monitor check only extends an unrefused lease.
+    struct LiveFence {
+        refused: AtomicU8,
+        polled: AtomicBool,
+        lease_until: Mutex<Instant>,
+        /// Local logical deadline; `None` for reports (deadline never gates them).
+        deadline: Option<u64>,
+        clock: Arc<dyn Fn() -> WorkClock + Send + Sync>,
+        cancel: Arc<Cancel>,
+        freshness: Duration,
+        interval: Duration,
+    }
+    impl LiveFence {
+        fn refuse(&self, reason: u8) {
+            let _ = self.refused.compare_exchange(
+                REASON_NONE,
+                reason,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+        fn reason(&self) -> u8 {
+            self.refused.load(Ordering::Acquire)
+        }
+        fn renew(&self, checked_from: Instant) {
+            if self.reason() != REASON_NONE {
+                return;
+            }
+            if let Ok(mut l) = self.lease_until.lock() {
+                let next = checked_from + self.freshness;
+                if next > *l {
+                    *l = next;
+                }
+            } else {
+                self.refuse(REASON_DENIED);
+            }
+        }
+    }
+    impl RouteFence for LiveFence {
+        fn permit(&self) -> std::result::Result<(), TransportError> {
+            let deny = |s: &Self, r: u8| {
+                s.refuse(r);
+                Err(TransportError("work router dispatch fenced".into()))
+            };
+            if self.cancel.flag.load(Ordering::Acquire) {
+                return deny(self, REASON_CANCELLED);
+            }
+            if self.reason() != REASON_NONE {
+                return Err(TransportError("work router dispatch fenced".into()));
+            }
+            match self.lease_until.lock() {
+                Ok(l) if Instant::now() < *l => {}
+                _ => return deny(self, REASON_DENIED),
+            }
+            if let Some(deadline) = self.deadline {
+                // Fresh trusted sample on EVERY transport poll; missing => deny.
+                match (self.clock)().logical_us {
+                    Some(now) if now < deadline => {}
+                    _ => return deny(self, REASON_DEADLINE),
+                }
+            }
+            self.polled.store(true, Ordering::Release);
+            Ok(())
+        }
+        fn recheck(&self) -> Duration {
+            self.interval
+        }
+    }
+
+    /// Bounded-lease WorkRouter dispatcher for NONPRIVATE traffic only.
+    /// Authority is re-derived from durable Authority + peering state, but those
+    /// checks and transport polls are not one atomic writer fence. A revocation
+    /// after the last check can precede a permitted poll or buffered write.
+    /// Private links are refused before attempted marking; no revoke-and-drain
+    /// acknowledgement or installed private-data qualification is claimed.
+    #[derive(Clone)]
+    pub struct LiveDriver {
+        clock: Arc<dyn Fn() -> WorkClock + Send + Sync>,
+        receiver_clock_offset: Option<i64>,
+        limits: LiveLimits,
+        capacity: Arc<Semaphore>,
+    }
+
+    impl LiveDriver {
+        /// `clock` must be a cheap, non-blocking trusted sample (it is called on
+        /// the reactor before every transport poll and inside blocking checks).
+        pub fn new(
+            clock: Arc<dyn Fn() -> WorkClock + Send + Sync>,
+            receiver_clock_offset: Option<i64>,
+            limits: LiveLimits,
+        ) -> Result<Self> {
+            if limits.max_in_flight == 0
+                || limits.max_in_flight > 256
+                || limits.check_interval.is_zero()
+                || limits.freshness <= limits.check_interval
+                || limits.freshness > Duration::from_secs(5)
+            {
+                return Err(Error::Invalid);
+            }
+            Ok(Self {
+                clock,
+                receiver_clock_offset,
+                capacity: Arc::new(Semaphore::new(limits.max_in_flight)),
+                limits,
+            })
+        }
+
+        /// Free driver slots (test/ops visibility).
+        pub fn available(&self) -> usize {
+            self.capacity.available_permits()
+        }
+
+        /// Dispatch ONE retained message. Order:
+        /// 1 reserve driver capacity (full => `Error::Full`, NOTHING marked);
+        /// 2 child driver (owns the permit until all I/O is finished/reset):
+        ///   blocking `begin_dispatch` (durable `attempted` mark), then
+        ///   `route_fenced` with a per-poll fence + off-reactor monitor;
+        /// 3 outcome recorded by the child, so a dropped caller can neither
+        ///   orphan active I/O nor lose the unknown effect.
+        /// `Ok(Some(state))` is a recorded transport outcome; `Err(Denied|
+        /// DeadlineExceeded)` means the live fence stopped it: before any poll the
+        /// message is back to `prepared`, after a poll it is `unknown` and is
+        /// only ever re-driven by `work_router_recover` with identical bytes.
+        pub async fn dispatch(
+            &self,
+            store: &Arc<Mutex<Store>>,
+            session: &PeeringSession,
+            role: WorkRole,
+            request: &str,
+            kind: MsgKind,
+        ) -> Result<Option<String>> {
+            let permit = self
+                .capacity
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| Error::Full)?;
+            let cancel = Arc::new(Cancel {
+                flag: AtomicBool::new(false),
+                notify: Notify::new(),
+            });
+            let guard = CancelOnDrop(cancel.clone());
+            let child = tokio::spawn(self.clone().run(
+                permit,
+                cancel,
+                store.clone(),
+                session.clone(),
+                role,
+                request.to_owned(),
+                kind,
+            ));
+            let out = child.await.map_err(|_| Error::Unavailable)?;
+            drop(guard);
+            out
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        async fn run(
+            self,
+            _permit: tokio::sync::OwnedSemaphorePermit,
+            cancel: Arc<Cancel>,
+            store: Arc<Mutex<Store>>,
+            session: PeeringSession,
+            role: WorkRole,
+            request: String,
+            kind: MsgKind,
+        ) -> Result<Option<String>> {
+            // 2a durable begin, off the reactor. The lease age starts BEFORE the
+            // submission so pool/mutex queueing counts against freshness.
+            let started = Instant::now();
+            let begin = {
+                let (s, r, c) = (store.clone(), request.clone(), self.clock.clone());
+                let (ready, offset) = (session.is_mutually_enrolled(), self.receiver_clock_offset);
+                tokio::task::spawn_blocking(move || {
+                    let mut g = s.lock().map_err(|_| Error::Unavailable)?;
+                    let now = c();
+                    // A periodically renewed lease is NOT an atomic writer/transport
+                    // fence. Keep owner-private traffic disabled in this driver until
+                    // that stronger boundary is qualified; refuse before attempted.
+                    {
+                        let tx =
+                            g.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                        let (_, link) = guard_item(&tx, role, &r)?;
+                        if link.private.is_some() {
+                            return Err(Error::Denied);
+                        }
+                    }
+                    // The Authority check is performed inside begin_dispatch's own
+                    // Immediate transactions; `true` carries no outside claim.
+                    g.begin_dispatch_impl(role, &r, kind, ready, offset, true, &now)
+                })
+                .await
+                .map_err(|_| Error::Unavailable)??
+            };
+            let Some((plan, local_deadline)) = begin else {
+                return Ok(None);
+            };
+            let fence = Arc::new(LiveFence {
+                refused: AtomicU8::new(REASON_NONE),
+                polled: AtomicBool::new(false),
+                lease_until: Mutex::new(started + self.limits.freshness),
+                deadline: (kind != MsgKind::Report).then_some(local_deadline),
+                clock: self.clock.clone(),
+                cancel: cancel.clone(),
+                freshness: self.limits.freshness,
+                interval: self.limits.check_interval,
+            });
+            // 2b fenced I/O. The losing select branches are dropped before the
+            // block ends, so the transport StreamGuard has already reset (code 1).
+            let reply = {
+                let route = session.route_fenced(plan.route.clone(), fence.clone());
+                let monitor = self.monitor(&store, &session, role, &request, &plan, &fence);
+                tokio::select! {
+                    biased;
+                    _ = cancel.fired() => { fence.refuse(REASON_CANCELLED); None }
+                    _ = monitor => None,
+                    r = route => r.ok(),
+                }
+            };
+            let got_reply = reply.is_some();
+            let polled = fence.polled.load(Ordering::Acquire);
+            let reason = fence.reason();
+            // 3 record. Cancellation/refusal after any poll is UNKNOWN, never lost.
+            let recorded = {
+                let (s, p) = (store.clone(), plan.clone());
+                tokio::task::spawn_blocking(move || {
+                    let mut g = s.lock().map_err(|_| Error::Unavailable)?;
+                    if reply.is_none() && !polled {
+                        g.work_router_abort_unsent(role, &p)?;
+                        Ok("prepared".to_owned())
+                    } else {
+                        g.work_router_record_dispatch(role, &p, reply.as_ref())
+                    }
+                })
+                .await
+                .map_err(|_| Error::Unavailable)??
+            };
+            // A reply that actually arrived is a recorded transport outcome even
+            // if a refusal raced in right after it; only I/O the fence stopped
+            // (no reply) reports the refusal.
+            match (got_reply, reason) {
+                (false, REASON_DEADLINE) => Err(Error::DeadlineExceeded),
+                (false, REASON_DENIED | REASON_CANCELLED) => Err(Error::Denied),
+                _ => Ok(Some(recorded)),
+            }
+        }
+
+        /// Off-reactor authority monitor. Returns only when the fence has been
+        /// refused (completing the select and dropping the transport future).
+        async fn monitor(
+            &self,
+            store: &Arc<Mutex<Store>>,
+            session: &PeeringSession,
+            role: WorkRole,
+            request: &str,
+            plan: &DispatchPlan,
+            fence: &Arc<LiveFence>,
+        ) {
+            loop {
+                let started = Instant::now();
+                let (s, r, p, c) = (
+                    store.clone(),
+                    request.to_owned(),
+                    plan.clone(),
+                    self.clock.clone(),
+                );
+                let offset = self.receiver_clock_offset;
+                let job = tokio::task::spawn_blocking(move || {
+                    let mut g = s.lock().map_err(|_| Error::Unavailable)?;
+                    // Sample AFTER the blocking wait, immediately before the check.
+                    let now = c();
+                    g.work_router_check_dispatch(role, &r, &p, offset, &now)
+                });
+                match tokio::time::timeout(self.limits.freshness, job).await {
+                    Ok(Ok(Ok(()))) if session.is_mutually_enrolled() => fence.renew(started),
+                    Ok(Ok(Err(Error::DeadlineExceeded))) => {
+                        fence.refuse(REASON_DEADLINE);
+                        return;
+                    }
+                    _ => {
+                        fence.refuse(REASON_DENIED);
+                        return;
+                    }
+                }
+                tokio::time::sleep(self.limits.check_interval).await;
+            }
+        }
     }
 }

@@ -20,6 +20,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Config {
     #[serde(default)]
+    peering: Option<coglet_hub::peering_service::Settings>,
+    #[serde(default)]
     operator: Option<coglet_hub::operator::service::Provisioning>,
     #[serde(default)]
     observation: Option<coglet_hub::operator::service::ObservationPolicy>,
@@ -137,9 +139,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(provisioning) = &config.operator {
         provisioning.validate(service_uid)?;
     }
+    let mut alpns = vec![ALPN.to_vec()];
+    if config.peering.is_some() {
+        alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
+    }
     let endpoint = Endpoint::builder(presets::Minimal)
         .secret_key(key.clone())
-        .alpns(vec![ALPN.to_vec()])
+        .alpns(alpns)
         .bind()
         .await?;
     let kernel = Kernel::open(
@@ -157,6 +163,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => kernel,
     };
     let mut invites = BTreeMap::new();
+    let peering = config
+        .peering
+        .map(|settings| {
+            coglet_hub::peering_service::Service::open(root, endpoint.id(), settings).map(Arc::new)
+        })
+        .transpose()?;
     if !config.peers.is_empty() {
         kernel.open_window(Duration::from_secs(60)).await?;
     }
@@ -207,7 +219,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // private file. Invite values never enter tracing, errors or the audit store.
     println!(
         "{}",
-        json!({"hub":endpoint.id().to_string(),"address":format!("{:?}",endpoint.addr()),"invites":invites})
+        json!({"hub":endpoint.id().to_string(),"address":format!("{:?}",endpoint.addr()),"direct_addresses":endpoint.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),"invites":invites})
     );
     std::io::stdout().flush()?;
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
@@ -220,11 +232,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             incoming=endpoint.accept()=> {
                 let Some(incoming)=incoming else {break};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {drop(incoming);continue};
-                let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone();
+                let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone(); let peering=peering.clone();
                 tasks.spawn(async move {
                     let _permit=permit;
-                    if let Ok(Ok(connection))=tokio::time::timeout(Duration::from_secs(10),incoming).await
-                        && let Ok(session)=Session::new(connection,local,Role::Hub) {
+                    if let Ok(Ok(connection))=tokio::time::timeout(Duration::from_secs(10),incoming).await {
+                        if connection.alpn() == coglet_proto::peering::PEERING_ALPN {
+                            if let Some(peering) = peering { peering.serve(connection).await; }
+                            return;
+                        }
+                        if let Ok(session)=Session::new(connection,local,Role::Hub) {
                             let peer=session.peer();
                             if let Ok(token)=kernel.transport_connected(peer).await {
                                 let _=session.clone().serve(service.connection(session,token)).await;
@@ -232,6 +248,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 let _=kernel.transport_disconnected(peer,token).await;
                             }
                         }
+                    }
                 });
             }
         }

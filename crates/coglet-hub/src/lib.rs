@@ -9,6 +9,7 @@ pub mod kernel;
 pub mod memory_boundary;
 pub mod operator;
 pub mod peering;
+pub mod peering_service;
 pub mod presence;
 pub mod realtime;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
