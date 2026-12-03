@@ -1,0 +1,407 @@
+//! Opt-in guarded policy driver. The legacy [`crate::FastLoop`] and its state
+//! format are deliberately independent. Policy bytes are trusted only from the
+//! configured authority in the runtime-owned inbox; controllers receive read-only
+//! policy/surface views and can propose only actions carrying a prediction.
+use crate::{
+    Budget, Exhausted, MAX_INBOX_BYTES, Pending, cbor_map_to_json, json_map_to_cbor, json_to_cbor,
+    validate_row,
+};
+use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+pub const POLICY_STATE_PATH: &str = "/data/policy-state.json";
+pub const SURFACE_STATE_PATH: &str = "/data/surface-state.json";
+pub const INBOX_PATH: &str = "/data/inbox.jsonl";
+pub const POLICY_INSTALL_KIND: &str = "policy.install";
+pub const OFFLINE_ROLLBACK_SURPRISE_LIMIT: u64 = 3;
+/// At the bound, fail closed rather than forgetting a surprised action.
+pub const MAX_FORBIDDEN_ACTIONS: usize = 128;
+pub type ActionKind = String;
+pub type RuleId = String;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VersionedPolicy<P> {
+    pub version: u64,
+    pub policy: P,
+    pub slow_required: Vec<ActionKind>,
+    pub set_aside: Vec<RuleId>,
+}
+/// Not deserializable or constructible by a controller. Created only after inbox
+/// validation and authority/version checks inside the guarded driver.
+pub struct AcceptedPolicy<P>(VersionedPolicy<P>);
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyState<P> {
+    current: Option<VersionedPolicy<P>>,
+    previous: Option<VersionedPolicy<P>>,
+}
+impl<P> Default for PolicyState<P> {
+    fn default() -> Self {
+        Self {
+            current: None,
+            previous: None,
+        }
+    }
+}
+impl<P> PolicyState<P> {
+    pub fn current(&self) -> Option<&VersionedPolicy<P>> {
+        self.current.as_ref()
+    }
+    pub fn previous(&self) -> Option<&VersionedPolicy<P>> {
+        self.previous.as_ref()
+    }
+    pub fn install(&mut self, accepted: AcceptedPolicy<P>) {
+        self.previous = self.current.replace(accepted.0);
+    }
+    /// Consume the fallback, never oscillate back into a known-bad version.
+    pub fn rollback(&mut self) -> bool {
+        if let Some(previous) = self.previous.take() {
+            self.current = Some(previous);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "predicate", deny_unknown_fields)]
+pub enum ExpectedResult {
+    Equals { pointer: String, value: Value },
+    Changed { pointer: String },
+    Present { pointer: String },
+    ObservationHash { sha256: String },
+}
+impl ExpectedResult {
+    pub fn verify(&self, before: &Value, after: &Value) -> bool {
+        match self {
+            Self::Equals { pointer, value } => after.pointer(pointer) == Some(value),
+            Self::Changed { pointer } => {
+                after.pointer(pointer).is_some()
+                    && before.pointer(pointer) != after.pointer(pointer)
+            }
+            Self::Present { pointer } => after.pointer(pointer).is_some(),
+            Self::ObservationHash { sha256 } => hash(after).is_ok_and(|h| h == *sha256),
+        }
+    }
+}
+/// No constructor/default/optional prediction escape hatch.
+/// ```compile_fail
+/// use coglet_fast_loop::policy::PredictedAction;
+/// let action = PredictedAction { kind: "counter.add".into(), rule: "r".into(), args: Default::default() };
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PredictedAction {
+    pub kind: ActionKind,
+    pub rule: RuleId,
+    pub args: Map<String, Value>,
+    pub expected: ExpectedResult,
+}
+impl PredictedAction {
+    /// Identity deliberately excludes rule/prediction: relabeling cannot bypass a ban.
+    fn identity(&self) -> Result<String, HostError> {
+        hash(&json!({"kind":self.kind,"args":self.args}))
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Surprise {
+    pub action: PredictedAction,
+    pub observed: Value,
+    pub tick: u64,
+}
+/// Resettable episode state, persisted separately from installed policy. Values
+/// crossing this driver are checked against the integer-only ABI profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceState {
+    pub last_sensed: Option<Value>,
+    pub last_action: Option<PredictedAction>,
+    pub last_expected: Option<ExpectedResult>,
+    pub last_surprise: Option<Surprise>,
+    pub surprises_in_a_row: u64,
+    pub same_action_in_a_row: u64,
+    pub steps_since_slow_path: u64,
+    /// Wave B can add authenticated SetAsideStatements inbox handling that updates
+    /// this list; the enforcement seam already checks it before every emission.
+    pub set_aside_ids: Vec<RuleId>,
+    pub recurrent_carry: Option<Vec<i64>>,
+    pub tick: u64,
+    pub inbox_cursor: u64,
+    pub policy_version_high_water: u64,
+    pub pending: Option<Pending>,
+    pub slow_unreachable: bool,
+    pub escalation_required: bool,
+    pub forbidden_actions: Vec<String>,
+}
+
+pub trait GuardedController {
+    type Policy: Serialize + DeserializeOwned;
+    fn observation_kind(&self) -> &str;
+    /// Read-only installed policy; no controller callback can install a policy.
+    fn fast_step(
+        &self,
+        observation: &Value,
+        policy: &Self::Policy,
+        surface: &SurfaceState,
+        budget: &mut Budget,
+    ) -> Result<Option<PredictedAction>, Exhausted>;
+}
+#[derive(Debug, Clone)]
+pub struct GuardedConfig {
+    pub coglet: String,
+    pub policy_authority: String,
+    pub llm_sender: String,
+    pub route: String,
+    pub tick_budget: u64,
+    pub request_timeout_ticks: u64,
+    pub action_deadline_us: u64,
+}
+pub struct GuardedLoop<C> {
+    controller: C,
+    config: GuardedConfig,
+}
+impl<C: GuardedController> GuardedLoop<C> {
+    pub fn new(controller: C, config: GuardedConfig) -> Self {
+        Self { controller, config }
+    }
+    pub fn wake<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        events: &[Event],
+    ) -> Result<(), HostError> {
+        let mut policy: PolicyState<C::Policy> = load(ctx, POLICY_STATE_PATH)?;
+        let mut surface: SurfaceState = load(ctx, SURFACE_STATE_PATH)?;
+        if let Some(upto) = events
+            .iter()
+            .filter(|e| e.kind == "runtime.inbox")
+            .filter_map(|e| e.payload.get("index")?.as_integer())
+            .filter_map(|i| u64::try_from(i).ok())
+            .max()
+            && upto >= surface.inbox_cursor
+        {
+            // Fail closed on corruption; validate the entire announced range before
+            // applying any update. Unannounced trailing lines cannot install policy.
+            let bytes = ctx
+                .read_file(INBOX_PATH)?
+                .ok_or(HostError::InvalidArgument)?;
+            if bytes.len() > MAX_INBOX_BYTES {
+                return Err(HostError::ResourceExhausted);
+            }
+            if bytes.last() != Some(&b'\n') || bytes.contains(&b'\r') {
+                return Err(HostError::InvalidArgument);
+            }
+            let text = std::str::from_utf8(&bytes).map_err(|_| HostError::InvalidArgument)?;
+            let mut rows = Vec::new();
+            for (i, line) in text.split_terminator('\n').enumerate() {
+                let index = i as u64;
+                if index < surface.inbox_cursor || index > upto {
+                    continue;
+                }
+                let row: Value =
+                    serde_json::from_str(line).map_err(|_| HostError::InvalidArgument)?;
+                validate_row(&row, line, index)?;
+                rows.push(row);
+            }
+            if rows.len() as u64 != upto - surface.inbox_cursor + 1 {
+                return Err(HostError::InvalidArgument);
+            }
+            for row in rows {
+                let event = &row["event"];
+                let payload = &event["payload"];
+                if event["kind"] == POLICY_INSTALL_KIND
+                    && row["sender"] == self.config.policy_authority
+                {
+                    let update: VersionedPolicy<C::Policy> =
+                        serde_json::from_value(payload.clone())
+                            .map_err(|_| HostError::InvalidArgument)?;
+                    if update.version > surface.policy_version_high_water {
+                        json_to_cbor(payload)?;
+                        surface.policy_version_high_water = update.version;
+                        policy.install(AcceptedPolicy(update));
+                        surface.pending = None;
+                        surface.escalation_required = false;
+                        surface.slow_unreachable = false;
+                        // Keep pending prediction and bans: installation cannot hide
+                        // an unverified action or re-author a failed action.
+                    }
+                } else if event["kind"] == "llm.reply"
+                    && row["sender"] == self.config.llm_sender
+                    && surface
+                        .pending
+                        .as_ref()
+                        .is_some_and(|p| payload["request_id"] == p.request_id)
+                {
+                    surface.pending = None;
+                    surface.slow_unreachable = payload["status"] != "succeeded";
+                    surface.steps_since_slow_path = 0;
+                    // LLM output is advisory, NEVER an installation path.
+                }
+            }
+            surface.inbox_cursor = upto.saturating_add(1);
+        }
+        for event in events
+            .iter()
+            .filter(|e| e.kind == self.controller.observation_kind())
+        {
+            let obs = cbor_map_to_json(&event.payload)?;
+            surface.tick = surface.tick.saturating_add(1);
+            surface.steps_since_slow_path = surface.steps_since_slow_path.saturating_add(1);
+            let mut surprised = false;
+            if let (Some(expected), Some(action), Some(before)) = (
+                surface.last_expected.take(),
+                surface.last_action.as_ref(),
+                surface.last_sensed.as_ref(),
+            ) {
+                if expected.verify(before, &obs) {
+                    surface.surprises_in_a_row = 0;
+                } else {
+                    surprised = true;
+                    surface.surprises_in_a_row = surface.surprises_in_a_row.saturating_add(1);
+                    let id = action.identity()?;
+                    if !surface.forbidden_actions.contains(&id)
+                        && surface.forbidden_actions.len() < MAX_FORBIDDEN_ACTIONS
+                    {
+                        surface.forbidden_actions.push(id);
+                    }
+                    surface.last_surprise = Some(Surprise {
+                        action: action.clone(),
+                        observed: obs.clone(),
+                        tick: surface.tick,
+                    });
+                    surface.escalation_required = true;
+                }
+            }
+            if surface.pending.as_ref().is_some_and(|p| {
+                surface.tick.saturating_sub(p.issued_tick) > self.config.request_timeout_ticks
+            }) {
+                surface.pending = None;
+                surface.slow_unreachable = true;
+            }
+            let mut budget = Budget::new(self.config.tick_budget);
+            let proposed = if !surprised {
+                policy.current().and_then(|p| {
+                    self.controller
+                        .fast_step(&obs, &p.policy, &surface, &mut budget)
+                        .ok()
+                        .flatten()
+                })
+            } else {
+                None
+            };
+            let mut must_escalate = surprised || policy.current().is_none() || proposed.is_none();
+            if let Some(action) = proposed {
+                // Reject floating point values even in predictions before emitting.
+                json_to_cbor(
+                    &serde_json::to_value(&action).map_err(|_| HostError::InvalidArgument)?,
+                )?;
+                let p = policy.current().ok_or(HostError::InvalidArgument)?;
+                let id = action.identity()?;
+                if p.slow_required.contains(&action.kind)
+                    || p.set_aside.contains(&action.rule)
+                    || surface.set_aside_ids.contains(&action.rule)
+                    || surface.forbidden_actions.contains(&id)
+                    || surface.forbidden_actions.len() >= MAX_FORBIDDEN_ACTIONS
+                {
+                    must_escalate = true;
+                } else {
+                    let emitted = Action {
+                        id: ctx.next_id()?,
+                        coglet: self.config.coglet.clone(),
+                        capability: action.kind.clone(),
+                        args: json_map_to_cbor(&action.args)?,
+                        deadline: ctx
+                            .logical_time
+                            .checked_add(self.config.action_deadline_us)
+                            .ok_or(HostError::InvalidArgument)?,
+                        correlation_id: event.correlation_id.clone(),
+                    };
+                    ctx.emit(&emitted)?;
+                    surface.same_action_in_a_row = if surface
+                        .last_action
+                        .as_ref()
+                        .is_some_and(|last| last.identity().ok().as_ref() == Some(&id))
+                    {
+                        surface.same_action_in_a_row.saturating_add(1)
+                    } else {
+                        1
+                    };
+                    surface.last_expected = Some(action.expected.clone());
+                    surface.last_action = Some(action);
+                }
+            }
+            surface.last_sensed = Some(obs.clone());
+            surface.escalation_required |= must_escalate;
+            if surface.escalation_required && surface.pending.is_none() {
+                let request_id = ctx.next_id()?;
+                let request = LlmRequest {
+                    id: request_id.clone(),
+                    correlation_id: event.correlation_id.clone(),
+                    capability: "llm.complete".into(),
+                    model: self.config.route.clone(),
+                    input: json_map_to_cbor(&Map::from_iter([
+                        ("observation".into(), obs),
+                        (
+                            "surprise".into(),
+                            serde_json::to_value(&surface.last_surprise)
+                                .map_err(|_| HostError::InvalidArgument)?,
+                        ),
+                    ]))?,
+                };
+                if ctx.llm(&request).is_err() {
+                    surface.slow_unreachable = true;
+                } else {
+                    surface.pending = Some(Pending {
+                        request_id,
+                        issued_tick: surface.tick,
+                    });
+                }
+            }
+            if surface.slow_unreachable
+                && surface.surprises_in_a_row >= OFFLINE_ROLLBACK_SURPRISE_LIMIT
+                && policy.rollback()
+            {
+                surface.surprises_in_a_row = 0;
+                surface.pending = None;
+                surface.escalation_required = false;
+                surface.recurrent_carry = None;
+            }
+        }
+        save(ctx, POLICY_STATE_PATH, &policy)?;
+        save(ctx, SURFACE_STATE_PATH, &surface)
+    }
+}
+fn hash(v: &Value) -> Result<String, HostError> {
+    json_to_cbor(v)?;
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(v).map_err(|_| HostError::InvalidArgument)?)
+    ))
+}
+fn load<T: DeserializeOwned + Default, H: Host>(
+    ctx: &mut Context<'_, H>,
+    path: &str,
+) -> Result<T, HostError> {
+    match ctx.read_file(path)? {
+        Some(bytes) => {
+            let value: Value =
+                serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument)?;
+            json_to_cbor(&value)?;
+            serde_json::from_value(value).map_err(|_| HostError::InvalidArgument)
+        }
+        None => Ok(T::default()),
+    }
+}
+fn save<T: Serialize, H: Host>(
+    ctx: &mut Context<'_, H>,
+    path: &str,
+    value: &T,
+) -> Result<(), HostError> {
+    ctx.write_file(
+        path,
+        &serde_json::to_vec(value).map_err(|_| HostError::InvalidArgument)?,
+    )
+}
