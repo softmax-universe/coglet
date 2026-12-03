@@ -57,6 +57,29 @@ provide its trusted clock. Fixture values 10–100 are explicit synthetic test
 controls only; tests do not claim these values authenticate anyone. Missing time,
 rollback, deadline, expired/replaced/revoked grants and foreign audience refuse.
 
+## Actor-authorized execution amendment (ADR-0048/0051)
+
+`QueryPlan::prepare_actor` and `Runner::{create_actor,reopen_actor,query_actor}`
+provide a distinct scoped-actor entry path; they never construct `TrustedLocal`.
+The embedding must independently authenticate the supplied Witness. Each write
+also pins its exact `Purpose::Write` grant generation, separate from Query and
+ProviderDisclosure. Store admits the write receipt before any WAL byte exists,
+then the real compiled guest applies it under the existing unresolved-before-step
+custody fence. Reopen and execution recheck current write authority. A revoked or
+replaced Write grant refuses entry even while Query authority stays valid.
+
+Actor input cannot import arbitrary data under Query authority. Every imported
+seed record must match exact independently retained metadata (including its text
+digest); only the trusted importer/admin path can establish those records. Actor
+mode and write-grant generations are included in the runtime configuration pin,
+so actor reopen cannot adopt an administrator WAL. All returned records remain
+local-only: no method here authorizes a peering reply or provider disclosure.
+
+This extends only the same finite, single-step runner. It does not implement a
+long-lived memory service: subsequent writes/queries against existing runtime
+custody still refuse. The production consumer must preserve these boundaries
+when adding its persistent command/receipt loop and separate disclosure gate.
+
 ## Durable custody ordering
 
 1. Check actual Authority + exact private grants for **all** mounted seed records

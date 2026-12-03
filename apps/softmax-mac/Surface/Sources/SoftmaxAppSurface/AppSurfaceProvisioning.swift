@@ -49,7 +49,9 @@ public struct AppSurfaceProvisioning {
         let intent: Set<String> = faceWork == nil ? [] : ["intent.request", "intent.cancel", "intent.report"]
         let available = builtins + (catalog?.operations.filter { foundation.union(intent).contains($0.name) } ?? [])
         // Hub and runtime observations are not adapter capabilities.
-        let requested = Set(subscriptions.filter { $0 != "action.outcome" && ($0 != "intent.report" || faceWork != nil) } + required)
+        // Capture a local value, not partially initialized self, in the filter.
+        let hasFaceWork = faceWork != nil
+        let requested = Set(subscriptions.filter { $0 != "action.outcome" && ($0 != "intent.report" || hasFaceWork) } + required)
         guard requested.isSubset(of: Set(available.map(\.name))) else { throw AppSurfaceFailure.unsupported }
         let selected = requested.union(["speech.start", "speech.end"])
         operationNames = selected

@@ -35,7 +35,9 @@ refuse this configuration with a concrete missing-service error. Do not deploy i
 as a functional work preset until the independent service lifecycle exists.
 
 Swift `FaceWorkProvisioning` checks the same release pin, closed fields, source
-separation, timeout and explicit manifest selections. `AppSurfaceProvisioning`
+separation, timeout, distinct exact manifest owner/executor and explicit manifest
+selections. Hand-edited runtime configurations cannot bypass the installer's
+actor-separation check. `AppSurfaceProvisioning`
 accepts only the Face-side intent subset: request, cancel, report. It never selects
 executor-side `intent.assign`/`intent.complete`, `memory.write`, a memory query, or
 screen/overlay resources just because an intent catalog was installed.

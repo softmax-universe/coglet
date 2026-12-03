@@ -3,7 +3,9 @@
 use anyhow::{Result, anyhow, ensure};
 use coglet_hub::{
     Store,
-    memory_boundary::{Intent, LocalWrite, Purpose, Record, RuntimePin, SourceBinding, Witness},
+    memory_boundary::{
+        ActorWrite, Intent, LocalWrite, Purpose, Record, RuntimePin, SourceBinding, Witness,
+    },
 };
 use coglet_memory::index::{Index, IndexedRecord, MAX_TEXT_BYTES, Origin};
 use coglet_runtime::{NativeEngine, Runtime, RuntimeService, digest};
@@ -48,6 +50,13 @@ pub struct LocalWriteInput {
     pub record: IndexedRecord,
     pub expected_revision: Option<u64>,
 }
+/// An actor write requires its independent exact Write grant generation. Neither
+/// preparing a plan nor a Query grant authorizes executing it.
+#[derive(Clone)]
+pub struct ActorWriteInput {
+    pub write: LocalWriteInput,
+    pub grant_generation: u64,
+}
 /// Bound on local writes per plan (inbox batch must stay below guest MAX_BATCH).
 pub const MAX_WRITES: usize = 8;
 
@@ -58,6 +67,9 @@ pub struct QueryPlan {
     intent: Intent,
     records: Vec<IndexedRecord>,
     writes: Vec<LocalWriteInput>,
+    // Some (even empty) is the actor-only path. None requires TrustedLocal at
+    // every public runner entry; actor methods cannot adopt an admin plan.
+    actor_generations: Option<Vec<u64>>,
     dependencies: Vec<SourceBinding>,
     wasm: Vec<u8>,
 }
@@ -102,6 +114,62 @@ impl QueryPlan {
         limit: usize,
         guest_sha256: &str,
         writes: Vec<LocalWriteInput>,
+    ) -> Result<Self> {
+        Self::prepare_inner(
+            template,
+            index,
+            id,
+            deadline_unix_s,
+            query,
+            limit,
+            guest_sha256,
+            writes,
+            None,
+        )
+    }
+    /// Prepare untrusted actor input, WITHOUT manufacturing TrustedLocal. This
+    /// does not admit work. create_actor/reopen_actor freshly authenticate the
+    /// supplied Witness and independently check Query and Write grants in Store.
+    /// Results stay local; provider export still needs its separate boundary.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_actor(
+        template: &Value,
+        index: &Index,
+        id: &str,
+        deadline_unix_s: u64,
+        query: &str,
+        limit: usize,
+        guest_sha256: &str,
+        writes: Vec<ActorWriteInput>,
+    ) -> Result<Self> {
+        ensure!(
+            writes.iter().all(|w| w.grant_generation > 0),
+            "invalid write grant generation"
+        );
+        let generations = writes.iter().map(|w| w.grant_generation).collect();
+        Self::prepare_inner(
+            template,
+            index,
+            id,
+            deadline_unix_s,
+            query,
+            limit,
+            guest_sha256,
+            writes.into_iter().map(|w| w.write).collect(),
+            Some(generations),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_inner(
+        template: &Value,
+        index: &Index,
+        id: &str,
+        deadline_unix_s: u64,
+        query: &str,
+        limit: usize,
+        guest_sha256: &str,
+        writes: Vec<LocalWriteInput>,
+        actor_generations: Option<Vec<u64>>,
     ) -> Result<Self> {
         ensure!(writes.len() <= MAX_WRITES, "write bound");
         let wasm = hex::decode(
@@ -201,20 +269,55 @@ impl QueryPlan {
         let wakes: Vec<usize> = (0..commands.len()).collect();
         let budgets = json!({"compute":100000000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":256,"wall_time_us":5000000,"max_events":16,"host_bytes":16000000});
         let manifest = json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":budgets});
-        let setup = json!({"operation":"abi.step","manifest":manifest,"initial_files":{
+        let mut setup = json!({"operation":"abi.step","manifest":manifest,"initial_files":{
             "/code/bin/step.wasm":hex::encode(&wasm),"/code/build/provenance.cbor":template["initial_files"]["/code/build/provenance.cbor"],
             "/code/memory/seed.json":hex::encode(seed),"/data/inbox.jsonl":hex::encode(inbox)},
             "inputs":{"trace_id":id,"coglet":target,"step":0,"logical_time":10,"seed":7,"previous":null,"engine":template["inputs"]["engine"],"budgets":budgets,"grants":[],"events":[],"boundary":[]},
             "initial_effect_ids":{"actions":[],"timers":[],"llm_requests":[]},"initial_inbox_wakes":wakes,"initial_timers":[],"initial_llm_requests":[]});
+        // Include the access mode and exact write-grant generations in durable
+        // runtime configuration custody. An actor plan cannot adopt an admin WAL
+        // or rotate write authority by re-preparing otherwise identical bytes.
+        if let Some(generations) = &actor_generations {
+            setup["initial_files"]["/code/memory/actor-grants.json"] = json!(hex::encode(
+                serde_json::to_vec(&json!({"version":1,"write_generations":generations}))?
+            ));
+        }
         Runtime::from_fixture(&setup).map_err(|_| anyhow!("invalid runtime configuration"))?;
         Ok(Self {
             setup,
             intent,
             records,
             writes,
+            actor_generations,
             dependencies,
             wasm,
         })
+    }
+    fn check_actor_writes(
+        &self,
+        store: &mut Store,
+        w: &Witness,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<()> {
+        if let Some(generations) = &self.actor_generations {
+            ensure!(
+                generations.len() == self.writes.len(),
+                "write grant mismatch"
+            );
+            for (write, generation) in self.local_writes().into_iter().zip(generations) {
+                store.memory_actor_write_admit(
+                    w,
+                    &ActorWrite {
+                        id: write.id,
+                        record: write.record,
+                        expected_revision: write.expected_revision,
+                        grant_generation: *generation,
+                    },
+                    clock(),
+                )?;
+            }
+        }
+        Ok(())
     }
     fn local_writes(&self) -> Vec<LocalWrite> {
         self.writes
@@ -267,6 +370,30 @@ pub struct Runner {
 impl Runner {
     pub fn create(
         _admin: &TrustedLocal,
+        store: Store,
+        wal: &Path,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Self> {
+        Self::create_inner(store, wal, w, plan, clock)
+    }
+    /// Actor-only input under current Store grants. The outer adapter must
+    /// independently authenticate the Witness; plan strings are not credentials.
+    pub fn create_actor(
+        store: Store,
+        wal: &Path,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Self> {
+        ensure!(
+            plan.actor_generations.is_some(),
+            "administrator plan refused"
+        );
+        Self::create_inner(store, wal, w, plan, clock)
+    }
+    fn create_inner(
         mut store: Store,
         wal: &Path,
         w: &Witness,
@@ -280,15 +407,32 @@ impl Runner {
         // Only Store authority can admit any source. Full union commits BEFORE WAL.
         store.memory_append_dependencies(w, &Purpose::Query, &plan.dependencies, clock())?;
         store.memory_admit(w, &plan.intent, clock())?;
-        for r in &plan.records {
-            if r.provenance.origin == Origin::Imported {
-                store.memory_retain_record(w, &Purpose::Query, &plan.metadata(r), clock())?;
+        let imported: Vec<Record> = plan
+            .records
+            .iter()
+            .filter(|r| r.provenance.origin == Origin::Imported)
+            .map(|r| plan.metadata(r))
+            .collect();
+        if plan.actor_generations.is_some() {
+            // Actor Query authority is NOT import/write authority. Every seed
+            // byte must match metadata independently installed by the trusted
+            // importer. Do not let a caller launder a write as an imported seed.
+            for chunk in imported.chunks(256) {
+                store.memory_materialize(w, &plan.intent, chunk, &clock, || Ok(()))?;
+            }
+        } else {
+            for r in &imported {
+                store.memory_retain_record(w, &Purpose::Query, r, clock())?;
             }
         }
         // Every local write is admitted (exact provenance, revision CAS, original
         // ID) before the runtime custody reserve and before any WAL byte exists.
-        for write in plan.local_writes() {
-            store.memory_write_admit(w, &write, clock())?;
+        if plan.actor_generations.is_some() {
+            plan.check_actor_writes(&mut store, w, &clock)?;
+        } else {
+            for write in plan.local_writes() {
+                store.memory_write_admit(w, &write, clock())?;
+            }
         }
         let initial = Runtime::from_fixture(&plan.setup)
             .map_err(|_| anyhow!("runtime refused"))?
@@ -313,6 +457,28 @@ impl Runner {
     }
     pub fn reopen(
         _admin: &TrustedLocal,
+        store: Store,
+        wal: &Path,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Self> {
+        Self::reopen_inner(store, wal, w, plan, clock)
+    }
+    pub fn reopen_actor(
+        store: Store,
+        wal: &Path,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Self> {
+        ensure!(
+            plan.actor_generations.is_some(),
+            "administrator plan refused"
+        );
+        Self::reopen_inner(store, wal, w, plan, clock)
+    }
+    fn reopen_inner(
         mut store: Store,
         wal: &Path,
         w: &Witness,
@@ -321,6 +487,7 @@ impl Runner {
     ) -> Result<Self> {
         ensure!(plan.setup["manifest"]["id"] == w.target, "target mismatch");
         // Missing/pending/stale authority refuses BEFORE opening any runtime bytes.
+        plan.check_actor_writes(&mut store, w, &clock)?;
         let (pin, completed) = store.memory_runtime_expected(w, &plan.intent, clock())?;
         ensure!(
             pin.configuration == plan.configuration()?,
@@ -358,6 +525,26 @@ impl Runner {
         w: &Witness,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Vec<LocalRecord>> {
+        self.query_inner(w, clock)
+    }
+    /// LOCAL results only. Actor grants never imply peer/provider disclosure.
+    pub fn query_actor(
+        &mut self,
+        w: &Witness,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Vec<LocalRecord>> {
+        ensure!(
+            self.plan.actor_generations.is_some(),
+            "administrator plan refused"
+        );
+        self.query_inner(w, clock)
+    }
+    fn query_inner(
+        &mut self,
+        w: &Witness,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Vec<LocalRecord>> {
+        self.plan.check_actor_writes(&mut self.store, w, &clock)?;
         self.store
             .memory_runtime_check(w, &self.plan.intent, &self.pin, clock())?;
         ensure!(
@@ -386,6 +573,9 @@ impl Runner {
                 "unsupported guest effect"
             );
             let after = Self::observe(&mut self.service, &self.plan)?;
+            // Revocation during the guest cannot undo its local mutation. Keep
+            // unresolved custody and disclose nothing; never replay that attempt.
+            self.plan.check_actor_writes(&mut self.store, w, &clock)?;
             self.store
                 .memory_runtime_complete(w, &self.plan.intent, &self.pin, &after, clock())?;
             self.pin = after;

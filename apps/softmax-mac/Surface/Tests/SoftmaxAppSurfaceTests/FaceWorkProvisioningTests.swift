@@ -12,7 +12,8 @@ final class FaceWorkProvisioningTests: XCTestCase {
     private func data(_ value: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: value) }
     private func setup(_ value: [String: Any]) throws -> [String: Any] {
         ["initial_files": [FaceWorkProvisioning.path: try data(value).map { String(format: "%02x", $0) }.joined()],
-         "manifest": ["subscriptions": ["intent.report", "speech.work_intent", "speech.work_done"],
+         "manifest": ["id": "coglet:" + String(repeating: "d", count: 64),
+                      "subscriptions": ["intent.report", "speech.work_intent", "speech.work_done"],
                       "required_capabilities": ["intent.request", "intent.cancel", "speech.work_result", "speech.work_state"]]]
     }
     func testAbsentConfigurationDoesNotInferWork() throws {
@@ -39,6 +40,28 @@ final class FaceWorkProvisioningTests: XCTestCase {
             XCTAssertThrowsError(try FaceWorkProvisioning(json: data(value)))
         }
         XCTAssertThrowsError(try FaceWorkProvisioning.load(setup: ["initial_files": [FaceWorkProvisioning.path: "0g"]]))
+    }
+    func testInstalledExecutorMustDifferFromExactFaceActor() throws {
+        var value = config
+        value["executor"] = "coglet:" + String(repeating: "d", count: 64)
+        XCTAssertThrowsError(try FaceWorkProvisioning.load(setup: setup(value)))
+        for invalid in ["coglet:bad", "surface:" + String(repeating: "d", count: 64), NSNull()] as [Any] {
+            var installed = try setup(config)
+            var manifest = installed["manifest"] as! [String: Any]
+            manifest["id"] = invalid
+            installed["manifest"] = manifest
+            XCTAssertThrowsError(try FaceWorkProvisioning.load(setup: installed))
+        }
+    }
+    func testLegacyOutcomeSubscriptionDoesNotBecomeAnAdapterCapability() throws {
+        let root: [String: Any] = ["setup": ["manifest": [
+            "subscriptions": ["speech.start", "speech.end", "action.outcome"],
+            "required_capabilities": ["speech.speak_chunk"], "exclusive_outputs": [String]()]]]
+        let provision = try AppSurfaceProvisioning(configuration: data(root))
+        XCTAssertNil(provision.faceWork)
+        XCTAssertEqual(provision.operationNames, ["speech.start", "speech.end", "speech.speak_chunk"])
+        XCTAssertFalse(provision.enablesApp)
+        XCTAssertEqual(provision.resources, ["audio.mic", "audio.speaker"])
     }
     func testCatalogIsReleasePinnedAndAddsOnlyExplicitFaceOperations() throws {
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

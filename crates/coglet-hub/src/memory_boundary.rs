@@ -210,7 +210,7 @@ fn encode<T: Serialize>(v: &T) -> Result<String> {
 fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
     Ok(serde_json::from_str(s)?)
 }
-fn clock(tx: &Transaction<'_>, now: Option<u64>) -> Result<u64> {
+pub(crate) fn clock(tx: &Transaction<'_>, now: Option<u64>) -> Result<u64> {
     // Fence before ANY read even when invoked with a Deferred transaction.
     tx.execute("UPDATE scoped_memory_clock SET high=high WHERE 0", [])?;
     let now = now.ok_or(Error::Denied)?;

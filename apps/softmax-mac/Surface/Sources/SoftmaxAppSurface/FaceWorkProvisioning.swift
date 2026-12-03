@@ -54,6 +54,8 @@ public struct FaceWorkProvisioning: Equatable, Sendable {
         let bytes = stride(from: 0, to: chars.count, by: 2).map { digit(chars[$0]) * 16 + digit(chars[$0 + 1]) }
         let config = try FaceWorkProvisioning(json: Data(bytes))
         guard let manifest = setup["manifest"] as? [String: Any],
+              let owner = manifest["id"] as? String, identity(owner, prefix: "coglet:"),
+              config.executor != owner,
               let required = manifest["required_capabilities"] as? [String],
               let subscriptions = manifest["subscriptions"] as? [String],
               Set(["intent.request", "intent.cancel", "speech.work_result", "speech.work_state"]).isSubset(of: Set(required)),
