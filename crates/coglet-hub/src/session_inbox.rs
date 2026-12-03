@@ -118,8 +118,7 @@ impl SessionInbox {
         }
         let mut probe = message.clone();
         probe["index"] = json!(0);
-        coglet_types_current::encode_typed("inbox-message", &probe)
-            .map_err(|_| InboxError::Invalid)?;
+        encode_json("inbox-message", &probe).map_err(|_| InboxError::Invalid)?;
         let mut params = json!({"actor":self.scope.actor,"message":message});
         if let Some(ticket) = &self.scope.ticket {
             params["ticket"] = json!(ticket);
@@ -194,6 +193,40 @@ impl SessionInbox {
         }
     }
 }
+// Convert numbers explicitly: workspace feature unification may enable JSON's
+// arbitrary_precision private Serialize representation, which is not profile CBOR.
+fn profile(
+    value: &Value,
+    depth: usize,
+) -> std::result::Result<coglet_types_current::Value, String> {
+    use coglet_types_current::Value as Cbor;
+    if depth > coglet_types_current::MAX_DEPTH {
+        return Err("nesting too deep".into());
+    }
+    Ok(match value {
+        Value::Null => Cbor::Null,
+        Value::Bool(b) => Cbor::Bool(*b),
+        Value::String(s) => Cbor::Text(s.clone()),
+        Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+            (Some(n), _) => Cbor::Integer(n.into()),
+            (None, Some(n)) => Cbor::Integer(n.into()),
+            _ => return Err("number outside integer profile".into()),
+        },
+        Value::Array(a) => Cbor::Array(
+            a.iter()
+                .map(|v| profile(v, depth + 1))
+                .collect::<std::result::Result<_, _>>()?,
+        ),
+        Value::Object(m) => Cbor::Map(
+            m.iter()
+                .map(|(k, v)| Ok((Cbor::Text(k.clone()), profile(v, depth + 1)?)))
+                .collect::<std::result::Result<_, String>>()?,
+        ),
+    })
+}
+fn encode_json(rule: &str, value: &Value) -> std::result::Result<Vec<u8>, String> {
+    coglet_types_current::encode(rule, &profile(value, 0)?)
+}
 fn random_id() -> String {
     hex::encode(&SecretKey::generate().to_bytes()[..16])
 }
@@ -214,8 +247,7 @@ fn find_line(bytes: &[u8], id: &str) -> Result<Option<Vec<u8>>> {
             return Err(InboxError::Conflict);
         }
         let message: Value = serde_json::from_slice(line).map_err(|_| InboxError::Conflict)?;
-        coglet_types_current::encode_typed("inbox-message", &message)
-            .map_err(|_| InboxError::Conflict)?;
+        encode_json("inbox-message", &message).map_err(|_| InboxError::Conflict)?;
         let mut canonical = serde_json::to_vec(&message).map_err(|_| InboxError::Conflict)?;
         canonical.push(b'\n');
         if canonical != line {
