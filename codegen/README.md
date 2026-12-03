@@ -91,7 +91,7 @@ non-shortest heads, tags, forbidden simple values and out-of-order keys. It
 checks lengths against remaining input before allocation/integer conversion.
 Wire nesting is bounded to 64 container edges; transparent schema hops per value
 are separately bounded to 512 and tuple matching to 100,000 work steps. Generated
-validation IR and types live in `Sources/CogletTypes/Generated/Types.swift`.
+validation IR and types live in `Sources/CogletTypes/Generated/` (`GeneratedSchema.swift` and per-namespace `Types_*.swift` files).
 
 Fields are backtick-escaped, hyphens map to underscores and runtime helper names
 receive trailing underscores; original wire keys are explicit string literals.

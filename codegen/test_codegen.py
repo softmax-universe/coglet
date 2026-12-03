@@ -42,6 +42,15 @@ class GeneratorTests(unittest.TestCase):
             self.assertTrue(out.read_text().endswith('# stale\n'))
             subprocess.run(cmd, check=True, capture_output=True)
             subprocess.run(cmd + ['--check'], check=True, capture_output=True)
+            legacy = root / 'sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift'
+            legacy.write_text('// legacy\n')
+            result = subprocess.run(cmd + ['--check'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('stale generated files', result.stderr)
+            self.assertTrue(legacy.exists())
+            subprocess.run(cmd, check=True, capture_output=True)
+            self.assertFalse(legacy.exists())
+            subprocess.run(cmd + ['--check'], check=True, capture_output=True)
 
 
 if __name__ == '__main__':
