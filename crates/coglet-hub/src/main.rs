@@ -237,9 +237,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(task) = gateway_task { let _ = task.await?; }
                 result??; return Err("operator listener ended unexpectedly".into());
             },
-            _ = async { gateway_task.as_mut().expect("enabled gateway task").await }, if gateway_task.is_some() => {
+            result = async { gateway_task.as_mut().expect("enabled gateway task").await }, if gateway_task.is_some() => {
                 // Do not keep advertising a healthy host after its configured
-                // worker has stopped or panicked. Never log its private error.
+                // worker has stopped or panicked. Emit only a closed static code.
+                let code = match result {
+                    Ok(Err(error)) => coglet_hub::gateway_worker::failure_code(&error),
+                    Ok(Ok(())) => "worker_stopped",
+                    Err(_) => "worker_panicked",
+                };
+                eprintln!("gateway worker stopped: {code}");
                 gateway_task = None;
                 gateway_failed = true;
                 break;

@@ -33,6 +33,9 @@ use std::{
 mod support;
 use support::{Daemon, correlation, hash, identity, patch_at, session};
 
+#[path = "support/gateway_configured_host.rs"]
+mod configured_host;
+
 const TICKET: &str = "abababababababababababababababab";
 const METHODS: [&str; 9] = [
     "manage.patch",

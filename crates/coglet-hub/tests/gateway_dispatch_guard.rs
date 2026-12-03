@@ -22,6 +22,14 @@ use std::{
 };
 
 fn authority(root: &std::path::Path) -> (RuntimeAuthority, Authority, Scope, String) {
+    authority_methods(root, &["hub.inbox"], None)
+}
+
+fn authority_methods(
+    root: &std::path::Path,
+    methods: &[&str],
+    missing_scope: Option<&str>,
+) -> (RuntimeAuthority, Authority, Scope, String) {
     let hub = SecretKey::generate().public();
     let device = SecretKey::generate().public();
     let key = SecretKey::generate();
@@ -38,12 +46,23 @@ fn authority(root: &std::path::Path) -> (RuntimeAuthority, Authority, Scope, Str
         expires: 1000,
         generation: 1,
     };
+    let grants: Vec<_> = methods
+        .iter()
+        .map(|method| Grant {
+            method: (*method).into(),
+            ..grant.clone()
+        })
+        .collect();
     let invite = a
-        .issue_invite(hub, Duration::from_secs(60), vec![grant.clone()])
+        .issue_invite(hub, Duration::from_secs(60), grants.clone())
         .unwrap();
     a.enroll(hub, Some(&invite)).unwrap();
-    a.provision_scope(hub, &scope, &grant).unwrap();
-    let statement = json!({"purpose":"delegation","coglet":coglet,"hub":hub.to_string(),"device":device.to_string(),"generation":1,"expires":1000,"methods":["hub.inbox"]});
+    for grant in grants {
+        if Some(grant.method.as_str()) != missing_scope {
+            a.provision_scope(hub, &scope, &grant).unwrap();
+        }
+    }
+    let statement = json!({"purpose":"delegation","coglet":coglet,"hub":hub.to_string(),"device":device.to_string(),"generation":1,"expires":1000,"methods":methods});
     let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
     let signed = json!({"signature":hex::encode(signature.to_bytes()),"signer":key.public().to_string(),"statement":statement});
     a.accept_delegation(hub, device, &coglet, &signed, || Some(100))
@@ -67,8 +86,24 @@ fn authority(root: &std::path::Path) -> (RuntimeAuthority, Authority, Scope, Str
 }
 
 fn dispatch(mode: u8) {
+    dispatch_methods(mode, false);
+}
+fn dispatch_methods(mode: u8, confirmation: bool) {
     let dir = tempfile::tempdir().unwrap();
-    let (authority, _, scope, coglet) = authority(dir.path());
+    let (authority, _, scope, coglet) = if confirmation {
+        authority_methods(
+            dir.path(),
+            &["hub.inbox", "hub.receipt", "manage.read"],
+            None,
+        )
+    } else {
+        authority(dir.path())
+    };
+    let authority = if confirmation {
+        authority.requiring_confirmation()
+    } else {
+        authority
+    };
     // Independent SQLite connection commits while the live guard is blocked.
     let independent = Authority::open(dir.path().join("authority.db")).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -80,6 +115,7 @@ fn dispatch(mode: u8) {
     let (release, released) = sync_channel(0);
     let (guard_entered, guard_waiting) = sync_channel(0);
     let (guard_release, guard_released) = sync_channel(0);
+    let receiver_target = coglet.clone();
     let worker = std::thread::spawn(move || {
         let mut pool = authority
             .pool(
@@ -95,7 +131,7 @@ fn dispatch(mode: u8) {
                     timeout: Duration::from_secs(3),
                 },
                 move |_: &str| {
-                    if mode == 1 {
+                    if mode == 1 || mode == 3 {
                         entered.send(()).unwrap();
                         released.recv_timeout(Duration::from_secs(10)).unwrap();
                     }
@@ -129,6 +165,22 @@ fn dispatch(mode: u8) {
     if mode == 1 {
         waiting.recv_timeout(Duration::from_secs(10)).unwrap();
         live.store(false, Ordering::SeqCst);
+        release.send(()).unwrap();
+    }
+    if mode == 3 {
+        waiting.recv_timeout(Duration::from_secs(10)).unwrap();
+        independent
+            .provision_scope(
+                scope.actor.strip_prefix("hub:").unwrap().parse().unwrap(),
+                &scope,
+                &Grant {
+                    method: "hub.receipt".into(),
+                    target: Some(receiver_target),
+                    expires: 1000,
+                    generation: 2,
+                },
+            )
+            .unwrap();
         release.send(()).unwrap();
     }
     if mode == 2 {
@@ -204,4 +256,68 @@ fn sql_authority_rechecked_after_blocked_live_guard_before_http() {
 #[test]
 fn live_guard_and_sql_authority_allow_real_tcp_positive() {
     dispatch(0);
+}
+
+#[test]
+fn confirmation_authority_requires_receipt_and_read_before_secret_or_http() {
+    for missing in ["hub.receipt", "manage.read"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (current, _, _, coglet) = authority_methods(
+            dir.path(),
+            &["hub.inbox", "hub.receipt", "manage.read"],
+            Some(missing),
+        );
+        let current = current.requiring_confirmation();
+        let secrets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = secrets.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut pool = current
+            .pool(
+                HttpConfig {
+                    api: Api::OpenAi,
+                    endpoint: format!("http://{}/complete", listener.local_addr().unwrap()),
+                    model: "synthetic".into(),
+                    secret_name: "synthetic".into(),
+                    max_output_tokens: 10,
+                    max_prompt_bytes: 100,
+                    input_micro_per_token: 1,
+                    output_micro_per_token: 2,
+                    timeout: Duration::from_secs(3),
+                },
+                move |_: &str| {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    Ok("synthetic-canary".into())
+                },
+                "pool".into(),
+            )
+            .unwrap();
+        let call = Call {
+            coglet,
+            provider: "pool".into(),
+            ceiling: pool.required_ceiling(),
+            request: json!({"id":"11".repeat(16),"input":{"prompt":"synthetic"}}),
+        };
+        assert_eq!(
+            pool.complete_checked(&call, || Ok(())).err().as_deref(),
+            Some("permission_denied"),
+            "missing {missing}"
+        );
+        assert_eq!(
+            secrets.load(Ordering::SeqCst),
+            0,
+            "missing {missing} must refuse before secret access"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
+fn confirmation_authority_real_tcp_and_post_wait_controls() {
+    for mode in [0, 1, 2, 3] {
+        dispatch_methods(mode, true);
+    }
 }

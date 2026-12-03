@@ -32,6 +32,7 @@ pub struct RuntimeAuthority {
     pins: RuntimePins,
     grants: Value,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    require_confirmation: bool,
 }
 impl RuntimeAuthority {
     pub fn new(
@@ -45,9 +46,16 @@ impl RuntimeAuthority {
             pins,
             grants,
             clock,
+            require_confirmation: false,
         };
         this.local_policy(&this.pins.coglet)?;
         Ok(this)
+    }
+    /// Require the ordinary receipt and read grants used by a confirming host.
+    /// This only tightens the trusted-local adapter; it grants no remote authority.
+    pub fn requiring_confirmation(mut self) -> Self {
+        self.require_confirmation = true;
+        self
     }
     fn local_policy(&self, coglet: &str) -> Result<()> {
         if coglet != self.pins.coglet
@@ -87,6 +95,12 @@ impl RuntimeAuthority {
     /// The fence ends before network I/O: revocation during a sent request cannot
     /// undo billing, but it fences subsequent sends/cache hits and reply disclosure.
     pub fn authorize(&self, coglet: &str) -> Result<()> {
+        if self.require_confirmation {
+            // Each check acquires its own current writer-fenced SQL snapshot;
+            // this is not an authority lease held across transport I/O.
+            self.check_method(coglet, "manage.read")?;
+            self.check_method(coglet, "hub.receipt")?;
+        }
         self.check_method(coglet, "hub.inbox")
     }
     pub fn receiver<R: Receiver>(&self, inner: R) -> AuthorizedReceiver<R> {

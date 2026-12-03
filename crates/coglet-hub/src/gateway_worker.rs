@@ -26,6 +26,27 @@ use std::{
 };
 type Result<T> = std::result::Result<T, String>;
 
+/// Closed operator diagnostic vocabulary. Never return caller, provider, secret,
+/// record, path or transport error bytes to daemon logs.
+pub fn failure_code(error: &str) -> &'static str {
+    match error {
+        "readiness refused: unavailable" => "readiness_unavailable",
+        "readiness refused: conflict" => "readiness_conflict",
+        "readiness session binding mismatch" => "readiness_session_mismatch",
+        "gateway connection lost or replaced" => "session_lost",
+        "permission_denied" => "authority_denied",
+        "gateway authority must be private existing receiver file" => "authority_file_refused",
+        "gateway authority missing" | "gateway authority unavailable" => {
+            "authority_file_unavailable"
+        }
+        "gateway fixed-origin record mismatch" => "record_origin_mismatch",
+        "gateway record hash mismatch" => "record_hash_mismatch",
+        "gateway record read refused" => "record_read_refused",
+        "gateway requires operator reconciliation" => "reconciliation_required",
+        _ => "worker_refused",
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -376,7 +397,8 @@ pub fn run(
         },
         json!({"coglet":s.origin.coglet,"operations":["llm.complete"]}),
         Arc::new(now),
-    )?;
+    )?
+    .requiring_confirmation();
     let secrets = AwsSecretStore::new(
         BTreeMap::from([(s.secret_name.clone(), s.aws_secret_id.clone())]),
         Duration::from_secs(5),
@@ -438,6 +460,11 @@ pub fn run(
                 &record,
                 &mut receiver,
             )?;
+            if step == 0 {
+                // One content-free startup/recovery milestone, not a grant,
+                // provider outcome or runtime activation statement.
+                eprintln!("gateway committed origin bound");
+            }
             previous = record["record_hash"].clone();
             step = step.checked_add(1).ok_or("gateway step overflow")?;
         }
@@ -478,6 +505,21 @@ mod tests {
             "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
             "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
         })).unwrap()
+    }
+    #[test]
+    fn failure_diagnostics_never_echo_unrecognized_bytes() {
+        for error in [
+            "synthetic-secret-canary",
+            "readiness refused: synthetic-secret-canary",
+            "permission_denied synthetic-secret-canary",
+        ] {
+            assert_eq!(failure_code(error), "worker_refused");
+        }
+        assert_eq!(
+            failure_code("readiness refused: unavailable"),
+            "readiness_unavailable"
+        );
+        assert_eq!(failure_code("permission_denied"), "authority_denied");
     }
     #[test]
     fn startup_settings_reject_unsafe_pool_and_pricing_without_io() {
