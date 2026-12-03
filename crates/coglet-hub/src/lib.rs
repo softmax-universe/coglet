@@ -16,6 +16,7 @@ pub mod realtime;
 mod scoped_memory;
 pub mod session_inbox;
 pub mod work_router;
+pub mod work_service;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
 
 #[derive(Debug, thiserror::Error)]

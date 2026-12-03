@@ -1,0 +1,688 @@
+//! Installed, supervised WorkRouter surface adapter (ADR-0051 amendment).
+//!
+//! Opt-in trusted STARTUP configuration only: no hub wire RPC, no discovery, no
+//! guest input. When `work_adapter` is configured the hub binary connects ONCE to
+//! one explicitly pinned private Unix socket of a runtime (`cogletd
+//! --surface-service-socket`), authenticates the peer, negotiates the surface
+//! protocol and then serves exactly one role (origin XOR executor) until the
+//! connection fails, the bounded lifetime ends, or the process stops. There is
+//! NO reconnect, retry or resurrection: a failure ends this adapter and all
+//! future disclosure for the process lifetime; restarting the hub burns a new,
+//! strictly higher, persisted grant epoch.
+//!
+//! Trust and fences:
+//! * the socket path must be absolute and free of `.`/`..`, every ancestor must
+//!   be a non-symlink directory owned by root or the runtime UID and not
+//!   group/other writable (a root-owned sticky directory such as `/tmp` is the one
+//!   allowed exception for non-final ancestors), the final node a socket owned by
+//!   the runtime UID. After connecting, the kernel `SO_PEERCRED` UID must equal
+//!   the configured runtime UID and the path identity must be unchanged.
+//! * all I/O is bounded by ABSOLUTE deadlines: one budget per whole frame, not a
+//!   timeout that renews per read.
+//! * acts use the production durable ledger ([`Store::work_adapter_act`]): exact
+//!   envelope retention, original correlation, epoch pins, atomic receipt. A
+//!   replayed receipt is lookup metadata, never current execution authority.
+//! * every event source sequence is reserved durably BEFORE it is sent.
+//!   `action.outcome` has an outcome ledger: after a lost connection the original
+//!   action ID/correlation is re-reserved with a FRESH sequence (at-least-once;
+//!   never a reused sequence). `intent.assign`/`intent.report` are at-most-once.
+//! * private links stay disabled: the Witness is taken from the single active
+//!   NON-private pinned link; ledger paths also refuse private links.
+//! * the Witness comes from the administrator-pinned `WorkLink`, never the wire.
+//!
+//! Clocks (all explicit, trusted deployment input; NOT automatic app integration):
+//! the runtime `hello_reply` carries no clock anchor and the runtime translates
+//! only the OUTER `action.deadline`. Three epochs exist and are never conflated:
+//! * adapter clock = `adapter_clock_at_start_us` + elapsed. Sent in
+//!   hello/capabilities/health, bounds the outer action deadline and grant expiry.
+//! * runtime epoch = `runtime_epoch_at_start_us` + elapsed. Handed to the
+//!   WorkRouter as `WorkClock::logical_us` because the NESTED `intent.args.deadline`
+//!   stays in the runtime's epoch and is never rewritten. The two starting values
+//!   are independent and need not be zero or equal.
+//! * peering `WorkLink.clock_offset` maps router epochs and is not touched here.
+//!
+//! Both clocks run only for `lifetime_s` (bounded by [`MAX_LIFETIME_S`]); after
+//! that no sample exists, every operation fails closed and the adapter stops.
+//! The operator must re-derive the runtime mapping for each hub start.
+//!
+//! Caveats: the ordinary intent catalog/grants cover only this role's operations;
+//! the combined Face/Fast-loop required grants are NOT provided here and the
+//! Softmax app startup guard is unchanged. `authority_current` is `true` as in the
+//! installed peering service; Authority and peering are re-checked by the Store.
+use crate::{Error, Result, Store, memory_boundary::Witness, work_router::*};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{
+            fs::{FileTypeExt, MetadataExt},
+            net::UnixStream,
+        },
+    },
+    path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+pub const MAX_LIFETIME_S: u64 = 86_400;
+pub const MAX_FRAME: usize = 1 << 20;
+/// Absolute budget for one whole frame (header + body) or one whole send.
+pub const FRAME_BUDGET: Duration = Duration::from_secs(3);
+/// Absolute budget for the negotiation round trips.
+pub const NEGOTIATE_BUDGET: Duration = Duration::from_secs(10);
+const MAX_BACKLOG: usize = 256;
+const MAX_SKIPPED: usize = 1024;
+const PER_TICK: usize = 8;
+const INTENT_CATALOG: &[u8] = include_bytes!("../../../spec/catalogs/intent.catalog.v1.json");
+const INTENT_PIN: &str = include_str!("../../../spec/catalogs/intent.catalog.v1.sha256");
+
+/// Trusted startup configuration for ONE adapter (at most one in this version).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub role: WorkRole,
+    /// `surface:<64 hex>` identity bound by the runtime service binding.
+    pub surface: String,
+    /// The one enrolled runtime coglet (Face origin / executor consumer).
+    pub coglet: String,
+    /// Absolute path of the runtime's private surface socket.
+    pub socket: PathBuf,
+    /// Exact UID that must own the socket and the peer process.
+    pub runtime_uid: u32,
+    /// Adapter clock value (microseconds, > 0) at service start.
+    pub adapter_clock_at_start_us: u64,
+    /// Exclusive adapter-clock expiry of the grant; within the lifetime.
+    pub grant_expires_us: u64,
+    /// ACTUAL runtime epoch value (microseconds, > 0) at service start: the
+    /// epoch of nested `intent.args.deadline`. Independent of the adapter clock.
+    pub runtime_epoch_at_start_us: u64,
+    /// Bounded service lifetime in seconds (1..=[`MAX_LIFETIME_S`]).
+    pub lifetime_s: u64,
+}
+
+/// Explicit clock supervision (see module docs).
+#[derive(Clone, Copy, Debug)]
+pub struct Clocks {
+    started: Instant,
+    adapter0: u64,
+    runtime0: u64,
+    lifetime: Duration,
+}
+impl Clocks {
+    pub fn new(s: &Settings) -> Result<Self> {
+        let life = s.lifetime_s.checked_mul(1_000_000).ok_or(Error::Invalid)?;
+        if s.lifetime_s == 0
+            || s.lifetime_s > MAX_LIFETIME_S
+            || s.adapter_clock_at_start_us == 0
+            || s.runtime_epoch_at_start_us == 0
+            || s.grant_expires_us <= s.adapter_clock_at_start_us
+            || s.grant_expires_us > s.adapter_clock_at_start_us.saturating_add(life)
+            || s.adapter_clock_at_start_us.checked_add(life).is_none()
+            || s.runtime_epoch_at_start_us.checked_add(life).is_none()
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            started: Instant::now(),
+            adapter0: s.adapter_clock_at_start_us,
+            runtime0: s.runtime_epoch_at_start_us,
+            lifetime: Duration::from_secs(s.lifetime_s),
+        })
+    }
+    pub fn adapter_at(&self, elapsed: Duration) -> Option<u64> {
+        (elapsed < self.lifetime).then(|| {
+            self.adapter0
+                .checked_add(u64::try_from(elapsed.as_micros()).ok()?)
+        })?
+    }
+    pub fn runtime_at(&self, elapsed: Duration) -> Option<u64> {
+        (elapsed < self.lifetime).then(|| {
+            self.runtime0
+                .checked_add(u64::try_from(elapsed.as_micros()).ok()?)
+        })?
+    }
+    pub fn now(&self) -> AdapterNow {
+        let e = self.started.elapsed();
+        AdapterNow {
+            adapter_us: self.adapter_at(e),
+            work: WorkClock {
+                unix_s: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_secs()),
+                logical_us: self.runtime_at(e),
+            },
+        }
+    }
+}
+
+// ------------------------------------------------------------------- socket
+/// Path identity checked before and after connecting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathIdentity {
+    dev: u64,
+    ino: u64,
+}
+pub fn check_socket_path(path: &Path, uid: u32) -> Result<PathIdentity> {
+    let mut parts = path.components();
+    if !path.is_absolute()
+        || parts.next() != Some(Component::RootDir)
+        || !parts.all(|c| matches!(c, Component::Normal(_)))
+        || path.as_os_str().len() >= 104
+    {
+        return Err(Error::Invalid);
+    }
+    let fin = std::fs::symlink_metadata(path).map_err(|_| Error::Unavailable)?;
+    if !fin.file_type().is_socket() || fin.uid() != uid || fin.mode() & 0o002 != 0 {
+        return Err(Error::Unauthenticated);
+    }
+    let ancestors: Vec<&Path> = path.ancestors().skip(1).collect();
+    for (i, dir) in ancestors.iter().enumerate() {
+        let m = std::fs::symlink_metadata(dir).map_err(|_| Error::Unavailable)?;
+        if !m.is_dir() || (m.uid() != 0 && m.uid() != uid) {
+            return Err(Error::Unauthenticated);
+        }
+        // Immediate parent: nobody but the owner may write. Farther ancestors:
+        // never other-writable; group-writable only when that group is the
+        // runtime user's own group (already inside the runtime's trust domain);
+        // a root-owned sticky directory such as /tmp is the one other exception.
+        let sticky_root = m.mode() & 0o1000 != 0 && m.uid() == 0;
+        let ok = if i == 0 {
+            m.mode() & 0o022 == 0
+        } else {
+            sticky_root
+                || (m.mode() & 0o002 == 0 && (m.mode() & 0o020 == 0 || m.gid() == fin.gid()))
+        };
+        if !ok {
+            return Err(Error::Unauthenticated);
+        }
+    }
+    let m = fin;
+    Ok(PathIdentity {
+        dev: m.dev(),
+        ino: m.ino(),
+    })
+}
+fn connect_nonblocking(path: &Path) -> Result<UnixStream> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    // SAFETY: plain libc calls on locally owned storage; the fd is owned at once.
+    unsafe {
+        let mut addr: libc::sockaddr_un = std::mem::zeroed();
+        if bytes.contains(&0) || bytes.len() >= addr.sun_path.len() {
+            return Err(Error::Invalid);
+        }
+        addr.sun_family = libc::AF_UNIX as _;
+        for (d, s) in addr.sun_path.iter_mut().zip(bytes) {
+            *d = *s as _;
+        }
+        let fd = libc::socket(
+            libc::AF_UNIX,
+            libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            0,
+        );
+        if fd < 0 {
+            return Err(Error::Unavailable);
+        }
+        let owned = OwnedFd::from_raw_fd(fd);
+        // A full backlog yields EAGAIN immediately: fail, never block.
+        if libc::connect(
+            owned.as_raw_fd(),
+            (&addr as *const libc::sockaddr_un).cast(),
+            std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+        ) != 0
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(UnixStream::from(owned))
+    }
+}
+pub fn peer_uid(s: &UnixStream) -> Result<u32> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut cred = std::mem::MaybeUninit::<libc::ucred>::uninit();
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: kernel writes at most `len` bytes into aligned credential storage.
+        let st = unsafe {
+            libc::getsockopt(
+                s.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                cred.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if st != 0 || len as usize != std::mem::size_of::<libc::ucred>() {
+            return Err(Error::Unauthenticated);
+        }
+        // SAFETY: complete credential object returned by the successful call.
+        Ok(unsafe { cred.assume_init() }.uid)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let (mut uid, mut gid) = (0, 0);
+        // SAFETY: valid fd and writable storage.
+        if unsafe { libc::getpeereid(s.as_raw_fd(), &mut uid, &mut gid) } != 0 {
+            return Err(Error::Unauthenticated);
+        }
+        Ok(uid)
+    }
+}
+/// Connect once to the pinned private socket and authenticate the peer.
+pub fn connect_authenticated(path: &Path, uid: u32) -> Result<UnixStream> {
+    let before = check_socket_path(path, uid)?;
+    let stream = connect_nonblocking(path)?;
+    if peer_uid(&stream)? != uid || check_socket_path(path, uid)? != before {
+        return Err(Error::Unauthenticated);
+    }
+    Ok(stream)
+}
+
+// --------------------------------------------------------------------- link
+/// Length-prefixed canonical-CBOR `surface-message` frames with ABSOLUTE
+/// deadlines: a slow-drip peer cannot extend a frame by sending more bytes.
+pub struct Link {
+    stream: UnixStream,
+    frame_budget: Duration,
+}
+fn wait_fd(fd: i32, events: i16, until: Instant) -> Result<bool> {
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(false);
+        }
+        let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
+        let mut p = libc::pollfd {
+            fd,
+            events,
+            revents: 0,
+        };
+        // SAFETY: one valid pollfd.
+        let n = unsafe { libc::poll(&mut p, 1, ms) };
+        if n < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(Error::Unavailable);
+        }
+        if n > 0 {
+            return Ok(true);
+        }
+    }
+}
+impl Link {
+    pub fn new(stream: UnixStream) -> Result<Self> {
+        stream
+            .set_nonblocking(true)
+            .map_err(|_| Error::Unavailable)?;
+        Ok(Self {
+            stream,
+            frame_budget: FRAME_BUDGET,
+        })
+    }
+    pub fn with_frame_budget(mut self, d: Duration) -> Self {
+        self.frame_budget = d;
+        self
+    }
+    pub fn send(&mut self, message: &Value) -> Result<()> {
+        use std::io::Write;
+        let raw = coglet_types_current::encode_typed("surface-message", message)
+            .map_err(|_| Error::Invalid)?;
+        if raw.len() > MAX_FRAME {
+            return Err(Error::Full);
+        }
+        let mut buf = (raw.len() as u32).to_be_bytes().to_vec();
+        buf.extend_from_slice(&raw);
+        let until = Instant::now() + self.frame_budget;
+        let mut off = 0;
+        while off < buf.len() {
+            match (&self.stream).write(&buf[off..]) {
+                Ok(0) => return Err(Error::Unavailable),
+                Ok(n) => off += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if !wait_fd(self.stream.as_raw_fd(), libc::POLLOUT, until)? {
+                        return Err(Error::DeadlineExceeded);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return Err(Error::Unavailable),
+            }
+        }
+        Ok(())
+    }
+    fn fill(&mut self, buf: &mut [u8], until: Instant) -> Result<()> {
+        use std::io::Read;
+        let mut off = 0;
+        while off < buf.len() {
+            match (&self.stream).read(&mut buf[off..]) {
+                Ok(0) => return Err(Error::Unavailable),
+                Ok(n) => off += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if !wait_fd(self.stream.as_raw_fd(), libc::POLLIN, until)? {
+                        return Err(Error::DeadlineExceeded);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return Err(Error::Unavailable),
+            }
+        }
+        Ok(())
+    }
+    /// `Ok(None)` when nothing began within `idle`. Once a frame begins, the
+    /// WHOLE frame must complete within one absolute budget.
+    pub fn recv(&mut self, idle: Duration) -> Result<Option<Value>> {
+        if !wait_fd(self.stream.as_raw_fd(), libc::POLLIN, Instant::now() + idle)? {
+            return Ok(None);
+        }
+        let until = Instant::now() + self.frame_budget;
+        let mut head = [0u8; 4];
+        self.fill(&mut head, until)?;
+        let n = u32::from_be_bytes(head) as usize;
+        if n == 0 || n > MAX_FRAME {
+            return Err(Error::Full);
+        }
+        let mut raw = vec![0; n];
+        self.fill(&mut raw, until)?;
+        coglet_types_current::decode_typed::<Value>("surface-message", &raw)
+            .map(Some)
+            .map_err(|_| Error::Invalid)
+    }
+}
+
+// ------------------------------------------------------------------ adapter
+pub struct Adapter {
+    cfg: Settings,
+    store: Store,
+    witness: Witness,
+    link: Link,
+    clocks: Clocks,
+    epoch: u64,
+    nonce: u64,
+    skip: BTreeSet<String>,
+    backlog: VecDeque<Value>,
+    acts: i64,
+}
+
+fn role_ops(role: WorkRole) -> (&'static [&'static str], &'static [&'static str]) {
+    match role {
+        WorkRole::Executor => (&["intent.assign"], &["intent.complete"]),
+        WorkRole::Origin => (&["intent.report"], &["intent.request", "intent.cancel"]),
+    }
+}
+fn catalog() -> Result<Value> {
+    if hex::encode(Sha256::digest(INTENT_CATALOG)) != INTENT_PIN.trim() {
+        return Err(Error::Unavailable);
+    }
+    Ok(serde_json::from_slice(INTENT_CATALOG)?)
+}
+
+impl Adapter {
+    /// Validate, burn a persisted grant epoch, connect once, authenticate the
+    /// peer and negotiate. Any failure refuses startup (nothing is retried).
+    pub fn open(root: &Path, cfg: Settings) -> Result<Self> {
+        let clocks = Clocks::new(&cfg)?;
+        if !cfg.surface.starts_with("surface:") || cfg.coglet.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let mut store = Store::open(root.join("kernel.db"))?;
+        let witness = store.work_router_pinned_witness(cfg.role, &cfg.coglet)?;
+        let epoch = match store.work_adapter_surface_state(&cfg.surface)? {
+            Some((e, _)) => e.checked_add(1).ok_or(Error::Full)?,
+            None => 1,
+        };
+        // Durable BEFORE any connection: a failed attempt still consumes it.
+        store.work_adapter_pin_epoch(&AdapterEpoch {
+            surface: cfg.surface.clone(),
+            role: cfg.role,
+            coglet: cfg.coglet.clone(),
+            grant_epoch: epoch,
+            expires_us: cfg.grant_expires_us,
+            witness: WitnessPin::of(&witness),
+        })?;
+        let link = Link::new(connect_authenticated(&cfg.socket, cfg.runtime_uid)?)?;
+        let mut a = Self {
+            cfg,
+            store,
+            witness,
+            link,
+            clocks,
+            epoch,
+            nonce: 0,
+            skip: BTreeSet::new(),
+            backlog: VecDeque::new(),
+            acts: 0,
+        };
+        a.negotiate()?;
+        Ok(a)
+    }
+    fn corr(&mut self) -> String {
+        self.nonce += 1;
+        hex::encode(
+            &Sha256::digest(format!(
+                "work-service/{}/{}/{}/{}",
+                self.cfg.surface, self.cfg.coglet, self.epoch, self.nonce
+            ))[..16],
+        )
+    }
+    fn adapter_us(&self) -> Result<u64> {
+        self.clocks.now().adapter_us.ok_or(Error::DeadlineExceeded)
+    }
+    fn recv_before(&mut self, until: Instant) -> Result<Value> {
+        let left = until.saturating_duration_since(Instant::now());
+        self.link.recv(left)?.ok_or(Error::DeadlineExceeded)
+    }
+    fn negotiate(&mut self) -> Result<()> {
+        let until = Instant::now() + NEGOTIATE_BUDGET;
+        let c = self.corr();
+        let clock = self.adapter_us()?;
+        self.link
+            .send(&json!({"type":"hello","body":{"surface":self.cfg.surface,
+            "offer":{"versions":["0.1"]},"clock":clock,"correlation_id":c}}))?;
+        let m = self.recv_before(until)?;
+        if m["type"] != "hello_reply"
+            || m["body"]["selection"]["version"] != "0.1"
+            || m["body"]["correlation_id"] != json!(c)
+        {
+            return Err(Error::UnsupportedVersion);
+        }
+        let cat = catalog()?;
+        let mut entries = vec![];
+        for (name, resources) in cat["entries"].as_object().ok_or(Error::Invalid)? {
+            let mut e = json!({"name":name,"events":[],"reads":[],"actions":[],"exclusive":resources,"schemas":{}});
+            for (op, spec) in cat["operations"].as_object().ok_or(Error::Invalid)? {
+                if spec["entry"] != *name {
+                    continue;
+                }
+                let dir = if spec["direction"] == "event" {
+                    "events"
+                } else {
+                    "actions"
+                };
+                e[dir].as_array_mut().ok_or(Error::Invalid)?.push(json!(op));
+                e["schemas"][op] = spec["input"].clone();
+            }
+            entries.push(e);
+        }
+        let (c, clock) = (self.corr(), self.adapter_us()?);
+        self.link.send(&json!({"type":"capabilities","body":{"revision":1,"clock":clock,"entries":entries,"correlation_id":c}}))?;
+        let (events, actions) = role_ops(self.cfg.role);
+        let granted: Vec<&str> = events.iter().chain(actions).copied().collect();
+        let c = self.corr();
+        self.link.send(&json!({"type":"grants","body":{"epoch":self.epoch,"entries":[{"coglet":self.cfg.coglet,
+            "operations":granted,"resources":[],"expires":self.cfg.grant_expires_us}],"correlation_id":c}}))?;
+        // Barrier: a refused negotiation closes the socket before this returns.
+        let (c, clock) = (self.corr(), self.adapter_us()?);
+        self.link.send(&json!({"type":"health","body":{"state":"ready","clock":clock,"pending":0,"correlation_id":c}}))?;
+        loop {
+            let m = self.recv_before(until)?;
+            match m["type"].as_str() {
+                Some("health") if m["body"]["correlation_id"] == json!(c) => return Ok(()),
+                Some("health") => {}
+                Some("act") if self.backlog.len() < MAX_BACKLOG => self.backlog.push_back(m),
+                _ => return Err(Error::Unauthenticated),
+            }
+        }
+    }
+
+    fn event(&mut self, kind: &str, seq: u64, payload: Value, corr: &str) -> Result<()> {
+        let logical_time = self.adapter_us()?;
+        self.link.send(
+            &json!({"type":"event","body":{"source":self.cfg.surface,"kind":kind,
+            "seq":seq,"logical_time":logical_time,"payload":payload,"correlation_id":corr}}),
+        )
+    }
+    fn handle_act(&mut self, body: &Value) -> Result<()> {
+        self.acts += 1;
+        if self.acts > crate::work_router::MAX_ACTIONS {
+            return Err(Error::Full);
+        }
+        let now = self.clocks.now();
+        // Storage/clock/authority failures are fatal and record nothing; only
+        // semantic refusals become retained terminal rejections inside the ledger.
+        let result = self
+            .store
+            .work_adapter_act(&self.cfg.surface, &self.witness, body, &now)?;
+        self.link
+            .send(&json!({"type":"accept","body":result.receipt}))
+    }
+    /// Deliver every accepted action's `action.outcome` not yet durably
+    /// delivered (new acts and recovery of earlier original IDs alike).
+    fn deliver_outcomes(&mut self) -> Result<()> {
+        for (id, corr) in self
+            .store
+            .work_adapter_outcomes_pending(&self.cfg.surface)?
+        {
+            let Some(seq) = self
+                .store
+                .work_adapter_outcome_reserve(&self.cfg.surface, &id)?
+            else {
+                continue;
+            };
+            self.event(
+                "action.outcome",
+                seq,
+                json!({"id":id,"correlation_id":corr,"status":"succeeded","result":{}}),
+                &corr,
+            )?;
+            self.store
+                .work_adapter_outcome_delivered(&self.cfg.surface, &id)?;
+        }
+        Ok(())
+    }
+    fn deliver_one(&mut self) -> Result<bool> {
+        let (surface, coglet, role) = (
+            self.cfg.surface.clone(),
+            self.cfg.coglet.clone(),
+            self.cfg.role,
+        );
+        let Some(request) = self
+            .store
+            .work_adapter_next_delivery(role, &surface, &coglet, &self.skip)?
+        else {
+            return Ok(false);
+        };
+        let now = self.clocks.now();
+        // Reserve BEFORE the state transition so a failure cannot lose the event.
+        let seq = self.store.work_adapter_reserve_seq(&surface, 1)?;
+        let sent = match role {
+            WorkRole::Executor => self
+                .store
+                .work_router_assign_for(&self.witness, &request, true, &now.work)
+                .map(|p| ("intent.assign", p, request.clone())),
+            WorkRole::Origin => self
+                .store
+                .work_adapter_disclose_report(&surface, &self.witness, &request, true, &now)
+                .map(|(corr, report)| ("intent.report", report, corr)),
+        };
+        match sent {
+            Ok((kind, payload, corr)) => self.event(kind, seq, payload, &corr)?,
+            // A per-request refusal never disables other requests.
+            Err(
+                Error::Denied | Error::DeadlineExceeded | Error::Unavailable | Error::Conflict(_),
+            ) => {
+                if self.skip.len() >= MAX_SKIPPED {
+                    return Err(Error::Full);
+                }
+                self.skip.insert(request);
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(true)
+    }
+    /// Serve until `stop`, lifetime/grant expiry, or ANY failure. Consuming
+    /// `self` guarantees no reuse: dropping it closes the connection.
+    pub fn run(mut self, stop: &AtomicBool) -> Result<()> {
+        loop {
+            if stop.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            if self.adapter_us()? >= self.cfg.grant_expires_us {
+                return Err(Error::DeadlineExceeded);
+            }
+            let next = match self.backlog.pop_front() {
+                Some(m) => Some(m),
+                None => self.link.recv(Duration::from_millis(100))?,
+            };
+            match next {
+                Some(m) if m["type"] == "act" => self.handle_act(&m["body"])?,
+                Some(m) if m["type"] == "health" => {}
+                Some(_) => return Err(Error::Invalid),
+                None => {}
+            }
+            self.deliver_outcomes()?;
+            for _ in 0..PER_TICK {
+                if !self.deliver_one()? {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Handle owned by the installed binary. Dropping it requests a stop.
+pub struct Running {
+    stop: std::sync::Arc<AtomicBool>,
+    task: Option<tokio::task::JoinHandle<Result<()>>>,
+}
+impl Running {
+    /// Connect and negotiate BEFORE returning (so readiness can follow), then
+    /// supervise the loop on a blocking task. Errors refuse startup.
+    pub async fn start(root: PathBuf, cfg: Settings) -> Result<Self> {
+        let adapter = tokio::task::spawn_blocking(move || Adapter::open(&root, cfg))
+            .await
+            .map_err(|_| Error::Unavailable)??;
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            let result = adapter.run(&flag);
+            if let Err(e) = &result {
+                eprintln!("coglet-hub: work adapter stopped, not restarted: {e}");
+            }
+            result
+        });
+        Ok(Self {
+            stop,
+            task: Some(task),
+        })
+    }
+    pub fn finished(&self) -> bool {
+        self.task.as_ref().is_none_or(|t| t.is_finished())
+    }
+    pub async fn shutdown(mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.task.take() {
+            let _ = t.await;
+        }
+    }
+}
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests;

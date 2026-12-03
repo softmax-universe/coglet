@@ -108,6 +108,16 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             envelope TEXT NOT NULL, envelope_digest TEXT NOT NULL, witness_digest TEXT NOT NULL,
             accepted INTEGER NOT NULL, receipt TEXT NOT NULL, request TEXT,
             PRIMARY KEY(coglet, id));
+         CREATE TABLE IF NOT EXISTS work_adapter_outcomes(
+            coglet TEXT NOT NULL, id TEXT NOT NULL, surface TEXT NOT NULL,
+            seq INTEGER NOT NULL, delivered INTEGER NOT NULL,
+            PRIMARY KEY(coglet, id));
+         CREATE TRIGGER IF NOT EXISTS work_adapter_outcomes_d BEFORE DELETE ON work_adapter_outcomes
+            BEGIN SELECT RAISE(ABORT,'work adapter custody is permanent'); END;
+         CREATE TRIGGER IF NOT EXISTS work_adapter_outcomes_u BEFORE UPDATE ON work_adapter_outcomes
+            WHEN NEW.coglet!=OLD.coglet OR NEW.id!=OLD.id OR NEW.surface!=OLD.surface
+              OR NEW.seq<OLD.seq OR (OLD.delivered=1 AND (NEW.delivered!=1 OR NEW.seq!=OLD.seq))
+            BEGIN SELECT RAISE(ABORT,'work adapter outcome rollback'); END;
          CREATE UNIQUE INDEX IF NOT EXISTS work_adapter_origin_request
             ON work_adapter_actions(request) WHERE accepted=1 AND capability='intent.request';
          CREATE TRIGGER IF NOT EXISTS work_adapter_surfaces_i BEFORE INSERT ON work_adapter_surfaces
@@ -598,6 +608,130 @@ impl Store {
             Ok(corr)
         })?;
         Ok((corr, report))
+    }
+
+    // ------------------------------------------------------- service support
+    /// The ONE active, non-private pinned link Witness for `coglet` in `role`.
+    /// The installed service derives its runtime Witness from the administrator
+    /// pinned link (never from a wire or discovery). Zero or several matching
+    /// links, or a private binding, fail closed.
+    pub fn work_router_pinned_witness(&self, role: WorkRole, coglet: &str) -> Result<Witness> {
+        let col = match role {
+            WorkRole::Origin => "origin",
+            WorkRole::Executor => "executor",
+        };
+        let mut st = self.db.prepare(&format!(
+            "SELECT body FROM work_router_links WHERE role=?1 AND active=1 AND {col}=?2 LIMIT 2"
+        ))?;
+        let bodies = st
+            .query_map(params![role.as_str(), coglet], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let [body] = bodies.as_slice() else {
+            return Err(Error::Denied);
+        };
+        let link: WorkLink = serde_json::from_str(body)?;
+        if link.private.is_some() || link.witness.target != coglet {
+            return Err(Error::Denied);
+        }
+        link.witness.witness()
+    }
+    /// Next claimed executor request for this coglet awaiting `intent.assign`
+    /// disclosure, or terminal origin request owned by this surface awaiting
+    /// `intent.report` disclosure. Lookup only.
+    pub fn work_adapter_next_delivery(
+        &self,
+        role: WorkRole,
+        surface: &str,
+        coglet: &str,
+        skip: &std::collections::BTreeSet<String>,
+    ) -> Result<Option<String>> {
+        let sql = match role {
+            WorkRole::Executor => {
+                "SELECT i.request FROM work_router_items i JOIN work_router_links l ON l.link=i.link \
+                 WHERE i.role='executor' AND i.state='claimed' AND l.executor=?2 AND l.active=1 \
+                 AND ?1=?1 ORDER BY i.request"
+            }
+            WorkRole::Origin => {
+                "SELECT i.request FROM work_router_items i JOIN work_router_links l ON l.link=i.link \
+                 JOIN work_adapter_actions a ON a.request=i.request AND a.accepted=1 AND a.surface=?1 \
+                 WHERE i.role='origin' AND i.state='terminal' AND l.origin=?2 AND l.active=1 \
+                 ORDER BY i.request"
+            }
+        };
+        let mut st = self.db.prepare(sql)?;
+        let all = st
+            .query_map(params![surface, coglet], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(all.into_iter().find(|r| !skip.contains(r)))
+    }
+    /// Accepted actions of `surface` whose `action.outcome` event is not yet
+    /// durably delivered (bounded). Recovery after a lost connection reuses the
+    /// ORIGINAL action id and correlation from the retained envelope.
+    pub fn work_adapter_outcomes_pending(&self, surface: &str) -> Result<Vec<(String, String)>> {
+        let mut st = self.db.prepare(
+            "SELECT a.id,a.correlation FROM work_adapter_actions a \
+             LEFT JOIN work_adapter_outcomes o ON o.coglet=a.coglet AND o.id=a.id \
+             WHERE a.surface=?1 AND a.accepted=1 AND COALESCE(o.delivered,0)=0 \
+             ORDER BY a.rowid LIMIT 128",
+        )?;
+        Ok(st
+            .query_map([surface], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+    /// Durably reserve a FRESH source sequence for this action's outcome event
+    /// BEFORE it is sent. `None` when already delivered. Never reuses a number.
+    pub fn work_adapter_outcome_reserve(&mut self, surface: &str, id: &str) -> Result<Option<u64>> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let coglet = load_surface(&tx, surface)?.ok_or(Error::Denied)?.coglet;
+        let accepted: Option<i64> = tx
+            .query_row(
+                "SELECT accepted FROM work_adapter_actions WHERE coglet=?1 AND id=?2 AND surface=?3",
+                params![coglet, id, surface],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if accepted != Some(1) {
+            return Err(Error::Denied);
+        }
+        let done: Option<i64> = tx
+            .query_row(
+                "SELECT delivered FROM work_adapter_outcomes WHERE coglet=?1 AND id=?2",
+                params![coglet, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if done == Some(1) {
+            return Ok(None);
+        }
+        let last: i64 = tx.query_row(
+            "SELECT source_seq FROM work_adapter_surfaces WHERE surface=?1",
+            [surface],
+            |r| r.get(0),
+        )?;
+        let seq = last.checked_add(1).ok_or(Error::Full)?;
+        tx.execute(
+            "UPDATE work_adapter_surfaces SET source_seq=?2 WHERE surface=?1",
+            params![surface, seq],
+        )?;
+        tx.execute(
+            "INSERT INTO work_adapter_outcomes VALUES(?1,?2,?3,?4,0)
+             ON CONFLICT(coglet,id) DO UPDATE SET seq=excluded.seq",
+            params![coglet, id, surface, seq],
+        )?;
+        tx.commit()?;
+        Ok(Some(u64::try_from(seq).map_err(|_| Error::Full)?))
+    }
+    pub fn work_adapter_outcome_delivered(&mut self, surface: &str, id: &str) -> Result<()> {
+        let n = self.db.execute(
+            "UPDATE work_adapter_outcomes SET delivered=1 WHERE id=?2 AND surface=?1",
+            params![surface, id],
+        )?;
+        if n != 1 {
+            return Err(Error::Denied);
+        }
+        Ok(())
     }
 
     // ------------------------------------------------------------------ reads

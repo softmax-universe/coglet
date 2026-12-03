@@ -34,6 +34,10 @@ struct Config {
     /// Trusted host policy for `hub.realtime_token` (ADR-0050); absent = disabled.
     #[serde(default)]
     realtime: Option<coglet_hub::realtime::RealtimeSettings>,
+    /// Opt-in trusted supervised WorkRouter surface adapter (one role, one
+    /// pinned private runtime socket); absent = disabled. See `work_service`.
+    #[serde(default)]
+    work_adapter: Option<coglet_hub::work_service::Settings>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -205,6 +209,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let socket = coglet_hub::operator::socket::OperatorSocket::bind_locked(&state_lock).await?;
+    // Connect + negotiate BEFORE readiness; any failure refuses startup. The
+    // supervised loop is dropped (never restarted) when its task ends.
+    let mut work = match config.work_adapter {
+        Some(settings) => {
+            Some(coglet_hub::work_service::Running::start(root.to_path_buf(), settings).await?)
+        }
+        None => None,
+    };
     let (operator_stop, stopped) = tokio::sync::oneshot::channel();
     let saga_task = tokio::spawn(service.clone().run());
     let mut operator_task = tokio::spawn(coglet_hub::operator::server::serve(
@@ -258,6 +270,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
         }
+    }
+    if let Some(running) = work.take() {
+        running.shutdown().await;
     }
     saga_task.abort();
     let _ = saga_task.await;

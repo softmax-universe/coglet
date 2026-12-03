@@ -368,3 +368,40 @@ macOS/provider timing and acoustic proof remain separate from schema conformance
 
 Pending independent architecture/security review. Submission is a prerequisite,
 not acceptance or permission to bypass an executor's existing authority.
+
+## Implementation note: installed supervised adapter (`coglet-hub` `work_adapter`)
+
+Opt-in trusted STARTUP configuration (`work_adapter` in the `coglet-hub serve`
+config; no new hub wire RPC, no discovery) starts ONE supervised surface
+adapter for ONE role. Code: `crates/coglet-hub/src/work_service.rs`. This is a
+trusted deployment input, not automatic application integration.
+
+- Startup connects once to an explicitly pinned private Unix socket, before the
+  readiness line; any error refuses startup. Path controls (absolute, no
+  symlink/`..`, owner/mode of every ancestor, socket owned by the runtime UID),
+  kernel `SO_PEERCRED` UID equality and an unchanged path identity are enforced.
+  All I/O has absolute per-frame deadlines (not per-read timeouts).
+- No reconnect or resurrection: any connection failure ends the adapter and all
+  later disclosure for that process. A restart burns a new, strictly higher,
+  persisted grant epoch; old-epoch NEW action IDs are terminally rejected,
+  while exact retries of original IDs are lookup-only receipts.
+- Acts use the production durable ledger. Event/outcome sequences are reserved
+  durably before sending; `action.outcome` has an outcome ledger and is re-sent
+  for the original action ID with a fresh sequence if undelivered
+  (at-least-once). `intent.assign`/`intent.report` are at-most-once. A replayed
+  receipt is metadata, not current execution or disclosure authority.
+- Witness comes from the single active, non-private administrator-pinned link.
+  Private links stay disabled; nonprivate grants are never treated as covering
+  private data.
+- Clocks (explicit; `hello_reply` carries no anchor and the runtime translates
+  only the OUTER `action.deadline`): `adapter_clock_at_start_us` anchors the
+  adapter clock (outer deadline, grant expiry, event clock);
+  `runtime_epoch_at_start_us` anchors the ACTUAL runtime epoch handed to the
+  WorkRouter as its logical clock, because nested `intent.args.deadline` stays in
+  the runtime epoch and the immutable intent tuple is never rewritten. They are
+  independent, nonzero and need not match. Both stop after `lifetime_s`
+  (at most 24 h) and every operation then fails closed. Peering
+  `WorkLink.clock_offset` maps router epochs separately.
+- Not provided: combined Face/Fast-loop required grants (the Softmax app startup
+  guard is unchanged), a private path, executor-role end-to-end proof through a
+  native executor, and automatic runtime-epoch discovery.
