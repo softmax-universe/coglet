@@ -42,17 +42,18 @@ impl<E: Engine> Engine for Held<E> {
         self.engine.execute(inputs, host)
     }
 }
-#[test]
-fn other_source_event_is_backpressured_without_sequence_copy_during_native_guest() {
-    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
-    let mut observation = observation_session(&service);
+fn start_held_detached(
+    service: &Arc<Mutex<RuntimeService>>,
+    seed: u64,
+) -> (
+    std::sync::mpsc::Sender<()>,
+    std::thread::JoinHandle<Result<()>>,
+) {
     let (run, config, engine) = {
         let mut locked = service.lock().unwrap();
-        locked.refresh_execution_source(&expression, 0).unwrap();
-        locked.refresh_execution_source(&observation, 0).unwrap();
         let (grants, _) = locked.native_execution_grants(0).unwrap().unwrap();
         let config = &locked.native.as_ref().unwrap().0;
-        let context = json!({"trace_id":config.trace_id,"logical_time":0,"seed":7,"budgets":locked.state.runtime.manifest["budgets"],"grants":grants,"boundary":[]});
+        let context = json!({"trace_id":config.trace_id,"logical_time":0,"seed":seed,"budgets":locked.state.runtime.manifest["budgets"],"grants":grants,"boundary":[]});
         let run = locked.prepare_detached(&context).unwrap().unwrap();
         let (config, engine) = locked.native.take().unwrap();
         (run, config, engine)
@@ -78,6 +79,19 @@ fn other_source_event_is_backpressured_without_sequence_copy_during_native_guest
     entry
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap();
+    (resume, thread)
+}
+
+#[test]
+fn other_source_event_is_backpressured_without_sequence_copy_during_native_guest() {
+    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
+    let mut observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+    }
+    let (resume, thread) = start_held_detached(&service, 7);
     let frame=cbor(&json!({"type":"event","body":{"kind":"speech.start","source":T,"seq":1,"logical_time":1000,"correlation_id":"4".repeat(32),"payload":{"utterance":"5".repeat(32),"position_ms":0}}})).unwrap();
     assert_eq!(
         observation.send(&frame, 0),
@@ -102,6 +116,66 @@ fn other_source_event_is_backpressured_without_sequence_copy_during_native_guest
     );
     assert_eq!(service.lock().unwrap().state.surface_sequences[T].0, 1);
     assert_eq!(service.lock().unwrap().records().len(), 1);
+}
+
+#[test]
+fn other_source_accept_and_outcome_are_backpressured_during_native_guest() {
+    let (_dir, service, mut expression, _clock) = fixture_with_subscription(true);
+    let mut observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+    }
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let f_id = "f".repeat(32);
+    let a_id = "4".repeat(32);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.prepare_dispatch(&expression, &f_id, 0).unwrap();
+        locked.prepare_dispatch(&expression, &a_id, 0).unwrap();
+        locked
+            .record_surface_accept(
+                &expression,
+                &json!({"id":a_id,"correlation_id":a_id,"accepted":true}),
+                0,
+            )
+            .unwrap();
+    }
+    let event_frame = cbor(&json!({"type":"event","body":{"kind":"speech.start","source":T,"seq":1,"logical_time":1000,"correlation_id":"5".repeat(32),"payload":{"utterance":"6".repeat(32),"position_ms":0}}})).unwrap();
+    assert_eq!(observation.send(&event_frame, 0), 0);
+    let (resume, thread) = start_held_detached(&service, 8);
+
+    let reject_frame = cbor(&json!({"type":"accept","body":{"id":f_id,"correlation_id":f_id,"accepted":false,"error":{"code":"permission_denied","message":"revoked","retryable":false}}})).unwrap();
+    let outcome_frame = cbor(&json!({"type":"event","body":{"source":S,"kind":"action.outcome","seq":1,"logical_time":1000,"correlation_id":a_id,"payload":{"id":a_id,"correlation_id":a_id,"status":"failed","error":{"code":"unavailable","message":"busy","retryable":false}}}})).unwrap();
+    assert_eq!(
+        expression.send(&reject_frame, 0),
+        1,
+        "rejection accept during native step must backpressure"
+    );
+    assert!(!expression.is_closed());
+    assert_eq!(
+        expression.send(&outcome_frame, 0),
+        1,
+        "action outcome during native step must backpressure"
+    );
+    assert!(!expression.is_closed());
+
+    resume.send(()).unwrap();
+    thread.join().unwrap().unwrap();
+
+    assert_eq!(expression.send(&reject_frame, 0), 0);
+    assert_eq!(expression.send(&outcome_frame, 0), 0);
+    assert!(!expression.is_closed());
+    let locked = service.lock().unwrap();
+    assert_eq!(
+        serde_json::to_value(&locked.state.dispatches[&f_id]).unwrap()["accept"]["accepted"],
+        json!(false)
+    );
+    assert_eq!(
+        serde_json::to_value(&locked.state.dispatches[&a_id]).unwrap()["outcome"]["status"],
+        json!("failed")
+    );
 }
 
 #[test]

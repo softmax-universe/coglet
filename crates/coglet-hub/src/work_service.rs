@@ -511,10 +511,13 @@ impl Adapter {
         let clock = self.adapter_us()?;
         self.link
             .send(&json!({"type":"hello","body":{"surface":self.cfg.surface,
-            "offer":{"versions":["0.1"]},"clock":clock,"correlation_id":c}}))?;
+            "offer":{"versions":["0.2","0.1"]},"clock":clock,"correlation_id":c}}))?;
         let m = self.recv_before(until)?;
         if m["type"] != "hello_reply"
-            || m["body"]["selection"]["version"] != "0.1"
+            || !matches!(
+                m["body"]["selection"]["version"].as_str(),
+                Some("0.1" | "0.2")
+            )
             || m["body"]["correlation_id"] != json!(c)
         {
             return Err(Error::UnsupportedVersion);
