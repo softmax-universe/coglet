@@ -28,6 +28,8 @@ jobs:
       profile-boundary: ${{ steps.select.outputs.profile-boundary }}
       r3-required: ${{ steps.select.outputs.r3-required }}
       r3-boundary: ${{ steps.select.outputs.r3-boundary }}
+      memory-required: ${{ steps.select.outputs.memory-required }}
+      memory-boundary: ${{ steps.select.outputs.memory-boundary }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -306,11 +308,12 @@ jobs:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
       - name: Standalone compiled memory and sole-Store authority (synthetic, required)
+        if: needs.source.outputs.memory-required == 'true'
         run: |
           python3 coglets/memory/test_check.py
           python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
       - name: Retain standalone memory native evidence
-        if: always()
+        if: always() && needs.source.outputs.memory-required == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: memory-native-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
