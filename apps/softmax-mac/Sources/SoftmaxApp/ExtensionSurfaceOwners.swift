@@ -35,7 +35,13 @@ final class ScreenSurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
 
     func acquireResource(owner: String) async throws {}
 
-    func releaseResource(owner: String) async {}
+    func releaseResource(owner: String) async {
+        // A runtime session is also the lifetime of its private frame handles.
+        // shutdown fences in-flight captures before purging the frame store;
+        // stopping the mailbox alone does not revoke out-of-band dereferences.
+        await adapter.shutdown()
+        await adapter.documentReader.setGrantEnabled(false)
+    }
 
     private static func mapError(_ error: ScreenPerceptionError) -> ExtensionSurfaceFailure {
         switch error {
@@ -77,27 +83,19 @@ final class OverlaySurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
 
     func performAction(operation: String, args: CBORValue, owner: String, actionID: String) async throws -> CBORValue {
         let wire = try Self.wireValue(from: args)
-        if ["overlay.pause", "overlay.resume", "overlay.clear"].contains(operation) {
-            try await MainActor.run {
-                do {
-                    _ = try adapterProvider().handleWireOperation(operation, payload: wire, owner: owner, actionID: actionID, completion: nil)
-                } catch let error as OverlayError {
-                    throw Self.mapError(error)
-                }
-            }
-            return .map([])
-        }
         let state = PendingOutcomeBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 Task { @MainActor in
                     let stillPending = state.setContinuationIfPending(continuation)
-                    guard stillPending, !Task.isCancelled else {
-                        if stillPending { state.resume(with: .failure(ExtensionSurfaceFailure.cancelled)) }
-                        return
-                    }
+                    guard stillPending else { return }
                     let adapter = adapterProvider()
                     do {
+                        if ["overlay.pause", "overlay.resume", "overlay.clear"].contains(operation) {
+                            _ = try adapter.handleWireOperation(operation, payload: wire, owner: owner, actionID: actionID, completion: nil)
+                            state.resume(with: .success(.map([])))
+                            return
+                        }
                         _ = try adapter.handleWireOperation(operation, payload: wire, owner: owner, actionID: actionID) { outcome in
                             switch outcome {
                             case .succeeded: state.resume(with: .success(.map([])))
@@ -113,9 +111,15 @@ final class OverlaySurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
                 }
             }
         } onCancel: {
-            Task { @MainActor in
-                adapterProvider().completePendingAction(actionID: actionID, outcome: .cancelled)
-                state.resume(with: .failure(ExtensionSurfaceFailure.cancelled))
+            // Latch cancellation synchronously, before enqueueing MainActor work.
+            // A child Task does not inherit this task's cancellation; checking
+            // Task.isCancelled inside that child cannot fence delayed entry.
+            if state.resume(with: .failure(ExtensionSurfaceFailure.cancelled)) {
+                // Entry and registration run synchronously on MainActor. If
+                // entry already won the lock, this cleanup runs after it.
+                Task { @MainActor in
+                    adapterProvider().completePendingAction(actionID: actionID, outcome: .cancelled)
+                }
             }
         }
     }
@@ -221,7 +225,7 @@ final class OverlaySurfaceOwner: ExtensionSurfaceHandler, @unchecked Sendable {
     }
 }
 
-private final class PendingOutcomeBox: @unchecked Sendable {
+final class PendingOutcomeBox: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<CBORValue, any Swift.Error>?
     private var settled: Result<CBORValue, any Swift.Error>?
@@ -229,7 +233,6 @@ private final class PendingOutcomeBox: @unchecked Sendable {
     func setContinuationIfPending(_ continuation: CheckedContinuation<CBORValue, any Swift.Error>) -> Bool {
         lock.lock()
         if let settled {
-            self.settled = nil
             lock.unlock()
             continuation.resume(with: settled)
             return false
@@ -239,15 +242,18 @@ private final class PendingOutcomeBox: @unchecked Sendable {
         return true
     }
 
-    func resume(with result: Result<CBORValue, any Swift.Error>) {
+    /// Returns true only when this settlement won after native entry was claimed.
+    /// Retain the terminal result permanently: a late callback must not undo a
+    /// pre-entry cancellation or settle a continuation twice.
+    @discardableResult
+    func resume(with result: Result<CBORValue, any Swift.Error>) -> Bool {
         lock.lock()
-        guard let continuation else {
-            if settled == nil { settled = result }
-            lock.unlock()
-            return
-        }
+        guard settled == nil else { lock.unlock(); return false }
+        settled = result
+        let continuation = self.continuation
         self.continuation = nil
         lock.unlock()
-        continuation.resume(with: result)
+        continuation?.resume(with: result)
+        return continuation != nil
     }
 }

@@ -115,6 +115,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.ui-tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: SoftmaxApp
+  ExtensionSurfaceOwnerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/ExtensionSurfaceOwners.swift
+      - path: Sources/SoftmaxApp/Screen
+      - path: Sources/SoftmaxApp/Overlay
+      - path: Tests/ExtensionSurfaceOwnerTests
+    dependencies:
+      - package: SoftmaxRuntime
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.extension-owner-tests
+        GENERATE_INFOPLIST_FILE: YES
   ScreenCaptureExclusionTests:
     type: bundle.unit-test
     platform: macOS
@@ -131,17 +149,26 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.screen-tests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
+  SoftmaxExtensionOwners:
+    build:
+      targets:
+        ExtensionSurfaceOwnerTests: [test]
+    test:
+      targets:
+        - ExtensionSurfaceOwnerTests
   Softmax:
     build:
       targets:
         SoftmaxApp: all
         SoftmaxCoreTests: [test]
         ScreenCaptureExclusionTests: [test]
+        ExtensionSurfaceOwnerTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
         - SoftmaxCoreTests
         - ScreenCaptureExclusionTests
+        - ExtensionSurfaceOwnerTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:
