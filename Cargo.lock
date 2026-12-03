@@ -438,6 +438,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-brane"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-engine-wamr",
+ "coglet-engine-wasmtime",
+ "coglet-transform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-cli"
 version = "0.1.0"
 dependencies = [
