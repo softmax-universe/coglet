@@ -1,0 +1,535 @@
+{
+  "$defs": {
+    "intent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/intent-request"
+        },
+        {
+          "$ref": "#/$defs/intent-report"
+        },
+        {
+          "$ref": "#/$defs/intent-cancel"
+        },
+        {
+          "$ref": "#/$defs/intent-empty"
+        }
+      ]
+    },
+    "intent-cancel": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline"
+      ],
+      "type": "object"
+    },
+    "intent-cancelled": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "cancelled"
+            },
+            "message": {
+              "$ref": "#/$defs/intent-text"
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "type": "object"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "status": {
+          "const": "cancelled"
+        },
+        "summary": {
+          "$ref": "#/$defs/intent-summary"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "status",
+        "summary",
+        "error"
+      ],
+      "type": "object"
+    },
+    "intent-empty": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "intent-error": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/intent-error-code"
+        },
+        "details": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "unknown"
+            }
+          },
+          "required": [
+            "effect"
+          ],
+          "type": "object"
+        },
+        "message": {
+          "$ref": "#/$defs/intent-text"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "intent-error-code": {
+      "anyOf": [
+        {
+          "const": "invalid_argument"
+        },
+        {
+          "const": "unsupported_version"
+        },
+        {
+          "const": "unauthenticated"
+        },
+        {
+          "const": "permission_denied"
+        },
+        {
+          "const": "not_found"
+        },
+        {
+          "const": "conflict"
+        },
+        {
+          "const": "resource_exhausted"
+        },
+        {
+          "const": "unavailable"
+        },
+        {
+          "const": "deadline_exceeded"
+        },
+        {
+          "const": "cancelled"
+        },
+        {
+          "const": "internal"
+        }
+      ]
+    },
+    "intent-executor": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^coglet:[0-9a-f]{64}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
+    "intent-failure": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "error": {
+          "$ref": "#/$defs/intent-error"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "status": {
+          "const": "failed"
+        },
+        "summary": {
+          "$ref": "#/$defs/intent-summary"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "status",
+        "summary",
+        "error"
+      ],
+      "type": "object"
+    },
+    "intent-help": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "unavailable"
+            },
+            "message": {
+              "$ref": "#/$defs/intent-text"
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "type": "object"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "status": {
+          "const": "needs_help"
+        },
+        "summary": {
+          "$ref": "#/$defs/intent-summary"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "status",
+        "summary",
+        "error"
+      ],
+      "type": "object"
+    },
+    "intent-id": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^[0-9a-f]{32}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
+    "intent-owner": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^coglet:[0-9a-f]{64}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
+    "intent-progress": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "status": {
+          "const": "working"
+        },
+        "summary": {
+          "$ref": "#/$defs/intent-summary"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "status",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "intent-report": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/intent-progress"
+        },
+        {
+          "$ref": "#/$defs/intent-success"
+        },
+        {
+          "$ref": "#/$defs/intent-failure"
+        },
+        {
+          "$ref": "#/$defs/intent-cancelled"
+        },
+        {
+          "$ref": "#/$defs/intent-help"
+        }
+      ]
+    },
+    "intent-request": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "ask"
+            },
+            {
+              "const": "remember"
+            },
+            {
+              "const": "recall"
+            }
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "text": {
+          "$ref": "#/$defs/intent-text"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
+    "intent-success": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "status": {
+          "const": "succeeded"
+        },
+        "summary": {
+          "$ref": "#/$defs/intent-summary"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "status",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "intent-summary": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 4096,
+          "minLength": 0,
+          "type": "string"
+        }
+      ]
+    },
+    "intent-text": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      ]
+    },
+    "intent-time": {
+      "maximum": 18446744073709551615,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "$id": "https://coglet.dev/spec/messages/intent.schema.json",
+  "$ref": "#/$defs/intent",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

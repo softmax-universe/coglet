@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from generate import parse
-from swift import generate_swift
+from swift import generate_swift, generate_swift_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,6 +58,26 @@ class SwiftEmitterTests(unittest.TestCase):
     def test_no_normalizing_equatable_on_generated_types(self):
         source = generate_swift(parse('record = {value: tstr}\nchoice = tstr / bool'))
         self.assertNotIn('Equatable', source)
+
+    def test_empty_map_struct_avoids_unused_and_mutability_warnings(self):
+        rules = parse('empty = {}')
+        for source in (generate_swift(rules), '\n'.join(generate_swift_files(rules).values())):
+            self.assertIn('_ = try cborValue.requireMap()', source)
+            self.assertIn('let entries: [CBORMapEntry] = []', source)
+            self.assertNotIn('let entries = try cborValue.requireMap()', source)
+            self.assertNotIn('var entries: [CBORMapEntry] = []', source)
+
+    def test_multi_file_split_by_namespace_and_shard(self):
+        rules = {'alpha::one': {'op': 'record', 'fields': []}, 'beta::two': {'op': 'primitive', 'name': 'tstr'}}
+        for i in range(65):
+            rules[f'big::item-{i}'] = {'op': 'primitive', 'name': 'bool'}
+        files = generate_swift_files(rules)
+        self.assertIn('GeneratedSchema.swift', files)
+        self.assertIn('Types_alpha.swift', files)
+        self.assertIn('Types_beta.swift', files)
+        self.assertIn('Types_big_1.swift', files)
+        self.assertIn('Types_big_2.swift', files)
+        self.assertEqual(files, generate_swift_files(rules))
 
     @unittest.skipUnless(shutil.which('swiftc'), 'Swift compile regression needs swiftc (CI: swift-codegen)')
     def test_expanded_ir_compiles_and_enforces_constraints(self):
@@ -124,9 +144,13 @@ class SwiftEmitterTests(unittest.TestCase):
         '''
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             temp = Path(temp)
-            (temp / 'Types.swift').write_text(generate_swift(rules))
+            generated_paths = []
+            for filename, content in sorted(generate_swift_files(rules).items()):
+                out_path = temp / filename
+                out_path.write_text(content)
+                generated_paths.append(str(out_path))
             (temp / 'main.swift').write_text(main)
-            result = subprocess.run(['swiftc', str(ROOT / 'sdk/surface-swift/Sources/CogletTypes/CBOR.swift'), str(temp / 'Types.swift'), str(temp / 'main.swift'), '-o', str(temp / 'test')], text=True, capture_output=True, timeout=120)
+            result = subprocess.run(['swiftc', '-warnings-as-errors', str(ROOT / 'sdk/surface-swift/Sources/CogletTypes/CBOR.swift'), *generated_paths, str(temp / 'main.swift'), '-o', str(temp / 'test')], text=True, capture_output=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             result = subprocess.run([str(temp / 'test')], text=True, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -196,10 +220,14 @@ class SwiftEmitterTests(unittest.TestCase):
                             'let rt = try GeneratedSchema.typedRoundTrip(rule: "thing", bytes: bytes); precondition(rt == bytes)')
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             temp = Path(temp)
-            (temp / 'Types.swift').write_text(generate_swift(rules))
+            generated_paths = []
+            for filename, content in sorted(generate_swift_files(rules).items()):
+                out_path = temp / filename
+                out_path.write_text(content)
+                generated_paths.append(str(out_path))
             (temp / 'main.swift').write_text(main)
-            cmd = ['swiftc', str(ROOT / 'sdk/surface-swift/Sources/CogletTypes/CBOR.swift'),
-                   str(temp / 'Types.swift'), str(temp / 'main.swift'), '-o', str(temp / 'test')]
+            cmd = ['swiftc', '-warnings-as-errors', str(ROOT / 'sdk/surface-swift/Sources/CogletTypes/CBOR.swift'),
+                   *generated_paths, str(temp / 'main.swift'), '-o', str(temp / 'test')]
             result = subprocess.run(cmd, text=True, capture_output=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             result = subprocess.run([str(temp / 'test')], text=True, capture_output=True, timeout=30)

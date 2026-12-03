@@ -10,8 +10,33 @@ use std::sync::{
 const C: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const EXPIRES: u64 = 250_000;
+#[path = "native_complementary_tests.rs"]
+mod complementary;
 
 fn fixture() -> (
+    tempfile::TempDir,
+    Arc<Mutex<RuntimeService>>,
+    SurfaceSession,
+    Arc<AtomicU64>,
+) {
+    fixture_with_subscription(false)
+}
+
+fn fixture_with_subscription(
+    complement: bool,
+) -> (
+    tempfile::TempDir,
+    Arc<Mutex<RuntimeService>>,
+    SurfaceSession,
+    Arc<AtomicU64>,
+) {
+    fixture_mode(complement, false)
+}
+
+fn fixture_mode(
+    complement: bool,
+    work: bool,
+) -> (
     tempfile::TempDir,
     Arc<Mutex<RuntimeService>>,
     SurfaceSession,
@@ -51,9 +76,20 @@ fn fixture() -> (
     ))
     .unwrap();
     setup["manifest"]["id"] = json!(C);
-    setup["manifest"]["subscriptions"] = json!([]);
+    setup["manifest"]["subscriptions"] = if complement {
+        json!(["speech.start"])
+    } else {
+        json!([])
+    };
     setup["manifest"]["required_capabilities"] = json!(["expression.set_expression"]);
     setup["manifest"]["exclusive_outputs"] = json!(["display.face"]);
+    if work {
+        setup["manifest"]["subscriptions"] = json!(["speech.work_intent"]);
+        setup["manifest"]["required_capabilities"] =
+            json!(["expression.set_expression", "speech.work_result"]);
+        setup["manifest"]["exclusive_outputs"] =
+            json!(["display.face", "audio.mic", "audio.speaker"]);
+    }
     setup["manifest"]["budgets"]["compute_mode"] = json!(coglet_engine_wamr::COMPUTE_MODE);
     setup["manifest"]["budgets"]["compute"] = json!(100_000);
     setup["manifest"]["budgets"]["memory_pages"] = json!(2);

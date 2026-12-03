@@ -54,11 +54,11 @@ public enum FaceToolSchema {
     public static func declarations() -> [[String: Any]] {
         func string(_ d: String) -> [String: Any] { ["type": "string", "description": d] }
         return [
-            ["name": "do", "description": "Ask an app on this Mac to do something. Returns started; the result arrives later.",
+            ["name": "do", "description": "Propose work for an authorized app on this Mac. The function stays pending until a verified terminal result; unavailable is not success.",
              "parameters": ["type": "object", "properties": ["app": string("app name"), "request": string("what to do")], "required": ["app", "request"]]],
-            ["name": "ask", "description": "Ask the user's agents a question. Returns started; the answer arrives later.",
+            ["name": "ask", "description": "Ask an authorized agent a question, including recall when a scoped memory query route is installed. Report only the verified terminal answer; never infer recall from conversation text.",
              "parameters": ["type": "object", "properties": ["question": string("the question")], "required": ["question"]]],
-            ["name": "remember", "description": "Remember a note for the user.",
+            ["name": "remember", "description": "Request an actor-authorized memory write for the user. Only a verified terminal receipt proves the note was saved; unavailable means it was not confirmed.",
              "parameters": ["type": "object", "properties": ["note": string("the note")], "required": ["note"]]]
         ]
     }

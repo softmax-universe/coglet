@@ -66,6 +66,9 @@ pub(crate) use managed::StartRecovery;
 #[path = "detached.rs"]
 mod detached;
 #[cfg(feature = "native-engine")]
+#[path = "native_authority.rs"]
+mod native_authority;
+#[cfg(feature = "native-engine")]
 #[path = "native_engine.rs"]
 pub mod native_engine;
 #[path = "playback.rs"]
@@ -240,12 +243,17 @@ pub struct RuntimeService {
     policy_instance: Option<String>,
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
+    /// Live connection authority only; deliberately absent from ServiceState/WAL.
+    #[cfg(feature = "native-engine")]
+    execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
     #[cfg(feature = "device")]
     manage_executing: bool,
     #[cfg(feature = "device")]
     receiver_record_cache: std::sync::Mutex<Option<receiver::RecordReadCache>>,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
+    #[cfg(all(test, feature = "native-engine"))]
+    test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     state: ServiceState,
     store: DurableStore,
@@ -615,6 +623,10 @@ impl RuntimeService {
             },
             #[cfg(feature = "native-engine")]
             detached_execution: false,
+            #[cfg(feature = "native-engine")]
+            execution_sources: BTreeMap::new(),
+            #[cfg(all(test, feature = "native-engine"))]
+            test_native_prepared: None,
             #[cfg(feature = "device")]
             manage_executing: false,
             #[cfg(feature = "device")]

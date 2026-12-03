@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Contents/Helpers/cogletd is built by the project post-build phase
-# (scripts/build-runtime-helper.sh) and signed inside-out by sign-dev.sh.
+# Contents/Helpers/{softmax-hub-link,cogletd,coglet-hub} are built by the
+# project post-build phases and signed inside-out by sign-dev.sh. Local Debug
+# builds opt into host-only dev helpers unless the caller overrides them.
+export COGLET_HELPER_HOST_ONLY="${COGLET_HELPER_HOST_ONLY:-1}"
+export SOFTMAX_HUB_HELPER_HOST_ONLY="${SOFTMAX_HUB_HELPER_HOST_ONLY:-1}"
+export COGLET_HELPER_DEV_DEBUG="${COGLET_HELPER_DEV_DEBUG:-1}"
 xcodegen generate
 xcodebuild -project Softmax.xcodeproj -scheme Softmax -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build build CODE_SIGNING_ALLOWED=NO

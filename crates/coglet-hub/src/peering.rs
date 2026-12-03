@@ -335,6 +335,11 @@ pub fn validate_capability_payload(capability: &str, payload: &Value) -> Result<
     }
     let obj = payload.as_object().ok_or(Error::Invalid)?;
     match capability {
+        // ADR-0051: peering admission is never a permissive intent profile-map.
+        // This checks shape only, not executor entry or disclosure authority.
+        name if name.starts_with("intent.") => {
+            crate::intent_contract::validate_payload(name, payload)?;
+        }
         // Owner-scoped answer export: must specify bounded text or answer_id;
         // never authorizes writing to shared memory.
         "memory.export_answer" => {

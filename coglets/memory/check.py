@@ -31,6 +31,16 @@ COMPILED = {
     "compiled_query_inconsistent_runtime_snapshot_denies_reopen",
     "memory_write_requires_local_admin_and_preserves_provenance",
     "memory_write_journals_only_own_data",
+    "actor::compiled_actor_cannot_inject_imported_seed_under_query_authority",
+    "actor::compiled_actor_entry_cannot_adopt_admin_plans_or_admin_wal",
+    "actor::compiled_actor_write_executes_real_guest_and_reopen_never_reexecutes",
+    "actor::compiled_actor_write_missing_wrong_or_foreign_grants_refuse_before_wal",
+    "actor::compiled_actor_write_revoked_or_replaced_before_step_never_enters_guest",
+    "actor_persist::compiled_actor_continuation_batch_and_epoch_reserve_rollback_together",
+    "actor_persist::compiled_actor_continuation_changed_request_or_foreign_audience_refuses_reopen",
+    "actor_persist::compiled_actor_continuation_refuses_unauthorized_or_inconsistent_batches",
+    "actor_persist::compiled_actor_continuation_revocation_and_changed_request_never_enter_guest",
+    "actor_persist::compiled_actor_persistent_commands_share_custody_reopen_and_replay",
 }
 TARGETS = (
     ("runner", "compiled", COMPILED),

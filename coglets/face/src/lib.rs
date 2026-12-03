@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod tools;
+mod work;
 
 pub const ID: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 pub const STATE_PATH: &str = "/data/face-state.json";
-pub const MAX_STATE_BYTES: usize = 8192;
+pub const MAX_STATE_BYTES: usize = 32768;
 pub const MAX_SOURCES: usize = 8;
 pub const MAX_TEXT_BYTES: usize = 4096;
 pub const INBOX_PATH: &str = "/data/inbox.jsonl";
@@ -24,6 +25,8 @@ pub const MAX_IDENTITY_BYTES: usize = 256;
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct State {
+    #[serde(default, skip_serializing_if = "work::WorkState::is_empty")]
+    work: work::WorkState,
     sources: BTreeMap<String, Capture>,
     last_step: Option<u64>,
     /// Next unconsumed `/data/inbox.jsonl` index. Absent in states written
@@ -263,10 +266,8 @@ fn epoch(payload: &BTreeMap<String, Value>) -> Result<u64, HostError> {
         .ok_or(HostError::InvalidArgument)
 }
 
-/// Fail closed until a reviewed application contract and authorized consumer
-/// are installed (ADR-0051, PR #292). Speech staging is not work admission.
-/// Each supported call gets only a terminal unavailable error, never `started`,
-/// an unbound intent action, or a second completion from an unverified report.
+/// Optional pinned ADR-0051 work mapping; without trusted configuration, keep
+/// the original terminal-unavailable behavior. Speech staging is not admission.
 fn route_tools<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
@@ -276,6 +277,7 @@ fn route_tools<H: Host>(
     // Older S1 guests retained unbound requests. Drop their publication mappings
     // without claiming to cancel effects: no authorized cancellation path exists.
     state.pending.clear();
+    let enabled = work::route(ctx, own, &mut state.work, events)?;
     for event in events {
         match event.kind.as_str() {
             "speech.tool_call" => {
@@ -300,6 +302,9 @@ fn route_tools<H: Host>(
                 emit_action(ctx, own, "speech.tool_result", args, &event.correlation_id)?;
             }
             "speech.work_intent" => {
+                if enabled {
+                    continue;
+                }
                 if !valid_source(&event.source) {
                     return Err(HostError::InvalidArgument);
                 }

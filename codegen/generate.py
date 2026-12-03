@@ -66,9 +66,12 @@ def python_type(node):
     return 'Any'
 
 
+SWIFT_GENERATED_DIR = 'sdk/surface-swift/Sources/CogletTypes/Generated'
+
+
 def generate(rules):
-    from swift import generate_swift
-    swift = generate_swift(rules)
+    from swift import generate_swift_files
+    swift_files = generate_swift_files(rules)
     # Reserve every generated type, including synthetic union variants, up front.
     used = {}
     def reserve(ident, source):
@@ -138,7 +141,8 @@ def generate(rules):
     outputs['crates/coglet-types/src/generated.rs'] = formatted.stdout
     from emit_go import generate as generate_go
     outputs.update(generate_go(rules))
-    outputs['sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift'] = swift
+    for filename, content in sorted(swift_files.items()):
+        outputs[f'{SWIFT_GENERATED_DIR}/{filename}'] = content
     return outputs
 
 
@@ -148,8 +152,17 @@ def main():
     args = parser.parse_args()
     files = {p.stem: p.read_text() for p in schema_paths(ROOT)}
     rules = parse_files(files)
+    generated = generate(rules)
     stale = []
-    for path, content in generate(rules).items():
+    swift_dir = ROOT / SWIFT_GENERATED_DIR
+    if swift_dir.exists():
+        for existing in sorted(swift_dir.iterdir()):
+            rel = str(existing.relative_to(ROOT))
+            if rel not in generated:
+                stale.append(rel)
+                if not args.check and existing.is_file():
+                    existing.unlink()
+    for path, content in generated.items():
         path = ROOT / path
         if not path.exists() or path.read_text() != content:
             stale.append(str(path.relative_to(ROOT)))

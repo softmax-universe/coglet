@@ -93,6 +93,8 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
             native_schedule: Option<serde_json::Value>,
             #[serde(default)]
             trusted_extension_catalog: Option<serde_json::Map<String, serde_json::Value>>,
+            #[serde(default)]
+            trusted_extension_catalogs: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -105,7 +107,10 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
         else {
             return -1;
         };
-        if !config.wal.is_absolute() {
+        if !config.wal.is_absolute()
+            || (config.trusted_extension_catalog.is_some()
+                && config.trusted_extension_catalogs.is_some())
+        {
             return -1;
         }
         // Trusted setup selects local validation before loading catalog bytes.
@@ -114,14 +119,25 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
             Ok(profile) => profile,
             Err(_) => return -1,
         };
-        let catalog = match config.trusted_extension_catalog {
-            Some(fields) => {
+        let catalogs = if let Some(fields) = config.trusted_extension_catalog {
+            match serde_json::from_value::<CatalogConfig>(serde_json::Value::Object(fields)) {
+                Ok(catalog) => vec![catalog],
+                Err(_) => return -1,
+            }
+        } else if let Some(items) = config.trusted_extension_catalogs {
+            if items.is_empty() {
+                return -1;
+            }
+            let mut decoded = Vec::with_capacity(items.len());
+            for fields in items {
                 match serde_json::from_value::<CatalogConfig>(serde_json::Value::Object(fields)) {
-                    Ok(catalog) => Some(catalog),
+                    Ok(catalog) => decoded.push(catalog),
                     Err(_) => return -1,
                 }
             }
-            None => None,
+            decoded
+        } else {
+            Vec::new()
         };
         let Ok(mut runtime) = RUNTIME.lock() else {
             return -2;
@@ -129,16 +145,28 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
         if runtime.is_some() {
             return -1;
         }
-        let opened = match catalog {
-            Some(catalog) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                catalog.json.as_bytes(),
-                &catalog.sha256,
-                profile,
-            )
-            .and_then(|catalog| {
-                crate::RuntimeService::open_with_catalog(&config.wal, &config.setup, 128, catalog)
-            }),
-            None => crate::RuntimeService::open(&config.wal, &config.setup, 128),
+        let opened = if catalogs.is_empty() {
+            crate::RuntimeService::open(&config.wal, &config.setup, 128)
+        } else {
+            catalogs
+                .into_iter()
+                .map(|catalog| {
+                    crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                        catalog.json.as_bytes(),
+                        &catalog.sha256,
+                        profile,
+                    )
+                })
+                .collect::<crate::Result<Vec<_>>>()
+                .and_then(crate::TrustedExtensionCatalog::compose)
+                .and_then(|catalog| {
+                    crate::RuntimeService::open_with_catalog(
+                        &config.wal,
+                        &config.setup,
+                        128,
+                        catalog,
+                    )
+                })
         };
         let result = opened.and_then(|mut service| {
             service.supervised_now()?;

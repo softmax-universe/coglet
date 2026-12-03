@@ -220,6 +220,14 @@ enum ServeEnd {
     Eof,
     Closed,
 }
+#[cfg(all(test, feature = "native-engine"))]
+pub(crate) fn serve_prepared_test_session(
+    stream: &mut UnixStream,
+    session: &mut SurfaceSession,
+) -> Result<()> {
+    serve_session(stream, session, Instant::now(), None).map(|_| ())
+}
+
 fn serve_session(
     stream: &mut UnixStream,
     session: &mut SurfaceSession,
@@ -255,16 +263,36 @@ fn serve_session(
             read_exact_until(stream, &mut raw, deadline, false, session, clock, gate),
         )?;
         mark(&phase, Phase::ClockEnter);
-        let now = crate::phase_evidence::returned(
+        let mut now = crate::phase_evidence::returned(
             &phase,
             Phase::ClockReturn,
             session.transport_now(clock),
         )?;
-        mark(&phase, Phase::SendEnter);
-        let status = session.send(&raw, now);
-        mark(&phase, Phase::SendReturn);
-        if status != 0 {
-            return Err("fatal surface message".into());
+        loop {
+            if Instant::now() >= deadline {
+                return Err("surface backpressure deadline".into());
+            }
+            mark(&phase, Phase::SendEnter);
+            let status = session.send(&raw, now);
+            #[cfg(all(test, feature = "native-engine"))]
+            if let Some(counter) = &session.test_socket_sends {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            mark(&phase, Phase::SendReturn);
+            match status {
+                0 => break,
+                1 if Instant::now() < deadline => {
+                    // At most ONE bounded frame is retained. No clock/sequence
+                    // admission occurred: retry unchanged bytes under a fresh
+                    // runtime clock and the original whole-frame deadline.
+                    flush(stream, session, gate)?;
+                    std::thread::sleep(Duration::from_millis(1));
+                    now = session.transport_now(clock)?;
+                    session.tick(now);
+                }
+                1 => return Err("surface backpressure deadline".into()),
+                _ => return Err("fatal surface message".into()),
+            }
         }
         mark(&phase, Phase::PumpEnter);
         crate::phase_evidence::returned(&phase, Phase::PumpReturn, session.pump_dispatch(now))?;

@@ -39,13 +39,19 @@ targets:
       - path: Sources/SoftmaxApp
         excludes:
           - Screen/**
+          - Overlay/**
       - path: Sources/SoftmaxApp/Screen
+      - path: Sources/SoftmaxApp/Overlay
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
       - path: Resources/Catalogs/screen.catalog.v1.json
         buildPhase: resources
       - path: Resources/Catalogs/screen.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.sha256
         buildPhase: resources
     dependencies:
       - target: SoftmaxCore
@@ -68,6 +74,11 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cogletd
+      - name: Bundle universal work hub helper (coglet-hub)
+        script: bash "$SRCROOT/scripts/build-work-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-hub"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-hub
     settings:
       base:
         PRODUCT_NAME: Softmax
@@ -106,6 +117,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.ui-tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: SoftmaxApp
+  ExtensionSurfaceOwnerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/ExtensionSurfaceOwners.swift
+      - path: Sources/SoftmaxApp/Screen
+      - path: Sources/SoftmaxApp/Overlay
+      - path: Tests/ExtensionSurfaceOwnerTests
+    dependencies:
+      - package: SoftmaxRuntime
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.extension-owner-tests
+        GENERATE_INFOPLIST_FILE: YES
   ScreenCaptureExclusionTests:
     type: bundle.unit-test
     platform: macOS
@@ -122,17 +151,26 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.screen-tests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
+  SoftmaxExtensionOwners:
+    build:
+      targets:
+        ExtensionSurfaceOwnerTests: [test]
+    test:
+      targets:
+        - ExtensionSurfaceOwnerTests
   Softmax:
     build:
       targets:
         SoftmaxApp: all
         SoftmaxCoreTests: [test]
         ScreenCaptureExclusionTests: [test]
+        ExtensionSurfaceOwnerTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
         - SoftmaxCoreTests
         - ScreenCaptureExclusionTests
+        - ExtensionSurfaceOwnerTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:

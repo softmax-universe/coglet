@@ -8,7 +8,8 @@ public final class AppSurfaceConnection {
     public let incarnation: UInt64
     public let epoch: UInt64
     public let mailbox: AppSurfaceMailbox
-    private let custody: UUID
+    private var custody: UUID
+    private var custodyAdopted = false
     private let tokens: [String: ExtensionObservationToken]
 
     public init(session: SurfaceSession, mailbox: AppSurfaceMailbox, grant: EffectiveSurfaceGrant,
@@ -31,6 +32,17 @@ public final class AppSurfaceConnection {
             throw error
         }
         tokens = opened; custody = session.egressCustody
+    }
+    /// Latches the session's final setup `egressCustody` once all sibling
+    /// extension connections for the same startup have opened their tokens.
+    public func adoptSetupCustody(from session: SurfaceSession) throws {
+        guard !custodyAdopted, session.grantEpoch == epoch, !session.isKilled,
+              mailbox.isLive(incarnation: incarnation, epoch: epoch),
+              tokens.values.allSatisfy({ session.extensionObservationIsCurrent($0) }) else {
+            mailbox.stop(); throw NativeSurfaceError("unavailable")
+        }
+        custodyAdopted = true
+        custody = session.egressCustody
     }
     public func validate(_ session: SurfaceSession) throws {
         guard session.egressCustody == custody, session.grantEpoch == epoch, !session.isKilled,
