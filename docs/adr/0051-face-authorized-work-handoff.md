@@ -1,6 +1,6 @@
 # ADR-0051: Authorized Face work handoff and honest asynchronous reports
 
-- Status: Proposed (ADR only; no execution authority or implementation qualification)
+- Status: Owner-approved cohesive implementation amendment; independent security review and CI required (see amendment)
 - Date: 2026-12-01
 - Authors: Coglet Face work-routing investigation
 - Related PR: This ADR's review PR; implementation prerequisite for PR #283
@@ -50,6 +50,89 @@ work if routing fails. Returning `started` and later a second result for the
 same provider function violates the single-result contract. Keeping the function
 open until terminal completion alone does not deliver the requested instant
 asynchronous acknowledgement.
+
+## Implementation amendment: actor-granted peering (2026-12-03)
+
+This amendment supersedes the local-only, ADR-only and deferred-memory clauses
+and proposed payloads below. David approved ADR-0048/0051 implementation in one
+cohesive PR; **independent security review and exact-head CI remain required**.
+Owner approval is not security approval or deployment qualification.
+
+The normative finite contract is `spec/messages/intent.cddl`, its closed JSON
+Schema, fixtures and ADR-0022 loader-format catalog under `spec/catalogs/`.
+Generate only these with `python spec/tests/build_intent.py` (or `--check`).
+Operations are intent.request action, intent.assign event, intent.complete action,
+intent.report event and intent.cancel action. Outputs `{}` mean admission only.
+All hops use normal granted actions/events; no new hub RPC or direct callback.
+
+Request is `{request, owner, executor, turn, call, epoch, deadline, kind, text}`.
+Request equals action ID; owner/executor are exact coglet principals; IDs use
+lowercase fixed-length hex. Epoch/deadline are positive u64; deadline is logical
+microseconds. Kind is ask/remember/recall; text is 1–4096 UTF-8 bytes. Face
+normalizes question/note/query respectively. `do` stays unavailable. Report
+repeats the original seven identity/deadline fields plus status/summary/error;
+error is required exactly for failed/cancelled/needs_help (finite closed CDDL).
+Cancellation repeats the seven tuple fields. Request/report envelope correlation
+must match the admitted work. SDK `speech.work_done` is instead a fresh lifecycle
+observation with its own correlation: its authenticated source and exact
+turn/call/epoch tuple fence publication. Unknown fields and aliases are refused.
+Status mapping remains the table below. The initial bounded error subset retains
+all common error codes, bounds messages to 4096 bytes and permits only
+`details: {effect: "unknown"}` on failed reports; unsupported details are refused,
+never silently stripped or paraphrased.
+
+WorkRouter authenticates runtime-stamped owner and executor source, retaining
+request digest/action/correlation/deadline and authorization generations. Assign
+reaches only the exact granted consumer. Authority is checked before executor
+entry AND return disclosure. Receiving peers independently check current exact
+actor, owner and scope grants, **zero wildcards**. `remember` uses the
+[ADR-0048 actor-authorized amendment](0048-scoped-memory-query-boundary.md), never
+administrator write; recall uses scoped query custody; ask uses registered
+fast-loop consumers with independently authorized memory/model access. Neither
+writes nor query matches authorize provider export. Complete must come from the
+authenticated retained executor; payload claims prove nothing. Only validated
+durable receipts authorize reports. Peering is not a tunnel through unrelated
+hub methods. Current private-data/provider-disclosure gates apply on return.
+
+Optional trusted `/code/face/work.json` has exactly catalog_sha256, speech_source,
+router_source, executor, timeout_us. Pin must equal
+`3db57c2f8e2d6b77dc9ece385391828dac277fe2e75bce7adb2640d74ad05dae`;
+sources are distinct exact surface principals, executor an exact coglet, timeout
+1–30000000 microseconds. Only this WorkRouter source maps to executor provenance;
+arbitrary hub-shaped sources are refused. Config grants nothing: deployment
+must install the pinned catalog, exact subscriptions and normal action grants.
+Default speech-only manifest stays unchanged. Missing config remains unavailable;
+malformed config fails closed. Config replacement/removal drops publication
+mappings and must be coupled to speech adapter fencing, never rebinds old work.
+
+Only speech.work_intent dispatches. Legacy speech.tool_call stays unavailable.
+No started tool result or second completion. Working emits no result/cue in this
+slice. Authenticated failed action.outcome releases with unavailable, never
+success. Timeout releases with deadline_exceeded, retryable false and
+ details.effect unknown. Cancellation cannot undo an external effect.
+
+Face retains four metadata-only pending mappings, trusted source sequence,
+epoch/turn fences and a 128-call no-eviction ledger per speech work epoch,
+including refused calls. Call 129 in the same epoch fails closed; a strictly
+higher trusted epoch clears the ledger while the monotonic epoch rejects all
+older calls and reports. Mapping persists no note/query/request/transcript/
+summary/error text. State is bounded to 32768 bytes. Each admission schedules
+one timer at its original deadline. At most four requests are pending; retained
+timeout timers are bounded by 128 admissions per epoch. Every wake checks expiry too. State and staged emits
+commit atomically. Trusted speech.start/barge-in, higher epoch, matching
+speech.work_done fence publication and emit ordinary intent.cancel, before any
+report even in the same batch. New admission after a turn fence requires a newer
+epoch. Wrong, late, duplicate and malformed reports cannot complete work again;
+late receipts are audit-only.
+
+Focused actual guest tests cover configured routing/status mapping, identity/
+correlation rejection, admission failure, timeout, lifecycle fences and bounds;
+original default-unavailable tests remain. **Unfinished wiring:** RuntimeHost/
+Swift provisioning, durable WorkRouter remote relay/return custody, real memory/
+fast-loop execution, current grant/disclosure rechecks, crash receipt reconciliation
+and end-to-end native/provider tests remain work in this cohesive PR. No fake
+integration, independent security approval or exact-head CI success is claimed.
+Historical proposal below applies only where not superseded by this amendment.
 
 ## Decision
 

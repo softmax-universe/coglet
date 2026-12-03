@@ -9,16 +9,24 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod actor_write;
 mod runtime_custody;
 #[cfg(test)]
 mod tests;
+pub use actor_write::{ActorWrite, WriteReceipt};
 pub use runtime_custody::RuntimePin;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Purpose {
     Query,
-    ProviderDisclosure { provider: String },
+    ProviderDisclosure {
+        provider: String,
+    },
+    /// Actor-authorized `memory.write` (ADR-0048 amendment). Never a read/query
+    /// purpose: only `Store::memory_actor_write_admit` accepts it, and a `Query`
+    /// grant never authorizes a write by an actor.
+    Write,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -306,6 +314,19 @@ fn dependencies(tx: &Transaction<'_>, target: &str) -> Result<Vec<SourceBinding>
         .collect()
 }
 fn observe(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    p: &Purpose,
+    now: Option<u64>,
+    additions: &[SourceBinding],
+) -> Result<Observation> {
+    // Read/query/provider paths can never be satisfied by a Write grant.
+    if *p == Purpose::Write {
+        return Err(Error::Denied);
+    }
+    observe_as(tx, w, p, now, additions)
+}
+fn observe_as(
     tx: &Transaction<'_>,
     w: &Witness,
     p: &Purpose,

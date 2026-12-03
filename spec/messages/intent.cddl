@@ -1,0 +1,20 @@
+; ADR-0051. All maps closed; common envelopes carry correlation and identity.
+intent = intent-request / intent-report / intent-cancel / intent-empty
+intent-id = tstr .regexp "^[0-9a-f]{32}$"
+intent-owner = tstr .regexp "^coglet:[0-9a-f]{64}$"
+intent-executor = tstr .regexp "^coglet:[0-9a-f]{64}$"
+intent-time = 1..18446744073709551615
+intent-text = tstr .size (1..4096)
+intent-summary = tstr .size (0..4096)
+intent-error-code = "invalid_argument" / "unsupported_version" / "unauthenticated" / "permission_denied" / "not_found" / "conflict" / "resource_exhausted" / "unavailable" / "deadline_exceeded" / "cancelled" / "internal"
+; Bounded common-error subset; unknown-effect custody is never stripped.
+intent-error = { code: intent-error-code, message: intent-text, retryable: bool, ? details: {effect: "unknown"} }
+intent-request = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time, kind: "ask" / "remember" / "recall", text: intent-text }
+intent-report = intent-progress / intent-success / intent-failure / intent-cancelled / intent-help
+intent-progress = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time, status: "working", summary: intent-summary }
+intent-success = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time, status: "succeeded", summary: intent-summary }
+intent-failure = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time, status: "failed", summary: intent-summary, error: intent-error }
+intent-cancelled = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time, status: "cancelled", summary: intent-summary, error: { code: "cancelled", message: intent-text, retryable: bool } }
+intent-help = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time, status: "needs_help", summary: intent-summary, error: { code: "unavailable", message: intent-text, retryable: bool } }
+intent-cancel = { request: intent-id, owner: intent-owner, executor: intent-executor, turn: intent-id, call: intent-id, epoch: intent-time, deadline: intent-time }
+intent-empty = {}

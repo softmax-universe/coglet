@@ -1,0 +1,861 @@
+{
+  "entries": {
+    "intent.work": []
+  },
+  "namespace": "intent",
+  "operations": {
+    "intent.assign": {
+      "direction": "event",
+      "entry": "intent.work",
+      "input": "https://softmax.com/schemas/intent/v1#intent-request",
+      "resources": [],
+      "single_owner": true
+    },
+    "intent.cancel": {
+      "direction": "action",
+      "entry": "intent.work",
+      "input": "https://softmax.com/schemas/intent/v1#intent-cancel",
+      "output": "https://softmax.com/schemas/intent/v1#intent-empty",
+      "resources": [],
+      "single_owner": true
+    },
+    "intent.complete": {
+      "direction": "action",
+      "entry": "intent.work",
+      "input": "https://softmax.com/schemas/intent/v1#intent-report",
+      "output": "https://softmax.com/schemas/intent/v1#intent-empty",
+      "resources": [],
+      "single_owner": true
+    },
+    "intent.report": {
+      "direction": "event",
+      "entry": "intent.work",
+      "input": "https://softmax.com/schemas/intent/v1#intent-report",
+      "resources": [],
+      "single_owner": true
+    },
+    "intent.request": {
+      "direction": "action",
+      "entry": "intent.work",
+      "input": "https://softmax.com/schemas/intent/v1#intent-request",
+      "output": "https://softmax.com/schemas/intent/v1#intent-empty",
+      "resources": [],
+      "single_owner": true
+    }
+  },
+  "rules": {
+    "intent-cancel": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-cancelled": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": {
+            "op": "literal",
+            "value": "cancelled"
+          }
+        },
+        {
+          "name": "summary",
+          "optional": false,
+          "type": {
+            "name": "intent-summary",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "error",
+          "optional": false,
+          "type": {
+            "fields": [
+              {
+                "name": "code",
+                "optional": false,
+                "type": {
+                  "op": "literal",
+                  "value": "cancelled"
+                }
+              },
+              {
+                "name": "message",
+                "optional": false,
+                "type": {
+                  "name": "intent-text",
+                  "op": "ref"
+                }
+              },
+              {
+                "name": "retryable",
+                "optional": false,
+                "type": {
+                  "name": "bool",
+                  "op": "primitive"
+                }
+              }
+            ],
+            "op": "record"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-empty": {
+      "fields": [],
+      "op": "record"
+    },
+    "intent-error": {
+      "fields": [
+        {
+          "name": "code",
+          "optional": false,
+          "type": {
+            "name": "intent-error-code",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "message",
+          "optional": false,
+          "type": {
+            "name": "intent-text",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "retryable",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "details",
+          "optional": true,
+          "type": {
+            "fields": [
+              {
+                "name": "effect",
+                "optional": false,
+                "type": {
+                  "op": "literal",
+                  "value": "unknown"
+                }
+              }
+            ],
+            "op": "record"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-error-code": {
+      "items": [
+        {
+          "op": "literal",
+          "value": "invalid_argument"
+        },
+        {
+          "op": "literal",
+          "value": "unsupported_version"
+        },
+        {
+          "op": "literal",
+          "value": "unauthenticated"
+        },
+        {
+          "op": "literal",
+          "value": "permission_denied"
+        },
+        {
+          "op": "literal",
+          "value": "not_found"
+        },
+        {
+          "op": "literal",
+          "value": "conflict"
+        },
+        {
+          "op": "literal",
+          "value": "resource_exhausted"
+        },
+        {
+          "op": "literal",
+          "value": "unavailable"
+        },
+        {
+          "op": "literal",
+          "value": "deadline_exceeded"
+        },
+        {
+          "op": "literal",
+          "value": "cancelled"
+        },
+        {
+          "op": "literal",
+          "value": "internal"
+        }
+      ],
+      "op": "union"
+    },
+    "intent-executor": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "op": "regexp",
+          "pattern": "^coglet:[0-9a-f]{64}$"
+        }
+      ],
+      "op": "intersection"
+    },
+    "intent-failure": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": {
+            "op": "literal",
+            "value": "failed"
+          }
+        },
+        {
+          "name": "summary",
+          "optional": false,
+          "type": {
+            "name": "intent-summary",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "error",
+          "optional": false,
+          "type": {
+            "name": "intent-error",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-help": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": {
+            "op": "literal",
+            "value": "needs_help"
+          }
+        },
+        {
+          "name": "summary",
+          "optional": false,
+          "type": {
+            "name": "intent-summary",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "error",
+          "optional": false,
+          "type": {
+            "fields": [
+              {
+                "name": "code",
+                "optional": false,
+                "type": {
+                  "op": "literal",
+                  "value": "unavailable"
+                }
+              },
+              {
+                "name": "message",
+                "optional": false,
+                "type": {
+                  "name": "intent-text",
+                  "op": "ref"
+                }
+              },
+              {
+                "name": "retryable",
+                "optional": false,
+                "type": {
+                  "name": "bool",
+                  "op": "primitive"
+                }
+              }
+            ],
+            "op": "record"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-id": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "op": "regexp",
+          "pattern": "^[0-9a-f]{32}$"
+        }
+      ],
+      "op": "intersection"
+    },
+    "intent-owner": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "op": "regexp",
+          "pattern": "^coglet:[0-9a-f]{64}$"
+        }
+      ],
+      "op": "intersection"
+    },
+    "intent-progress": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": {
+            "op": "literal",
+            "value": "working"
+          }
+        },
+        {
+          "name": "summary",
+          "optional": false,
+          "type": {
+            "name": "intent-summary",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-report": {
+      "items": [
+        {
+          "name": "intent-progress",
+          "op": "ref"
+        },
+        {
+          "name": "intent-success",
+          "op": "ref"
+        },
+        {
+          "name": "intent-failure",
+          "op": "ref"
+        },
+        {
+          "name": "intent-cancelled",
+          "op": "ref"
+        },
+        {
+          "name": "intent-help",
+          "op": "ref"
+        }
+      ],
+      "op": "union"
+    },
+    "intent-request": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "kind",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "ask"
+              },
+              {
+                "op": "literal",
+                "value": "remember"
+              },
+              {
+                "op": "literal",
+                "value": "recall"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": {
+            "name": "intent-text",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-success": {
+      "fields": [
+        {
+          "name": "request",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "owner",
+          "optional": false,
+          "type": {
+            "name": "intent-owner",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "executor",
+          "optional": false,
+          "type": {
+            "name": "intent-executor",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "turn",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "call",
+          "optional": false,
+          "type": {
+            "name": "intent-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "epoch",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "deadline",
+          "optional": false,
+          "type": {
+            "name": "intent-time",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": {
+            "op": "literal",
+            "value": "succeeded"
+          }
+        },
+        {
+          "name": "summary",
+          "optional": false,
+          "type": {
+            "name": "intent-summary",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "intent-summary": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 4096,
+          "min": 0,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "intent-text": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 4096,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "intent-time": {
+      "max": 18446744073709551615,
+      "min": 1,
+      "op": "range"
+    }
+  },
+  "schemas": {
+    "https://softmax.com/schemas/intent/v1#intent-cancel": "intent-cancel",
+    "https://softmax.com/schemas/intent/v1#intent-empty": "intent-empty",
+    "https://softmax.com/schemas/intent/v1#intent-report": "intent-report",
+    "https://softmax.com/schemas/intent/v1#intent-request": "intent-request"
+  },
+  "version": 1
+}
