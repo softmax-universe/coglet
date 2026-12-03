@@ -1,6 +1,6 @@
 # Ideas & Unbuilt Design Docs (`docs/ideas/`)
 
-This directory holds **unbuilt design docs and improvement candidates** for `softmax-universe/coglet`. Each file is paired with a GitHub Issue labeled `idea` so autonomous workers and humans can run a per-repo improvement loop without merge conflicts over status tracking.
+This directory holds **unbuilt design docs and improvement candidates** for `softmax-universe/coglet`. Each file is paired with a GitHub Issue labeled `idea` so autonomous workers and humans can run a per-repo improvement loop without merge conflicts over status tracking. See [OPTIMIZE.md](../../OPTIMIZE.md) for the full repo optimization contract.
 
 ## Worker Improvement Loop Protocol
 
@@ -32,3 +32,6 @@ created: 2026-12-02
 | [In-memory inference lease & universal per-call spend attribution](in-memory-inference-lease-and-call-attribution.md) | high | [#329](https://github.com/softmax-universe/coglet/issues/329) | `softmax-universe/aide-harness` (`inference-lease.js`, `trace.js`) |
 | [WAL-safe live hub state export & local replica](wal-safe-hub-snapshot-and-local-replica.md) | medium | [#330](https://github.com/softmax-universe/coglet/issues/330) | `softmax-universe/aide-harness` (`export.js`, `fetch-workspace.js`) |
 | [Speaker / Builder / Wasm-Policy topology with declarative wakes](speaker-builder-policy-wakes-pattern.md) | medium | [#331](https://github.com/softmax-universe/coglet/issues/331) | `softmax-universe/aide-harness` (`agents.json`), `coworld-minecraft-api` |
+| [Situational Slug dashboard & blind-first Judge for improvement loop](situational-slug-and-blind-first-judge.md) | high | [#333](https://github.com/softmax-universe/coglet/issues/333) | `softmax-universe/autospec` (`SPEC.md`, `prompts/situational_slug.md`) |
+| [Three-tier handoff notes & preserved weak-evidence/rejected ledger](handoff-notes-and-evidence-ledger.md) | medium | [#334](https://github.com/softmax-universe/coglet/issues/334) | `eshear/theory-of-exceptions`, `softmax-universe/autospec` |
+| [Sub-5s checkout health check & capped architecture spine](fast-checkout-check-and-capped-spine.md) | medium | [#335](https://github.com/softmax-universe/coglet/issues/335) | `eshear/development-of-exceptions`, `eshear/theory-of-exceptions` |
