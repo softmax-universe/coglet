@@ -29,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, atomic::AtomicBool},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const ADAPTER0: u64 = 777_000;
@@ -160,8 +160,19 @@ fn fake_runtime(listener: UnixListener) -> (Link, Value) {
     .unwrap();
     (l, json!({"hello":hello,"grants":grants}))
 }
-fn listener(dir: &Path) -> (UnixListener, PathBuf) {
-    let p = dir.join("sock");
+fn listener(_dir: &Path) -> (UnixListener, PathBuf) {
+    // macOS limits Unix-domain socket paths to SUN_LEN. The Kanban workspace
+    // can be deeply nested, so keep the endpoint directly under HOME (whose
+    // parent is private) while retaining nanosecond uniqueness across tests.
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let p = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Users"))
+        .join(format!(".coglet-{nonce:x}.sock"));
+    let _ = std::fs::remove_file(&p);
     (UnixListener::bind(&p).unwrap(), p)
 }
 fn recv(l: &mut Link) -> Value {
