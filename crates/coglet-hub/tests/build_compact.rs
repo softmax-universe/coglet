@@ -16,6 +16,10 @@ fn fixture() -> build_fixture::Fixture {
 #[test]
 fn compact_tree_retains_exact_recipe_in_sole_store_across_reopen() {
     let f = fixture();
+    assert_eq!(
+        build_fixture::source_tree(f.dir.path()),
+        f.request.source_tree
+    );
     let mut s = Signing::new();
     let a = s
         .sign(f.builder.compile(&f.request).unwrap(), || Some(100))

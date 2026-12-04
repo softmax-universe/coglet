@@ -3,11 +3,12 @@
 mod r3;
 use coglet_hub::{
     Error, Store,
-    build::{Builder, Profile, Target},
+    build::{Artifact, Builder, Profile, Target},
 };
 use coglet_proto::manage_patch::Patch;
 use serde_json::json;
 use std::{fs, process::Command};
+use tempfile::TempDir;
 #[path = "build/fixture.rs"]
 pub mod build_fixture;
 use build_fixture::{Fixture, WAT, fixture_with_version, hash, source_tree};
