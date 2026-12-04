@@ -149,6 +149,24 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             self.assertFalse(fnmatch.fnmatchcase(f"r3-diagnostics-{arch}-normal-attempt-2",glob))
             self.assertTrue(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-2",glob))
             self.assertFalse(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-1",glob))
+    def test_publication_failure_log_upload_is_always_and_not_qualification(self):
+        [step]=[s for s in re.split(r"\n      - ",self.text) if "name: r3-publication-diagnostics-" in s]
+        self.assertIn("if: always() && needs.source.outputs.r3-required == 'true'",step)
+        self.assertIn("path: ${{ runner.temp }}/r3-publication/build.log\n",step)
+        self.assertIn("if-no-files-found: warn",step)
+        self.assertNotIn("if-no-files-found: error",step)
+        self.assertFalse(fnmatch.fnmatchcase("r3-publication-diagnostics-normal-attempt-2","r3-runtime-*-normal-attempt-2"))
+    def test_failed_publication_inventory_retains_exact_log_and_refuses(self):
+        # Synthetic runner control, not native execution or authenticated CI evidence.
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);exe=p/"fixture";exe.write_bytes(b"synthetic executable")
+            build=subprocess.CompletedProcess([],0,json.dumps({"reason":"compiler-artifact","target":{"name":"build"},"executable":str(exe)})+"\n","")
+            failed=subprocess.CompletedProcess([],101,"synthetic failed test\n","r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2 request_attempt=1\n")
+            with mock.patch.object(check.subprocess,"run",side_effect=[build,failed]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    check.run_inventory("build",p/"build.log",check.BUILD_TESTS)
+            self.assertEqual((p/"build.log").read_text(),failed.stdout+failed.stderr)
+            self.assertFalse((p/"manifest.json").exists())
     def test_existing_success_uploads_unchanged_and_required(self):
         for name in ("r3-publication-","r3-runtime-x86_64-","r3-runtime-aarch64-"):
             [s]=[s for s in re.split(r"\n      - ",self.text) if f"name: {name}${{{{" in s and "upload-artifact" in s]
