@@ -86,18 +86,32 @@ def validate_run(output, names):
         raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed")
 
 
+def run_logged(label, args, *, cwd, env, evidence):
+    """Keep libtest stdout intact; direct fd-2 telemetry can bypass capture.
+
+    Merging both pipes lets concurrent writes splice a valid outcome line.
+    Retain BOTH raw streams, but validate inventory/results from stdout only.
+    Never normalize or infer a missing outcome from stderr or the summary.
+    """
+    print("+ " + " ".join(args), flush=True)
+    result = subprocess.run(args, cwd=cwd, env=env, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    (evidence / f"{label}.log").write_text(result.stdout)
+    (evidence / f"{label}.stderr.log").write_text(result.stderr)
+    print(result.stdout, end="", flush=True)
+    # Diagnostics stay separate in retained evidence, including on failure.
+    print(result.stderr, end="", flush=True)
+    result.check_returncode()
+    return result.stdout
+
+
 def main():
     evidence = Path(os.environ.get("COGLET_PRIVATE_FOUNDATION_EVIDENCE", ROOT / "target/private-foundation"))
     evidence.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
 
     def run(label, args):
-        print("+ " + " ".join(args), flush=True)
-        result = subprocess.run(args, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        (evidence / f"{label}.log").write_text(result.stdout)
-        print(result.stdout, end="", flush=True)
-        result.check_returncode()
-        return result.stdout
+        return run_logged(label, args, cwd=ROOT, env=env, evidence=evidence)
 
     # Hub builder fixtures resolve these sibling executables, even for --lib.
     run("tools", ["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"])
