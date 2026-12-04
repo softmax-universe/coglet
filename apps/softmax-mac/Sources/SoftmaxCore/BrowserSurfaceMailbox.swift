@@ -473,17 +473,20 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// Host-only. Called when a NEW user turn is delivered; reopens browser
     /// control after a Stop. A coglet cannot reach this.
     public func openTurn() {
+        if schedulerBound {
+            lock.lock()
+            controlClosed = true
+            let cleanup = endTasksLocked()
+            lock.unlock()
+            dispatchCleanup(cleanup)
+            return
+        }
         // A new user turn supersedes any interrupted task. In particular, Stop
         // suspends extension authority; merely reopening this Boolean would let
         // the next action skip the required fresh task.begin.
         endTasks()
         lock.lock(); defer { lock.unlock() }
-        if active && schedulerBound {
-            // A scheduler attempt owns the entire provisioned stream. Local
-            // next-input supersession cleans it but cannot lend delayed guest
-            // output the authority of a new local token in that same stream.
-            controlClosed = true
-        } else if active {
+        if active {
             lifetime = BrowserTaskLifetime(schedulerTaskID: "local-turn-" + UUID().uuidString.lowercased(),
                                            attempt: 1, turn: turn, mailbox: self)
             controlClosed = false
