@@ -39,70 +39,71 @@ async fn memory_final_precheck_admit_consume_expiry_rolls_back() {
                     logical_us: Some(100),
                 }
             };
-            let mut store = env.b();
-            let ok = match stage {
-                "check" => store
-                    .work_memory_check(
-                        &case.witness(),
-                        &case.intent.id,
-                        &case.request,
-                        &[],
-                        std::slice::from_ref(&case.source),
-                        true,
-                        clock,
-                    )
-                    .is_ok(),
-                "admit" => store
-                    .work_memory_admit(
-                        &case.witness(),
-                        &case.intent.id,
-                        &case.request,
-                        &case.intent,
-                        &case.session,
-                        b"{}",
-                        &[],
-                        &[],
-                        std::slice::from_ref(&case.source),
-                        true,
-                        clock,
-                    )
-                    .is_ok(),
-                _ => store
-                    .work_memory_consume(
-                        attempt.unwrap(),
-                        &case.witness(),
-                        &case.request,
-                        true,
-                        clock,
-                    )
-                    .is_ok(),
-            };
-            assert_eq!(samples.get(), 3, "{stage}/{boundary}: final sample reached");
-            assert_eq!(ok, boundary == "valid", "{stage}/{boundary}");
-            if boundary != "valid" {
-                assert_eq!(
-                    count(&db, "audit"),
-                    audit_before,
-                    "{stage}/{boundary}: audit rollback"
-                );
-                assert_eq!(count(&db, "work_memory_consumed_v1"), 0);
-                assert_eq!(
-                    count(&db, "work_memory_attempts_v1"),
-                    i64::from(stage == "consume")
-                );
-                assert_eq!(
-                    store
-                        .work_router_state(WorkRole::Executor, &case.intent.id)
-                        .unwrap()
-                        .as_deref(),
-                    Some(if stage == "consume" {
-                        "assigned"
-                    } else {
-                        "claimed"
-                    })
-                );
+            {
+                let mut store = env.b();
+                let ok = match stage {
+                    "check" => store
+                        .work_memory_check(
+                            &case.witness(),
+                            &case.intent.id,
+                            &case.request,
+                            &[],
+                            std::slice::from_ref(&case.source),
+                            true,
+                            clock,
+                        )
+                        .is_ok(),
+                    "admit" => store
+                        .work_memory_admit(
+                            &case.witness(),
+                            &case.intent.id,
+                            &case.request,
+                            &case.intent,
+                            &case.session,
+                            b"{}",
+                            &[],
+                            &[],
+                            std::slice::from_ref(&case.source),
+                            true,
+                            clock,
+                        )
+                        .is_ok(),
+                    _ => store
+                        .work_memory_consume(
+                            attempt.unwrap(),
+                            &case.witness(),
+                            &case.request,
+                            true,
+                            clock,
+                        )
+                        .is_ok(),
+                };
+                assert_eq!(samples.get(), 3, "{stage}/{boundary}: final sample reached");
+                assert_eq!(ok, boundary == "valid", "{stage}/{boundary}");
+                if boundary != "valid" {
+                    assert_eq!(
+                        count(&db, "audit"),
+                        audit_before,
+                        "{stage}/{boundary}: audit rollback"
+                    );
+                    assert_eq!(count(&db, "work_memory_consumed_v1"), 0);
+                    assert_eq!(
+                        count(&db, "work_memory_attempts_v1"),
+                        i64::from(stage == "consume")
+                    );
+                    assert_eq!(
+                        store
+                            .work_router_state(WorkRole::Executor, &case.intent.id)
+                            .unwrap()
+                            .as_deref(),
+                        Some(if stage == "consume" {
+                            "assigned"
+                        } else {
+                            "claimed"
+                        })
+                    );
+                }
             }
-            drop(store);
             env.close().await;
         }
     }
