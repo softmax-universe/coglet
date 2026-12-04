@@ -187,11 +187,15 @@ async fn operator_saga_crash_each_stage() {
         exercise(Some(method), false).await;
     }
 }
+#[path = "promotion/emergency_native.rs"]
+mod emergency_native;
+
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
     use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::set_permissions(&router_root, std::fs::Permissions::from_mode(0o700)).unwrap();
     let key = SecretKey::generate();
     let device_key = SecretKey::generate();
@@ -362,6 +366,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             "catalog":[],"grants":{"coglet":target,"operations":[],"resources":[]},
             "kill_switch":root.path().join("kill.json"),"invite":invite,
             "hub_addr":router.addr().ip_addrs().next().unwrap(),
+            "profile": emergency_native::profile(&root.path().join("producer"),uid,&p.actor,&target),
             "targets":{(target.clone()):{"grant_generation":1,"delegation_generation":1,
             "native_schedule":{"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536}}}
         })).unwrap()).unwrap();
@@ -382,7 +387,13 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             router.accept().await.unwrap().await.unwrap()
         })
         .await
-        .expect("actual cogletd connects");
+        .unwrap_or_else(|error| {
+            panic!(
+                "actual cogletd connects: {error}; child: {:?}; stderr: {}",
+                child.as_mut().unwrap().0.try_wait().unwrap(),
+                std::fs::read_to_string(&log).unwrap()
+            )
+        });
         let session = coglet_proto::transport::Session::new(
             connection,
             router.id(),
@@ -646,6 +657,16 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let running = call(&router_root, &status).await;
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
+    if daemon {
+        emergency_native::fence_running(
+            emergency_native::binding(&root.path().join("producer"), uid, &p.actor, &target),
+            &running["result"]["live_tree"],
+            &hash(&wat::parse_str(WAT).unwrap()),
+            &session,
+            child.as_ref().unwrap().0.id(),
+        )
+        .await;
+    }
     let stop = json!({"version":"local-1","operation_id":"03".repeat(16),"op":"stop","timeout_ms":30000,"params":{"device":device.to_string(),"target":target}});
     let stopped = call(&router_root, &stop).await;
     assert_eq!(stopped["receipt"]["state"], "applied", "{stopped}");
@@ -701,6 +722,8 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         let observation = call(&router_root, &fresh).await;
         assert_eq!(observation["receipt"]["state"], "applied", "{observation}");
         assert_eq!(observation["result"]["state"], "stopped", "{observation}");
+        emergency_native::after_restart(&root.path().join("producer"), uid, &p.actor, &target)
+            .await;
         assert_eq!(
             call(&router_root, &deploy).await,
             response,
