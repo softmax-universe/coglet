@@ -34,22 +34,32 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         }
         mailbox.setHandlers(.init(
             wake: { [weak self] in Task { await self?.drain() } },
-            fence: { [adapter, lane, weak mailbox] fence in
+            fence: { [adapter, lane, weak mailbox, weak self] fence in
                 switch fence {
                 case .stopAll:
                     // Never queue Kill behind the action/consent it revokes.
                     let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
                     lane.submit { await killed.value }
                 case .endTask(let owner):
+                    let turn = mailbox?.turnGeneration
                     let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
-                    lane.submit { [weak mailbox] in
+                    lane.submit { [weak mailbox, weak self] in
                         await killed.value
+                        // Task completion transfers only observation custody.
+                        // Never relabel an obsolete completion for a newer turn
+                        // or replacement mailbox while cleanup waited in lane.
+                        let scope = self?.lock.withLock { () -> String? in
+                            guard let self, let mailbox, self.mailbox === mailbox,
+                                  self.adapter === adapter, mailbox.turnGeneration == turn else { return nil }
+                            self.installObservationLocked(mailbox: mailbox, adapter: adapter, turn: mailbox.turnGeneration)
+                            return self.observationScope
+                        }
                         // Failed cleanup retains custody and blocks a successor
                         // begin. Bound retries: a disconnected adapter must not
                         // retain this lane forever. A later begin retries the
                         // adapter's retained custody before sending task.begin.
                         for attempt in 0..<2 {
-                            if await adapter.endTask(cogletID: owner) {
+                            if await adapter.endTask(cogletID: owner, observationScope: scope) {
                                 mailbox?.didEndTask(owner: owner)
                                 return
                             }
@@ -87,12 +97,13 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     /// and the callback's native turn fence change together. Even a callback
     /// already copied by the relay must pass the mailbox's turn check.
     private func installObservationLocked(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter, turn: UInt64) {
+        let observation = mailbox.rotateObservation()
         observationScope = adapter.setEventHandler { [weak self, weak adapter, weak mailbox] operation, payload in
             guard let self, let adapter,
                   let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
             let current = self.lock.withLock { self.adapter === adapter ? self.mailbox : nil }
             let target = operation == "browser.navigated" ? (current === mailbox ? mailbox : nil) : current
-            target?.observe(operation: operation, payload: bytes, expectedTurn: turn)
+            target?.observe(operation: operation, payload: bytes, expectedTurn: turn, expectedObservation: observation)
         }
         observationTurn = turn
     }
@@ -102,7 +113,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
             (command: BrowserSurfaceCommand, startsTask: Bool)?, String?)? in
             guard let mailbox = self.mailbox, let adapter = self.adapter else { return nil }
             let next = mailbox.nextRunnable()
-            if let next, next.command.isCurrent, observationTurn != next.command.turnGeneration {
+            if let next, next.command.isCurrent, next.startsTask || observationTurn != next.command.turnGeneration {
                 installObservationLocked(mailbox: mailbox, adapter: adapter, turn: next.command.turnGeneration)
             }
             return (mailbox, adapter, next, observationScope)

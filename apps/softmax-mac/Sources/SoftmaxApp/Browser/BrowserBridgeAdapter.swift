@@ -192,9 +192,9 @@ public actor BrowserBridgeAdapter {
     }
 
     @discardableResult
-    public func endTask(cogletID: String) async -> Bool {
+    public func endTask(cogletID: String, observationScope: String? = nil) async -> Bool {
         guard activeTasks.contains(cogletID) else { return true }
-        do { _ = try await request("task.end", args: .object([:]), context: context(cogletID, nil)) }
+        do { _ = try await request("task.end", args: .object([:]), context: context(cogletID, nil, observationScope: observationScope)) }
         catch { return false } // Retain custody until cleanup is acknowledged.
         activeTasks.remove(cogletID)
         _ = await frameStore.purgeOwner(cogletID)

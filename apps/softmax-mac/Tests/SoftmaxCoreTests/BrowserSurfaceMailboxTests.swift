@@ -37,6 +37,37 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         try mailbox.enqueue(owner: owner, id: id, operation: operation, args: [0xa0], taskLabel: label, epoch: epoch, deadline: deadline)
     }
 
+    func testWaitingObservationPhaseFencesCopiedAndQueuedCallbacksWithinSameTurn() throws {
+        let (mailbox, _, _) = try make()
+        let turn = mailbox.turnGeneration
+        let execution = mailbox.rotateObservation()
+        let copied = { mailbox.observe(operation: "browser.navigated", payload: [0xa0],
+                                       expectedTurn: turn, expectedObservation: execution) }
+        copied()
+        let waiting = mailbox.rotateObservation()
+        XCTAssertTrue(mailbox.drainEvents().isEmpty, "phase transition drops queued execution observations")
+        copied()
+        XCTAssertTrue(mailbox.drainEvents().isEmpty, "already copied execution callback cannot become waiting observation")
+        mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: turn, expectedObservation: waiting)
+        XCTAssertEqual(mailbox.drainEvents().map(\.operation), ["browser.navigated"])
+        let resumed = mailbox.rotateObservation()
+        XCTAssertNotEqual(waiting, resumed)
+        mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: turn, expectedObservation: waiting)
+        XCTAssertTrue(mailbox.drainEvents().isEmpty)
+        mailbox.observe(operation: "browser.stopped", payload: [0xa0], expectedTurn: turn, expectedObservation: execution)
+        XCTAssertTrue(mailbox.isControlClosed, "Stop is never scoped to an observation phase")
+    }
+
+    func testWaitingNavigationAdmissionAndQueuedDeliveryRequireUnexpiredGrant() throws {
+        let (mailbox, clock, _) = try make(expires: 2_000)
+        let turn = mailbox.turnGeneration
+        mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: turn)
+        clock.set(2_000)
+        XCTAssertTrue(mailbox.drainEvents().isEmpty, "expiry also revokes queued observations")
+        mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: turn)
+        XCTAssertTrue(mailbox.drainEvents().isEmpty, "expiry prevents new observations")
+    }
+
     func testFIFOOneAtATimeAndTaskStartsOnce() throws {
         let (mailbox, _, log) = try make()
         try enqueue(mailbox, "a", "browser.open", label: "Shop")

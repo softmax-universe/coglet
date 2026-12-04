@@ -257,12 +257,25 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     public var turnGeneration: UInt64 { lock.withLock { turn } }
 
+    private var observationGeneration: UInt64 = 0
+    /// A turn may move from execution to waiting and back without a new user
+    /// input. Scope rotation must also fence callbacks already copied by native
+    /// routing, and discard events queued by the previous custody phase.
+    public func rotateObservation() -> UInt64 {
+        lock.withLock {
+            observationGeneration &+= 1
+            events.removeAll { $0.operation == "browser.navigated" }
+            return observationGeneration
+        }
+    }
+
     /// Adapter event callback. Only `browser.navigated` / `browser.stopped` of a
     /// bounded size from an active incarnation are retained; everything else is
     /// dropped (the extension is not trusted to choose operations). Any
     /// `browser.stopped` closes control for the current turn immediately, before
     /// the next pump, so queued actions cannot start behind the person's Stop.
-    public func observe(operation: String, payload: [UInt8], expectedTurn: UInt64? = nil) {
+    public func observe(operation: String, payload: [UInt8], expectedTurn: UInt64? = nil,
+                        expectedObservation: UInt64? = nil) {
         guard Self.eventOperations.contains(operation), payload.count <= Self.maxEventPayloadBytes else { return }
         var tasks: [Task<Void, Never>] = []
         lock.lock()
@@ -270,8 +283,10 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         // Check under the same lock that advances the turn. The native relay
         // can have copied a callback just before its handler/scope is replaced.
         // Stop is intentionally global and never depends on a navigation turn.
-        if operation == "browser.navigated", expectedTurn != turn || controlClosed {
-            lock.unlock(); return
+        if operation == "browser.navigated" {
+            guard expectedTurn == turn, !controlClosed, let now = sampleLocked(),
+                  expectedObservation == nil || expectedObservation == observationGeneration,
+                  let grant, grant.expires > now else { lock.unlock(); return }
         }
         if operation == "browser.stopped" {
             controlClosed = true
@@ -343,6 +358,9 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     public func drainEvents() -> [BrowserSurfaceEvent] {
         lock.lock(); defer { lock.unlock() }
         guard active else { events = []; return [] }
+        if sampleLocked().map({ (grant?.expires ?? 0) <= $0 }) ?? true {
+            events.removeAll { $0.operation == "browser.navigated" }
+        }
         let out = events; events = []; return out
     }
 

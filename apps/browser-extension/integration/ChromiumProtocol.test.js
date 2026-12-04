@@ -142,6 +142,47 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.equal(result.fresh.length,1);assert.equal(result.fresh[0].observation_scope,'b'.repeat(32));
       assert.equal(result.fresh[0].payload.url,origin+'/fresh-admission');
     });
+    await t.test('production waiting observer survives task end without DOM authority and resumes only through fresh begin',async()=>{
+      const result=await worker.evaluate(async ctx=>{
+        const {bridge,ready}=__testProduction;await ready;
+        const execution={...ctx,observation_scope:'a'.repeat(32)};
+        const waiting={...ctx,observation_scope:'b'.repeat(32)};
+        const resume={...ctx,observation_scope:'c'.repeat(32)};
+        await bridge.dispatch('task.begin',{},execution,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/waiting'},execution,bridge.epoch);
+        await bridge.dispatch('browser.keep',{tab_id:tab.tab_id,why:'waiting'},execution,bridge.epoch);
+        await bridge.stop('browser_closed',false);
+        await bridge.dispatch('task.end',{},waiting,bridge.epoch);
+        const rules=await chrome.declarativeNetRequest.getSessionRules();
+        const originalSend=bridge.send,events=[];bridge.send=m=>events.push(m);
+        const execute=chrome.scripting.executeScript;let injected=0;
+        chrome.scripting.executeScript=async(...args)=>{injected++;return execute(...args);};
+        let denied;
+        try {
+          await chrome.tabs.update(tab.tab_id,{url:ctx.allowed_origins[0]+'/signed-in?token=private'});
+          for(let i=0;i<100 && !events.some(m=>m.operation==='browser.navigated');i++)await new Promise(r=>setTimeout(r,10));
+          const observations=events.filter(m=>m.operation==='browser.navigated');
+          const waitingInjected=injected;
+          try { await bridge.dispatch('browser.snapshot',{tab_id:tab.tab_id,max_nodes:32},waiting,bridge.epoch); }
+          catch(e) { denied=e.code; }
+          await bridge.dispatch('task.begin',{},resume,bridge.epoch);
+          await bridge.settle(tab.tab_id,bridge.epoch);
+          const snapshot=await bridge.dispatch('browser.snapshot',{tab_id:tab.tab_id,max_nodes:32},resume,bridge.epoch);
+          const resumedRules=await chrome.declarativeNetRequest.getSessionRules();
+          return {observations,waitingInjected,denied,snapshot,rules,resumedRules};
+        } finally {
+          chrome.scripting.executeScript=execute;bridge.send=originalSend;
+          await bridge.dispatch('task.end',{},execution,bridge.epoch);
+        }
+      },{...ctx,task_id:'waiting-proof'});
+      assert.equal(result.rules.length,0,'no POST barrier while the person works');
+      assert.equal(result.waitingInjected,0,'waiting navigation never injects either executor');
+      assert.equal(result.denied,'cancelled');
+      assert.equal(result.observations.length,1);assert.equal(result.observations[0].observation_scope,'b'.repeat(32));
+      assert.equal(result.observations[0].payload.url,origin+'/signed-in');
+      assert.ok(result.snapshot.nodes.some(n=>n.name.includes('Public fixture')));
+      assert.ok(result.resumedRules.some(r=>r.condition.tabIds.includes(result.snapshot.tab_id)));
+    });
     await t.test('actual MV3 worker termination restores cleanup only and returns the real user tab',async()=>{
       // Unlike the in-memory fixture above, use production background.js's bridge,
       // trusted session key, restore promise and browser event listeners.

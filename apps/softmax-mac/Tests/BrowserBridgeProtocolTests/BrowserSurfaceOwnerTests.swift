@@ -216,6 +216,46 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         XCTAssertTrue(box.isControlClosed, "toolbar Stop stays global across scope rotation")
     }
 
+    func testTaskEndArmsFreshWaitingScopeAndSameTurnBeginRotatesItAgain() async throws {
+        let adapter = BrowserBridgeAdapter(policy: { .init(allowedOrigins: ["https://example.com"]) }, consent: LaneConsent())
+        let transport = LaneTransport()
+        transport.allowInitialBegin(); transport.releaseEnd()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task.detached { await adapter.receive(data, generation: generation) } }
+        let native = BrowserSurfaceOwner(), box = try mailbox()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(box, "execution")
+        await eventually("first effect completed") { !box.drainReceipts().isEmpty }
+        let execution = try XCTUnwrap(transport.all.first { $0["operation"]?.stringValue == "task.begin" }?["context"]?["observation_scope"]?.stringValue)
+        box.endTasks()
+        await eventually("task.end carries waiting scope") { transport.operations.contains("task.end") }
+        let ending = try XCTUnwrap(transport.all.first { $0["operation"]?.stringValue == "task.end" })
+        let waiting = try XCTUnwrap(ending["context"]?["observation_scope"]?.stringValue)
+        XCTAssertNotEqual(execution, waiting)
+        XCTAssertEqual(ending["context"]?["allowed_origins"], .array([.string("https://example.com")]))
+        func navigate(_ scope: String) async throws {
+            let event: BrowserJSON = .object(["type": .string("event"), "operation": .string("browser.navigated"),
+                "observation_scope": .string(scope), "payload": .object([
+                    "tab_id": .int(1), "nav_seq": .int(2), "url": .string("https://example.com/signed-in")])])
+            await adapter.receive(try event.serialized(), generation: generation)
+        }
+        try await navigate(execution)
+        XCTAssertTrue(box.drainEvents().isEmpty)
+        try await navigate(waiting)
+        XCTAssertEqual(box.drainEvents().map(\.operation), ["browser.navigated"], "waiting observation survives execution task end")
+        let sameTurn = box.turnGeneration
+        try enqueue(box, "resume")
+        await eventually("resumed effect completed") { box.drainReceipts().contains { $0.id == "resume" } }
+        XCTAssertEqual(box.turnGeneration, sameTurn)
+        let resumed = try XCTUnwrap(transport.all.last { $0["operation"]?.stringValue == "task.begin" }?["context"]?["observation_scope"]?.stringValue)
+        XCTAssertNotEqual(waiting, resumed)
+        try await navigate(waiting)
+        XCTAssertTrue(box.drainEvents().isEmpty)
+        try await navigate(resumed)
+        XCTAssertEqual(box.drainEvents().map(\.operation), ["browser.navigated"])
+    }
+
     func testRevokedOrdinaryActionDoesNotReachTransport() async throws {
         let (adapter, transport) = await fixture()
         do {

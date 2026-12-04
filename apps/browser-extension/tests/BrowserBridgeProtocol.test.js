@@ -76,6 +76,64 @@ test('BrowserBridgeProtocolTests: delayed navigation cannot survive Stop and fre
   release();await navigation;
   assert.equal(f.sent.length,0,'old epoch never becomes a fresh navigation event');
 });
+test('BrowserBridgeProtocolTests: waiting custody observes without action authority and explicitly resumes', async () => {
+  const f=fake(), t=await open(f), epoch=f.bridge.epoch;
+  await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,epoch);
+  const waiting={...context,observation_scope:'b'.repeat(32)};
+  await f.bridge.stop('browser_closed',false);
+  await f.bridge.dispatch('task.end',{},waiting,f.bridge.epoch);
+  assert.equal(f.bridge.tabs.has(t.tab_id),false,'execution custody ended');
+  assert.deepEqual((await f.bridge.dispatch('browser.tabs',{},waiting,f.bridge.epoch)).tabs,[]);
+  await f.bridge.navigated(t.tab_id,'https://example.com/signed-in?token=secret','doc');
+  const event=f.sent.find(m=>m.operation==='browser.navigated');
+  assert.equal(event?.observation_scope,waiting.observation_scope);
+  assert.equal(event.payload.url,'https://example.com/signed-in');
+  assert.deepEqual(Object.keys(event.payload).sort(),['nav_seq','tab_id','url']);
+  await assert.rejects(f.bridge.dispatch('browser.snapshot',{tab_id:t.tab_id},waiting,f.bridge.epoch),{code:'cancelled'});
+  const resume={...context,observation_scope:'c'.repeat(32)};
+  await f.bridge.dispatch('task.begin',{},resume,f.bridge.epoch);
+  assert.equal(f.bridge.tabs.get(t.tab_id).suspended,false);
+  const snapshot=await f.bridge.dispatch('browser.snapshot',{tab_id:t.tab_id,max_nodes:32},resume,f.bridge.epoch);
+  assert.equal(snapshot.nav_seq,event.payload.nav_seq);
+  await f.bridge.dispatch('task.end',{},context,f.bridge.epoch);
+  assert.deepEqual(f.removed,[t.tab_id],'keep must be explicitly renewed each turn');
+});
+test('BrowserBridgeProtocolTests: result or unscoped waiting tab never observes after end', async () => {
+  for(const why of ['result','waiting']) {
+    const f=fake(),t=await open(f);
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why},context,0);
+    await f.bridge.dispatch('task.end',{}, {...context,observation_scope:undefined},0);
+    await f.bridge.navigated(t.tab_id,'https://example.com/next','doc');
+    assert.equal(f.sent.length,0);
+  }
+});
+test('BrowserBridgeProtocolTests: waiting observers are revoked by Stop, disconnect, and explicit resume policy', async () => {
+  for(const fence of ['stop','disconnect','resume-denied','moved']) {
+    const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+    await f.bridge.dispatch('task.end',{},waiting,0);
+    if(fence==='stop') await f.bridge.stop();
+    if(fence==='disconnect') await f.bridge.cleanupAll();
+    if(fence==='resume-denied') await assert.rejects(f.bridge.dispatch('task.begin',{}, {...context,blocked_origins:['https://example.com']},f.bridge.epoch),{code:'permission_denied'});
+    if(fence==='moved') f.tabs.get(t.tab_id).groupId=99;
+    f.sent.length=0;
+    await f.bridge.navigated(t.tab_id,'https://example.com/next','doc');
+    assert.equal(f.sent.length,0,fence);
+  }
+});
+test('BrowserBridgeProtocolTests: waiting navigation held at readiness cannot cross resume or Stop', async () => {
+  for(const fence of ['stop','resume']) {
+    const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+    await f.bridge.dispatch('task.end',{},waiting,0);
+    let release;const ready=new Promise(r=>release=r);
+    const nav=f.bridge.navigated(t.tab_id,'https://example.com/old','doc',ready);
+    if(fence==='stop') await f.bridge.stop();
+    else await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+    release();await nav;
+    assert.equal(f.sent.filter(m=>m.operation==='browser.navigated').length,0);
+  }
+});
 test('BrowserBridgeProtocolTests: initial tabs read never creates or resumes control', async () => {
   const f=fake();
   const r=await f.bridge.dispatch('browser.tabs',{},context,0);

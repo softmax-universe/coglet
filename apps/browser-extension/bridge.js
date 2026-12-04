@@ -32,6 +32,10 @@ export class BrowserBridge {
     this.store = store; this.writes = Promise.resolve(); this.storageFailed = false;
     this.viewEpoch = 0;
     this.joins = new Map(); this.commits = new Map();
+    // Observation-only custody is deliberately volatile. A worker/connection
+    // loss drops it; restoring cleanup state must never restore permission.
+    this.observers = new Map();
+    this.observerGeneration = 0;
   }
   // session storage survives worker suspension, not a browser-session restart.
   // Tab IDs are unique within that session; never infer ownership from a URL,
@@ -102,12 +106,13 @@ export class BrowserBridge {
   }
   viewChanged() { this.viewEpoch++; }
   async removed(id) {
-    this.viewChanged(); this.tabs.delete(id); this.nonces.clear();
+    this.viewChanged(); this.tabs.delete(id); this.observers.delete(id); this.nonces.clear();
     await this.fenceMutating(id, true); await this.persist();
   }
   async stop(reason = 'user_toolbar_stop', notify = true) {
     // Synchronous revocation precedes every await, including an outstanding consent.
     this.stopped = true; this.epoch++; this.nonces.clear();
+    this.observers.clear();
     for (const t of this.tasks.values()) t.suspended = true;
     for (const s of this.tabs.values()) s.suspended = true;
     for (const abort of this.pending) abort();
@@ -197,6 +202,24 @@ export class BrowserBridge {
     // identity/scope and invalidate refs/consent in that same synchronous turn.
     // Deferring this call via ready.then could relabel an old URL with a fresh
     // native scope, or admit a stale ref/consent before nav_seq advances.
+    const observer = this.observers.get(id);
+    if (observer) {
+      const seq = ++observer.nav;
+      const current = () => this.observers.get(id) === observer && !this.storageFailed &&
+        this.epoch === observer.epoch && observer.nav === seq;
+      if (ready) await ready;
+      if (!current()) return;
+      let tab;
+      try { tab = await this.api.tabs.get(id); } catch { if (current()) this.observers.delete(id); return; }
+      if (!current()) return;
+      if (tab.windowId !== observer.window || tab.groupId !== observer.group) {
+        this.observers.delete(id); return; // Person moved it: relinquish, never reclaim.
+      }
+      try { allowedURL(url, observer.policy); } catch { return; }
+      this.send({type: 'event', operation: 'browser.navigated', observation_scope: observer.policy.observation_scope,
+        payload: {tab_id: id, nav_seq: seq, url: cleanURL(url)}});
+      return; // Never inject, resume, fence POSTs, or inspect DOM while waiting.
+    }
     const state = this.tabs.get(id); if (!state) return;
     const scope = state.policy?.observation_scope;
     const task = this.tasks.get(state.task);
@@ -234,19 +257,22 @@ export class BrowserBridge {
     }
   }
   async cleanupAll() {
+    this.observerGeneration++; this.observers.clear();
     // Disconnect/worker loss ends the native turn. No authenticated reconnect
     // may inherit orphaned control or leave a user's joined tab POST-blocked.
     const cleanup = await Promise.allSettled([...this.tasks.values()].map(task => this.finish(task)));
     assert(cleanup.every(r => r.status === 'fulfilled'), 'unavailable', 'task cleanup incomplete');
   }
-  finish(task) {
+  finish(task, observationPolicy) {
     // Multiple task.end/disconnect/recovery paths share one cleanup operation.
     if (task.finishing) return task.finishing;
-    const finishing = this.finishTask(task);
+    const finishing = this.finishTask(task, observationPolicy);
     task.finishing = finishing;
     return finishing.finally(() => { if (task.finishing === finishing) delete task.finishing; });
   }
-  async finishTask(task) {
+  async finishTask(task, observationPolicy) {
+    const epoch = this.epoch;
+    const observerGeneration = this.observerGeneration;
     task.ended = true; task.suspended = true;
     // Write the terminal intent BEFORE any cleanup that a worker death can cut short.
     await this.persist();
@@ -271,6 +297,14 @@ export class BrowserBridge {
           } catch { await this.api.tabs.ungroup([id]); }
         }
         await this.fenceMutating(id, true);
+        // Native task.end must provide a NEW scope, distinct from execution.
+        // No actions/nonces/network restrictions survive in this read-only map.
+        if (s.owned && s.keep === 'waiting' && epoch === this.epoch &&
+            observerGeneration === this.observerGeneration && !this.storageFailed &&
+            /^[0-9a-f]{32}$/.test(observationPolicy?.observation_scope || '') &&
+            observationPolicy.observation_scope !== s.policy?.observation_scope) {
+          this.observers.set(id, {...s, policy: observationPolicy, epoch});
+        }
         this.tabs.delete(id);
       } catch { failed = true; } // Keep failed cleanup in session storage for retry.
     }
@@ -308,19 +342,34 @@ export class BrowserBridge {
       return {connected: true, browser: 'Chromium', tabs: result.slice(0, 128)};
     }
     const task = this.task(ctx);
-    if (op === 'task.end') return this.finish(task);
+    if (op === 'task.end') return this.finish(task, ctx);
     if (op === 'task.begin') {
       assert(!task.ended, 'cancelled', 'previous turn is still cleaning up');
       // Begin is atomic per task: another task's begin cannot publish a partial
       // resume after a later tab fails validation or content-script injection.
       task.suspended = true;
+      // Consume observation custody synchronously. No delayed old navigation can
+      // become a fresh execution event. Validate actual browser ownership and
+      // current policy before installing barriers or resuming any executor.
+      const retained = [...this.observers].filter(([, s]) => s.task === task.id);
+      for (const [id] of retained) this.observers.delete(id);
       const states = [...this.tabs].filter(([, state]) => state.task === task.id);
       const current = () => assert(epoch === this.epoch && !this.storageFailed &&
         this.tasks.get(task.id) === task && !task.ended, 'cancelled');
       try {
+        const reclaimed = [];
+        for (const [id, state] of retained) {
+          const tab = await this.api.tabs.get(id); current();
+          assert(tab.windowId === state.window && tab.groupId === state.group, 'permission_denied', 'waiting tab moved');
+          allowedURL(tab.url, ctx);
+          reclaimed.push([id, {...state, keep: false, policy: ctx, suspended: true}]);
+        }
+        // All-or-none ownership publication, after every retained tab validates.
+        for (const [id, state] of reclaimed) { this.tabs.set(id, state); states.push([id, state]); }
         for (const [id] of states) { await this.tab(id, task, ctx, true); current(); }
         for (const [id, state] of states) {
           state.policy = ctx;
+          if (reclaimed.some(([tabId]) => tabId === id)) { await this.fenceMutating(id, false); current(); }
           await this.dom(id, {op: 'resume'}); current();
         }
         await this.persist(); current();
@@ -341,7 +390,7 @@ export class BrowserBridge {
         await this.tab(a.tab_id, task, ctx); this.liveTask(task, epoch);
         tab = await this.api.tabs.update(a.tab_id, {url: a.url});
       } else {
-        assert(this.tabs.size < 128, 'unavailable');
+        assert(this.tabs.size + this.observers.size < 128, 'unavailable');
         const [active] = await this.api.tabs.query({active: true, lastFocusedWindow: true});
         assert(active, 'unavailable', 'no active browser window'); this.liveTask(task, epoch);
         const token = crypto.randomUUID();
