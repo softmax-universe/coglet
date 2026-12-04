@@ -52,12 +52,18 @@ fn request(target: &str, actor: &str, method: &str, id: u64, params: Value) -> V
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_manage_control_current_hash_scope_and_wal_reopen() {
-    exercise_manage_control(false).await;
+    exercise_manage_control(false, "1.0").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen() {
-    exercise_manage_control(true).await;
+    exercise_manage_control(true, "1.0").await;
+}
+
+#[cfg(feature = "native-engine")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_manage_read_grants_do_not_disclose_guest_read_paths() {
+    exercise_manage_control(false, "1.2").await;
 }
 
 // Distinct independent fixtures need distinct authenticated endpoint identities:
@@ -75,23 +81,31 @@ fn fixture_keys(scenario: &str) -> (SecretKey, SecretKey) {
 
 #[test]
 fn manage_fixtures_have_disjoint_endpoint_identity_pairs() {
-    let pairs: std::collections::BTreeSet<_> = ["canonical", "aliases", "installed-patch"]
-        .map(|scenario| {
-            let (hub, device) = fixture_keys(scenario);
-            (hub.public(), device.public())
-        })
-        .into_iter()
-        .collect();
+    let pairs: std::collections::BTreeSet<_> =
+        ["canonical", "aliases", "installed-patch", "private-reads"]
+            .map(|scenario| {
+                let (hub, device) = fixture_keys(scenario);
+                (hub.public(), device.public())
+            })
+            .into_iter()
+            .collect();
     assert_eq!(
         pairs.len(),
-        3,
+        4,
         "independent fixtures must not share process-wide peer admission"
     );
 }
 
-async fn exercise_manage_control(aliases: bool) {
+async fn exercise_manage_control(aliases: bool, abi: &str) {
     let root = tempfile::tempdir().unwrap();
-    let (hub_key, device_key) = fixture_keys(if aliases { "aliases" } else { "canonical" });
+    let private_reads = abi == "1.2";
+    let (hub_key, device_key) = fixture_keys(if private_reads {
+        "private-reads"
+    } else if aliases {
+        "aliases"
+    } else {
+        "canonical"
+    });
     let coglet_key = SecretKey::from_bytes(&[63; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let actor = format!("hub:{}", hub_key.public());
@@ -184,6 +198,10 @@ async fn exercise_manage_control(aliases: bool) {
         .unwrap()["steps"][0]["send"]
         .clone();
     setup["manifest"]["id"] = json!(coglet);
+    if private_reads {
+        setup["manifest"]["version"] = json!(abi);
+        setup["manifest"]["execution_profile"] = json!(coglet_types::staged_read::PROFILE);
+    }
     setup["initial_files"]
         .as_object_mut()
         .unwrap()
@@ -206,7 +224,7 @@ async fn exercise_manage_control(aliases: bool) {
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {
-                    read_paths: vec!["/data/notes/".into()],
+                    read_paths: vec!["/data/".into(), "@step/".into()],
                     write_paths: vec!["/data/notes/".into()],
                 },
                 grant_generation: 7,
@@ -279,6 +297,24 @@ async fn exercise_manage_control(aliases: bool) {
     );
     let observed = hub_session.request(read.clone()).await.unwrap();
     assert_eq!(observed["result"]["text"], "hello λ", "{observed}");
+    for (id, path) in [(30, "/data/inbox.jsonl"), (31, "@step/0")] {
+        let read = request(
+            &coglet,
+            &actor,
+            "manage.read",
+            id,
+            json!({"path":path,"offset":0,"limit":64}),
+        );
+        let code = if private_reads {
+            "permission_denied"
+        } else {
+            "not_found"
+        };
+        assert_eq!(
+            hub_session.request(read.clone()).await.unwrap(),
+            fail(&read, code)
+        );
+    }
     let mut expected: BTreeMap<String, String> =
         serde_json::from_value(setup["initial_files"].clone()).unwrap();
     expected.insert("/data/notes/note".into(), hex::encode("hello λ"));

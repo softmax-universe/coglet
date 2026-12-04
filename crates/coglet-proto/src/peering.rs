@@ -5,6 +5,9 @@
 //! code 1 on malformed or trailing frames. Neither `coglet/hub/0` nor frozen
 //! snapshots are altered. Enrollment installs no grants; route admission
 //! requires successful enrollment in BOTH directions on this connection.
+mod atomic;
+pub use atomic::AtomicRouteFence;
+
 use crate::transport::TransportError;
 use crate::wire::{encode, profile, read_frame, write_frame};
 use iroh::{EndpointId, endpoint::Connection};

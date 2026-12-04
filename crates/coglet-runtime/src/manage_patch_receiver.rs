@@ -94,8 +94,13 @@ impl DeviceHandler {
             stack_bytes: 65536,
             deadline: std::time::Instant::now(),
         };
-        coglet_engine::admission::admit(&wasm, &limits)
-            .map_err(|_| PatchError::Invalid("executable_abi"))?;
+        use coglet_engine::admission::{Admission, admit_with};
+        let admission = if crate::guest_read::selected(&manifest) {
+            Admission::ABI_1_2_READ
+        } else {
+            Admission::ABI_0_1
+        };
+        admit_with(&wasm, &limits, admission).map_err(|_| PatchError::Invalid("executable_abi"))?;
         Ok(())
     }
 

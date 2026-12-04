@@ -13,21 +13,14 @@ mod reads;
 /// Ephemeral authorization from one authenticated live connection. Never restored
 /// from WAL: reconnect must negotiate fresh grants before native execution.
 #[cfg(feature = "native-engine")]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ExecutionSourcePin {
-    pub surface: String,
-    pub epoch: u64,
-    pub revision: u64,
-    pub coglet: String,
-    pub operations: BTreeSet<String>,
-    pub resources: BTreeSet<String>,
-}
+pub(crate) use crate::guest_read::SourcePin as ExecutionSourcePin;
 #[cfg(feature = "native-engine")]
 pub(crate) struct ExecutionSourceLease {
     pub pin: ExecutionSourcePin,
     pub live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub sampled_at: u64,
     pub until: u64,
+    pub reads: BTreeSet<String>,
 }
 
 pub const SURFACE_MAX_FRAME: usize = 1_048_576;
@@ -103,6 +96,8 @@ pub struct SurfaceSession {
     killed: bool,
     reads: BTreeMap<String, reads::PendingRead>,
     read_ids: BTreeSet<String>,
+    #[cfg(feature = "native-engine")]
+    guest_reads: BTreeMap<String, (String, crate::guest_read::Pending)>,
     read_results: VecDeque<(String, Value)>,
     read_result_authority: BTreeMap<String, reads::PendingRead>,
     heard_reads: BTreeSet<String>,
@@ -186,6 +181,8 @@ impl SurfaceSession {
             killed: false,
             reads: BTreeMap::new(),
             read_ids: BTreeSet::new(),
+            #[cfg(feature = "native-engine")]
+            guest_reads: BTreeMap::new(),
             read_results: VecDeque::new(),
             read_result_authority: BTreeMap::new(),
             heard_reads: BTreeSet::new(),
@@ -238,7 +235,11 @@ impl SurfaceSession {
             result,
         )?;
         #[cfg(feature = "native-engine")]
-        crate::RuntimeService::run_native(&service, self, now)?;
+        {
+            self.prune_guest_read_output(now)?;
+            crate::RuntimeService::run_native(&service, self, now)?;
+            self.pump_guest_reads(now)?;
+        }
         // Execution and observation continue, but no new effect is prepared for
         // exposure unless the output lease is currently enabled.
         if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
@@ -296,13 +297,30 @@ impl SurfaceSession {
         )
     }
     pub fn front(&self) -> Option<&[u8]> {
-        self.output.front().map(Vec::as_slice)
+        let frame = self.output.front()?.as_slice();
+        #[cfg(feature = "native-engine")]
+        if !self.guest_read_frame_allowed(frame) {
+            return None;
+        }
+        Some(frame)
     }
     pub(crate) fn output_depth(&self) -> usize {
         self.output.len()
     }
     pub fn pop(&mut self) -> Option<Vec<u8>> {
+        #[cfg(feature = "native-engine")]
+        if self.prune_guest_read_output(self.runtime_clock).is_err() {
+            self.disconnect();
+            return None;
+        }
         self.output.pop_front()
+    }
+    /// Consume exactly the front frame already published by the transport.
+    /// Exclusive session custody keeps the queue stable across publication.
+    /// Do not prune here: a later authority cut may remove that read and would
+    /// make an ordinary pop consume the next, still-unpublished frame instead.
+    pub(crate) fn pop_published_front(&mut self) {
+        self.output.pop_front();
     }
     pub fn disconnect(&mut self) {
         #[cfg(feature = "native-engine")]
@@ -322,6 +340,8 @@ impl SurfaceSession {
         self.grants.clear();
         self.mapping = None;
         self.reads.clear();
+        #[cfg(feature = "native-engine")]
+        self.guest_reads.clear();
         self.read_results.clear();
         self.read_result_authority.clear();
         self.heard_reads.clear();
@@ -356,6 +376,11 @@ impl SurfaceSession {
             return;
         }
         self.runtime_clock = now;
+        #[cfg(feature = "native-engine")]
+        if self.prune_guest_read_output(now).is_err() {
+            self.disconnect();
+            return;
+        }
         self.expire_reads(now);
         if !self.negotiated {
             return;
@@ -571,6 +596,8 @@ impl SurfaceSession {
         // publication sample: its post-send pump may reuse the arrival sample.
         self.runtime_clock = now;
         self.last_received = now;
+        #[cfg(feature = "native-engine")]
+        self.prune_guest_read_output(now)?;
         #[cfg(feature = "native-engine")]
         if kind == "health"
             && let Some(service) = &self.service

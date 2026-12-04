@@ -252,6 +252,7 @@ fn gateway_origin_empty_segment_disabled_and_historical_schema_controls() {
             successor_trace: None,
             code_revision: None,
             hash_upgrade: false,
+            final_read_attempts: Default::default(),
         });
     assert!(
         RuntimeService::validate_gateway_origin(&service.state, &[], Some(&pin(&s)))

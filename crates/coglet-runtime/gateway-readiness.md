@@ -27,8 +27,11 @@ producer method, NOT a hub/adapter/guest method; no frozen schema changes.
   gateway_origin {trace_id, coglet, code_hash, manifest_hash, code_tree_hash}`.
   Failure: `{"version":2,"ok":false,"challenge":null,"error":{"code","retryable"}}`; codes
   `invalid_argument|permission_denied|conflict|unavailable`.
-- The tuple is `RuntimeService::gateway_origin()` of the already opened/recovered service, read
-  under the existing per-target service mutex (500 ms bounded try-lock) and required to equal the
+- The tuple is `RuntimeService::gateway_origin()` of the already opened/recovered service.
+  Registry and per-target mutex acquisition share one 500 ms bounded try-lock budget;
+  the registry guard is released before waiting on the target. Short registry contention
+  is not an immediate refusal, and target contention cannot renew the original budget.
+  No sampled state is cached across either wait. The adopted origin must equal the
   configured pin. Absent service, absent/different adopted policy, not installed, stopped/faulted
   lifecycle, or no serving hub connection => `unavailable`/`conflict`. Never opens a service,
   reads the WAL, or echoes config.

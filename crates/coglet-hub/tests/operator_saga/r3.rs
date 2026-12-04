@@ -87,7 +87,12 @@ int main(int argc, char **argv) {{
     let mut script = "#!/bin/sh\nfor path do :; done\ncase \"$path\" in\n".to_owned();
     for (i, (path, bytes)) in responses.iter().enumerate() {
         let file = root.join(format!("response-{i}"));
-        std::fs::write(&file, bytes).unwrap();
+        let mut response = Vec::new();
+        if path.ends_with("/zip") {
+            response.extend_from_slice(b"HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\n");
+        }
+        response.extend_from_slice(bytes);
+        std::fs::write(&file, response).unwrap();
         script.push_str(&format!(
             "'{path}') exec /bin/cat '{}' ;;\n",
             file.display()

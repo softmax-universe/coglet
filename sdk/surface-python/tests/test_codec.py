@@ -1,5 +1,4 @@
 import importlib.util
-import json
 from pathlib import Path
 import unittest
 
@@ -48,24 +47,22 @@ class CodecTests(unittest.TestCase):
 
     def test_generated_dataclasses(self):
         from coglet_surface import generated as g
-        cases = json.loads((ROOT / 'spec/fixtures/common/cases.json').read_text())
-        count = 0
-        for case in cases:
-            if not case['valid'] or case['type'] not in g.RECORDS:
-                continue
-            raw = bytes.fromhex(case['cbor_hex'])
-            for cls in g.RECORDS[case['type']]:
-                try:
-                    obj = cls.from_cbor(raw)
-                except (TypeError, ValueError, KeyError):
-                    continue
-                self.assertEqual(obj.to_cbor(), raw)
-                count += 1
-                break
-            else:
-                self.fail('no generated dataclass decoded ' + case['name'])
-        self.assertEqual(count, sum(c['valid'] and c['type'] in g.RECORDS for c in cases))
-        self.assertGreater(count, 0)
+        for family in ('common', 'guest_read12'):
+            cases = load_cases(ROOT / 'spec/fixtures' / family / 'cases.json')
+            typed = [case for case in cases if case['valid'] and case['type'] in g.RECORDS]
+            self.assertTrue(typed, family)
+            for case in typed:
+                with self.subTest(family=family, case=case['name']):
+                    raw = bytes.fromhex(case['cbor_hex'])
+                    for cls in g.RECORDS[case['type']]:
+                        try:
+                            obj = cls.from_cbor(raw)
+                        except (TypeError, ValueError, KeyError):
+                            continue
+                        self.assertEqual(obj.to_cbor(), raw)
+                        break
+                    else:
+                        self.fail('no generated dataclass decoded ' + case['name'])
 
     def test_profile_guards(self):
         from coglet_surface.codec import decode_profile, encode_profile

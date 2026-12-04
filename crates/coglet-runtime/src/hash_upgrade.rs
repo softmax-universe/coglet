@@ -184,6 +184,7 @@ impl RuntimeService {
             successor_trace: Some(next_id),
             code_revision: None,
             hash_upgrade: true,
+            final_read_attempts: Default::default(),
         });
         next.runtime = successor;
         // Already acknowledged mutations are imported onto the NEW trace.
