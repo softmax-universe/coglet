@@ -45,6 +45,10 @@ pub use manage_control::ManageLimits;
 #[path = "manage_control_tests.rs"]
 mod manage_control_tests;
 
+#[cfg(test)]
+#[path = "managed_catalog_tests.rs"]
+mod managed_catalog_tests;
+
 #[path = "receiver_actions.rs"]
 mod receiver_actions;
 use serde::Deserialize;
@@ -90,6 +94,9 @@ pub struct DeviceConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetPin {
+    /// Reviewed local schema bytes, never capability advertisements.
+    #[serde(default)]
+    pub trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
     #[serde(default)]
     pub gateway_origin: Option<crate::GatewayOriginPin>,
     #[serde(default)]
@@ -107,6 +114,28 @@ pub struct TargetPin {
     /// Absent by default: nothing is exported without operator configuration.
     #[serde(default)]
     pub trace_archive: Option<PathBuf>,
+}
+
+/// Closed operator-local record; the hash covers exact UTF-8 bytes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedExtensionCatalogPin {
+    pub json: String,
+    pub sha256: String,
+}
+
+impl TargetPin {
+    fn extension_catalog(&self, setup: &Value) -> Result<crate::TrustedExtensionCatalog> {
+        let profile = crate::ContractProfile::from_setup(setup)?;
+        match &self.trusted_extension_catalog {
+            Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                pin.json.as_bytes(),
+                &pin.sha256,
+                profile,
+            ),
+            None => Ok(crate::TrustedExtensionCatalog::without_artifact(profile)),
+        }
+    }
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service
@@ -182,6 +211,25 @@ impl DeviceHandler {
         }
         if !config.catalog.is_array() || !config.grants.is_object() {
             return Err("catalog must be an array and grants an object".into());
+        }
+        // No setup exists yet for uninstalled targets. Validate local artifacts
+        // against the supported profiles before any directory, recovery task or
+        // listener effect; opening a target still selects ONLY its setup profile.
+        for target in config.targets.values() {
+            if let Some(pin) = &target.trusted_extension_catalog {
+                crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                    pin.json.as_bytes(),
+                    &pin.sha256,
+                    crate::ContractProfile::Surface01,
+                )
+                .or_else(|_| {
+                    crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                        pin.json.as_bytes(),
+                        &pin.sha256,
+                        crate::ContractProfile::Surface02,
+                    )
+                })?;
+            }
         }
         create_private_dir(&config.wal_root)?;
         create_private_dir(&config.quarantine)?;
@@ -602,6 +650,7 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         let pin = self.pin(coglet)?;
+        let catalog = pin.extension_catalog(setup)?;
         if proof["statement"]["generation"] != pin.delegation_generation {
             return Err("permission_denied".into());
         }
@@ -684,10 +733,11 @@ impl DeviceHandler {
             } else {
                 let path = self.wal(coglet);
                 create_private_dir(path.parent().ok_or("invalid WAL path")?)?;
-                let opened = RuntimeService::open_for_install(
+                let opened = RuntimeService::open_for_install_with_catalog(
                     &path,
                     setup,
                     QUEUE,
+                    catalog,
                     (&identity, operation_id, &receipt_scope(request)),
                     self.gateway_policy(coglet)?,
                     gate,
@@ -771,6 +821,7 @@ impl DeviceHandler {
     }
 
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {
+        let catalog = self.pin(coglet)?.extension_catalog(setup)?;
         let path = self.wal(coglet);
         if let Some(parent) = path.parent() {
             create_private_dir(parent)?;
@@ -785,10 +836,11 @@ impl DeviceHandler {
             self.check_gateway_policy(coglet, &locked)?;
             return Ok(existing.clone());
         }
-        let opened = RuntimeService::open_with_gateway_origin(
+        let opened = RuntimeService::open_with_catalog_and_gateway_origin(
             &path,
             setup,
             QUEUE,
+            catalog,
             self.gateway_policy(coglet)?,
         )?;
         let shared = Arc::new(Mutex::new(opened));

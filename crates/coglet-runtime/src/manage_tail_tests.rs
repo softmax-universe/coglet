@@ -155,6 +155,7 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {

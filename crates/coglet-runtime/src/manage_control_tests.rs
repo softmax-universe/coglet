@@ -201,6 +201,7 @@ async fn exercise_manage_control(aliases: bool) {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {
@@ -495,6 +496,7 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {

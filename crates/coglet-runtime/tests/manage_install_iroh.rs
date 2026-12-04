@@ -108,6 +108,7 @@ fn config(root: &Path, hub: &Endpoint, device: &Endpoint, coglet: &str) -> Devic
         targets: BTreeMap::from([(
             coglet.to_owned(),
             TargetPin {
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: Default::default(),
@@ -137,19 +138,48 @@ fn handler(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_status_successor_reopen_and_start() {
-    patch_install_status_successor_reopen_and_start(false).await;
+    patch_install_status_successor_reopen_and_start(false, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_original_signed_aliases_and_canonical_grants_reopen() {
-    patch_install_status_successor_reopen_and_start(true).await;
+    patch_install_status_successor_reopen_and_start(true, false).await;
 }
 
-async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_catalog_production_patch_install_recovery_and_native_start() {
+    patch_install_status_successor_reopen_and_start(false, true).await;
+}
+
+async fn patch_install_status_successor_reopen_and_start(aliases: bool, with_catalog: bool) {
+    let config = |root: &Path, hub: &Endpoint, device: &Endpoint, coglet: &str| {
+        let mut config = config(root, hub, device, coglet);
+        if with_catalog {
+            let raw = include_str!("../examples/trusted-extension-catalog.json");
+            config
+                .targets
+                .get_mut(coglet)
+                .unwrap()
+                .trusted_extension_catalog = Some(coglet_runtime::TrustedExtensionCatalogPin {
+                json: raw.into(),
+                sha256: hash(raw.as_bytes()),
+            });
+        }
+        config
+    };
     let root = tempfile::tempdir().unwrap();
-    let hub_key = SecretKey::from_bytes(&[2; 32]);
-    let device_key = SecretKey::from_bytes(&[4; 32]);
-    let coglet_key = SecretKey::from_bytes(&[3; 32]);
+    // Each concurrent scenario needs distinct peer identities: the production
+    // scheduler intentionally shares admission budgets across equal peer pairs.
+    let variant = if with_catalog {
+        10
+    } else if aliases {
+        20
+    } else {
+        0
+    };
+    let hub_key = SecretKey::from_bytes(&[2 + variant; 32]);
+    let device_key = SecretKey::from_bytes(&[4 + variant; 32]);
+    let coglet_key = SecretKey::from_bytes(&[3 + variant; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let hub = Endpoint::builder(presets::Minimal)
         .clear_ip_transports()

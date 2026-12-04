@@ -27,6 +27,18 @@ cogletd --surface-service-socket SOCKET BINDING_JSON UID WAL SETUP_JSON \
   --trusted-extension-catalog CATALOG_JSON SHA256
 ```
 
+Managed router daemon (`--router-service`): each local `targets[COGLET_ID]`
+record can optionally include
+`"trusted_extension_catalog":{"json":"<exact reviewed catalog JSON text>","sha256":"<64 lowercase hex SHA-256>"}`.
+The record is closed (no extra fields). This is distinct from the top-level
+`catalog`, which only advertises capabilities and never supplies trusted schemas.
+Invalid local artifacts fail before daemon recovery tasks or listeners. Install
+and recovery both load the exact pinned bytes using the installed setup's
+`ContractProfile`, sharing the resulting coordinator with the adapter listener.
+The existing WAL catalog/profile pin refuses recovery with omitted or different
+catalog bytes; whitespace-only changes require a new WAL too. Omission preserves
+built-ins-only behavior. No remote install request can provision this authority.
+
 Embedded C ABI start (after the unchanged immutable `coglet_runtime_configure`):
 
 ```json
