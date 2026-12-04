@@ -19,7 +19,7 @@ unsafe extern "C" {
         pool: u32,
         stack: u32,
         pages: u32,
-        allow_db: i32,
+        import_policy: i32,
     ) -> *mut c_void;
     fn ce_call(ctx: *mut c_void, name: *const c_char, argc: u32, argv: *mut u32) -> i32;
     fn ce_has(ctx: *mut c_void, name: *const c_char) -> i32;
@@ -393,6 +393,7 @@ pub(super) fn execute(
     input: StepInput,
     host: &mut dyn Host,
     allow_db: bool,
+    allow_read: bool,
 ) -> StepOutcome {
     let failure = |error| StepOutcome {
         result: Err(error),
@@ -420,7 +421,7 @@ pub(super) fn execute(
             limits.runtime_bytes,
             limits.stack_bytes,
             limits.memory_pages,
-            i32::from(allow_db),
+            i32::from(allow_db) | (i32::from(allow_read) << 1),
         )
     };
     if ctx.is_null() {

@@ -11,6 +11,7 @@ pub const BUILD: &str = "0e47872fb4e57833dbeccf7c312a406fa2dac2bc+cumulative-v1"
 pub struct Wamr {
     aot: bool,
     allow_db: bool,
+    allow_read: bool,
 }
 #[derive(Clone)]
 pub struct Module {
@@ -22,11 +23,13 @@ pub struct Module {
     memory_pages: u32,
     runtime_bytes: u32,
     allow_db: bool,
+    allow_read: bool,
 }
 pub struct WamrInstance {
     module: Module,
     limits: Limits,
     allow_db: bool,
+    allow_read: bool,
 }
 impl Engine for Wamr {
     type Module = Module;
@@ -49,6 +52,7 @@ impl Engine for Wamr {
             memory_pages: limits.memory_pages,
             runtime_bytes: limits.runtime_bytes,
             allow_db: self.allow_db,
+            allow_read: self.allow_read,
         })
     }
     fn instantiate(&self, module: &Module, limits: Limits) -> Result<WamrInstance> {
@@ -57,6 +61,7 @@ impl Engine for Wamr {
         if module.memory_pages != limits.memory_pages
             || module.runtime_bytes != limits.runtime_bytes
             || module.allow_db != self.allow_db
+            || module.allow_read != self.allow_read
         {
             admit_with(&module.bytes, &limits, self.admission())?;
         }
@@ -64,6 +69,7 @@ impl Engine for Wamr {
             module: module.clone(),
             limits,
             allow_db: self.allow_db,
+            allow_read: self.allow_read,
         })
     }
 }
@@ -76,6 +82,7 @@ impl InstanceTrait for WamrInstance {
             input,
             host,
             self.allow_db,
+            self.allow_read,
         )
     }
 }
@@ -85,6 +92,7 @@ impl Default for Wamr {
         Self {
             aot: cfg!(feature = "aot"),
             allow_db: false,
+            allow_read: false,
         }
     }
 }
@@ -93,12 +101,14 @@ impl Wamr {
         Self {
             aot: false,
             allow_db: false,
+            allow_read: false,
         }
     }
     pub fn aot() -> Self {
         Self {
             aot: true,
             allow_db: false,
+            allow_read: false,
         }
     }
     /// Explicit ABI 0.2 `coglet_v0.db` import. Frozen ABI 0.1 engines never set this.
@@ -109,9 +119,18 @@ impl Wamr {
             ..self
         }
     }
+    /// Explicit ABI 1.2 staged-read import; does not enable runtime dispatch.
+    #[must_use]
+    pub fn allow_read(self) -> Self {
+        Self {
+            allow_read: true,
+            ..self
+        }
+    }
     pub fn admission(&self) -> Admission {
         Admission {
             allow_db: self.allow_db,
+            allow_read: self.allow_read,
         }
     }
     fn check_limits(&self, l: &Limits) -> Result<()> {
