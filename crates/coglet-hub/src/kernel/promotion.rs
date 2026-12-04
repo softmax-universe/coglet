@@ -8,13 +8,16 @@ use serde_json::Value;
 mod admission;
 mod installation;
 mod reservation;
+mod supervisor_clock;
 pub use admission::{
     BoundaryIntent, BuiltCandidate, PromotionAuthority, PromotionBoundary, PromotionCaller,
     TicketLink, TicketRules,
 };
+pub use supervisor_clock::SupervisorTime;
 pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     installation::initialize(db)?;
     reservation::initialize(db)?;
+    supervisor_clock::initialize(db)?;
     admission::initialize(db)
 }
 

@@ -5,6 +5,22 @@
 use crate::{Result, RuntimeService};
 use serde::{Deserialize, Serialize};
 
+/// Trusted native boot identity and continuous microseconds, including suspend.
+/// This samples only the OS: it creates no RuntimeService anchor or authority.
+/// Supervisors must durably retain and recheck their own identity/high-water.
+/// Unsupported platforms fail closed; process epochs and civil time are not a
+/// substitute for a boot identity that survives supervisor restart.
+pub fn supervisor_clock_sample() -> Result<(String, u64)> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        sample()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Err("durable supervisor clock unsupported on this platform".into())
+    }
+}
+
 #[cfg(test)]
 pub(super) type TestClockSample = std::sync::Arc<dyn Fn() -> Result<(String, u64)> + Send + Sync>;
 
