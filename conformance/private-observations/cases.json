@@ -929,7 +929,7 @@
               "actor": "$owner_actor"
             }
           },
-          "expect": "owner"
+          "expect": "denied"
         },
         {
           "request": {
@@ -971,7 +971,7 @@
               "actor": "$owner_actor"
             }
           },
-          "expect": "owner"
+          "expect": "denied"
         },
         {
           "request": {
@@ -990,7 +990,8 @@
           },
           "expect": "denied"
         }
-      ]
+      ],
+      "scope": "A3 successor retains A1 input history; even freshly bound A3 actor must not export that mixed dependency. B2 supplies the owner-positive control."
     }
   ]
 }

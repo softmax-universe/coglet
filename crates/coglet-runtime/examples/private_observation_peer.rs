@@ -111,7 +111,7 @@ fn append(handler: &DeviceHandler, target: &str, seq: u64) -> Result<(), Error> 
         ),
         (
             "grants",
-            json!({"epoch":seq,"entries":[{"coglet":target,"operations":["speech.start"],"resources":["audio.mic"],"expires":100000000}],"correlation_id":"13".repeat(16)}),
+            json!({"epoch":10_000 + seq * 100,"entries":[{"coglet":target,"operations":["speech.start"],"resources":["audio.mic"],"expires":100000000}],"correlation_id":"13".repeat(16)}),
         ),
         (
             "event",
@@ -225,7 +225,7 @@ impl ObservationMock {
             if s["fenced"]!=false || s["owner"]!=t || !s["actors"].as_array().is_some_and(|v|v.contains(&json!(a))) { return Err("permission_denied".into()); }
             let result=if method=="manage.read" {
                 let entry=&s["history"][t];
-                if r["params"]["path"]!=PRIVATE || entry["epoch"]!=s["epoch"] { return Err("permission_denied".into()); }
+                if r["params"]["path"]!=PRIVATE || !entry["epochs"].as_array().is_some_and(|es| !es.is_empty() && es.iter().all(|ep| ep == &s["epoch"])) { return Err("permission_denied".into()); }
                 let offset=r["params"]["offset"].as_u64().ok_or("permission_denied")? as usize;
                 let limit=r["params"]["limit"].as_u64().ok_or("permission_denied")? as usize;
                 if offset>MARKER.len(){return Err("permission_denied".into());}
@@ -233,7 +233,7 @@ impl ObservationMock {
                 json!({"text":&MARKER[offset..end],"eof":end==MARKER.len(),"step":0,"next_offset":end,"snapshot_hash":"a".repeat(64)})
             } else {
                 // A historical current-state projection is private too.
-                if s["history"][t]["epoch"]!=s["epoch"] {return Err("permission_denied".into());}
+                if !s["history"][t]["epochs"].as_array().is_some_and(|es| !es.is_empty() && es.iter().all(|ep| ep == &s["epoch"])) {return Err("permission_denied".into());}
                 json!({"state":"running","live_tree":"a".repeat(64),"generation":1,"step":0,"pending":0,"error":null})
             };
             gate()?;Ok(result)
@@ -451,9 +451,18 @@ async fn main() -> Result<(), Error> {
             if let Some(h) = &reference {
                 append(h, &owner, epoch)?;
             } else {
-                mock.as_ref()
-                    .unwrap()
-                    .change(|s| s["history"][&owner] = json!({"epoch":epoch}))?;
+                mock.as_ref().unwrap().change(|s| {
+                    // A successor observes its retained earlier inputs. A
+                    // return to the same target cannot erase that epoch.
+                    let mut epochs = s["history"][&owner]["epochs"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    if !epochs.contains(&json!(epoch)) {
+                        epochs.push(json!(epoch));
+                    }
+                    s["history"][&owner] = json!({"epochs":epochs});
+                })?;
             }
             json!({"appended":true})
         } else if c == json!({"prepare":true}) {
