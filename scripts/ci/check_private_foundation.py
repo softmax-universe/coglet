@@ -13,7 +13,20 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED = {
+    "coglet-proto": {
+        "authority::runtime_boundary::receipt_tests::receipt_joint_grants_each_expiry_is_rechecked_before_effect",
+        "authority::runtime_boundary::receipt_tests::receipt_joint_grants_hold_independent_writer_through_poll_callback",
+    },
     "coglet-runtime": {
+        "device::private_read_tests::private_read_receiver_authenticated_owner_slice",
+        "device::private_publication_tests::terminal_step_publication_and_owner_status_receipt_scope_controls",
+        "device::private_publication_tests::metadata::private_read_error_held_across_revoke_is_uniform_non_disclosing",
+        "device::private_publication_tests::metadata::private_metadata_held_revoke_rebind_resets_without_bytes",
+        "device::private_publication_tests::metadata::private_metadata_publication_requires_exact_current_method_intersection",
+        "device::private_publication_tests::metadata::retained::retained_public_push_receipt_has_explicit_publication_custody",
+        "device::private_publication_tests::metadata::private_status_prepare_drains_before_ack",
+        "device::private_publication_tests::metadata::private_receipt_prepare_drains_before_ack",
+        "execution::private_admission_tests::private_status_classification_rejects_unknown_stale_and_failed_custody",
         "execution::private_admission_tests::private_derived_files_owner_only_exact_committed_output_and_restart",
         "execution::private_admission_tests::private_derived_files_unclassified_boundary_is_sticky_after_consumption",
         "execution::private_admission_tests::private_step_code_cut_numeric_collision_refuses_retained_exports",
@@ -67,7 +80,9 @@ def main():
                    "--", "-D", "warnings"])
     counts = {}
     for package, required in REQUIRED.items():
-        base = ["cargo", "test", "--locked", "-p", package, "--features", "private-ownership-foundation", "--lib"]
+        base = ["cargo", "test", "--locked", "-p", package, "--lib"]
+        if package != "coglet-proto":
+            base += ["--features", "private-ownership-foundation"]
         names = inventory(run(package + ".list", base + ["--", "--list"]), required)
         # Never use quarantine/filter helpers for this foundation inventory.
         validate_run(run(package + ".test", base + ["--", "--test-threads=4"]), names)

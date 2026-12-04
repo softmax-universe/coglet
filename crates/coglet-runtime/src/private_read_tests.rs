@@ -220,10 +220,24 @@ async fn private_read_receiver_authenticated_owner_slice() {
         .request(read(&coglet, heard, &owner, 14))
         .await
         .unwrap();
-    // The CBOR archive is not UTF-8, so the existing receiver serving refuses
-    // it after authorization with its unchanged `invalid_argument`; the owner
-    // is classified (never `permission_denied`) and nobody else is.
-    assert_eq!(code(&archive), "invalid_argument", "{archive}");
+    // A binary archive cannot be served by the UTF-8 paging contract. Do not
+    // disclose that post-authorization distinction: errors have no private
+    // publication custody and must match a missing/inaccessible item's refusal.
+    assert_bare_denial(&archive);
+    // Range validity can depend on private bytes too. Neither a bound owner nor
+    // another actor learns existence/length from a detailed read error.
+    for (n, actor) in [(140, &owner), (141, &granted_unbound), (142, &ungranted)] {
+        let mut range = read(&coglet, &path, actor, n);
+        range["params"]["offset"] = json!(u64::MAX);
+        let denied = hub_session.request(range).await.unwrap();
+        assert_bare_denial(&denied);
+        let missing = hub_session
+            .request(read(&coglet, "@step/999999999", actor, n + 10))
+            .await
+            .unwrap();
+        assert_bare_denial(&missing);
+        assert_eq!(denied["error"], missing["error"]);
+    }
     for (n, actor) in [(15, &granted_unbound), (16, &ungranted)] {
         assert_bare_denial(
             &hub_session

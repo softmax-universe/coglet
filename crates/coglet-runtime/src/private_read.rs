@@ -111,7 +111,55 @@ impl RuntimeService {
         self.private_read_gate(actor, path)?;
         #[cfg(not(feature = "private-ownership-foundation"))]
         let _ = actor;
-        self.receiver_read(path, offset, limit)
+        let result = self.receiver_read(path, offset, limit);
+        #[cfg(feature = "private-ownership-foundation")]
+        if result.is_err() && self.private_unclassified_export_gate().is_err() {
+            // Error replies intentionally have no private publication binding.
+            // Encoding/range/existence can depend on private bytes; publish only
+            // the same bare refusal as an unknown/inaccessible item. It remains
+            // non-disclosing even if ownership changes before the error is sent.
+            return Err(deny());
+        }
+        result
+    }
+
+    /// Whole-target status depends on the current committed trace, not a path.
+    /// Unknown failures/pending work have no attributable output custody. They
+    /// remain unavailable instead of borrowing the last successful turn's pins.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn private_status_gate(&self, actor: &str) -> Result<Vec<PrivateStamp>> {
+        if self.private_unclassified_export_gate().is_ok() {
+            return Ok(Vec::new());
+        }
+        let status = self.managed_status();
+        if self.state.staged_boundary.is_some()
+            || self.state.runtime.unresolved_attempt.is_some()
+            || !self.store.is_healthy()
+            || !status["error"].is_null()
+            || status["pending"] != 0
+        {
+            return Err(deny());
+        }
+        let record = self.store.records().last().ok_or_else(deny)?;
+        let step = record["step"].as_u64().ok_or_else(deny)?;
+        if record["status"] != "committed"
+            || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
+            || self
+                .store
+                .records()
+                .iter()
+                .filter(|r| r["step"].as_u64() == Some(step))
+                .count()
+                != 1
+        {
+            return Err(deny());
+        }
+        let provenance = self
+            .state
+            .private_step_provenance
+            .get(&step)
+            .ok_or_else(deny)?;
+        self.private_sources_authorized(actor, provenance)
     }
 
     /// Fresh classification only. Does not bind a request; callers hold the

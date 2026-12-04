@@ -1026,7 +1026,15 @@ impl DeviceHandler {
         Ok(receipt)
     }
 
-    fn apply_status(&self, coglet: &str, gate: Gate<'_>) -> Result<Value> {
+    fn apply_status(
+        &self,
+        coglet: &str,
+        context: &RequestContext,
+        request: &Value,
+        gate: Gate<'_>,
+    ) -> Result<Value> {
+        #[cfg(not(feature = "private-ownership-foundation"))]
+        let _ = (context, request);
         // Status reads the original private setup/WAL like stop; it never needs
         // the newest pushed (or retained-bundle) bytes.
         let service = match (self.share_service(coglet), self.original_setup(coglet)?) {
@@ -1035,6 +1043,15 @@ impl DeviceHandler {
             (None, None) => {
                 let status = json!({"state":"stopped","live_tree":Value::Null,"generation":Value::Null,"step":0,"pending":0,"error":Value::Null});
                 validate("hub-status", &status)?;
+                #[cfg(feature = "private-ownership-foundation")]
+                self.capture_private_read(
+                    context,
+                    request,
+                    &Self::scope(request).actor,
+                    Self::scope(request).ticket.as_deref(),
+                    &status,
+                    (private_publication::PrivateSelector::Status, Vec::new()),
+                )?;
                 return Ok(status);
             }
         };
@@ -1043,9 +1060,20 @@ impl DeviceHandler {
         if locked.managed_identity().is_none() {
             return Err("permission_denied".into());
         }
-        #[cfg(feature = "private-ownership-foundation")]
-        locked.private_unclassified_export_gate()?;
         let status = locked.managed_status();
+        #[cfg(feature = "private-ownership-foundation")]
+        {
+            let scope = Self::scope(request);
+            let stamps = locked.private_status_gate(&scope.actor)?;
+            self.capture_private_read(
+                context,
+                request,
+                &scope.actor,
+                scope.ticket.as_deref(),
+                &status,
+                (private_publication::PrivateSelector::Status, stamps),
+            )?;
+        }
         validate("hub-status", &status)?;
         Ok(status)
     }
@@ -1424,7 +1452,7 @@ impl DeviceHandler {
                 |_, recheck| {
                     let gate = || deadline_gate(&context, recheck);
                     gate()?;
-                    handler.apply_status(&coglet, &gate)
+                    handler.apply_status(&coglet, &context, &request, &gate)
                 },
             )
         })

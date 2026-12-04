@@ -1,4 +1,5 @@
 // Included into `private_admission_tests` (shares its Node fixture).
+include!("private_status_component_tests.rs");
 // Receiver read classification from retained provenance (ADR-0038). Component
 // tests: the authenticated iroh path lives in `private_read_tests.rs`.
 
@@ -330,6 +331,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
         "private-derived"
     );
     let old_records = service.store.records().to_vec();
+    assert!(service.private_status_gate(&actor).is_ok());
 
     // A real signed, installed-code cut resets the ABI-local step counter but
     // leaves all prior journals and private source/epoch custody intact.
@@ -365,6 +367,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
         .complete_code_revision(&revision, &|| Ok(0))
         .unwrap();
     denied(service.receiver_read_for(&actor, "/data/derived-private", 0, 65536));
+    denied(service.private_status_gate(&actor));
     service.managed_start().unwrap();
     // The fresh segment delivers another truly admitted speech event.
     service.test_clock_sample = Some(Arc::new(|| Ok(("test-boot".into(), NOW))));
@@ -399,6 +402,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
     );
     // Neither old operation nor numeric path may use overwritten provenance.
     denied(service.private_step_export_gate(&actor, None, op_id));
+    denied(service.private_status_gate(&actor));
     denied(service.receiver_read_for(&actor, "/data/derived-private", 0, 65536));
     denied(service.receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536));
     assert_eq!(
@@ -412,6 +416,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
     let mut node = node;
     node.reopen();
     denied(node.lock().private_step_export_gate(&actor, None, op_id));
+    denied(node.lock().private_status_gate(&actor));
     denied(
         node.lock()
             .receiver_read_for(&actor, "/data/derived-private", 0, 65536),

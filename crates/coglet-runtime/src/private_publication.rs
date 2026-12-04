@@ -80,12 +80,16 @@ pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registrie
 pub(super) enum PrivateSelector {
     ReadPath(String),
     StepOperation(String),
+    Status,
+    Receipt { id: String, method: String },
 }
 impl PrivateSelector {
     fn method(&self) -> &'static str {
         match self {
             Self::ReadPath(_) => "manage.read",
             Self::StepOperation(_) => "manage.step",
+            Self::Status => "hub.status",
+            Self::Receipt { .. } => "hub.receipt",
         }
     }
     pub(super) fn gate(
@@ -96,7 +100,17 @@ impl PrivateSelector {
     ) -> Result<Vec<PrivateStamp>> {
         match self {
             Self::ReadPath(path) => service.private_read_gate(actor, path),
+            Self::Status => service.private_status_gate(actor),
             Self::StepOperation(id) => service.private_step_export_gate(actor, ticket, id),
+            Self::Receipt { id, method } => {
+                if service.private_unclassified_export_gate().is_ok() {
+                    return Ok(Vec::new());
+                }
+                if method != "manage.step" {
+                    return Err("permission_denied".into());
+                }
+                service.private_step_export_gate(actor, ticket, id)
+            }
         }
     }
 }
@@ -367,7 +381,7 @@ impl DeviceHandler {
     ) -> Option<Arc<dyn ReplyPublication>> {
         if !matches!(
             request["method"].as_str(),
-            Some("manage.read" | "manage.step")
+            Some("manage.read" | "manage.step" | "hub.receipt" | "hub.status")
         ) || reply.get("result").is_none()
         {
             return None;
@@ -424,43 +438,79 @@ impl DeviceHandler {
             .try_read_owned()
             .map_err(|_| deny())?;
         let pin = self.pin(&b.target).map_err(|_| deny())?.clone();
-        let setup = self.original_setup(&b.target)?.ok_or_else(deny)?;
-        let service = self.open_service(&b.target, &setup)?;
+        let service = self
+            .original_setup(&b.target)?
+            .map(|setup| self.open_service(&b.target, &setup))
+            .transpose()?;
         let method = b.selector.method();
-        self.inner.authority.runtime_boundary_operation(
-            self.inner.config.hub,
-            self.inner.config.device,
-            &b.target,
-            &Scope {
-                actor: b.actor.clone(),
-                ticket: b.ticket.clone(),
-            },
-            &Self::grant(method, &b.target, pin.grant_generation),
-            pin.delegation_generation,
-            None,
-            None,
-            self.clock_fn(),
-            |_, recheck| {
-                recheck()?;
-                if !pin.manage.permits(method, &b.request) {
-                    return Err(deny());
-                }
-                let locked = service.lock().map_err(|_| "unavailable")?;
+        let scope = Scope {
+            actor: b.actor.clone(),
+            ticket: b.ticket.clone(),
+        };
+        let apply = |_: &Value, recheck: &dyn Fn() -> Result<u64>| {
+            recheck()?;
+            if !pin.manage.permits(method, &b.request) {
+                return Err(deny());
+            }
+            let locked = service
+                .as_ref()
+                .map(|service| service.lock().map_err(|_| "unavailable"))
+                .transpose()?;
+            let stamps = if let Some(locked) = &locked {
                 recheck()?;
                 if locked.managed_identity().is_none() {
                     return Err(deny());
                 }
-                let stamps = b.selector.gate(&locked, &b.actor, b.ticket.as_deref())?;
-                if stamps != b.stamps {
-                    return Err(deny());
-                }
-                recheck()?;
-                if tokio::time::Instant::now() >= b.deadline {
-                    return Err(deny());
-                }
-                poll()
-            },
-        )
+                b.selector.gate(&locked, &b.actor, b.ticket.as_deref())?
+            } else if matches!(
+                b.selector,
+                PrivateSelector::Receipt { .. } | PrivateSelector::Status
+            ) {
+                // A preinstall receipt contains no runtime observations.
+                // If a private runtime appears later, its classification is
+                // required on every subsequent poll.
+                Vec::new()
+            } else {
+                return Err(deny());
+            };
+            if stamps != b.stamps {
+                return Err(deny());
+            }
+            recheck()?;
+            if tokio::time::Instant::now() >= b.deadline {
+                return Err(deny());
+            }
+            poll()
+        };
+        if let PrivateSelector::Receipt {
+            method: original, ..
+        } = &b.selector
+        {
+            self.inner.authority.runtime_boundary_receipt(
+                self.inner.config.hub,
+                self.inner.config.device,
+                &b.target,
+                &scope,
+                &Self::grant(original, &b.target, pin.grant_generation),
+                &Self::grant("hub.receipt", &b.target, pin.grant_generation),
+                pin.delegation_generation,
+                self.clock_fn(),
+                apply,
+            )
+        } else {
+            self.inner.authority.runtime_boundary_operation(
+                self.inner.config.hub,
+                self.inner.config.device,
+                &b.target,
+                &scope,
+                &Self::grant(method, &b.target, pin.grant_generation),
+                pin.delegation_generation,
+                None,
+                None,
+                self.clock_fn(),
+                apply,
+            )
+        }
     }
 
     /// Signal every registered private transport of `target` to reset, then

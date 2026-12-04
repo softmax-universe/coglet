@@ -3,6 +3,8 @@ use super::*;
 use serde_json::Value;
 
 #[cfg(test)]
+mod receipt_tests;
+#[cfg(test)]
 mod tests;
 
 #[test]
@@ -236,6 +238,56 @@ impl Authority {
             None,
             operation_id,
             obligation,
+            None,
+            clock,
+            |proof, recheck, _| apply(proof, recheck),
+        )
+    }
+
+    /// Receipt publication requires BOTH its lookup grant and the original
+    /// operation's grant in one durable writer snapshot. Neither a previously
+    /// sampled lookup nor nested Authority calls can provide that guarantee.
+    #[allow(clippy::too_many_arguments)]
+    pub fn runtime_boundary_receipt<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        original: &Grant,
+        receipt: &Grant,
+        delegation_generation: u64,
+        clock: impl Fn() -> Option<u64>,
+        apply: impl FnOnce(
+            &Value,
+            &dyn Fn() -> std::result::Result<u64, String>,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
+        if receipt.method != "hub.receipt" {
+            return Err("permission_denied".into());
+        }
+        // Historical code-push receipts do not acquire a new delegation for a
+        // removed method. Require the current receipt delegation plus the exact
+        // retained push grant/scope; this is lookup, never push admission.
+        let retired_push = crate::retired_method::RetiredMethod::parse(&original.method)
+            == Some(crate::retired_method::RetiredMethod::CodePush);
+        let (primary, additional) = if retired_push {
+            (receipt, original)
+        } else {
+            (original, receipt)
+        };
+        self.boundary_core(
+            hub,
+            device,
+            coglet,
+            scope,
+            primary,
+            delegation_generation,
+            None,
+            None,
+            None,
+            None,
+            Some(additional),
             clock,
             |proof, recheck, _| apply(proof, recheck),
         )
@@ -278,6 +330,7 @@ impl Authority {
             Some(initial_tree),
             Some(operation_id),
             None,
+            None,
             clock,
             |proof, recheck, patch| apply(proof, recheck, patch.as_ref().expect("requested")),
         )
@@ -296,6 +349,7 @@ impl Authority {
         expected_tree: Option<&str>,
         operation_id: Option<&str>,
         obligation: Option<(&Scope, &Grant, &str)>,
+        receipt_grant: Option<&Grant>,
         clock: impl Fn() -> Option<u64>,
         apply: impl FnOnce(
             &Value,
@@ -345,6 +399,33 @@ impl Authority {
                 .map_err(|_| denied())?;
         if current_generation != delegation_generation || !methods.iter().any(|m| m == method) {
             return Err(denied());
+        }
+        let mut receipt_expiry = u64::MAX;
+        if let Some(receipt) = receipt_grant {
+            let retained_push = crate::retired_method::RetiredMethod::parse(&receipt.method)
+                == Some(crate::retired_method::RetiredMethod::CodePush);
+            if (receipt.method != "hub.receipt" && !retained_push)
+                || receipt.target.as_deref() != Some(coglet)
+                || (!retained_push && !methods.iter().any(|m| m == "hub.receipt"))
+            {
+                return Err(denied());
+            }
+            let row: Option<(String, String, String, String)> = tx.query_row(
+                "SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?5 AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",
+                params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),coglet,receipt.method],
+                |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+            ).optional().map_err(|_| "authority storage unavailable")?;
+            let (ge, gg, se, sg) = row.ok_or_else(denied)?;
+            let ge = ge.parse::<u64>().map_err(|_| denied())?;
+            let se = se.parse::<u64>().map_err(|_| denied())?;
+            if now >= ge
+                || now >= se
+                || gg.parse::<u64>() != Ok(receipt.generation)
+                || sg.parse::<u64>() != Ok(receipt.generation)
+            {
+                return Err(denied());
+            }
+            receipt_expiry = ge.min(se);
         }
         if let Some(expected) = expected_ref {
             let current: Option<String> = tx.query_row(
@@ -423,6 +504,7 @@ impl Authority {
             if fresh < now
                 || fresh >= grant_expiry
                 || fresh >= scope_expiry
+                || fresh >= receipt_expiry
                 || fresh >= obligation_expiry
                 || fresh >= alias_expiry
                 || !delegation_expiry.is_some_and(|e| fresh < e)

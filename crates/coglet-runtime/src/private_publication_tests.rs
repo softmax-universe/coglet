@@ -15,6 +15,9 @@ use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::time::Duration;
 
+#[path = "private_metadata_tests.rs"]
+mod metadata;
+
 struct Enrollment;
 impl OperationHandler for Enrollment {
     fn handle<'a>(
@@ -31,6 +34,7 @@ impl OperationHandler for Enrollment {
 #[derive(Default)]
 struct Gate {
     hold: AtomicBool,
+    hold_errors: AtomicBool,
     released: Mutex<bool>,
     cv: std::sync::Condvar,
     entered: AtomicUsize,
@@ -58,7 +62,24 @@ impl OperationHandler for Held {
         context: RequestContext,
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
-        self.inner.handle(context, request)
+        Box::pin(async move {
+            let reply = self.inner.handle(context, request).await;
+            if reply.get("error").is_some() && self.gate.hold_errors.load(Ordering::SeqCst) {
+                let gate = self.gate.clone();
+                tokio::task::spawn_blocking(move || {
+                    gate.entered.fetch_add(1, Ordering::SeqCst);
+                    let released = gate.released.lock().unwrap();
+                    let (released, _) = gate
+                        .cv
+                        .wait_timeout_while(released, Duration::from_secs(20), |r| !*r)
+                        .unwrap();
+                    assert!(*released, "error hold timed out");
+                })
+                .await
+                .unwrap();
+            }
+            reply
+        })
     }
     fn publication(
         &self,
@@ -122,7 +143,7 @@ fn step_request(target: &str, actor: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn terminal_step_publication_owner_and_private_status_receipt_refusals() {
+async fn terminal_step_publication_and_owner_status_receipt_scope_controls() {
     let f = fixture_operation(true, false, true).await;
     f.handler
         .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
@@ -142,6 +163,30 @@ async fn terminal_step_publication_owner_and_private_status_receipt_refusals() {
     );
     assert!(positive["result"]["step"].is_u64(), "{positive}");
     f.wait_idle().await;
+    let status = json!({"method":"hub.status","target":f.coglet,"correlation_id":"aa".repeat(16),"params":{},"context":{"actor":f.owner},"timeout_ms":10000});
+    let receipt = json!({"method":"hub.receipt","target":f.coglet,"correlation_id":"ac".repeat(16),"params":{"operation_id":request["correlation_id"]},"context":{"actor":f.owner},"timeout_ms":10000});
+    let owner_status = f.hub_session.request(status.clone()).await.unwrap();
+    assert_eq!(
+        owner_status["result"]["step"], positive["result"]["step"],
+        "{owner_status}"
+    );
+    assert_eq!(
+        owner_status["result"]["error"],
+        Value::Null,
+        "{owner_status}"
+    );
+    let owner_receipt = f.hub_session.request(receipt.clone()).await.unwrap();
+    assert_eq!(
+        owner_receipt["result"], positive["result"]["receipt"],
+        "{owner_receipt}"
+    );
+    f.wait_idle().await;
+    let mut foreign_status = status;
+    foreign_status["context"]["actor"] = json!(f.revoked);
+    let mut foreign_receipt = receipt.clone();
+    foreign_receipt["context"]["actor"] = json!(f.revoked);
+    let mut wrong_ticket_receipt = receipt;
+    wrong_ticket_receipt["context"]["ticket"] = json!(TICKET);
     let mut foreign = request.clone();
     foreign["context"]["actor"] = json!(f.revoked);
     let mut ticket = request.clone();
@@ -149,8 +194,9 @@ async fn terminal_step_publication_owner_and_private_status_receipt_refusals() {
     for req in [
         foreign,
         ticket,
-        json!({"method":"hub.status","target":f.coglet,"correlation_id":"aa".repeat(16),"params":{},"context":{"actor":f.owner},"timeout_ms":10000}),
-        json!({"method":"hub.receipt","target":f.coglet,"correlation_id":"ac".repeat(16),"params":{"operation_id":request["correlation_id"]},"context":{"actor":f.owner},"timeout_ms":10000}),
+        foreign_status,
+        foreign_receipt,
+        wrong_ticket_receipt,
         json!({"method":"hub.receipt","target":f.coglet,"correlation_id":"ad".repeat(16),"params":{"operation_id":"ff".repeat(16)},"context":{"actor":f.owner},"timeout_ms":10000}),
     ] {
         let denied = f.hub_session.request(req).await.unwrap();
@@ -313,6 +359,15 @@ async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
 }
 
 async fn fixture_operation(honor_cancel: bool, cut_acks: bool, managed: bool) -> Fixture {
+    fixture_history(honor_cancel, cut_acks, managed, true).await
+}
+
+async fn fixture_history(
+    honor_cancel: bool,
+    cut_acks: bool,
+    managed: bool,
+    private: bool,
+) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let serial = NEXT.fetch_add(1, Ordering::SeqCst);
@@ -402,16 +457,18 @@ async fn fixture_operation(honor_cancel: bool, cut_acks: bool, managed: bool) ->
                 .unwrap();
         }
     }
-    authority
-        .provision_scope(
-            hub.id(),
-            &Scope {
-                actor: owner.clone(),
-                ticket: Some(TICKET.into()),
-            },
-            &grants[0],
-        )
-        .unwrap();
+    for grant in &grants {
+        authority
+            .provision_scope(
+                hub.id(),
+                &Scope {
+                    actor: owner.clone(),
+                    ticket: Some(TICKET.into()),
+                },
+                grant,
+            )
+            .unwrap();
+    }
     let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.read","manage.step","hub.status","hub.receipt"]});
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(coglet_key.sign(&signing::preimage("delegation",&statement).unwrap()).to_bytes())});
     authority
@@ -423,24 +480,51 @@ async fn fixture_operation(honor_cancel: bool, cut_acks: bool, managed: bool) ->
     create_private_dir(wal.parent().unwrap()).unwrap();
     let delegation = proof.clone();
     let operation = step_request(&coglet, &owner);
-    let (source, step) = crate::execution::seed_classified_history(
-        &wal,
-        &coglet,
-        |service| {
-            service
+    let (source, step) = if private {
+        crate::execution::seed_classified_history(
+            &wal,
+            &coglet,
+            |service| {
+                // Seed the actual current filesystem identity. A legacy Git
+                // live_commit cannot produce a schema-valid 2.0 hub.status reply.
+                let files: BTreeMap<String, String> = service.managed_setup()["initial_files"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|(p, b)| {
+                        p.strip_prefix("/code/")
+                            .map(|p| (p.into(), b.as_str().unwrap().to_owned()))
+                    })
+                    .collect();
+                let revision = coglet_proto::manage_patch::code_tree_hash(&files).unwrap();
+                let entries: Vec<Value> = files
+                    .iter()
+                    .map(|(p, b)| json!({"path":p,"bytes":b}))
+                    .collect();
+                let mut patch = json!({"revision":revision,"generation":1,"files":entries,"signature":"0".repeat(128)});
+                let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+                    .unwrap()
+                    .preimage(&hub_key.public().to_string(), &coglet)
+                    .unwrap();
+                patch["signature"] = json!(hex::encode(hub_key.sign(&preimage).to_bytes()));
+                service
                 .managed_install(
-                    &json!({"live_commit":"a".repeat(40),"delegation":delegation}),
+                    &json!({"initial":revision,"live_commit":revision,"router":hub_key.public().to_string(),
+                        "target":coglet,"patch":patch,"delegation":delegation}),
                     &"f".repeat(32),
                 )
                 .unwrap();
-            service.managed_start().unwrap();
-        },
-        managed.then_some(&operation),
-        Some(json!({"calls":[],"writes":{
+                service.managed_start().unwrap();
+            },
+            managed.then_some(&operation),
+            Some(json!({"calls":[],"writes":{
             "/data/derived-private":hex::encode("private-derived"),
             "/logs/derived-private":hex::encode("private-log")},
             "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}})),
-    );
+        )
+    } else {
+        (format!("surface:{}", key("unused-source").public()), 0)
+    };
 
     let path = format!("@step/{step}");
     let config = DeviceConfig {
@@ -811,8 +895,12 @@ async fn prepare_resets_held_derived_file_stream_before_ack() {
 }
 
 async fn prepare_resets_path_before_ack(derived: bool) {
-    let mut f = fixture(true).await;
-    if derived {
+    prepare_resets_kind_before_ack(if derived { "derived" } else { "read" }).await;
+}
+
+async fn prepare_resets_kind_before_ack(kind: &str) {
+    let mut f = fixture_operation(true, false, kind == "hub.receipt").await;
+    if kind == "derived" {
         f.path = "/data/derived-private".into();
     }
     f.handler
@@ -820,7 +908,14 @@ async fn prepare_resets_path_before_ack(derived: bool) {
         .await
         .unwrap();
     f.gate.hold.store(true, Ordering::SeqCst);
-    let held = client_read(&f, 5, &f.owner);
+    let request = if kind.starts_with("hub.") {
+        metadata::metadata_request(&f, kind, 5)
+    } else {
+        read(&f.coglet, &f.path, &f.owner, 5)
+    };
+    let session = f.hub_session.clone();
+    let old_request = request.clone();
+    let held = tokio::spawn(async move { session.request(old_request).await });
     f.wait_entered(1).await;
     assert_eq!(f.handler.active_private_publications(&f.coglet), 1);
 
@@ -874,11 +969,7 @@ async fn prepare_resets_path_before_ack(derived: bool) {
         finished(held).await.is_err(),
         "the held stream must be reset, never published"
     );
-    let after = f
-        .hub_session
-        .request(read(&f.coglet, &f.path, &f.owner, 6))
-        .await
-        .unwrap();
+    let after = f.hub_session.request(request).await.unwrap();
     assert_eq!(after["error"]["code"], "permission_denied", "{after}");
     assert!(after.get("result").is_none(), "{after}");
     f.finish().await;
