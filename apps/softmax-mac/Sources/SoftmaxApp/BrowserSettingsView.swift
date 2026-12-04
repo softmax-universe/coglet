@@ -37,6 +37,9 @@ struct BrowserSettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Browsers").fontWeight(.semibold)
             Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
+                // Match Audio's medium body copy: regular strokes at 1× can
+                // fail the native contrast audit even with opaque token ink.
+                .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
             ForEach(BrowserKind.allCases, id: \.self) { kind in
                 let entry = service.trust.entry(for: kind)
                 let reason = service.unavailableReason(kind)
@@ -48,7 +51,10 @@ struct BrowserSettingsView: View {
                         .nativeBrowserSetting(id: "settings.connectedapps.browser.\(kind.rawValue)",
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
                             verbs: ["toggle"], failure: failure)
-                    if let reason, !service.enabled.contains(kind) { Text(reason).foregroundStyle(.primary) }
+                    if let reason, !service.enabled.contains(kind) {
+                        Text(reason).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+                            .foregroundStyle(.primary)
+                    }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }
             }
