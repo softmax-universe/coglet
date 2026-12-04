@@ -56,10 +56,13 @@ fn number(s: String) -> Result<u64> {
     s.parse().map_err(|_| Error::Invalid)
 }
 fn audit(tx: &Transaction<'_>, record: Value) -> Result<()> {
-    tx.execute(
+    if tx.execute(
         "INSERT INTO audit(record) VALUES(?1)",
         [serde_json::to_string(&record)?],
-    )?;
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
     Ok(())
 }
 impl Store {

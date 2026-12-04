@@ -95,8 +95,8 @@ eligibility requirement; it does not authorize the administrative caller.
 
 `promotion_installation` exercises restart/idempotency, role isolation,
 credential-URL rejection, injected audit failure and competing SQLite-connection
-CAS. Policy replacement invalidates unattempted proposals atomically; activating
-work refuses replacement until explicit recovery is available. Existing probation
+CAS. Policy replacement invalidates unattempted proposals atomically. Activating,
+probation, and rollback-required work refuse replacement. Existing probation
 limits remain pinned. Operator installation errors are returned, not promotion
 rejection receipts. Corrupt/deleted store rows fail closed; there is no automatic
 policy repair API.
@@ -219,10 +219,13 @@ and device to matching operator-pinned ordinary and reserved Unix clients.
 `Kernel::begin_promotion_probation` requires the original outbox, receipts and
 current dispatch eligibility. The independently authenticated code attestation
 must match the exact signed patch, original scope, and retained terminal applied
-dispatch receipt. The Store retains the original policy and applied evidence.
-The decision window starts at the hub's first qualifying observation. The
-operator drives subsequent `check_promotion_probation` calls at the pinned
-policy's health interval.
+dispatch receipt. Fresh enabled-running health starts the probation window. In
+the same transaction the Store retains the original policy and applied evidence,
+advances the matching target and proposal to probation, and moves the local
+live commit from the proposal base to the attested candidate. The operator drives
+subsequent `check_promotion_probation` calls at the pinned policy's health interval.
+Each observation requires the same target, generation, pending proposal, and live
+candidate in probation.
 
 Before reading a producer or sampling time, each check commits a per-operation
 pending token. Each check fetches fresh authenticated health, then samples the
@@ -234,8 +237,10 @@ The enabled-only rule applies to all policies in this slice. Expiry requires a
 fresh healthy sample within the pinned timeout.
 
 Failure synchronously requests a closed gate on the reserved socket before
-retaining `rollback_required` and the exact acknowledgement. A refused request
-or failed audit leaves the pending token. If another caller finds a pending token,
+retaining `rollback_required` and the exact acknowledgement. The Store transitions
+the matching target and proposal in the same transaction, preserving the live
+commit and any existing last-known-good pointer. A refused request or failed
+transition write leaves the pending token. If another caller finds a pending token,
 it poisons that check, requests the reserved fence, and returns unavailable.
 The poisoned token stays pending even when the Store retains a rollback-required
 decision. The original owner cannot stabilize after the poison commits. Dropping
@@ -249,13 +254,18 @@ not invoke containment. Admission to the bounded supervisor driver itself can
 return resource exhaustion before a check begins; operators must retain their
 independent emergency client and schedule supervision within that capacity.
 
-These are decision-only records in the existing Store. Full M3 activation,
-live/staged publication, last-known-good restore, lease authority, and stop
-reconciliation remain separate. As elsewhere in this slice, the existing 64 KiB
-local frame cap applies to signed attestation evidence. The supervisor's
-`durable_probation` tests exercise UID-authenticated sockets, independent Store
-writers and a deterministic clock with scripted producer frames. They establish
-component behavior. The native operator saga remains a separate proof.
+A stable decision clears the pending proposal and atomically appends the full
+code tree reconstructed from the original signed patch and retained base. Its
+evidence keys identify the original outbox, dispatch receipt, policy and applied
+pins, and the qualifying health observation. A separate pointer selects the
+latest qualified snapshot for the target. The snapshots provide historical
+attested code custody. Installed staged-tip authority, data compatibility,
+dispatch authority, and restore or stop reconciliation require separate work.
+Existing decision-only observations without a matching probation lifecycle fail
+closed. The 64 KiB local frame cap applies to signed attestation evidence.
+The `durable_probation` tests exercise UID-authenticated sockets, independent
+Store writers and a deterministic clock with scripted producer frames. They
+establish component behavior. The native operator saga remains a separate proof.
 
 Named `promotion_admission` proofs cover:
 - `proposal_receipt_is_exact_and_survives_restart_without_new_audit`,
