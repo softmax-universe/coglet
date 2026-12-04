@@ -1,12 +1,12 @@
-//! Transport of exact, already signed promotion commands.
+//! One-shot signing and transport of exact promotion commands.
 pub(super) mod custody;
 
-use super::PromotionAuthority;
-use super::dispatch_check::{self, CheckedCommand};
+use super::dispatch_check::{self, CheckedCommand, Eligibility, SigningInput};
+use super::{PromotionAuthority, PromotionBoundary};
 use crate::kernel::actions::ActiveDispatch;
 use crate::{Error, Kernel, Result};
-use coglet_proto::transport::Session;
-use rusqlite::{Transaction, TransactionBehavior};
+use coglet_proto::transport::{Role, Session};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{Value, json};
 use std::future::{Future, poll_fn};
 use std::sync::Arc;
@@ -35,13 +35,15 @@ struct Driver {
     operation: String,
     session: Session,
     authority: Arc<dyn PromotionAuthority>,
+    signer: Arc<dyn PromotionBoundary>,
     deadline: Instant,
 }
 
 impl Kernel {
-    /// Send an already admitted signed Patch once, or observe the receiver's
+    /// Revalidate an unsigned intent, sign and send once, or observe the receiver's
     /// receipt under the original operation ID and context. This trusted-local
-    /// API requires a Session constructed by the owning hub endpoint.
+    /// API requires a Session constructed by the owning hub endpoint and an
+    /// explicitly operator-pinned signer.
     ///
     /// Cached terminal replies require the same fresh promotion and receipt
     /// eligibility as a network lookup. An error after claiming the attempt
@@ -52,9 +54,10 @@ impl Kernel {
         operation_id: &str,
         session: Session,
         authority: Arc<dyn PromotionAuthority>,
+        signer: Arc<dyn PromotionBoundary>,
     ) -> Result<Value> {
         dispatch_check::validate_ids(target, operation_id)?;
-        if session.selected_version().is_none() {
+        if session.role() != Role::Hub || session.selected_version().is_none() {
             return Err(Error::Denied);
         }
         let deadline = Instant::now() + Duration::from_millis(TIMEOUT_MS);
@@ -70,6 +73,7 @@ impl Kernel {
             operation: operation_id.to_owned(),
             session,
             authority,
+            signer,
             deadline,
         };
         let (cancel, cancelled) = watch::channel(false);
@@ -118,10 +122,10 @@ impl Driver {
         Ok(())
     }
 
-    fn transaction<T>(
+    fn with_store<T>(
         &self,
         cancelled: &watch::Receiver<bool>,
-        f: impl FnOnce(Transaction<'_>, &StatePins<'_>) -> Result<T>,
+        f: impl FnOnce(&mut Connection, &Eligibility<'_>) -> Result<T>,
     ) -> Result<T> {
         self.ready(cancelled)?;
         let mut s = self.kernel.state.lock().map_err(|_| Error::Denied)?;
@@ -131,58 +135,70 @@ impl Driver {
             return Err(Error::Denied);
         }
         let s = &mut *s;
-        let pins = StatePins {
+        let eligibility = Eligibility {
+            target: &self.target,
+            operation: &self.operation,
+            device: self.session.peer(),
+            authority: self.authority.as_ref(),
             hub: s.hub,
             clock: s.clock.as_ref(),
         };
-        let tx = s
-            .store
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        f(tx, &pins)
+        f(&mut s.store.db, &eligibility)
     }
 
-    fn check(
+    fn transaction<T>(
         &self,
-        tx: &Transaction<'_>,
-        pins: &StatePins<'_>,
-        receipt: bool,
-    ) -> Result<CheckedCommand> {
-        dispatch_check::check(
-            tx,
-            &self.target,
-            &self.operation,
-            self.session.peer(),
-            self.authority.as_ref(),
-            pins.hub,
-            pins.clock,
-            receipt,
-        )
+        cancelled: &watch::Receiver<bool>,
+        f: impl FnOnce(Transaction<'_>, &Eligibility<'_>) -> Result<T>,
+    ) -> Result<T> {
+        self.with_store(cancelled, |db, eligibility| {
+            f(
+                db.transaction_with_behavior(TransactionBehavior::Immediate)?,
+                eligibility,
+            )
+        })
+    }
+
+    fn start(&self, cancelled: &watch::Receiver<bool>) -> Result<Start> {
+        self.transaction(cancelled, |tx, eligibility| {
+            if custody::attempt(&tx, &self.operation)?.is_some() {
+                let command = eligibility.check(&tx, true)?;
+                let patch = patch_request(&self.target, &self.operation, &command);
+                self.ready(cancelled)?;
+                return Ok(Start::Receipt {
+                    patch,
+                    cached: custody::terminal(&tx, &self.operation)?,
+                });
+            }
+
+            custody::ensure_fresh(&tx, &self.operation)?;
+            let input = eligibility.signing_input(&tx)?;
+            self.session.channel_binding().map_err(|_| Error::Denied)?;
+            self.ready(cancelled)?;
+            custody::claim_signing(&tx, &self.target, &self.operation, input.generation)?;
+            tx.commit()?;
+            Ok(Start::Sign(Box::new(input)))
+        })
     }
 
     async fn run(&self, mut cancelled: watch::Receiver<bool>) -> Result<Value> {
         let mut changed = self.kernel.changed.subscribe();
-        let (patch, bundle, receipt, cached) = self.transaction(&cancelled, |tx, pins| {
-            let attempt = custody::attempt(&tx, &self.operation)?;
-            let receipt = attempt.is_some();
-            let command = self.check(&tx, pins, receipt)?;
-            let patch = patch_request(&self.target, &self.operation, &command);
-            self.ready(&cancelled)?;
-            let cached = if let Some(attempt) = attempt {
-                attempt.matches(&patch, &command.sha256)?;
-                custody::terminal(&tx, &self.operation)?
-            } else {
-                // Refuse a known closed or unenrolled connection before claim.
-                // A failure discovered by the transport future is uncertain.
-                self.session.channel_binding().map_err(|_| Error::Denied)?;
-                custody::claim(&tx, &patch, &command.sha256)?;
+        let (patch, bundle, receipt, cached) = match self.start(&cancelled)? {
+            Start::Receipt { patch, cached } => (patch, Vec::new(), true, cached),
+            Start::Sign(input) => {
                 self.ready(&cancelled)?;
-                tx.commit()?;
-                None
-            };
-            let bundle = if receipt { Vec::new() } else { command.bundle };
-            Ok((patch, bundle, receipt, cached))
-        })?;
+                let signed = self.signer.prepare(&input.binding, input.generation)?;
+                self.transaction(&cancelled, |tx, eligibility| {
+                    self.session.channel_binding().map_err(|_| Error::Denied)?;
+                    let command = eligibility.retain(&tx, &input, signed)?;
+                    let patch = patch_request(&self.target, &self.operation, &command);
+                    custody::claim(&tx, &patch, &command.sha256)?;
+                    self.ready(&cancelled)?;
+                    tx.commit()?;
+                    Ok((patch, command.bundle, false, None))
+                })?
+            }
+        };
         if let Some(cached) = cached {
             return Ok(cached);
         }
@@ -206,19 +222,16 @@ impl Driver {
         let cancel_view = cancelled.clone();
         loop {
             let guarded = poll_fn(|cx| {
-                let result = self.transaction(&cancel_view, |tx, pins| {
-                    let command = self.check(&tx, pins, receipt)?;
-                    let current = patch_request(&self.target, &self.operation, &command);
-                    if current != patch {
-                        return Err(Error::Denied);
-                    }
-                    custody::attempt(&tx, &self.operation)?
-                        .ok_or(Error::Denied)?
-                        .matches(&current, &command.sha256)?;
+                let result = self.with_store(&cancel_view, |db, eligibility| {
+                    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    self.check_attempt(&tx, eligibility, receipt, &patch)?;
                     self.ready(&cancel_view)?;
                     if receipt && let Some(cached) = custody::terminal(&tx, &self.operation)? {
                         return Ok(Poll::Ready(Ok(cached)));
                     }
+                    // Keep local revocation fenced, but release the SQLite
+                    // transaction before polling the transport.
+                    tx.rollback()?;
                     match sending.as_mut().poll(cx) {
                         Poll::Pending => Ok(Poll::Pending),
                         Poll::Ready(reply) => {
@@ -226,6 +239,9 @@ impl Driver {
                             if reply["correlation_id"] != request["correlation_id"] {
                                 return Err(Error::Invalid);
                             }
+                            let tx =
+                                db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                            self.check_attempt(&tx, eligibility, receipt, &patch)?;
                             self.ready(&cancel_view)?;
                             let reply = custody::record(&tx, &patch, &reply)?;
                             tx.commit()?;
@@ -245,9 +261,23 @@ impl Driver {
             }
         }
     }
+    fn check_attempt(
+        &self,
+        tx: &Transaction<'_>,
+        eligibility: &Eligibility<'_>,
+        receipt: bool,
+        patch: &Value,
+    ) -> Result<()> {
+        let command = eligibility.check(tx, receipt)?;
+        let current = patch_request(&self.target, &self.operation, &command);
+        if current != *patch {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
 }
 
-struct StatePins<'a> {
-    hub: iroh::EndpointId,
-    clock: &'a dyn Fn() -> Option<u64>,
+enum Start {
+    Receipt { patch: Value, cached: Option<Value> },
+    Sign(Box<SigningInput>),
 }

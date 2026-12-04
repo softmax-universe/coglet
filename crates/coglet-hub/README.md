@@ -101,96 +101,71 @@ limits remain pinned. Operator installation errors are returned, not promotion
 rejection receipts. Corrupt/deleted store rows fail closed; there is no automatic
 policy repair API.
 
-`Kernel::promotion_request` adds **trusted-local** propose/promote admission in
-this same Store. The operator authenticates `PromotionCaller` and pins explicit
-`PromotionAuthority` and `PromotionBoundary` implementations. No startup flag,
-wire method, permissive authority or production adapter is added. Input is bounded
-to 64 KiB. Exact request bytes and actor/ticket context are retained permanently
-under `(actor, coglet, correlation_id)`; identical retries return the exact old
-receipt without new effects or audit. Conflicting bytes/context cannot replace it.
+The trusted-local `Kernel::promotion_request(caller, bytes, authority)` admits
+proposals and unsigned promote intents into the same Store. The operator
+authenticates `PromotionCaller` and supplies `PromotionAuthority`. Exact request
+bytes (up to 64 KiB), actor/ticket context, and receipt are retained under
+`(actor, coglet, correlation_id)`. Identical retries return the original receipt
+before fresh authorization. Conflicting bytes or context cannot replace it.
 
-Admission holds the State → boundary fence and an IMMEDIATE SQL transaction,
-serializing registry, current policy, generation, enrollment and exact signed
-delegation reads through commit. It uses the Store transaction for
-`manage.patch` eligibility before and after callbacks. The final trusted Unix
-clock sample must be available and at least as recent as the first. Actor
-authority uses a revision CAS witness. Callbacks under this writer, including
-`PromotionBoundary::prepare` and the configured Unix clock, must avoid shared
-Authority locks, Store writes and Kernel reentry.
-Build/signature, required policy+ticket gate union, original-propose approval and
-capability/state compatibility are rechecked at promote, including after adapter
-preparation. Even optional approval references must authenticate before audit.
-Semantic refusal rolls back tentative state via a savepoint, then retains a static
-reason-code rejection receipt+audit; storage failure aborts the entire transaction.
+Admission takes the State lock, then the boundary lock, then an IMMEDIATE Store
+transaction. It verifies current enrollment and exact signed delegation before
+and after authority callbacks. Build, signature reference, the policy and ticket
+gate union, original-propose approval, and capability/state compatibility are
+checked at propose and promote. Authority callbacks under a writer must avoid
+shared Authority locks, Store writes, Kernel reentry, and network I/O.
 
-Propose does not move live state. Before calling the signing adapter for a fresh,
-well-shaped promote request, the kernel commits a separate signing reservation,
-operation ID, high-water mark and reservation audit in this same Store. Only then
-may `PromotionBoundary::prepare` return a signed ADR-0031 patch. The later
-admission transaction atomically retains receipt, audit, state, exact signed
-patch bytes and the original bounded code-only base snapshot. Savepoint rollback,
-adapter error and post-sign storage/audit failure never unburn a generation. Rejected requests may leave legal generation gaps.
-`expected_generation` compares against promotion state. Both generation values
-are decimal TEXT to preserve the full u64 range.
+A well-formed promote reserves its operation ID and burns a generation in an
+audited transaction. The admission transaction then retains the unsigned
+intent, receipt, and transition to `activating` together. Semantic refusals
+retain a rejection receipt and audit. A storage failure can leave the original
+ID reserved with no receipt, in which case an identical retry returns
+unavailable. Reserving a generation can leave legal gaps. `expected_generation`
+compares against promotion state, and both counters retain the full u64 range
+as decimal TEXT.
 
-If a reservation survives without a final receipt (for example a crash during
-signing), an identical retry returns unavailable and never reenters the signer.
-Use a fresh correlation ID for a fresh attempt; changing bytes/context under the
-old ID conflicts. An existing final receipt still replays exactly, before new
-authority checks or allocation. Reservation-audit failure prevents signing and
-rolls back the reservation, so that request may safely retry. Reservation and
-watermark tombstones survive policy replacement and process restart.
+`Kernel::dispatch_promotion(target, operation_id, session, authority, signer)`
+requires an enrolled Session from the owning hub to the registered device and
+an explicit operator-pinned `PromotionBoundary`. Fresh dispatch checks both
+original actor/ticket scopes, the original propose approval, current artifact
+and executable compatibility requirements, policy, enrollment, and exact
+delegation. It commits a one-shot signing claim and audit before calling
+`PromotionBoundary::prepare` outside the Store writer and Kernel locks. A
+separate writer then repeats eligibility checks, compares actor authorization
+revisions, registration, and clock against the pre-sign observations, and
+validates the resulting code tree and executable against the approved build.
 
-Outbox metadata includes the reserved common-grammar operation ID, full original
-propose and promote contexts, binding, signature reference and device identity.
-The exact signed Patch is a separate BLOB (at most 64 MiB). An immutable
-commitment pins the original metadata and patch digest. The Store retains
-the original base as a bounded JSON map (at most 64 MiB), including an empty map
-for initial staging. Historical commands without retained base custody fail
-closed. Incompatible experimental outbox layouts fail closed on open.
+The final transaction retains the exact signed `manage.patch` bytes (up to
+64 MiB), bounded code-only base snapshot, digest commitment, original-scope
+request, and transport attempt audit together. A signer error, crash, or
+post-sign refusal leaves the signing claim and reserved generation intact
+across connections and reopens. The same operation cannot enter the signer
+again. An exact admission retry still returns its original receipt. The target
+stays `activating` on unresolved signing or transport; recovery of that target
+requires separate operator reconciliation.
 
-`Kernel::check_promotion_dispatch` is a trusted-local observational check. It
-matches the original receipts, signing reservation and current activating state,
-reauthorizes both original actor and ticket scopes, checks fresh artifacts and
-current device grants, and re-prepares the exact signed patch against its retained
-base to verify the resulting executable. The State and boundary locks and an
-IMMEDIATE Store transaction pin the SQL state through the final checks, including
-current enrollment and the exact signed delegation. External artifact and actor
-checks are fresh observations. Their callbacks must avoid shared Authority locks,
-Store writes and Kernel reentry while that transaction is held. The check returns
-only success or failure, without command bytes, a send/sign/activation lease, or
-changes to state, receipts or audit. Verifying the retained base establishes the
-original patch input. Reconciliation with the authoritative runtime staged tip
-and currently applied code remains open.
+Unsigned and dispatch-signed metadata carry distinct local storage domains.
+Existing signed outbox bytes are preserved. An earlier layout with exact signed
+custody and a matching durable attempt can still observe its original receipt.
+Historical entries without an attempt and unknown layouts fail closed.
+`Kernel::check_promotion_dispatch` is observational and can verify an exact
+signed command under current eligibility. It refuses unsigned work and returns
+only success or failure.
 
-`Kernel::dispatch_promotion(target, operation_id, session, authority)` is an
-explicit trusted-local transport API for an admitted outbox entry. It requires
-an enrolled Session from the owning hub to the registered device. It persists
-the deterministic request, signed Patch digest and attempt audit atomically in
-the same Store before polling `Session::patch`. Its upload envelope carries
-`params.size` and `params.sha256`, the outbox operation ID, and the original
-promoter actor and optional ticket. After a
-durable attempt, calls across connections and Kernel reopens only request
-`hub.receipt` for that operation and scope. Transport errors, error frames
-(including `not_found`), invalid replies and timeouts leave the effect unknown.
-A valid receiver reply retains its original observation correlation ID and
-operation ID. The Store retains the first queued observation and the terminal
-reply with their respective audits. A cached terminal reply requires fresh
-eligibility, including the current receipt grant and delegation, and uses no
-network I/O.
+The bounded driver releases SQLite before polling transport. It checks eligibility
+and cancellation between polls under the State and boundary locks. The five-second
+deadline includes signing. After a durable attempt, later calls can only observe
+`hub.receipt` under the original operation ID, target, actor, and ticket.
+A cached terminal reply also requires current receipt eligibility. Transport
+errors, `not_found`, invalid replies, and timeouts leave the effect unknown.
+The Store retains the first queued observation and terminal reply with their
+original observation IDs and corresponding audits.
 
-The bounded dispatch driver repeats the admission revalidation for each
-transport poll and fences revocation, ended tickets, clock expiry and caller
-cancellation. A five-second overall deadline includes driver setup.
-`promotion_dispatch` exercises encrypted iroh transport and production
-`DeviceHandler` staging and receipt lookup with fixture build, gate and actor
-authorities. Controlled faults exercise a held applied reply, a durable
-queued receipt refined by the receiver's recovery driver, audit failures and
-invalid receiver replies. The reopen test observes one patch followed by an
-original-ID receipt lookup. Preparation still signs during admission. Authoritative runtime
-staged/live tracking, dispatch-time signing, executable and generation
-attestation, activation, probation and rollback remain separate work.
-There is no startup wiring or M3 qualification from this slice.
+The `promotion_dispatch` tests use encrypted iroh sessions and a production
+`DeviceHandler`. They cover a held applied reply, receiver recovery from queued
+to applied, Store and audit faults, and original-scope receipt observation.
+These are component proofs. Runtime staged/live authority, activation and
+rollback remain separate work.
 
 `kernel::promotion::local_applied::AppliedClient` reads retained applied
 evidence from the operator-pinned ordinary cogletd Unix socket. It checks socket
@@ -274,18 +249,17 @@ Named `promotion_admission` proofs cover:
   `simultaneous_distinct_requests_have_one_pending_proposal`;
 - `proposal_faults_leave_no_partial_receipt_or_transition_after_restart`,
   `rejection_receipt_is_exact_after_fault_and_restart`,
-  `promote_admits_one_exact_outbox_intent_without_claiming_activation` (exact
-  signed Patch BLOB bytes and restart);
-- `signed_generation_survives_outbox_receipt_and_post_sign_audit_failure`,
-  `signer_error_burns_generation_and_exact_rejection_replays`,
-  `reservation_audit_failure_prevents_signing_and_does_not_burn`,
-  `distinct_kernel_connections_never_sign_the_same_reserved_generation`,
+  `promote_admits_one_exact_unsigned_intent_without_claiming_activation`;
+- `admission_faults_preserve_reserved_id_and_leave_generation_gap`,
+  `signer_error_preserves_burn_and_exact_admission_receipt`,
+  `reservation_audit_failure_does_not_burn`,
+  `distinct_kernel_connections_reserve_distinct_generations_and_admit_one_intent`,
   `process_death_after_signing_never_reuses_escaped_generation`,
-  `allocator_exhaustion_never_enters_signer`;
+  `allocator_exhaustion_leaves_no_unsigned_intent`;
 - `admission_rejects_a_different_valid_delegation_at_the_same_generation`,
   `admission_checks_canonical_authority_counters_without_narrowing_u64`,
   `admission_requires_fresh_nondecreasing_unix_time`,
-  `promote_rechecks_expiry_after_preparation_and_keeps_burned_generation`,
+  `dispatch_rechecks_expiry_after_preparation_and_keeps_burned_generation`,
   `shared_authority_storage_fault_does_not_consume_request_id`;
 - `authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_audit`,
   `policy_replacement_invalidates_unactivated_proposal_and_audit_failure_is_atomic`,
@@ -294,9 +268,19 @@ Named `promotion_admission` proofs cover:
   `artifact_revocation_during_boundary_preparation_rejects_without_outbox`,
   `optional_unverified_approval_is_rejected_without_secret_in_audit`,
   `admitted_audit_links_verified_build_gate_and_ticket_evidence`;
-- `absent_boundary_and_generation_overflow_leave_proposal_unactivated`,
+- `generation_overflow_leaves_proposal_unactivated`,
   `invalid_boundary_bindings_or_bundle_hash_never_enter_outbox`,
   `incompatible_unreleased_outbox_schema_fails_closed_on_open`.
+
+Named dispatch proofs include `promotion_admission_never_calls_signer`,
+`dispatch_revalidates_original_artifacts_and_contexts_before_signing`,
+`wrong_peer_expiry_and_ended_proposer_are_refused_before_signer`,
+`signing_claim_audit_fault_prevents_signing_and_can_retry`,
+`post_sign_storage_or_attempt_audit_fault_never_publishes_or_retries_signature`,
+`independent_kernel_refuses_in_flight_signing_and_caller_drop_fences_upload`,
+`legacy_outbox_is_preserved_and_only_preexisting_attempt_can_observe_receipt`,
+and `cancelled_lost_reply_reopens_and_observes_only_original_id`.
+
 The hub unit test
 `promotion_admission_commits_while_authority_mutex_held_by_pending_revoke`
 uses the same admission fixture, a separate SQLite connection and the real

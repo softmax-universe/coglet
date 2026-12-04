@@ -25,6 +25,57 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::{sync::Arc, time::Duration};
 
+async fn setup_dispatch(root: &std::path::Path) -> (Kernel, EndpointId, String, SecretKey) {
+    let device = SecretKey::generate();
+    let (kernel, hub, target) = setup_with_device(
+        root,
+        &SecretKey::generate(),
+        &["manage.patch"],
+        device.public(),
+    )
+    .await;
+    (kernel, hub, target, device)
+}
+
+async fn connect_dispatch(
+    k: &Kernel,
+    device_key: SecretKey,
+) -> (
+    iroh::Endpoint,
+    coglet_mock::lifecycle::LifecyclePeer,
+    coglet_proto::transport::Session,
+) {
+    use coglet_mock::lifecycle::LifecyclePeer;
+    let router = LifecyclePeer::bind(SecretKey::from_bytes(&[42; 32]))
+        .await
+        .unwrap();
+    let device = LifecyclePeer::bind(device_key).await.unwrap();
+    // These tests need the real sender, router custody, and a negotiated
+    // Session. The receiver intentionally refuses all promotion effects.
+    let (peer, device, hub) = LifecyclePeer::connect(device, &router, Arc::new(k.clone()))
+        .await
+        .unwrap();
+    tokio::spawn(hub.clone().serve(Arc::new(k.clone())));
+    let reply = device
+        .request(
+            json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
+        "correlation_id":"44".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":null}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply["type"], "reply", "{reply}");
+    (router, peer, hub)
+}
+
+fn unsigned_operation(db: &rusqlite::Connection) -> String {
+    db.query_row(
+        "SELECT operation_id FROM promotion_unsigned_intents_v1",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
 fn fixture_intent(b: &GateBinding, g: u64) -> BoundaryIntent {
     let key = SecretKey::from_bytes(&[42; 32]);
     let mut value = json!({"revision":b.candidate,"generation":g,
@@ -75,14 +126,14 @@ async fn rejection_receipt_is_exact_after_fault_and_restart() {
     let before = k.audit().await.unwrap();
     db.execute_batch("CREATE TRIGGER fail_rejection BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'fault'); END;").unwrap();
     assert!(
-        k.promotion_request(caller(), bytes.clone(), Arc::new(FixtureAuthority), None)
+        k.promotion_request(caller(), bytes.clone(), Arc::new(FixtureAuthority),)
             .await
             .is_err()
     );
     assert_eq!(k.audit().await.unwrap(), before);
     db.execute_batch("DROP TRIGGER fail_rejection").unwrap();
     let receipt = k
-        .promotion_request(caller(), bytes.clone(), Arc::new(FixtureAuthority), None)
+        .promotion_request(caller(), bytes.clone(), Arc::new(FixtureAuthority))
         .await
         .unwrap();
     assert_eq!(wire::decode(&receipt).unwrap()["error"]["code"], "conflict");
@@ -90,7 +141,7 @@ async fn rejection_receipt_is_exact_after_fault_and_restart() {
     let k = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
     let before = k.audit().await.unwrap();
     assert_eq!(
-        k.promotion_request(caller(), bytes, Arc::new(FixtureAuthority), None)
+        k.promotion_request(caller(), bytes, Arc::new(FixtureAuthority),)
             .await
             .unwrap(),
         receipt
@@ -184,16 +235,12 @@ async fn same_actor_and_id_on_other_target_does_not_alias_receipt() {
 }
 
 #[tokio::test]
-async fn absent_boundary_and_generation_overflow_leave_proposal_unactivated() {
+async fn generation_overflow_leaves_proposal_unactivated() {
     let dir = tempfile::tempdir().unwrap();
     let (k, _, target) = setup(dir.path()).await;
     let p = request(&k, caller(), &propose(&target, "1")).await;
     let mut v = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
         "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
-    assert_eq!(
-        request(&k, caller(), &v).await["error"]["code"],
-        "unavailable"
-    );
     let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
     db.execute(
         "UPDATE promotion_state SET generation=?1",
@@ -265,9 +312,6 @@ async fn invalid_boundary_bindings_or_bundle_hash_never_enter_outbox() {
             Ok(intent)
         }
     }
-    let dir = tempfile::tempdir().unwrap();
-    let (k, hub, target) = setup(dir.path()).await;
-    let p = request(&k, caller(), &propose(&target, "1")).await;
     for (id, field) in [
         ("2", "generation"),
         ("3", "sha256"),
@@ -282,40 +326,45 @@ async fn invalid_boundary_bindings_or_bundle_hash_never_enter_outbox() {
         ("c", "missing_executable"),
         ("d", "initial_snapshot"),
     ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (k, hub, target, device_key) = setup_dispatch(dir.path()).await;
+        let p = request(&k, caller(), &propose(&target, "1")).await;
         let v = json!({"version":"0.1","op":"promote","correlation_id":id.repeat(32),"coglet":target,
             "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
-        let receipt = k
-            .promotion_request(
-                caller(),
-                wire::encode(&v).unwrap(),
+        assert_eq!(
+            request(&k, caller(), &v).await["result"]["state"],
+            "activating"
+        );
+        let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+        let (router, peer, session) = connect_dispatch(&k, device_key).await;
+        assert!(
+            k.dispatch_promotion(
+                &target,
+                &unsigned_operation(&db),
+                session,
                 Arc::new(FixtureAuthority),
-                Some(Arc::new(InvalidBoundary(hub, field))),
+                Arc::new(InvalidBoundary(hub, field)),
             )
             .await
-            .unwrap();
-        assert_eq!(
-            wire::decode(&receipt).unwrap()["error"]["code"],
-            if matches!(field, "signature" | "router" | "coglet") {
-                "unauthenticated"
-            } else {
-                "invalid_argument"
-            },
+            .is_err(),
             "{field}"
         );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0,
+            "{field}"
+        );
+        assert_eq!(
+            db.query_row("SELECT generation FROM promotion_state", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "1"
+        );
+        peer.close().await;
+        router.close().await;
     }
-    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
-    assert_eq!(
-        db.query_row("SELECT generation FROM promotion_state", [], |r| r
-            .get::<_, String>(0))
-            .unwrap(),
-        "0"
-    );
 }
 
 #[test]
@@ -474,7 +523,7 @@ async fn admission_requires_fresh_nondecreasing_unix_time() {
 }
 
 #[tokio::test]
-async fn promote_rechecks_expiry_after_preparation_and_keeps_burned_generation() {
+async fn dispatch_rechecks_expiry_after_preparation_and_keeps_burned_generation() {
     use coglet_hub::kernel::promotion::PromotionBoundary;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -487,7 +536,7 @@ async fn promote_rechecks_expiry_after_preparation_and_keeps_burned_generation()
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let (k, hub, target) = setup(dir.path()).await;
+    let (k, hub, target, device_key) = setup_dispatch(dir.path()).await;
     drop(k);
     let now = Arc::new(AtomicU64::new(1));
     let sample = now.clone();
@@ -500,19 +549,38 @@ async fn promote_rechecks_expiry_after_preparation_and_keeps_burned_generation()
     let proposed = request(&k, caller(), &propose(&target, "1")).await;
     let input = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
         "proposal_id":proposed["result"]["proposal_id"],"expected_generation":0});
-    let reply = k
-        .promotion_request(
-            caller(),
-            wire::encode(&input).unwrap(),
+    let reply = request(&k, caller(), &input).await;
+    assert_eq!(reply["result"]["state"], "activating");
+    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    let operation = unsigned_operation(&db);
+    let (router, peer, session) = connect_dispatch(&k, device_key).await;
+    let signer = Arc::new(AdvanceClock(now.clone()));
+    assert!(
+        k.dispatch_promotion(
+            &target,
+            &operation,
+            session.clone(),
             Arc::new(FixtureAuthority),
-            Some(Arc::new(AdvanceClock(now))),
+            signer.clone()
         )
         .await
-        .unwrap();
-    let reply = wire::decode(&reply).unwrap();
-    assert_eq!(reply["error"]["code"], "permission_denied", "{reply}");
+        .is_err()
+    );
+    now.store(1, Ordering::Relaxed);
+    assert!(matches!(
+        k.dispatch_promotion(
+            &target,
+            &operation,
+            session,
+            Arc::new(FixtureAuthority),
+            signer
+        )
+        .await,
+        Err(coglet_hub::Error::Unavailable)
+    ));
     assert_eq!(request(&k, caller(), &input).await, reply);
-    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    peer.close().await;
+    router.close().await;
     let (state, generation, watermark, outbox): (String, String, String, i64) = db
         .query_row(
             "SELECT s.state,s.generation,w.generation,(SELECT count(*) FROM promotion_outbox)
@@ -528,7 +596,7 @@ async fn promote_rechecks_expiry_after_preparation_and_keeps_burned_generation()
             watermark.as_str(),
             outbox
         ),
-        ("proposed", "0", "1", 0)
+        ("activating", "1", "1", 0)
     );
 }
 
@@ -559,7 +627,7 @@ async fn shared_authority_storage_fault_does_not_consume_request_id() {
         let input = wire::encode(&propose(&target, "1")).unwrap();
         let before = k.audit().await.unwrap();
         assert!(
-            k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority), None)
+            k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority),)
                 .await
                 .is_err(),
             "{fault}"
@@ -567,7 +635,7 @@ async fn shared_authority_storage_fault_does_not_consume_request_id() {
         assert_eq!(k.audit().await.unwrap(), before);
         db.execute_batch(repair).unwrap();
         let reply = k
-            .promotion_request(caller(), input, Arc::new(FixtureAuthority), None)
+            .promotion_request(caller(), input, Arc::new(FixtureAuthority))
             .await
             .unwrap();
         assert_eq!(wire::decode(&reply).unwrap()["result"]["state"], "proposed");
@@ -636,7 +704,7 @@ async fn authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_aud
     let authority = Arc::new(ChangingAuthority(std::sync::atomic::AtomicUsize::new(0)));
     let bytes = wire::encode(&propose(&target, "2")).unwrap();
     let reply = k
-        .promotion_request(caller(), bytes, authority, None)
+        .promotion_request(caller(), bytes, authority)
         .await
         .unwrap();
     assert_eq!(wire::decode(&reply).unwrap()["error"]["code"], "conflict");
@@ -663,29 +731,15 @@ async fn authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_aud
     );
 }
 #[tokio::test]
-async fn promote_admits_one_exact_outbox_intent_without_claiming_activation() {
-    use coglet_hub::kernel::promotion::{BoundaryIntent, PromotionBoundary};
-    struct FixtureBoundary(EndpointId);
-    impl PromotionBoundary for FixtureBoundary {
-        fn prepare(&self, b: &GateBinding, g: u64) -> coglet_hub::Result<BoundaryIntent> {
-            assert_eq!(self.0, SecretKey::from_bytes(&[42; 32]).public());
-            Ok(fixture_intent(b, g))
-        }
-    }
+async fn promote_admits_one_exact_unsigned_intent_without_claiming_activation() {
     let dir = tempfile::tempdir().unwrap();
     let (k, hub, target) = setup(dir.path()).await;
     let p = request(&k, caller(), &propose(&target, "1")).await;
     let v = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
         "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
     let input = wire::encode(&v).unwrap();
-    let adapter = Arc::new(FixtureBoundary(hub));
     let receipt = k
-        .promotion_request(
-            caller(),
-            input.clone(),
-            Arc::new(FixtureAuthority),
-            Some(adapter.clone()),
-        )
+        .promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority))
         .await
         .unwrap();
     assert_eq!(
@@ -694,31 +748,30 @@ async fn promote_admits_one_exact_outbox_intent_without_claiming_activation() {
     );
     let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
     assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM promotion_unsigned_intents_v1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    let (bytes, operation_id): (Vec<u8>, String) = db
+        .query_row(
+            "SELECT intent,operation_id FROM promotion_unsigned_intents_v1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let metadata = wire::decode(&bytes).unwrap();
+    assert_eq!(metadata["domain"], "coglet.promotion.unsigned/v1");
+    assert!(metadata.get("intent").is_none());
+    assert_eq!(
         db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
-        1
+        0
     );
-    let (metadata, bundle, operation_id): (Vec<u8>, Vec<u8>, String) = db
-        .query_row(
-            "SELECT intent,bundle,operation_id FROM promotion_outbox",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .unwrap();
-    let signed = Patch::decode(&bundle).unwrap();
-    signed.verify(&hub.to_string(), &target).unwrap();
-    assert_eq!(signed.value()["revision"], fixture_revision());
-    assert_eq!(signed.value()["generation"], 1);
-    assert!(signed.value().get("base").is_none());
-    let metadata = wire::decode(&metadata).unwrap();
-    assert!(metadata["intent"].get("bundle").is_none());
-    assert_eq!(metadata["intent"]["method"], "manage.patch");
-    assert_eq!(
-        metadata["intent"]["sha256"],
-        hex::encode(Sha256::digest(&bundle))
-    );
-    assert_eq!(metadata["intent"]["size"], bundle.len() as u64);
     assert_eq!(
         metadata["proposal_request"]["correlation_id"],
         "1".repeat(32)
@@ -761,26 +814,33 @@ async fn promote_admits_one_exact_outbox_intent_without_claiming_activation() {
         "1"
     );
     assert_eq!(
-        db.query_row("SELECT bundle FROM promotion_outbox", [], |r| r
-            .get::<_, Vec<u8>>(0))
-            .unwrap(),
-        bundle
+        db.query_row(
+            "SELECT intent FROM promotion_unsigned_intents_v1",
+            [],
+            |r| r.get::<_, Vec<u8>>(0)
+        )
+        .unwrap(),
+        bytes
     );
     drop(k);
     let k = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
     assert_eq!(
-        k.promotion_request(caller(), input, Arc::new(FixtureAuthority), Some(adapter))
+        k.promotion_request(caller(), input, Arc::new(FixtureAuthority))
             .await
             .unwrap(),
         receipt
     );
     assert_eq!(
-        db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
+        db.query_row(
+            "SELECT count(*) FROM promotion_unsigned_intents_v1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
         1
     );
 }
+
 #[tokio::test]
 async fn policy_replacement_invalidates_unactivated_proposal_and_audit_failure_is_atomic() {
     let dir = tempfile::tempdir().unwrap();
@@ -918,12 +978,7 @@ async fn ticket_only_human_approval_rejects_missing_reference_without_proposal_o
     });
     let before = k.audit().await.unwrap();
     let rejected = k
-        .promotion_request(
-            c.clone(),
-            wire::encode(&v).unwrap(),
-            authority.clone(),
-            None,
-        )
+        .promotion_request(c.clone(), wire::encode(&v).unwrap(), authority.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -949,7 +1004,7 @@ async fn ticket_only_human_approval_rejects_missing_reference_without_proposal_o
     v["correlation_id"] = json!("2".repeat(32));
     v["approval_ref"] = json!("artifact:approval");
     let admitted = k
-        .promotion_request(c, wire::encode(&v).unwrap(), authority, None)
+        .promotion_request(c, wire::encode(&v).unwrap(), authority)
         .await
         .unwrap();
     assert_eq!(
@@ -991,7 +1046,6 @@ async fn ticket_union_approval_request_binding_and_compatibility_are_independent
                         compatible,
                         approved_id: "3".repeat(32),
                     }),
-                    None,
                 )
                 .await
                 .unwrap(),
@@ -1035,7 +1089,7 @@ async fn proposal_faults_leave_no_partial_receipt_or_transition_after_restart() 
         db.execute_batch(&format!("CREATE TRIGGER injected BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'injected'); END;")).unwrap();
         let input = wire::encode(&propose(&target, "1")).unwrap();
         assert!(
-            k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority), None)
+            k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority),)
                 .await
                 .is_err()
         );
@@ -1058,7 +1112,7 @@ async fn proposal_faults_leave_no_partial_receipt_or_transition_after_restart() 
         assert_eq!(k.audit().await.unwrap(), before);
         db.execute_batch("DROP TRIGGER injected").unwrap();
         let receipt = k
-            .promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority), None)
+            .promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority))
             .await
             .unwrap();
         let stored: (Vec<u8>, Vec<u8>) = db
@@ -1068,7 +1122,7 @@ async fn proposal_faults_leave_no_partial_receipt_or_transition_after_restart() 
             .unwrap();
         assert_eq!(stored, (input.clone(), receipt.clone()));
         assert_eq!(
-            k.promotion_request(caller(), input, Arc::new(FixtureAuthority), None)
+            k.promotion_request(caller(), input, Arc::new(FixtureAuthority),)
                 .await
                 .unwrap(),
             receipt
@@ -1082,8 +1136,8 @@ async fn independent_sqlite_connections_serialize_competing_and_identical_propos
     let other = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
     let input = wire::encode(&propose(&target, "1")).unwrap();
     let (a, b) = tokio::join!(
-        k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority), None),
-        other.promotion_request(caller(), input, Arc::new(FixtureAuthority), None)
+        k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority),),
+        other.promotion_request(caller(), input, Arc::new(FixtureAuthority),)
     );
     assert_eq!(a.unwrap(), b.unwrap());
     let mut c = caller();
@@ -1190,25 +1244,30 @@ async fn artifact_revocation_during_boundary_preparation_rejects_without_outbox(
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let (k, hub, target) = setup(dir.path()).await;
+    let (k, hub, target, device_key) = setup_dispatch(dir.path()).await;
     let p = request(&k, caller(), &propose(&target, "1")).await;
     let flag = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let v = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
         "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
-    let reply = k
-        .promotion_request(
-            caller(),
-            wire::encode(&v).unwrap(),
-            Arc::new(RevocableArtifacts(flag.clone())),
-            Some(Arc::new(Revoke(hub, flag))),
-        )
-        .await
-        .unwrap();
     assert_eq!(
-        wire::decode(&reply).unwrap()["error"]["code"],
-        "permission_denied"
+        request(&k, caller(), &v).await["result"]["state"],
+        "activating"
     );
     let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    let (router, peer, session) = connect_dispatch(&k, device_key).await;
+    assert!(
+        k.dispatch_promotion(
+            &target,
+            &unsigned_operation(&db),
+            session,
+            Arc::new(RevocableArtifacts(flag.clone())),
+            Arc::new(Revoke(hub, flag)),
+        )
+        .await
+        .is_err()
+    );
+    peer.close().await;
+    router.close().await;
     assert_eq!(
         db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
             .get::<_, i64>(0))
@@ -1219,7 +1278,7 @@ async fn artifact_revocation_during_boundary_preparation_rejects_without_outbox(
         db.query_row("SELECT state FROM promotion_state", [], |r| r
             .get::<_, String>(0))
             .unwrap(),
-        "proposed"
+        "activating"
     );
 }
 #[tokio::test]
@@ -1241,7 +1300,7 @@ async fn signed_matching_tree_still_requires_built_digest_and_executable_policy(
     }
     for kind in ["digest", "policy", "missing_executable"] {
         let dir = tempfile::tempdir().unwrap();
-        let (k, _, target) = setup(dir.path()).await;
+        let (k, _, target, device_key) = setup_dispatch(dir.path()).await;
         let mut files = fixture_files();
         if kind == "digest" {
             files.insert(
@@ -1262,21 +1321,26 @@ async fn signed_matching_tree_still_requires_built_digest_and_executable_policy(
         assert_eq!(p["result"]["state"], "proposed");
         let v = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
             "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
-        let reply = k
-            .promotion_request(
-                caller(),
-                wire::encode(&v).unwrap(),
-                Arc::new(FixtureAuthority),
-                Some(Arc::new(AlteredTree(files))),
-            )
-            .await
-            .unwrap();
         assert_eq!(
-            wire::decode(&reply).unwrap()["error"]["code"],
-            "invalid_argument",
-            "{kind}"
+            request(&k, caller(), &v).await["result"]["state"],
+            "activating"
         );
         let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+        let (router, peer, session) = connect_dispatch(&k, device_key).await;
+        assert!(
+            k.dispatch_promotion(
+                &target,
+                &unsigned_operation(&db),
+                session,
+                Arc::new(FixtureAuthority),
+                Arc::new(AlteredTree(files)),
+            )
+            .await
+            .is_err(),
+            "{kind}"
+        );
+        peer.close().await;
+        router.close().await;
         assert_eq!(
             db.query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
                 .get::<_, i64>(0))
@@ -1287,7 +1351,7 @@ async fn signed_matching_tree_still_requires_built_digest_and_executable_policy(
             db.query_row("SELECT generation FROM promotion_state", [], |r| r
                 .get::<_, String>(0))
                 .unwrap(),
-            "0"
+            "1"
         );
     }
 }

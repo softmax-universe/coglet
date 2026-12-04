@@ -172,15 +172,51 @@ struct Admitted {
     hub: EndpointId,
     target: String,
     device: EndpointId,
+    device_key: SecretKey,
     operation: String,
     signer: Arc<RecordingSigner>,
 }
 
 impl Admitted {
     async fn new(installed: bool) -> Self {
+        let f = Self::unsigned(installed).await;
+        let (router, peer, session) = connect_dispatch(&f.k, f.device_key.clone()).await;
+        // The handler refuses receipt, but dispatch signs and retains the attempt.
+        assert!(
+            f.k.dispatch_promotion(
+                &f.target,
+                &f.operation,
+                session,
+                Arc::new(DispatchFixtureAuthority::default()),
+                f.signer.clone()
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            f.db.query_row(
+                "SELECT count(*) FROM promotion_dispatch_attempts",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap(),
+            1
+        );
+        peer.close().await;
+        router.close().await;
+        f
+    }
+
+    async fn unsigned(installed: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let (k, hub, target) =
-            setup_with_coglet_key(dir.path(), &SecretKey::from_bytes(&COGLET_SEED)).await;
+        let device_key = SecretKey::generate();
+        let (k, hub, target) = setup_with_device(
+            dir.path(),
+            &SecretKey::from_bytes(&COGLET_SEED),
+            &["manage.patch"],
+            device_key.public(),
+        )
+        .await;
         let db = Connection::open(dir.path().join("kernel.db")).unwrap();
         let mut proposal = propose(&target, "1");
         proposal["approval_ref"] = json!("artifact:approval");
@@ -208,7 +244,6 @@ impl Admitted {
                 scoped_caller(true),
                 wire::encode(&proposal).unwrap(),
                 authority,
-                None,
             )
             .await
             .unwrap();
@@ -221,17 +256,13 @@ impl Admitted {
                 scoped_caller(false),
                 wire::encode(&promote).unwrap(),
                 Arc::new(DispatchFixtureAuthority::default()),
-                Some(signer.clone()),
             )
             .await
             .unwrap();
         let p = wire::decode(&p).unwrap();
         assert_eq!(p["result"]["state"], "activating", "{p}");
-        let operation = db
-            .query_row("SELECT operation_id FROM promotion_outbox", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
+        let operation = unsigned_operation(&db);
+        assert!(signer.generations.lock().unwrap().is_empty());
         let device: String = db
             .query_row(
                 "SELECT json_extract(config,'$.device') FROM registry",
@@ -246,6 +277,7 @@ impl Admitted {
             hub,
             target,
             device: device.parse().unwrap(),
+            device_key,
             operation,
             signer,
         }
@@ -264,6 +296,72 @@ impl Admitted {
             )
             .await
     }
+}
+
+#[tokio::test]
+async fn dispatch_revalidates_original_artifacts_and_contexts_before_signing() {
+    let f = Admitted::unsigned(false).await;
+    let (router, peer, session) = connect_dispatch(&f.k, f.device_key.clone()).await;
+    assert!(matches!(
+        f.check(Fault::None).await,
+        Err(Error::Unavailable)
+    ));
+    for fault in [
+        Fault::Gate,
+        Fault::Expired,
+        Fault::ExpiresDuringCheck,
+        Fault::Build,
+        Fault::Approval,
+        Fault::Compatibility,
+        Fault::Ticket,
+        Fault::EmptyRevision,
+        Fault::ProposeRevision,
+        Fault::PromoteRevision,
+    ] {
+        assert!(
+            f.k.dispatch_promotion(
+                &f.target,
+                &f.operation,
+                session.clone(),
+                Arc::new(DispatchFixtureAuthority {
+                    fault,
+                    ..Default::default()
+                }),
+                f.signer.clone(),
+            )
+            .await
+            .is_err(),
+            "{fault:?}"
+        );
+        assert!(f.signer.generations.lock().unwrap().is_empty(), "{fault:?}");
+    }
+    let promoter = scoped_caller(false);
+    f.k.end_ticket(&promoter.actor, &promoter.ticket.unwrap().ticket_id)
+        .await
+        .unwrap();
+    assert!(
+        f.k.dispatch_promotion(
+            &f.target,
+            &f.operation,
+            session,
+            Arc::new(DispatchFixtureAuthority::default()),
+            f.signer.clone(),
+        )
+        .await
+        .is_err()
+    );
+    assert!(f.signer.generations.lock().unwrap().is_empty());
+    assert_eq!(
+        f.db.query_row(
+            "SELECT count(*) FROM promotion_dispatch_signing_v1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap(),
+        0
+    );
+    peer.close().await;
+    router.close().await;
 }
 
 #[tokio::test]
@@ -304,7 +402,6 @@ async fn dispatch_check_is_observational_and_exact_after_reopen_with_initial_or_
                 scoped_caller(false),
                 wire::encode(&promote).unwrap(),
                 Arc::new(FixtureAuthority),
-                Some(f.signer.clone()),
             )
             .await
             .unwrap();

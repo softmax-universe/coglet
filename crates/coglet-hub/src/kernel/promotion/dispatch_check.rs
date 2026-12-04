@@ -1,7 +1,10 @@
-//! Revalidation of an already admitted manage.patch command.
+//! Shared revalidation of unsigned promotion intents and exact signed commands.
 use super::admission::{check_artifacts, response, text, validate};
-use super::{BuiltCandidate, Policy, PromotionAuthority, PromotionCaller, registration};
-use crate::{Error, Kernel, Result};
+use super::{
+    BoundaryIntent, BuiltCandidate, GateBinding, Policy, PromotionAuthority, PromotionCaller,
+    registration,
+};
+use crate::{Error, Kernel, Registration, Result};
 use coglet_proto::{
     manage_patch::{Candidate, MAX_PATCH, Patch, PatchError},
     wire,
@@ -16,6 +19,8 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(super) const MAX_BASE_JSON: usize = 64 * 1024 * 1024;
 const MAX_POLICY_CBOR: i64 = 65_536;
 pub(super) const MAX_INTENT: usize = wire::MAX_FRAME;
+pub(super) const UNSIGNED_DOMAIN: &str = "coglet.promotion.unsigned/v1";
+const SIGNED_DOMAIN: &str = "coglet.promotion.dispatch-signed/v1";
 // Each text byte in the retained CBOR context can use up to six bytes after
 // JSON escaping in the duplicate SQL context column.
 const MAX_CONTEXT_JSON: usize = 6 * MAX_INTENT;
@@ -114,12 +119,17 @@ fn decode_base(encoded: &[u8]) -> Result<BTreeMap<String, String>> {
     Ok(files)
 }
 
-struct Retained {
+#[derive(PartialEq, Eq)]
+struct Metadata {
     proposal: String,
     generation: String,
     actor: String,
     context: String,
     intent: Vec<u8>,
+}
+
+struct Retained {
+    metadata: Metadata,
     bundle: Vec<u8>,
     base: Vec<u8>,
 }
@@ -146,11 +156,13 @@ impl Retained {
             ],
             |r| {
                 Ok(Self {
-                    proposal: r.get(0)?,
-                    generation: r.get(1)?,
-                    actor: r.get(2)?,
-                    context: r.get(3)?,
-                    intent: r.get(4)?,
+                    metadata: Metadata {
+                        proposal: r.get(0)?,
+                        generation: r.get(1)?,
+                        actor: r.get(2)?,
+                        context: r.get(3)?,
+                        intent: r.get(4)?,
+                    },
                     bundle: r.get(5)?,
                     base: r.get(6)?,
                 })
@@ -320,7 +332,8 @@ pub(super) fn probation_binding(
     )
     .optional()?
     .ok_or(Error::Denied)?;
-    if intent["operation_id"] != operation
+    if (intent.get("domain").is_some() && intent["domain"] != SIGNED_DOMAIN)
+        || intent["operation_id"] != operation
         || intent["promote_request"]["proposal_id"] != proposal
         || intent["device"] != device.to_string()
         || intent["binding"]["coglet"] != binding.target
@@ -345,7 +358,10 @@ pub(super) fn probation_code(
     binding: &super::local_applied::AppliedBinding,
 ) -> Result<Vec<u8>> {
     let row = Retained::load(tx, &binding.target, operation)?;
-    let intent = wire::decode(&row.intent).map_err(|_| Error::Invalid)?;
+    let intent = wire::decode(&row.metadata.intent).map_err(|_| Error::Invalid)?;
+    if intent.get("domain").is_some() && intent["domain"] != SIGNED_DOMAIN {
+        return Err(Error::Denied);
+    }
     let prior = intent["promote_request"]["expected_generation"]
         .as_u64()
         .ok_or(Error::Invalid)?;
@@ -405,26 +421,230 @@ pub(super) struct CheckedCommand {
     pub(super) policy: Policy,
 }
 
+pub(super) struct Eligibility<'a> {
+    pub(super) target: &'a str,
+    pub(super) operation: &'a str,
+    pub(super) device: EndpointId,
+    pub(super) authority: &'a dyn PromotionAuthority,
+    pub(super) hub: EndpointId,
+    pub(super) clock: &'a dyn Fn() -> Option<u64>,
+}
+
+struct AuthorityPins {
+    registration: Registration,
+    propose_revision: String,
+    promote_revision: String,
+    now: u64,
+}
+
+pub(super) struct SigningInput {
+    row: Metadata,
+    pub(super) binding: GateBinding,
+    pub(super) generation: u64,
+    pins: AuthorityPins,
+}
+
+impl Eligibility<'_> {
+    fn unsigned(&self, tx: &Transaction<'_>) -> Result<Metadata> {
+        let (row, commitment): (Metadata, Vec<u8>) = tx
+            .query_row(
+                "SELECT proposal,generation,actor,context,intent,intent_sha256
+             FROM promotion_unsigned_intents_v1 WHERE operation_id=?1 AND target=?2
+               AND length(intent) BETWEEN 1 AND ?3 AND length(intent_sha256)=32
+               AND length(CAST(context AS BLOB))<=?4
+               AND length(CAST(proposal AS BLOB))=32
+               AND length(CAST(actor AS BLOB)) BETWEEN 68 AND 72
+               AND length(CAST(generation AS BLOB)) BETWEEN 1 AND 20",
+                params![
+                    self.operation,
+                    self.target,
+                    MAX_INTENT as i64,
+                    MAX_CONTEXT_JSON as i64
+                ],
+                |r| {
+                    Ok((
+                        Metadata {
+                            proposal: r.get(0)?,
+                            generation: r.get(1)?,
+                            actor: r.get(2)?,
+                            context: r.get(3)?,
+                            intent: r.get(4)?,
+                        },
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(Error::Unavailable)?;
+        if commitment != Sha256::digest(&row.intent)[..] {
+            return Err(Error::Denied);
+        }
+        Ok(row)
+    }
+
+    /// Called in the same writer that claims the one-shot signing attempt.
+    pub(super) fn signing_input(&self, tx: &Transaction<'_>) -> Result<SigningInput> {
+        let row = self.unsigned(tx)?;
+        let intent = wire::decode(&row.intent).map_err(|_| Error::Invalid)?;
+        if intent["domain"] != UNSIGNED_DOMAIN || intent.get("intent").is_some() {
+            return Err(Error::Denied);
+        }
+        let (binding, generation, pins, _) =
+            validate_eligibility(self, tx, &row, &intent, None, false, 0)?;
+        Ok(SigningInput {
+            row,
+            binding,
+            generation,
+            pins,
+        })
+    }
+
+    /// Revalidate after signing and retain exact custody in the same writer.
+    /// The caller must append the transport attempt and audit before commit.
+    pub(super) fn retain(
+        &self,
+        tx: &Transaction<'_>,
+        input: &SigningInput,
+        signed: BoundaryIntent,
+    ) -> Result<CheckedCommand> {
+        super::dispatch::custody::require_signing_claim(tx, self.operation)?;
+        let row = self.unsigned(tx)?;
+        if row != input.row {
+            return Err(Error::Denied);
+        }
+        if signed.patch.is_empty()
+            || signed.patch.len() as u64 > MAX_PATCH
+            || signed.sha256 != hex::encode(Sha256::digest(&signed.patch))
+        {
+            return Err(Error::Invalid);
+        }
+        let base = encode_base(&signed.base_files)?;
+        let mut intent = wire::decode(&row.intent).map_err(|_| Error::Invalid)?;
+        intent["domain"] = json!(SIGNED_DOMAIN);
+        intent["intent"] =
+            json!({"method":"manage.patch","sha256":signed.sha256,"size":signed.patch.len()});
+        let bytes = wire::encode(&intent).map_err(|_| Error::Invalid)?;
+        if bytes.len() > MAX_INTENT {
+            return Err(Error::Full);
+        }
+        let (_, _, fresh, command) = validate_eligibility(
+            self,
+            tx,
+            &row,
+            &intent,
+            Some((signed.patch, &base)),
+            false,
+            input.pins.now,
+        )?;
+        let command = command.ok_or(Error::Denied)?;
+        if fresh.registration != input.pins.registration
+            || fresh.propose_revision != input.pins.propose_revision
+            || fresh.promote_revision != input.pins.promote_revision
+        {
+            return Err(Error::Denied);
+        }
+        if tx.execute(
+            "INSERT INTO promotion_outbox(operation_id,target,proposal,generation,actor,context,intent,bundle)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![self.operation,self.target,row.proposal,row.generation,row.actor,row.context,bytes,command.bundle],
+        )? != 1
+            || tx.execute("INSERT INTO promotion_outbox_bases VALUES(?1,?2)", params![self.operation, base])? != 1
+            || tx.execute(
+                "INSERT INTO promotion_outbox_commitments VALUES(?1,?2)",
+                params![self.operation, &Sha256::digest(&bytes)[..]],
+            )? != 1
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(command)
+    }
+
+    pub(super) fn check(&self, tx: &Transaction<'_>, receipt: bool) -> Result<CheckedCommand> {
+        let row = match Retained::load(tx, self.target, self.operation) {
+            Ok(row) => row,
+            Err(Error::Denied) if tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM promotion_unsigned_intents_v1 WHERE operation_id=?1 AND target=?2)
+                  AND NOT EXISTS(SELECT 1 FROM promotion_outbox WHERE operation_id=?1)",
+                params![self.operation, self.target], |r| r.get::<_, bool>(0),
+            )? => return Err(Error::Unavailable),
+            Err(err) => return Err(err),
+        };
+        tx.query_row(
+            "SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=?1 AND intent_sha256=?2",
+            params![self.operation, &Sha256::digest(&row.metadata.intent)[..]],
+            |_| Ok(()),
+        )
+        .optional()?
+        .ok_or(Error::Denied)?;
+        let intent = wire::decode(&row.metadata.intent).map_err(|_| Error::Invalid)?;
+        if intent["domain"] == SIGNED_DOMAIN {
+            let unsigned = self.unsigned(tx)?;
+            let mut reconstructed = intent.clone();
+            reconstructed["domain"] = json!(UNSIGNED_DOMAIN);
+            reconstructed
+                .as_object_mut()
+                .ok_or(Error::Invalid)?
+                .remove("intent");
+            if wire::encode(&reconstructed).map_err(|_| Error::Invalid)? != unsigned.intent
+                || row.metadata.proposal != unsigned.proposal
+                || row.metadata.generation != unsigned.generation
+                || row.metadata.actor != unsigned.actor
+                || row.metadata.context != unsigned.context
+            {
+                return Err(Error::Denied);
+            }
+            super::dispatch::custody::require_signing_claim(tx, self.operation)?;
+        } else if intent.get("domain").is_some()
+            || super::dispatch::custody::attempt(tx, self.operation)?.is_none()
+            || tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM promotion_unsigned_intents_v1 WHERE operation_id=?1)
+                     OR EXISTS(SELECT 1 FROM promotion_dispatch_signing_v1 WHERE operation_id=?1)",
+                [self.operation],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            // Historical metadata is usable only for an already attempted
+            // command. It is never upgraded or treated as a signing input.
+            return Err(Error::Denied);
+        }
+        let (_, _, _, command) = validate_eligibility(
+            self,
+            tx,
+            &row.metadata,
+            &intent,
+            Some((row.bundle, &row.base)),
+            receipt,
+            0,
+        )?;
+        let command = command.ok_or(Error::Denied)?;
+        super::dispatch::custody::attempt(tx, self.operation)?
+            .ok_or(Error::Denied)?
+            .matches(
+                &super::dispatch::patch_request(self.target, self.operation, &command),
+                &command.sha256,
+            )?;
+        Ok(command)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(super) fn check(
+fn validate_eligibility(
+    eligibility: &Eligibility<'_>,
     tx: &Transaction<'_>,
-    target: &str,
-    operation_id: &str,
-    expected_device: EndpointId,
-    authority: &dyn PromotionAuthority,
-    hub: EndpointId,
-    clock: &dyn Fn() -> Option<u64>,
+    row: &Metadata,
+    intent: &Value,
+    signed: Option<(Vec<u8>, &[u8])>,
     receipt: bool,
-) -> Result<CheckedCommand> {
-    let row = Retained::load(tx, target, operation_id)?;
-    tx.query_row(
-        "SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=?1 AND intent_sha256=?2",
-        params![operation_id, &Sha256::digest(&row.intent)[..]],
-        |_| Ok(()),
-    )
-    .optional()?
-    .ok_or(Error::Denied)?;
-    let intent = wire::decode(&row.intent).map_err(|_| Error::Invalid)?;
+    minimum_now: u64,
+) -> Result<(GateBinding, u64, AuthorityPins, Option<CheckedCommand>)> {
+    let Eligibility {
+        target,
+        operation: operation_id,
+        device: expected_device,
+        authority,
+        hub,
+        clock,
+    } = *eligibility;
     let proposal = &intent["proposal_request"];
     let promote = &intent["promote_request"];
     let proposer: PromotionCaller = serde_json::from_value(intent["proposal_context"].clone())?;
@@ -455,7 +675,7 @@ pub(super) fn check(
     };
     tx.query_row(
         "SELECT 1 FROM promotion_proposals WHERE id=?1 AND target=?2 AND actor=?3
-         AND context=?4 AND input=?5 AND wasm=?6 AND signature_ref=?7 AND state='activating'",
+     AND context=?4 AND input=?5 AND wasm=?6 AND signature_ref=?7 AND state='activating'",
         params![
             row.proposal,
             target,
@@ -472,10 +692,10 @@ pub(super) fn check(
     let high_water: String = tx
         .query_row(
             "SELECT w.generation FROM promotion_signing_reservations r
-         JOIN promotion_signing_watermarks w ON w.target=r.target
-         WHERE r.actor=?1 AND r.target=?2 AND r.request_id=?3 AND r.context=?4
-         AND r.input=?5 AND r.operation_id=?6 AND r.generation=?7
-         AND length(CAST(w.generation AS BLOB)) BETWEEN 1 AND 20",
+     JOIN promotion_signing_watermarks w ON w.target=r.target
+     WHERE r.actor=?1 AND r.target=?2 AND r.request_id=?3 AND r.context=?4
+     AND r.input=?5 AND r.operation_id=?6 AND r.generation=?7
+     AND length(CAST(w.generation AS BLOB)) BETWEEN 1 AND 20",
             params![
                 row.actor,
                 target,
@@ -496,8 +716,8 @@ pub(super) fn check(
     let live: Option<String> = tx
         .query_row(
             "SELECT live_commit FROM promotion_state WHERE target=?1 AND generation=?2
-         AND proposal=?3 AND state='activating'
-         AND (live_commit IS NULL OR length(CAST(live_commit AS BLOB))=64)",
+     AND proposal=?3 AND state='activating'
+     AND (live_commit IS NULL OR length(CAST(live_commit AS BLOB))=64)",
             params![target, row.generation, row.proposal],
             |r| r.get(0),
         )
@@ -506,12 +726,12 @@ pub(super) fn check(
     let (role, repo, revision, document): (String, String, String, Vec<u8>) = tx
         .query_row(
             "SELECT b.role,b.repo,c.revision,p.document FROM policy_registry b
-         JOIN policy_current c ON c.target=b.target
-         JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision
-         WHERE b.target=?1 AND length(p.document)<=?2
-           AND length(CAST(b.role AS BLOB))<=32
-           AND length(CAST(b.repo AS BLOB)) BETWEEN 1 AND 4096
-           AND length(CAST(c.revision AS BLOB))=32",
+     JOIN policy_current c ON c.target=b.target
+     JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision
+     WHERE b.target=?1 AND length(p.document)<=?2
+       AND length(CAST(b.role AS BLOB))<=32
+       AND length(CAST(b.repo AS BLOB)) BETWEEN 1 AND 4096
+       AND length(CAST(c.revision AS BLOB))=32",
             params![target, MAX_POLICY_CBOR],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
@@ -526,8 +746,8 @@ pub(super) fn check(
         || intent["policy_sha256"] != hex::encode(Sha256::digest(&document))
         || intent["binding"]
             != json!({"coglet":target,"repo":repo,
-            "candidate":proposal["candidate"],"base":live,"policy_revision":revision,
-            "wasm_sha256":expected_build.wasm_sha256})
+        "candidate":proposal["candidate"],"base":live,"policy_revision":revision,
+        "wasm_sha256":expected_build.wasm_sha256})
     {
         return Err(Error::Denied);
     }
@@ -539,7 +759,9 @@ pub(super) fn check(
     }
     unended(tx, &proposer)?;
     unended(tx, &promoter)?;
-    let initial_now = clock().ok_or(Error::Denied)?;
+    let initial_now = clock()
+        .filter(|now| *now >= minimum_now)
+        .ok_or(Error::Denied)?;
     registration::check(tx, hub, &registration, initial_now)?;
     let propose_revision = authority.authorize(&proposer, target, "propose")?;
     let promote_revision = authority.authorize(&promoter, target, "promote")?;
@@ -551,38 +773,40 @@ pub(super) fn check(
     if built != expected_build {
         return Err(Error::Denied);
     }
-    let sha256 = hex::encode(Sha256::digest(&row.bundle));
-    if intent["intent"]
-        != json!({"method":"manage.patch","size":row.bundle.len() as u64,
-        "sha256":sha256})
-    {
-        return Err(Error::Denied);
-    }
-    let patch = Patch::decode(&row.bundle).map_err(|_| Error::Invalid)?;
-    if patch.value()["revision"] != binding.candidate
-        || patch.value()["generation"].as_u64() != Some(admitted_generation)
-        || patch.value().get("base").and_then(Value::as_str) != live.as_deref()
-    {
-        return Err(Error::Denied);
-    }
-    // Signed commands advance from the pre-admission generation. Current
-    // admission state and the allocator watermark are checked independently.
-    let candidate = prepare_code(
-        &patch,
-        &hub.to_string(),
-        target,
-        &row.base,
-        live.as_deref(),
-        prior,
-        &built.wasm_sha256,
-    )?;
-    authority.executable_policy(&binding, &built, candidate.files())?;
-
+    let verified = if let Some((bundle, base)) = signed {
+        let sha256 = hex::encode(Sha256::digest(&bundle));
+        if intent["intent"] != json!({"method":"manage.patch","size":bundle.len(),"sha256":sha256})
+        {
+            return Err(Error::Denied);
+        }
+        let patch = Patch::decode(&bundle).map_err(|_| Error::Invalid)?;
+        if patch.value()["revision"] != binding.candidate
+            || patch.value()["generation"].as_u64() != Some(admitted_generation)
+            || patch.value().get("base").and_then(Value::as_str) != live.as_deref()
+        {
+            return Err(Error::Denied);
+        }
+        let candidate = prepare_code(
+            &patch,
+            &hub.to_string(),
+            target,
+            base,
+            live.as_deref(),
+            prior,
+            &built.wasm_sha256,
+        )?;
+        authority.executable_policy(&binding, &built, candidate.files())?;
+        Some((candidate, bundle, sha256))
+    } else {
+        None
+    };
     let (_, fresh_build) = check_artifacts(&policy, proposal, &proposer, &repo, authority)?;
     if fresh_build != built {
         return Err(Error::Denied);
     }
-    authority.executable_policy(&binding, &fresh_build, candidate.files())?;
+    if let Some((candidate, _, _)) = &verified {
+        authority.executable_policy(&binding, &fresh_build, candidate.files())?;
+    }
     if authority.authorize(&proposer, target, "propose")? != propose_revision
         || authority.authorize(&promoter, target, "promote")? != promote_revision
     {
@@ -595,19 +819,54 @@ pub(super) fn check(
     if receipt {
         registration::check_receipt(tx, &registration, final_now)?;
     }
-    let mut context = json!({"actor":promoter.actor});
-    if let Some(ticket) = promoter.ticket {
-        context["ticket"] = json!(ticket.ticket_id);
+    let command = verified.map(|(_, bundle, sha256)| {
+        let mut context = json!({"actor":promoter.actor});
+        if let Some(ticket) = &promoter.ticket {
+            context["ticket"] = json!(ticket.ticket_id);
+        }
+        CheckedCommand {
+            context,
+            bundle,
+            sha256,
+            #[cfg(unix)]
+            policy_document: document,
+            #[cfg(unix)]
+            policy,
+        }
+    });
+    Ok((
+        binding,
+        admitted_generation,
+        AuthorityPins {
+            registration,
+            propose_revision,
+            promote_revision,
+            now: final_now,
+        },
+        command,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn check(
+    tx: &Transaction<'_>,
+    target: &str,
+    operation: &str,
+    device: EndpointId,
+    authority: &dyn PromotionAuthority,
+    hub: EndpointId,
+    clock: &dyn Fn() -> Option<u64>,
+    receipt: bool,
+) -> Result<CheckedCommand> {
+    Eligibility {
+        target,
+        operation,
+        device,
+        authority,
+        hub,
+        clock,
     }
-    Ok(CheckedCommand {
-        context,
-        bundle: row.bundle,
-        sha256,
-        #[cfg(unix)]
-        policy_document: document,
-        #[cfg(unix)]
-        policy,
-    })
+    .check(tx, receipt)
 }
 
 #[cfg(test)]

@@ -117,7 +117,6 @@ impl Rig {
                 caller(),
                 wire::encode(&input).unwrap(),
                 Arc::new(FixtureAuthority),
-                Some(Arc::new(Signer(base_files.clone()))),
             )
             .await
             .unwrap();
@@ -126,12 +125,21 @@ impl Rig {
             "activating"
         );
         let operation: String = db
-            .query_row("SELECT operation_id FROM promotion_outbox", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT operation_id FROM promotion_unsigned_intents_v1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
-        let (bundle, request, reply) =
-            scripted_dispatch(&mut db, hub, device, &target, &operation, terminal);
+        let (bundle, request, reply) = scripted_dispatch(
+            &mut db,
+            hub,
+            device,
+            &target,
+            &operation,
+            terminal,
+            Signer(base_files.clone()),
+        );
 
         std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let socket = root.path().join("p");
@@ -280,21 +288,28 @@ fn scripted_dispatch(
     target: &str,
     operation: &str,
     terminal: bool,
+    signer: Signer,
 ) -> (Vec<u8>, Value, Value) {
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .unwrap();
-    let checked = dispatch_check::check(
-        &tx,
+    let eligibility = dispatch_check::Eligibility {
         target,
         operation,
         device,
-        &FixtureAuthority,
+        authority: &FixtureAuthority,
         hub,
-        &|| Some(1),
-        true,
-    )
-    .unwrap();
+        clock: &|| Some(1),
+    };
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    custody::ensure_fresh(&tx, operation).unwrap();
+    let input = eligibility.signing_input(&tx).unwrap();
+    custody::claim_signing(&tx, target, operation, input.generation).unwrap();
+    tx.commit().unwrap();
+    let signed = signer.prepare(&input.binding, input.generation).unwrap();
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let checked = eligibility.retain(&tx, &input, signed).unwrap();
     let request = patch_request(target, operation, &checked);
     custody::claim(&tx, &request, &checked.sha256).unwrap();
     let reply = json!({
@@ -1332,7 +1347,6 @@ async fn latest_lkg_advances_on_second_stable_only_and_keeps_first_snapshot() {
                 caller(),
                 wire::encode(&promote).unwrap(),
                 Arc::new(FixtureAuthority),
-                Some(Arc::new(Signer(fixture_files()))),
             )
             .await
             .unwrap();
@@ -1342,13 +1356,20 @@ async fn latest_lkg_advances_on_second_stable_only_and_keeps_first_snapshot() {
         );
         let op: String = db
             .query_row(
-                "SELECT operation_id FROM promotion_outbox WHERE proposal=?1",
+                "SELECT operation_id FROM promotion_unsigned_intents_v1 WHERE proposal=?1",
                 [proposal],
                 |r| r.get(0),
             )
             .unwrap();
-        let (bundle, request, reply) =
-            scripted_dispatch(&mut db, rig.hub, rig.device, &rig.binding.target, &op, true);
+        let (bundle, request, reply) = scripted_dispatch(
+            &mut db,
+            rig.hub,
+            rig.device,
+            &rig.binding.target,
+            &op,
+            true,
+            Signer(fixture_files()),
+        );
         rig.binding.generation += 1;
         rig.supervisor = ProbationSupervisor::new(
             &op,

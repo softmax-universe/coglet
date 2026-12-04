@@ -10,7 +10,7 @@ use coglet_mock::lifecycle::LifecyclePeer;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     manage_patch::{Patch, code_tree_hash},
-    transport::{ManageError, ManageStream, OperationHandler, RequestContext, Session},
+    transport::{ALPN, ManageError, ManageStream, OperationHandler, RequestContext, Role, Session},
     wire,
 };
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
@@ -109,18 +109,23 @@ impl PromotionAuthority for FixtureAuthority {
     }
 }
 
-struct Signer(SecretKey, BTreeMap<String, String>);
+pub struct Signer {
+    key: SecretKey,
+    files: BTreeMap<String, String>,
+    pub calls: AtomicU64,
+}
 impl PromotionBoundary for Signer {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         let mut value = json!({
             "revision":binding.candidate,"generation":generation,"signature":"0".repeat(128),
-            "files":self.1.iter().map(|(path,bytes)| json!({"path":path,"bytes":bytes})).collect::<Vec<_>>()
+            "files":self.files.iter().map(|(path,bytes)| json!({"path":path,"bytes":bytes})).collect::<Vec<_>>()
         });
         let patch = Patch::from_value(value.clone()).unwrap();
         let preimage = patch
-            .preimage(&self.0.public().to_string(), &binding.coglet)
+            .preimage(&self.key.public().to_string(), &binding.coglet)
             .unwrap();
-        value["signature"] = json!(hex::encode(self.0.sign(&preimage).to_bytes()));
+        value["signature"] = json!(hex::encode(self.key.sign(&preimage).to_bytes()));
         let patch = wire::encode(&value).unwrap();
         Ok(BoundaryIntent {
             sha256: digest(&patch),
@@ -184,6 +189,7 @@ pub struct Rig {
     pub authority: Arc<FixtureAuthority>,
     pub receiver: Arc<Receiver>,
     pub clock: Arc<AtomicU64>,
+    pub signer: Arc<Signer>,
     pub context: Value,
     pub router: Endpoint,
     device_key: SecretKey,
@@ -278,7 +284,6 @@ impl Rig {
                 proposer,
                 wire::encode(&proposal).unwrap(),
                 authority.clone(),
-                None,
             )
             .await
             .unwrap(),
@@ -287,12 +292,16 @@ impl Rig {
         assert_eq!(reply["result"]["state"], "proposed", "{reply}");
         let promote = json!({"version":"0.1","correlation_id":"33".repeat(16),"op":"promote","coglet":target,
             "proposal_id":reply["result"]["proposal_id"],"expected_generation":0});
+        let signer = Arc::new(Signer {
+            key: hub_key,
+            files,
+            calls: AtomicU64::new(0),
+        });
         let reply = wire::decode(
             &k.promotion_request(
                 promoter.clone(),
                 wire::encode(&promote).unwrap(),
                 authority.clone(),
-                Some(Arc::new(Signer(hub_key, files))),
             )
             .await
             .unwrap(),
@@ -301,9 +310,11 @@ impl Rig {
         assert_eq!(reply["result"]["state"], "activating", "{reply}");
         let db = Connection::open(root.path().join("kernel.db")).unwrap();
         let operation = db
-            .query_row("SELECT operation_id FROM promotion_outbox", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT operation_id FROM promotion_unsigned_intents_v1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
 
         let device_authority = Authority::open(root.path().join("device.db")).unwrap();
@@ -373,6 +384,7 @@ impl Rig {
             operation,
             authority,
             receiver,
+            signer,
             clock,
             context,
             router,
@@ -408,6 +420,35 @@ impl Rig {
 
     pub async fn bind_device(&self) -> Endpoint {
         LifecyclePeer::bind(self.device_key.clone()).await.unwrap()
+    }
+
+    pub async fn connect_with_wrong_role(&self) -> (Endpoint, Session) {
+        struct Enroll;
+        impl OperationHandler for Enroll {
+            fn handle(
+                &self,
+                ctx: RequestContext,
+                request: Value,
+            ) -> Pin<Box<dyn Future<Output = Value> + Send + '_>> {
+                Box::pin(async move {
+                    assert_eq!(request["method"], "hub.enroll");
+                    json!({"type":"reply","correlation_id":request["correlation_id"],
+                        "result":{"selection":{"version":"2.0"},"device":ctx.peer.to_string(),"hub":ctx.local.to_string()}})
+                })
+            }
+        }
+        let device = self.bind_device().await;
+        let (outgoing, incoming) = tokio::join!(self.router.connect(device.addr(), ALPN), async {
+            device.accept().await.unwrap().await.unwrap()
+        });
+        let remote = Session::new(incoming, device.id(), Role::Hub).unwrap();
+        tokio::spawn(remote.serve(Arc::new(Enroll)));
+        let local = Session::new(outgoing.unwrap(), self.router.id(), Role::Device).unwrap();
+        let reply = local.request(json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
+            "correlation_id":"44".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":null}})).await.unwrap();
+        assert_eq!(reply["type"], "reply", "{reply}");
+        assert_eq!(local.selected_version(), Some("2.0"));
+        (device, local)
     }
 
     pub async fn connect(&self) -> (LifecyclePeer, Session) {
@@ -467,6 +508,7 @@ impl Rig {
                 &self.operation,
                 session,
                 self.authority.clone(),
+                self.signer.clone(),
             )
             .await
     }
