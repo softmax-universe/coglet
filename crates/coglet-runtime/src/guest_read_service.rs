@@ -13,18 +13,24 @@ impl RuntimeService {
     /// adapter authority. Keep the existing FIFO and exclude unrelated boundary
     /// changes, including any successful read not yet delivered to the guest.
     pub(super) fn negative_guest_read_wake(&self) -> Result<bool> {
-        let Some(wake) = self.state.router.events().next() else {
+        let mut queued = self.state.router.events();
+        let Some(wake) = queued.next() else {
             return Ok(false);
         };
-        if wake["kind"] != "runtime.inbox" {
+        if wake["kind"] != "runtime.inbox" || queued.any(|event| event["kind"] == "runtime.inbox") {
             return Ok(false);
         }
         let staged = self.state.staged_boundary.as_ref();
         let runtime = staged.map_or(&self.state.runtime, |s| &s.runtime);
+        let index = wake["payload"]["index"].as_u64();
+        // An earlier ordinary batch can materialize every staged inbox append
+        // while consuming none of its wakes. Check the effective wake ledger
+        // as well as the router: the guest can read the entire inbox file.
+        if runtime.inbox_wakes.len() != 1 || runtime.inbox_wakes.front().copied() != index {
+            return Ok(false);
+        }
         let inbox = crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?;
-        let index = wake["payload"]["index"]
-            .as_u64()
-            .and_then(|index| usize::try_from(index).ok());
+        let index = index.and_then(|index| usize::try_from(index).ok());
         let is_negative = |message: &Value| {
             message["event"]["kind"] == REPLY && message["event"]["payload"]["ok"] == false
         };

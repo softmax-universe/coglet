@@ -315,7 +315,7 @@ impl RuntimeService {
             let boundary = if staged.changes.is_empty() {
                 None
             } else {
-                Some(next.runtime.seal_boundary(
+                Some(next.runtime.seal_boundary_inner(
                     &old_trace,
                     staged.runtime.time.max(next.runtime.time),
                     &staged.changes,

@@ -1,5 +1,8 @@
 //! Exercise the production binary over an authenticated Unix socket.
-use coglet_runtime::{ContractProfile, DurableStore, Runtime, RuntimeService, cbor, digest};
+use coglet_runtime::{
+    ContractProfile, DurableStore, NativeSchedule, Runtime, RuntimeService, SurfaceBinding,
+    SurfaceSession, cbor, digest,
+};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -7,6 +10,7 @@ use std::{
     os::unix::{fs::PermissionsExt, net::UnixStream, process::ExitStatusExt},
     path::Path,
     process::{Child, Command},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -38,7 +42,7 @@ fn terminal(error: Option<&str>, time: u64) -> Value {
     })
 }
 
-fn program(error: Option<&str>, db_import: bool) -> Vec<u8> {
+fn program(error: Option<&str>, db_import: bool, two_reads: bool) -> Vec<u8> {
     fn escaped(bytes: &[u8]) -> String {
         bytes.iter().map(|byte| format!("\\{byte:02x}")).collect()
     }
@@ -51,6 +55,7 @@ fn program(error: Option<&str>, db_import: bool) -> Vec<u8> {
     };
     let first = request("a", "b");
     let witness = request("e", "f");
+    let timer = cbor(&json!({"id":"9".repeat(32),"at":50_000_000})).unwrap();
     let log =
         cbor(&json!({"level":"info","message":"guest verified exact terminal inbox","fields":{}}))
             .unwrap();
@@ -65,13 +70,24 @@ fn program(error: Option<&str>, db_import: bool) -> Vec<u8> {
     let witness_call = if error == Some("invalid_argument") {
         String::new()
     } else {
+        format!(
+            "i32.const 4096 i32.const {} call $read drop
+                 i32.const 4864 i32.const {} call $timer drop",
+            witness.len(),
+            timer.len()
+        )
+    };
+    let second_read = if two_reads {
         format!("i32.const 4096 i32.const {} call $read drop", witness.len())
+    } else {
+        String::new()
     };
     // Match every byte of the JSONL. The daemon supplies the only dynamic
     // field, the wake's logical time, in the canonical CBOR input event.
     wat::parse_str(format!(r#"(module
       (import "coglet_v0" "read" (func $read (param i32 i32) (result i32)))
       (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
+      (import "coglet_v0" "timer" (func $timer (param i32 i32) (result i32)))
       (import "wasi_snapshot_preview1" "path_open"
         (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
       (import "wasi_snapshot_preview1" "fd_read" (func $fd_read (param i32 i32 i32 i32) (result i32)))
@@ -84,6 +100,7 @@ fn program(error: Option<&str>, db_import: bool) -> Vec<u8> {
       (data (i32.const 3584) "{suffix}")
       (data (i32.const 4096) "{witness}")
       (data (i32.const 4608) "{log}")
+      (data (i32.const 4864) "{timer}")
       (func (export "abi_alloc") (param i32) (result i32) i32.const 8192)
 
       (func $equal (param $a i32) (param $b i32) (param $n i32) (result i32)
@@ -147,7 +164,7 @@ fn program(error: Option<&str>, db_import: bool) -> Vec<u8> {
       (func (export "handle") (param $events i32) (param $len i32) (param $step i64)
          (param i64 i64) (result i32)
         local.get $step i64.eqz
-        if i32.const 1024 i32.const {first_len} call $read drop end
+        if i32.const 1024 i32.const {first_len} call $read drop {second_read} end
         local.get $step i64.const 1 i64.eq
         if local.get $events local.get $len call $observe end
         i32.const 0))"#,
@@ -155,11 +172,15 @@ fn program(error: Option<&str>, db_import: bool) -> Vec<u8> {
         prefix = escaped(prefix.as_bytes()), prefix_len = prefix.len(),
         suffix = escaped(suffix.as_bytes()), suffix_len = suffix.len(),
         inbox_digits = 5120 + prefix.len(), witness = escaped(&witness),
-        log = escaped(&log), log_len = log.len(),
+        log = escaped(&log), log_len = log.len(), timer = escaped(&timer),
     )).unwrap()
 }
 
 fn setup(error: Option<&str>, db_import: bool) -> Value {
+    setup_with_program(program(error, db_import, false))
+}
+
+fn setup_with_program(wasm: Vec<u8>) -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases
@@ -185,7 +206,6 @@ fn setup(error: Option<&str>, db_import: bool) -> Value {
     setup["initial_timers"] = json!([{"id":"d".repeat(32),"at":0}]);
     setup["initial_effect_ids"]["timers"] = json!(["d".repeat(32)]);
     let revision = &mut setup["initial_files"];
-    let wasm = program(error, db_import);
     revision["/code/bin/step.wasm"] = json!(hex::encode(&wasm));
     let before = hex::decode(revision["/code/build/provenance.cbor"].as_str().unwrap()).unwrap();
     let mut provenance: Value = coglet_types::decode_profile(&before)
@@ -340,6 +360,20 @@ impl Daemon {
                 followup["calls"][1]["result"],
                 if without_authority { 2 } else { 0 }
             );
+            let timer = &followup["calls"][2];
+            assert_eq!(timer["op"], "timer");
+            assert_eq!(timer["result"], if without_authority { 2 } else { 0 });
+            if without_authority {
+                assert_eq!(followup["timers"], json!([]));
+                assert!(
+                    !shadow.state().unwrap()["runtime"]["ledger"]["timers"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&timer["argument"]["id"])
+                );
+            } else {
+                assert_eq!(followup["timers"], json!([timer["argument"]]));
+            }
         } else {
             assert_eq!(followup["calls"].as_array().unwrap().len(), 1);
         }
@@ -558,6 +592,140 @@ fn daemon_guest_read_owner_cut_sanitizes_late_reply_and_wakes_guest() {
 #[test]
 fn daemon_guest_read_schema_cut_sanitizes_invalid_reply_and_wakes_guest() {
     negative_cut("invalid_argument", None);
+}
+
+#[test]
+fn native_guest_read_refuses_negative_wake_with_materialized_positive_behind_it() {
+    // Drive the production SurfaceSession and WAMR with explicit pump calls
+    // so the two authenticated replies arrive before the ordinary batch runs.
+    let mut setup = setup_with_program(program(Some("invalid_argument"), false, true));
+    setup["manifest"]["budgets"]["max_events"] = json!(1);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let mut runtime = RuntimeService::open(&path, &setup, 128).unwrap();
+    runtime
+        .enable_native(NativeSchedule {
+            trace_id: setup["inputs"]["trace_id"].as_str().unwrap().into(),
+            seed: 7,
+            runtime_bytes: 8_388_608,
+            stack_bytes: 65_536,
+        })
+        .unwrap();
+    let service = Arc::new(Mutex::new(runtime));
+    let mut adapter = SurfaceSession::with_service(
+        SurfaceBinding::new(SURFACE.into(), vec![OWNER.into()]).unwrap(),
+        service.clone(),
+    )
+    .unwrap();
+    let now = || service.lock().unwrap().supervised_now().unwrap();
+    let send = |adapter: &mut SurfaceSession, kind: &str, body: Value| {
+        let wire = cbor(&json!({"type":kind,"body":body})).unwrap();
+        assert_eq!(adapter.send(&wire, now()), 0, "{kind}");
+    };
+    let grant = |adapter: &mut SurfaceSession, epoch, enabled| {
+        let entries = if enabled {
+            json!([{"coglet":OWNER,"operations":[OP],"resources":[RESOURCE],"expires":10_000_000}])
+        } else {
+            json!([])
+        };
+        send(
+            adapter,
+            "grants",
+            json!({"epoch":epoch,"entries":entries,"correlation_id":"3".repeat(32)}),
+        );
+    };
+    send(
+        &mut adapter,
+        "hello",
+        json!({"surface":SURFACE,"offer":{"versions":["0.2"]},
+                                      "clock":1000,"correlation_id":"1".repeat(32)}),
+    );
+    assert!(adapter.pop().is_some());
+    send(
+        &mut adapter,
+        "capabilities",
+        json!({"revision":1,"clock":1000,
+        "entries":[{"name":"expression.control","events":[],"reads":[OP],"actions":[],
+                    "exclusive":[RESOURCE],"schemas":{OP:URI}}],
+        "correlation_id":"2".repeat(32)}),
+    );
+    grant(&mut adapter, 1, true);
+    adapter.pump_dispatch(now()).unwrap();
+    for correlation in ["b", "f"] {
+        let bytes = adapter
+            .pop()
+            .expect("initial guest read was not dispatched");
+        let request: Value = coglet_types::decode_profile(&bytes)
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(request["type"], "read");
+        assert_eq!(request["body"]["correlation_id"], correlation.repeat(32));
+    }
+    let ordinary = json!({"source":SURFACE,"kind":"speech.partial","seq":0,
+        "logical_time":now(),"payload":{"text":"ordinary"},"correlation_id":"7".repeat(32)});
+    service.lock().unwrap().enqueue(ordinary.clone()).unwrap();
+    for (correlation, value) in [("b", json!({"secret":PRIVATE})), ("f", observation())] {
+        send(
+            &mut adapter,
+            "read_reply",
+            json!({"correlation_id":correlation.repeat(32),
+                                               "ok":true,"snapshot":9,"value":value}),
+        );
+    }
+    assert_eq!(service.lock().unwrap().queued(), 3);
+    adapter.pump_dispatch(now()).unwrap();
+    let trace = &setup["inputs"]["trace_id"];
+    let authorize = |owner: &Value, actual: &Value| {
+        assert_eq!(owner, OWNER);
+        assert_eq!(actual, trace);
+        Ok(())
+    };
+    {
+        let runtime = service.lock().unwrap();
+        assert_eq!(runtime.queued(), 2);
+        let records = runtime.guest_read_records(trace, &authorize).unwrap();
+        assert_eq!(records.len(), 2);
+        let prefix = &records[1];
+        assert_eq!(prefix["status"], "committed");
+        assert_eq!(prefix["events"], json!([ordinary]));
+        assert_eq!(prefix["boundary"].as_array().unwrap().len(), 2);
+        let inbox =
+            hex::decode(prefix["input_files"]["/data/inbox.jsonl"].as_str().unwrap()).unwrap();
+        let messages: Vec<Value> = std::str::from_utf8(&inbox)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(
+            messages[0]["event"]["payload"]["error"]["code"],
+            "invalid_argument"
+        );
+        assert_eq!(messages[1]["event"]["payload"]["value"], observation());
+    }
+    grant(&mut adapter, 2, false);
+    let before = fs::read(&path).unwrap();
+    adapter.pump_dispatch(now()).unwrap();
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        before,
+        "authority-free pump entered guest custody"
+    );
+    assert_eq!(service.lock().unwrap().queued(), 2);
+    assert!(adapter.pop().is_none());
+
+    grant(&mut adapter, 3, true);
+    adapter.pump_dispatch(now()).unwrap();
+    adapter.pump_dispatch(now()).unwrap();
+    let runtime = service.lock().unwrap();
+    assert_eq!(runtime.queued(), 0);
+    let records = runtime.guest_read_records(trace, &authorize).unwrap();
+    for (step, index) in [(2, 0), (3, 1)] {
+        assert_eq!(records[step]["events"][0]["kind"], "runtime.inbox");
+        assert_eq!(records[step]["events"][0]["payload"]["index"], index);
+        assert_eq!(records[step]["grants"], json!([OP]));
+    }
 }
 
 #[test]

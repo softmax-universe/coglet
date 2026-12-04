@@ -127,8 +127,20 @@ and replay as one execution path:
 When regular native scheduling lacks authority, the daemon may deliver a
 sanitized negative read wake at the head of the queue to the same installed
 guest with empty grants and an empty source context. This execution carries
-only the terminal wake and waits if an unrelated boundary change is staged.
+only the terminal wake and waits if an unrelated boundary change or another
+unconsumed inbox wake could expose additional input. Timer, emit, LLM and read
+imports cannot create new effects under this empty authority; local filesystem
+and log operations remain available to consume and record the terminal result.
 Ordinary event and positive read delivery retain their existing admission rules.
+
+The generic `records()` and `seal_boundary(...)` APIs do not disclose ABI 1.2
+private histories. Use the trace-scoped `guest_read_records(trace_id, authorize)`
+or `export_guest_read_archive(trace_id, authorize)` path with the caller's
+existing disclosure authorization. Generic sealing refuses this profile before
+mutation. `manage.step` does not substitute a manager grant for original adapter
+source admission: ABI 1.2 single-step requests terminalize as `unavailable`
+before reserving execution or synthesizing a wake. Normal native scheduling
+remains the supported execution entry.
 
 Production qualification runs a compiled guest through the actual daemon and
 authenticated fake adapter sockets. It covers an exact-inbox-dependent follow-up

@@ -74,6 +74,11 @@ impl StepHost {
         if let Some(argument) = &argument {
             if (op == "emit" && argument["coglet"] != self.identity)
                 || (op == "llm" && argument["capability"] != "llm.complete")
+                || (op == "timer"
+                    && self
+                        .read_context
+                        .as_ref()
+                        .is_some_and(|context| context.sources.is_empty()))
                 || (matches!(op, "emit" | "llm")
                     && !self
                         .grants

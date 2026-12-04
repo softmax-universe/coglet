@@ -226,6 +226,7 @@ pub(crate) fn validate_reply(payload: &Value) -> Result<()> {
     validate("guest_read12::read12-reply", payload)
 }
 
+#[cfg(any(feature = "native-engine", test))]
 pub(crate) fn failure(id: &Value, code: &str) -> Value {
     json!({"id":id,"ok":false,"error":{"code":code,"message":"Guest read unavailable","retryable":false}})
 }

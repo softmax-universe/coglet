@@ -460,7 +460,7 @@ impl Runtime {
                     return Err("recovered step mismatch".into());
                 }
             } else {
-                let actual = runtime.seal_boundary(
+                let actual = runtime.seal_boundary_inner(
                     &record["trace_id"],
                     record["logical_time"].as_u64().ok_or("boundary time")?,
                     record["boundary"].as_array().ok_or("boundary changes")?,
@@ -668,7 +668,7 @@ impl Runtime {
         }
         if !trace["trailing_boundary"].is_null() {
             let record = &trace["trailing_boundary"];
-            let actual = runtime.seal_boundary(
+            let actual = runtime.seal_boundary_inner(
                 &trace["trace_id"],
                 record["logical_time"].as_u64().ok_or("boundary time")?,
                 record["boundary"].as_array().ok_or("boundary changes")?,

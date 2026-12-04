@@ -1051,6 +1051,35 @@ impl RuntimeService {
         logical_time: u64,
         changes: &[Value],
     ) -> Result<Value> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read archive is private".into());
+        }
+        self.seal_boundary_inner(trace_id, logical_time, changes)
+    }
+
+    /// Seal the current ABI 1.2 segment after checking private-data release
+    /// authority for its coglet and trace. Staged replies retain native custody.
+    pub fn seal_guest_read_boundary(
+        &mut self,
+        trace_id: &Value,
+        logical_time: u64,
+        changes: &[Value],
+        authorize: &dyn Fn(&Value, &Value) -> Result<()>,
+    ) -> Result<Value> {
+        if !guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read profile required".into());
+        }
+        validate("correlation-id", trace_id)?;
+        authorize(&self.state.runtime.manifest["id"], trace_id)?;
+        self.seal_boundary_inner(trace_id, logical_time, changes)
+    }
+
+    fn seal_boundary_inner(
+        &mut self,
+        trace_id: &Value,
+        logical_time: u64,
+        changes: &[Value],
+    ) -> Result<Value> {
         self.guard_gateway_trace(trace_id)?;
         if changes
             .iter()
@@ -1093,7 +1122,7 @@ impl RuntimeService {
         all_changes.extend_from_slice(changes);
         let record = next
             .runtime
-            .seal_boundary(trace_id, logical_time, &all_changes)?;
+            .seal_boundary_inner(trace_id, logical_time, &all_changes)?;
         let messages =
             crate::boundary::inbox_with_profile(&next.runtime.files, next.contract_profile)?;
         for message in &messages[old_count + staged_count..] {
@@ -1115,8 +1144,44 @@ impl RuntimeService {
     pub fn queued(&self) -> usize {
         self.state.router.len()
     }
+    /// Generic journal access excludes private ABI 1.2 histories. Use
+    /// `guest_read_records` with trace-scoped private-data authorization.
     pub fn records(&self) -> &[Value] {
+        if guest_read::selected(&self.state.runtime.manifest)
+            || self
+                .state
+                .completed_segments
+                .iter()
+                .any(|segment| guest_read::selected(&segment.initial_setup["manifest"]))
+        {
+            return &[];
+        }
         self.store.records()
+    }
+
+    /// Read the durable ABI 1.2 journal for one authorized trace.
+    pub fn guest_read_records(
+        &self,
+        trace_id: &Value,
+        authorize: &dyn Fn(&Value, &Value) -> Result<()>,
+    ) -> Result<&[Value]> {
+        validate("correlation-id", trace_id)?;
+        let mut offset = 0;
+        for segment in &self.state.completed_segments {
+            if &segment.trace_id == trace_id
+                && guest_read::selected(&segment.initial_setup["manifest"])
+            {
+                authorize(&segment.initial_setup["manifest"]["id"], trace_id)?;
+                return Ok(&self.store.records()[offset..segment.end]);
+            }
+            offset = segment.end;
+        }
+        let runtime = &self.state.runtime;
+        if !guest_read::selected(&runtime.manifest) || runtime.trace_id.as_ref() != Some(trace_id) {
+            return Err("unknown guest read segment".into());
+        }
+        authorize(&runtime.manifest["id"], trace_id)?;
+        Ok(&self.store.records()[offset..])
     }
 }
 
@@ -1934,6 +1999,18 @@ impl Runtime {
         logical_time: u64,
         changes: &[Value],
     ) -> Result<Value> {
+        if guest_read::selected(&self.manifest) {
+            return Err("guest read archive is private".into());
+        }
+        self.seal_boundary_inner(trace_id, logical_time, changes)
+    }
+
+    fn seal_boundary_inner(
+        &mut self,
+        trace_id: &Value,
+        logical_time: u64,
+        changes: &[Value],
+    ) -> Result<Value> {
         validate("correlation-id", trace_id)?;
         if self.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());
@@ -1968,7 +2045,11 @@ impl Runtime {
         Ok(record)
     }
 
+    /// Generic journal access excludes private ABI 1.2 histories.
     pub fn records(&self) -> &[Value] {
+        if guest_read::selected(&self.manifest) {
+            return &[];
+        }
         &self.records[..]
     }
 
@@ -2009,7 +2090,7 @@ impl Runtime {
                 }
             }
             if !is_step {
-                let actual = self.seal_boundary(
+                let actual = self.seal_boundary_inner(
                     &record["trace_id"],
                     record["logical_time"].as_u64().unwrap(),
                     record["boundary"].as_array().unwrap(),

@@ -257,6 +257,153 @@ fn inbox(service: &RuntimeService) -> Vec<Value> {
     crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile).unwrap()
 }
 
+fn authorized_records<'a>(service: &'a RuntimeService, setup: &Value) -> &'a [Value] {
+    let trace = &setup["inputs"]["trace_id"];
+    service
+        .guest_read_records(trace, &|coglet, actual| {
+            assert_eq!(coglet, OWNER);
+            assert_eq!(actual, trace);
+            Ok(())
+        })
+        .unwrap()
+}
+
+#[test]
+fn guest_read_public_records_and_seal_require_private_authorization() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let (setup, _, catalog) = fixture(false);
+    let service = service(&path, &setup, catalog.clone());
+    let mut adapter = session(&service, 1);
+    adapter.pump_dispatch(0).unwrap();
+    adapter.pop().unwrap();
+    reply(&mut adapter, json!({}));
+
+    let trace = &setup["inputs"]["trace_id"];
+    let archive = {
+        let mut locked = service.lock().unwrap();
+        assert!(locked.records().is_empty());
+        assert_eq!(authorized_records(&locked, &setup).len(), 1);
+        let refuse = |coglet: &Value, actual: &Value| {
+            assert_eq!(coglet, OWNER);
+            assert_eq!(actual, trace);
+            Err("refused".into())
+        };
+        assert_eq!(
+            locked.guest_read_records(trace, &refuse).unwrap_err(),
+            "refused"
+        );
+
+        assert_eq!(inbox(&locked)[0]["event"]["payload"]["ok"], true);
+        let changes = locked
+            .state
+            .staged_boundary
+            .as_ref()
+            .unwrap()
+            .changes
+            .clone();
+        assert_eq!(changes[0]["method"], guest_read::REPLY);
+        let mut runtime =
+            Runtime::reconstruct(&setup, authorized_records(&locked, &setup)).unwrap();
+        assert!(runtime.records().is_empty());
+        assert_eq!(
+            runtime.seal_boundary(trace, 0, &changes).unwrap_err(),
+            "guest read archive is private"
+        );
+        assert_eq!(
+            locked.seal_boundary(trace, 0, &[]).unwrap_err(),
+            "guest read archive is private"
+        );
+        assert_eq!(
+            locked
+                .seal_guest_read_boundary(trace, 0, &[], &refuse)
+                .unwrap_err(),
+            "refused"
+        );
+
+        let sealed = locked
+            .seal_guest_read_boundary(trace, 0, &[], &|coglet, actual| {
+                assert_eq!(coglet, OWNER);
+                assert_eq!(actual, trace);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(sealed["boundary"], json!(changes));
+        assert_eq!(authorized_records(&locked, &setup)[1], sealed);
+        assert!(locked.records().is_empty());
+        locked
+            .export_guest_read_archive(trace, &|_, _| Ok(()))
+            .unwrap()
+    };
+    drop(adapter);
+    drop(service);
+
+    let reopened = RuntimeService::open_with_catalog(&path, &setup, 8, catalog).unwrap();
+    assert!(reopened.records().is_empty());
+    assert_eq!(authorized_records(&reopened, &setup).len(), 2);
+    assert_eq!(
+        reopened
+            .export_guest_read_archive(trace, &|_, _| Ok(()))
+            .unwrap(),
+        archive
+    );
+    let hashes = Runtime::replay_guest_read_archive(
+        &archive,
+        &digest(&archive),
+        crate::ContractProfile::Surface02,
+    )
+    .unwrap();
+    assert_eq!(hashes.len(), 2);
+}
+
+#[cfg(feature = "device")]
+#[test]
+fn guest_read_manage_step_fails_without_reserving_a_wake() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut setup, _, catalog) = fixture(false);
+    setup["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|path, _| !path.starts_with("/data/"));
+    let service = service(&dir.path().join("wal"), &setup, catalog);
+    let mut locked = service.lock().unwrap();
+    locked
+        .managed_install(&json!({"live_commit":"a".repeat(40)}), &"f".repeat(32))
+        .unwrap();
+    locked.managed_start().unwrap();
+    let request = |method, id: &str| {
+        json!({
+            "method":method, "target":OWNER, "correlation_id":id,
+            "timeout_ms":5000, "params":{}, "context":{"actor":format!("hub:{}", "1".repeat(64))}
+        })
+    };
+    let pause = "1".repeat(32);
+    locked
+        .receiver_admit(&request("manage.pause", &pause))
+        .unwrap();
+    locked.receiver_apply(&pause, &|| Ok(())).unwrap();
+    let step = "2".repeat(32);
+    let request = request("manage.step", &step);
+    assert_eq!(locked.receiver_admit(&request).unwrap()["state"], "queued");
+    let seq = locked.state.runtime.next_source_seq;
+    assert!(
+        locked
+            .receiver_prepare_native_step(&step, &json!([OP]), &|| Ok(()))
+            .unwrap()
+            .is_none()
+    );
+    let receipt = &locked.receiver_step_result(&step).unwrap()["receipt"];
+    assert_eq!(receipt["state"], "failed");
+    assert_eq!(receipt["error"]["code"], "unavailable");
+    assert_eq!(locked.receiver_admit(&request).unwrap(), *receipt);
+    assert_eq!(locked.receiver_pending_len(), 0);
+    assert_eq!(locked.queued(), 0);
+    assert_eq!(locked.state.runtime.next_source_seq, seq);
+    assert!(locked.state.runtime.unresolved_attempt.is_none());
+    assert!(!locked.detached_execution);
+    assert!(locked.native.is_some());
+}
+
 #[test]
 fn native_guest_read_commits_binding_once_and_replays_without_surface() {
     let dir = tempfile::tempdir().unwrap();
@@ -267,7 +414,10 @@ fn native_guest_read_commits_binding_once_and_replays_without_surface() {
     let queued_frame = hex::encode(session.front().unwrap());
     {
         let locked = service.lock().unwrap();
-        assert_eq!(locked.records()[0]["calls"][0]["result"], 0);
+        assert_eq!(
+            authorized_records(&locked, &setup)[0]["calls"][0]["result"],
+            0
+        );
         let saved = &locked.store.state().unwrap()["guest_read_attempts"]["a".repeat(32)];
         assert_eq!(saved["frame"], queued_frame);
         assert!(inbox(&locked).is_empty());
@@ -289,17 +439,25 @@ fn native_guest_read_commits_binding_once_and_replays_without_surface() {
     session.pump_dispatch(0).unwrap();
     assert!(session.pop().is_none());
     let locked = service.lock().unwrap();
-    assert_eq!(locked.records()[1]["calls"][0]["result"], 4);
-    assert_eq!(locked.records()[1]["events"][0]["kind"], "runtime.inbox");
     assert_eq!(
-        locked.records()[1]["boundary"][0]["method"],
+        authorized_records(&locked, &setup)[1]["calls"][0]["result"],
+        4
+    );
+    assert_eq!(
+        authorized_records(&locked, &setup)[1]["events"][0]["kind"],
+        "runtime.inbox"
+    );
+    assert_eq!(
+        authorized_records(&locked, &setup)[1]["boundary"][0]["method"],
         guest_read::REPLY
     );
     let mut runtime = Runtime::from_fixture(&setup).unwrap();
     let mut engine =
         NativeEngine::with_profile(wasm, &setup["manifest"]["budgets"], 8_388_608, 65_536, true)
             .unwrap();
-    let hashes = runtime.replay(locked.records(), &mut engine).unwrap();
+    let hashes = runtime
+        .replay(authorized_records(&locked, &setup), &mut engine)
+        .unwrap();
     assert_eq!(
         locked
             .replay_guest_read_segment(&setup["inputs"]["trace_id"])
@@ -309,7 +467,9 @@ fn native_guest_read_commits_binding_once_and_replays_without_surface() {
 
     assert_eq!(
         hashes.last().unwrap(),
-        locked.records()[1]["output_hash"].as_str().unwrap()
+        authorized_records(&locked, &setup)[1]["output_hash"]
+            .as_str()
+            .unwrap()
     );
 }
 
@@ -371,8 +531,11 @@ fn native_guest_read_abort_does_not_reserve_or_dispatch() {
     session.pump_dispatch(0).unwrap();
     assert!(session.pop().is_none());
     let locked = service.lock().unwrap();
-    assert_eq!(locked.records()[0]["status"], "aborted");
-    assert_eq!(locked.records()[0]["calls"][0]["result"], 0);
+    assert_eq!(authorized_records(&locked, &setup)[0]["status"], "aborted");
+    assert_eq!(
+        authorized_records(&locked, &setup)[0]["calls"][0]["result"],
+        0
+    );
     assert!(locked.state.runtime.reads.is_empty());
     assert!(locked.state.guest_read_attempts.is_empty());
 }
@@ -473,7 +636,10 @@ fn native_guest_read_refuses_surface_outside_original_source_set() {
     adapter.pump_dispatch(0).unwrap();
     assert!(adapter.pop().is_none());
     let locked = service.lock().unwrap();
-    assert_eq!(locked.records()[0]["calls"][0]["result"], 2);
+    assert_eq!(
+        authorized_records(&locked, &setup)[0]["calls"][0]["result"],
+        2
+    );
     assert!(locked.state.runtime.reads.is_empty());
 }
 
@@ -493,7 +659,7 @@ fn native_guest_read_pending_and_ids_survive_segment_cut_and_reopen() {
             "target":OWNER, "audit_id":"8".repeat(32), "ticket":null,
             "method":"manage.write","path":"/data/segment","before":null,"after":"01"});
         locked
-            .seal_boundary(&setup["inputs"]["trace_id"], 0, &[ordinary])
+            .seal_guest_read_boundary(&setup["inputs"]["trace_id"], 0, &[ordinary], &|_, _| Ok(()))
             .unwrap();
         locked.start_segment(&successor).unwrap();
         assert_eq!(locked.state.runtime.reads.ids.len(), 1);
@@ -531,7 +697,7 @@ fn native_guest_read_rejects_forged_generic_inbox_and_db_mix() {
         "audit_id":id,"ticket":null,"method":"hub.inbox","path":"/data/inbox.jsonl",
         "before":null,"after":hex::encode(line)});
     let error = runtime
-        .seal_boundary(&setup["inputs"]["trace_id"], 0, &[change])
+        .seal_boundary_inner(&setup["inputs"]["trace_id"], 0, &[change])
         .unwrap_err();
     assert!(error.contains("dedicated runtime boundary"));
     terminal["id"] = json!(guest_read::inbox_identity(&json!(OWNER), &id).unwrap());
@@ -702,7 +868,10 @@ fn guest_read_crash_after_prepare_recovers_only_uncertain_terminal() {
     );
     assert!(locked.state.guest_read_attempts.is_empty());
     assert!(locked.state.guest_read_preparations.is_empty());
-    assert_eq!(locked.records()[1]["events"][0]["kind"], "runtime.inbox");
+    assert_eq!(
+        authorized_records(&locked, &setup)[1]["events"][0]["kind"],
+        "runtime.inbox"
+    );
 }
 
 #[test]
@@ -781,9 +950,23 @@ fn guest_read_private_archive_crosses_segment_and_replays_without_wal() {
         let change = json!({"actor":format!("hub:{}", "f".repeat(64)), "target":OWNER,
             "audit_id":"8".repeat(32),"ticket":null,"method":"manage.write",
             "path":"/data/segment","before":null,"after":"01"});
-        locked.seal_boundary(first, 0, &[change]).unwrap();
+        locked
+            .seal_guest_read_boundary(first, 0, &[change], &|_, _| Ok(()))
+            .unwrap();
         locked.start_segment(&second).unwrap();
         assert!(locked.export_segment(first).is_err());
+        assert!(locked.records().is_empty());
+        assert_eq!(authorized_records(&locked, &setup).len(), 2);
+        assert!(
+            locked
+                .guest_read_records(&second, &|owner, trace| {
+                    assert_eq!(owner, OWNER);
+                    assert_eq!(trace, &second);
+                    Ok(())
+                })
+                .unwrap()
+                .is_empty()
+        );
         let predecessor = locked
             .export_guest_read_archive(first, &|_, _| Ok(()))
             .unwrap();
@@ -866,7 +1049,7 @@ fn guest_read_exact_inbox_bytes_drive_followup_and_independent_replay() {
         let witness = adapter.pop();
         let (archive, hashes) = {
             let locked = service.lock().unwrap();
-            let records = locked.records();
+            let records = authorized_records(&locked, &setup);
             assert_eq!(records.len(), 2);
             if snapshot == 9 {
                 let frame = witness.unwrap_or_else(|| {
