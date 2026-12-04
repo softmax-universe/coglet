@@ -61,11 +61,32 @@ self_assessment:
       command: "python3 -c 'import pathlib,sys; req=(\"1. Problem\",\"2. Black-Box\",\"3. Executable\",\"4. Subsystem\",\"5. Decomposition\"); bad=[str(p) for p in pathlib.Path(\"docs/specs/active\").glob(\"*.md\") if any(r not in p.read_text() for r in req)]; sys.exit(\"Missing sections: \"+\",\".join(bad) if bad else 0)'"
       direction: pass_required
 
+spine_services:
+  - coglet-hub.service
+  - cogletd.service
+  - cogletd-work.service
+
 campaigns:
-  - id: bb-coglet-port
-    title: "Baby Bear -> Coglet Port (M0-M8)"
-    root_card: t_01a22668fb98cd55
-    soak_days: 7
+  - id: coglet-platform
+    title: "Coglet Platform & Softmax Companion"
+    soak_days: 0
+    milestones:
+      - id: "ADR-0049"
+        title: "Softmax Mac Companion Adapters (S1-S5)"
+      - id: "softmax-mac"
+        title: "Softmax.app macOS Companion & Sparkle"
+      - id: "M1b"
+        title: "Hosted Softmax cogletd & Steel-Thread Peering"
+      - id: "M3"
+        title: "Router Promotion, Probation, Manage & Factory"
+      - id: "ADR-0031"
+        title: "Manage Port & Plain-Filesystem Patches"
+      - id: "ADR-0020"
+        title: "Protocol Rename (Router & Adapter)"
+      - id: "Observatory"
+        title: "Observatory Console & Visualizer"
+      - id: "Loopy"
+        title: "Loopy 3 Borrows & Browser Extension"
 
 ideation:
   approval_required: true
