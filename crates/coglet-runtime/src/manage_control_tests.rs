@@ -305,7 +305,12 @@ async fn exercise_manage_control(aliases: bool, abi: &str) {
             id,
             json!({"path":path,"offset":0,"limit":64}),
         );
-        let code = if private_reads {
+        // ADR-0038 also masks unknown/inaccessible step history in ABI 1.0
+        // when the ownership foundation is selected. Keep the featureless
+        // not-found control and ABI-1.2 inbox refusal independently intact.
+        let private_step =
+            cfg!(feature = "private-ownership-foundation") && path.starts_with("@step/");
+        let code = if private_reads || private_step {
             "permission_denied"
         } else {
             "not_found"
