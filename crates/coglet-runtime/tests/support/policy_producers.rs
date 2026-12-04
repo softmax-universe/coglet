@@ -127,6 +127,29 @@ async fn idle_running_recovery_never_infers_missing_health_clock() {
         "second restart remapped clock: {health}"
     );
     assert_eq!(health["error"]["code"], "unavailable");
+    // Identical install returns its retained receipt, not fresh recovery
+    // authority. It must not attach a listener and manufacture a clock either.
+    let installed = d.env.install(&a.initial, &d.delegation).await;
+    applied(&installed);
+    let retry_listener = tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            if let Ok(stream) = UnixStream::connect(&d.socket).await {
+                break stream;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        retry_listener.is_err(),
+        "install retry attached faulted adapter"
+    );
+    let health = d.health(&a).await;
+    assert_eq!(
+        health["ok"], false,
+        "install retry remapped clock: {health}"
+    );
+    assert_eq!(health["error"]["code"], "unavailable");
     // Only a fresh authorized operation may recover the idle epoch. The
     // configured adapter must become reachable in this same process lifetime.
     applied(&d.env.simple("hub.start").await);

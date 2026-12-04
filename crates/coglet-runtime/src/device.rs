@@ -1042,6 +1042,17 @@ impl DeviceHandler {
                 self.inner.adapter_started.store(false, Ordering::SeqCst);
                 return;
             };
+            // Every launch path (including identical install receipt replay)
+            // obeys the durable recovery fence. Listener construction can
+            // retain a missing clock, but cannot authorize fault recovery.
+            if service
+                .lock()
+                .map(|locked| locked.managed_status()["state"] == "faulted")
+                .unwrap_or(true)
+            {
+                self.inner.adapter_started.store(false, Ordering::SeqCst);
+                return;
+            }
             let adapter = adapter.clone();
             let _ = std::thread::Builder::new()
                 .name("cogletd-adapter".into())
