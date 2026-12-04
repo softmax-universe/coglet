@@ -82,7 +82,11 @@ struct SettingsView: View {
                 ForEach(tabs) { tab in
                     let select = { model.selectedTab = tab }
                     Button(action: select) {
-                        highlightedMatch(tab.rawValue, query: query).frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                        highlightedMatch(tab.rawValue, query: query)
+                            // Largest text must show the full Connected Apps label,
+                            // not silently truncate it to “Connected…”.
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(6)
                             .background(model.selectedTab == tab ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl))
                             .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl)
                                 .strokeBorder(model.selectedTab == tab && (contrast == .increased || forceContrast) ? accent : .clear, lineWidth: 2))

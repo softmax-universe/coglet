@@ -204,6 +204,27 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertFalse(settings.staticTexts["https://example.org"].exists)
     }
 
+    @MainActor
+    func testConnectedAppsLargestTextSidebarWraps() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.6"]
+        app.launch()
+        defer { app.terminate() }
+        let welcome = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        welcome.buttons["onboarding.open_settings"].click()
+        let settings = app.windows["Softmax Settings"]
+        let connected = settings.buttons["settings.tab.connectedapps"]
+        XCTAssertTrue(connected.waitForExistence(timeout: 5))
+        XCTAssertTrue(connected.isHittable)
+        XCTAssertGreaterThan(connected.frame.height, 40, "Largest-text label must wrap rather than truncate")
+        XCTAssertLessThanOrEqual(connected.frame.maxY, settings.buttons["settings.shortcuts.open"].frame.minY)
+        connected.click()
+        XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
+        let image = XCTAttachment(screenshot: settings.screenshot())
+        image.name = "connected-apps-largest-sidebar"; image.lifetime = .keepAlways; add(image)
+    }
+
     /// Bounded default-state census, not all presentation/state coverage. Keep
     /// the welcome omission control above unchanged and use its SAME comparator.
     @MainActor

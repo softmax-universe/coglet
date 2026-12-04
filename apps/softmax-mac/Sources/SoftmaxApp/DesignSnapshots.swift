@@ -21,13 +21,16 @@ import SoftmaxCore
                 // Read-only snapshot children must not inherit settings written
                 // by the mutable UI test. Never change persistent defaults here.
                 var childArguments = Array(arguments.dropFirst())
-                for key in ["-appearance", "-textScale"] {
+                for key in ["-appearance", "-textScale", "-talkToggle"] {
                     while let index = childArguments.firstIndex(of: key) {
                         childArguments.remove(at: index)
                         if index < childArguments.count { childArguments.remove(at: index) }
                     }
                 }
-                process.arguments = childArguments + ["-appearance", "System", "-textScale", "1.0", scaleFlag, scale]
+                // UI tests can persist talkToggle. Pin the read-only snapshot
+                // fixture in NSArgumentDomain; never rewrite the person's setting
+                // or bless a changed checkbox as a new reference.
+                process.arguments = childArguments + ["-appearance", "System", "-textScale", "1.0", "-talkToggle", "NO", scaleFlag, scale]
                 try process.run()
                 process.waitUntilExit()
                 guard process.terminationReason == .exit, process.terminationStatus == 0 else {
