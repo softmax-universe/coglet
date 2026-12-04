@@ -134,6 +134,22 @@ Small helpers in the Rust/Python/Go/Swift coglet SDKs, not runtime features:
 - **Composite score:** several atomic Score/Noul questions combined with
   weights in code.
 - **Noul screen:** one cheap Noul gate before an expensive call.
+- **LLM-authored choice points** (from
+  [ArcDirector](https://github.com/danielsig/ArcDirector)'s `choose`, see
+  [`src/inference/system-one.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/inference/system-one.ts)):
+  the slow-path LLM writes a labelled `choose("goal") { a: …; b: …; c: … }`
+  into its [plan program](arc-plan-programs.md), and the fast loop asks one
+  Choice over the labels **when it reaches that step**, so the decision uses
+  the world as it is then.
+  - Choices whose first verb isn't ready (on cooldown) are left out of the menu.
+  - With repair turns, a reply with fewer than `min_choices` (3) goes back to
+    the model, since models left alone write only one or two.
+  - An LLM may stand in as the System One backend (greedy decoding, about
+    100–200 ms) when no decision model is available.
+- **Order-robust scoring for evals:** ask each decision case with the options
+  in both orders and score the worse pick (ArcDirector's
+  [`src/bench/decision.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/bench/decision.ts)).
+  This catches position bias before a threshold is tuned.
 
 ### 3. First uses in the cogent
 
