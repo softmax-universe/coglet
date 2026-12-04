@@ -293,18 +293,22 @@ fn compiled_session_union_authorizes_before_historical_bytes_and_never_burns_new
         .unwrap();
     // If any history is inspected before authorization this missing table yields
     // a storage error, not the exact current-authority Denied result.
+    let mut observer = f.store();
+    let mut administrator = f.store();
     f.db()
         .execute_batch("ALTER TABLE scoped_memory_capsule_commands_v1 RENAME TO hidden_commands")
         .unwrap();
     assert!(matches!(
-        f.store().memory_session_history(&f.w, &req, || Some(94)),
+        observer.memory_session_history(&f.w, &req, || Some(94)),
         Err(coglet_hub::Error::Denied)
     ));
     let mut grant = f.access.clone();
     grant.generation = 3;
-    f.store().memory_provision_grant(&grant, Some(95)).unwrap();
+    administrator
+        .memory_provision_grant(&grant, Some(95))
+        .unwrap();
     assert!(!matches!(
-        f.store().memory_session_history(&f.w, &req, || Some(95)),
+        observer.memory_session_history(&f.w, &req, || Some(95)),
         Err(coglet_hub::Error::Denied)
     ));
     assert_eq!(
