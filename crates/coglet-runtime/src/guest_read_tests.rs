@@ -295,6 +295,17 @@ fn guest_read_public_records_and_seal_require_private_authorization() {
         );
 
         assert_eq!(inbox(&locked)[0]["event"]["payload"]["ok"], true);
+        for (path, offset) in [
+            ("@step/0", 0),
+            ("@step/999", 0),
+            ("/data/inbox.jsonl", 0),
+            ("/data/inbox.jsonl", u64::MAX),
+        ] {
+            assert_eq!(
+                locked.receiver_read(path, offset, 65536).unwrap_err(),
+                "permission_denied"
+            );
+        }
         let changes = locked
             .state
             .staged_boundary
@@ -354,6 +365,88 @@ fn guest_read_public_records_and_seal_require_private_authorization() {
     )
     .unwrap();
     assert_eq!(hashes.len(), 2);
+}
+
+#[test]
+fn guest_read_replay_refuses_extra_materialized_wake_before_engine_entry() {
+    let (mut setup, wasm, _) = fixture(false);
+    let negative_id = "a".repeat(32);
+    let positive_id = "e".repeat(32);
+    let correlation = "b".repeat(32);
+    let message = |index, id: &str, payload| {
+        json!({
+            "id":guest_read::inbox_identity(&json!(OWNER), id).unwrap(),
+            "index":index,"sender":OWNER,"event":{
+                "source":OWNER,"kind":guest_read::REPLY,"seq":index,"logical_time":0,
+                "correlation_id":correlation,"payload":payload
+            }
+        })
+    };
+    let negative = message(
+        0,
+        &negative_id,
+        json!({
+            "id":negative_id,"ok":false,
+            "error":{"code":"permission_denied","message":"Guest read unavailable","retryable":false}
+        }),
+    );
+    let positive = message(
+        1,
+        &positive_id,
+        json!({
+            "id":positive_id,"ok":true,"snapshot":9,"value":{}
+        }),
+    );
+    setup["initial_files"]["/data/inbox.jsonl"] =
+        json!(hex::encode(format!("{negative}\n{positive}\n")));
+    setup["initial_reads"] = json!({"ids":[negative_id,positive_id],"pending":{}});
+    setup["initial_inbox_wakes"] = json!([0]);
+    let mut inputs = setup["inputs"].clone();
+    inputs["coglet"] = json!(OWNER);
+    inputs["budgets"] = setup["manifest"]["budgets"].clone();
+    inputs["events"] = json!([{
+        "source":OWNER,"kind":"runtime.inbox","seq":2,"logical_time":0,
+        "correlation_id":correlation,"payload":{"index":0,"id":negative["id"]}
+    }]);
+    inputs["grants"] = json!([]);
+    inputs["read_context"] = json!({
+        "profile":coglet_types::staged_read::PROFILE,
+        "code_hash":digest(&wasm),
+        "manifest_hash":digest(&cbor(&setup["manifest"]).unwrap()),
+        "installed_revision":digest(b"unmanaged"),"sources":{}
+    });
+    let mut engine =
+        NativeEngine::with_profile(wasm, &inputs["budgets"], 8_388_608, 65_536, true).unwrap();
+    let mut control = Runtime::reconstruct(&setup, &[]).unwrap();
+    let record = control.step(&inputs, &mut engine).unwrap()["journal"].clone();
+    assert_eq!(record["status"], "committed");
+    let records = [record];
+    assert_eq!(
+        Runtime::reconstruct(&setup, &[])
+            .unwrap()
+            .replay(&records, &mut engine)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    struct RefuseEntry;
+    impl Engine for RefuseEntry {
+        fn admit(&mut self, _: &Value, _: &StepHost) -> Result<()> {
+            panic!("invalid wake ledger reached engine admission");
+        }
+        fn execute(&mut self, _: &Value, _: &mut StepHost) -> Result<EngineReport> {
+            panic!("invalid wake ledger reached guest execution");
+        }
+    }
+    // Same inbox bytes, pins, tree hashes and record checksum. The only
+    // changed input is the reconstructed ledger of still-undelivered wakes.
+    setup["initial_inbox_wakes"] = json!([0, 1]);
+    let mut runtime = Runtime::reconstruct(&setup, &[]).unwrap();
+    assert_eq!(
+        runtime.replay(&records, &mut RefuseEntry).unwrap_err(),
+        "empty guest read authority requires exactly one pending inbox wake"
+    );
 }
 
 #[cfg(feature = "device")]
@@ -574,6 +667,45 @@ fn native_guest_read_catalog_failure_and_epoch_cut_discard_private_reply() {
                 .to_string()
                 .contains("schema-invalid-private-data")
         );
+    }
+}
+
+#[test]
+fn guest_read_final_send_refuses_epoch_cut_after_dequeue() {
+    use std::io::Read;
+    use std::os::unix::net::UnixStream;
+
+    for cut in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (setup, _, catalog) = fixture(false);
+        let service = service(&dir.path().join("wal"), &setup, catalog);
+        let adapter = session(&service, 1);
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        let mut adapter = adapter.with_output_gate(gate.clone());
+        adapter.pump_dispatch(0).unwrap();
+        let frame = adapter.pop().unwrap();
+        {
+            let mut locked = service.lock().unwrap();
+            let original = &locked.state.guest_read_attempts[&"a".repeat(32)];
+            assert_eq!(hex::decode(&original.frame).unwrap(), frame);
+            if cut {
+                locked.record_surface_epoch(SURFACE, 2).unwrap();
+                assert_eq!(locked.surface_epoch(SURFACE), 2);
+            }
+        }
+        let (mut writer, mut peer) = UnixStream::pair().unwrap();
+        crate::socket::write_dequeued_frame(&mut writer, &adapter, Some(&gate), &frame).unwrap();
+        assert!(gate.is_open());
+        drop(writer);
+        let mut bytes = Vec::new();
+        peer.read_to_end(&mut bytes).unwrap();
+        if cut {
+            assert!(bytes.is_empty());
+        } else {
+            assert_eq!(&bytes[..4], &(frame.len() as u32).to_be_bytes());
+            assert_eq!(&bytes[4..], frame);
+        }
     }
 }
 
@@ -1171,7 +1303,7 @@ fn signed_code_cut_denies_old_reply(cut: CodeCut) {
     }
     let mut adapter = session(&original, 1);
     adapter.pump_dispatch(0).unwrap();
-    adapter.pop().unwrap();
+    let dequeued = adapter.pop().unwrap();
 
     let mut replacement = if cut == CodeCut::Wasm {
         fixture(true).0
@@ -1271,6 +1403,13 @@ fn signed_code_cut_denies_old_reply(cut: CodeCut) {
         assert!(after["initial_read_attempts"]["a".repeat(32)].is_object());
         (second, after["initial_read_attempts"].clone())
     };
+    use std::io::Read;
+    let (mut writer, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    crate::socket::write_dequeued_frame(&mut writer, &adapter, None, &dequeued).unwrap();
+    drop(writer);
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).unwrap();
+    assert!(bytes.is_empty(), "read escaped after the signed code cut");
     reply(&mut adapter, json!({}));
     {
         let locked = original.lock().unwrap();

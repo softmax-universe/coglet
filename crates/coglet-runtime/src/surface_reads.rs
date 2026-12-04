@@ -334,34 +334,71 @@ impl SurfaceSession {
     }
 
     pub(super) fn guest_read_frame_allowed(&self, frame: &[u8]) -> bool {
+        self.with_guest_read_publication(frame, false, |_| ())
+            .is_ok_and(|result| result.is_some())
+    }
+
+    /// Keep the coordinator locked until the bounded exposure returns. The
+    /// exclusive session borrow also stabilizes the connection's grant/source.
+    /// The callback must only send/copy already encoded bytes.
+    pub(crate) fn with_guest_read_publication<T>(
+        &self,
+        frame: &[u8],
+        wait_for_service: bool,
+        expose: impl FnOnce(bool) -> T,
+    ) -> Result<Option<T>> {
         if self.guest_reads.is_empty() {
-            return true;
+            return Ok(Some(expose(false)));
         }
-        let check = || -> Result<bool> {
-            let message: Value = coglet_types::decode_profile(frame)?
-                .deserialized()
-                .map_err(|_| "invalid queued surface frame")?;
-            if message["type"] != "read" {
-                return Ok(true);
-            }
-            let correlation = message["body"]["correlation_id"]
-                .as_str()
-                .ok_or("missing correlation")?;
-            let Some((_, pending)) = self.guest_reads.get(correlation) else {
-                return Ok(true);
-            };
-            let service = self
-                .service
-                .as_ref()
-                .ok_or("missing read coordinator")?
-                .try_lock()
-                .map_err(|_| "runtime service unavailable")?;
-            let now = service.read_publication_now(self.runtime_clock)?;
-            Ok(service
-                .guest_read_failure(self, pending, &pending.request()?, now)?
-                .is_none())
+        let message: Value = coglet_types::decode_profile(frame)?
+            .deserialized()
+            .map_err(|_| "invalid queued surface frame")?;
+        if message["type"] != "read" {
+            return Ok(Some(expose(false)));
+        }
+        let correlation = message["body"]["correlation_id"]
+            .as_str()
+            .ok_or("missing correlation")?;
+        let Some((_, pending)) = self.guest_reads.get(correlation) else {
+            return Ok(Some(expose(false)));
         };
-        check().unwrap_or(false)
+        let request = pending.request()?;
+        let coordinator = self.service.as_ref().ok_or("missing read coordinator")?;
+        let service = if wait_for_service {
+            coordinator.lock().map_err(|_| "runtime service poisoned")?
+        } else {
+            match coordinator.try_lock() {
+                Ok(service) => service,
+                Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err("runtime service poisoned".into());
+                }
+            }
+        };
+        let now = service.read_publication_now(self.runtime_clock)?;
+        if service
+            .guest_read_failure(self, pending, &request, now)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        let Some(current) = self.execution_source(&pending.source.pin.coglet, now)? else {
+            return Ok(None);
+        };
+        let publication = service.read_publication_now(now)?;
+        if publication
+            >= request
+                .deadline
+                .min(pending.source.expires)
+                .min(current.until)
+            || !current.live.load(std::sync::atomic::Ordering::SeqCst)
+            || !self.guest_read_output_enabled()
+        {
+            return Ok(None);
+        }
+        let result = expose(true);
+        drop(service);
+        Ok(Some(result))
     }
 
     pub(super) fn prune_guest_read_output(&mut self, entry: u64) -> Result<()> {

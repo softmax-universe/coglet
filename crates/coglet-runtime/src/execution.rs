@@ -1533,6 +1533,7 @@ impl Runtime {
             mut next_source_seq,
             reads,
         ) = self.stage_boundary(inputs["boundary"].as_array().ok_or("missing boundary")?)?;
+        let inbox_wake_count = inbox_wakes.len();
         let inbox = crate::boundary::inbox_with_profile(&input, self.contract_profile)?;
         let mut pending_timers = self.pending_timers.clone();
         for event in events {
@@ -1585,6 +1586,13 @@ impl Runtime {
         if read_profile {
             let context =
                 guest_read::Context::parse(&inputs["read_context"], &inputs["coglet"], time)?;
+            // Like live admission, replay must account for every materialized
+            // wake because the guest can read the entire inbox file.
+            if context.sources.is_empty() && inbox_wake_count != 1 {
+                return Err(
+                    "empty guest read authority requires exactly one pending inbox wake".into(),
+                );
+            }
             if context.code_hash
                 != digest(&crate::filesystem::decode_hex(
                     self.files
