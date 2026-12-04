@@ -59,11 +59,11 @@ chrome.action.onClicked.addListener(() => {
 });
 chrome.webNavigation.onCommitted.addListener(details => {
   bridge.viewChanged();
-  if (details.frameId === 0) void ready.then(() => bridge.navigated(details.tabId, details.url, details.documentId)).catch(failed);
+  if (details.frameId === 0) void bridge.navigated(details.tabId, details.url, details.documentId, ready).catch(failed);
 });
 chrome.webNavigation.onHistoryStateUpdated.addListener(details => {
   bridge.viewChanged();
-  if (details.frameId === 0) void ready.then(() => bridge.navigated(details.tabId, details.url, details.documentId)).catch(failed);
+  if (details.frameId === 0) void bridge.navigated(details.tabId, details.url, details.documentId, ready).catch(failed);
 });
 chrome.tabs.onActivated.addListener(() => bridge.viewChanged());
 chrome.tabs.onUpdated.addListener(() => bridge.viewChanged());

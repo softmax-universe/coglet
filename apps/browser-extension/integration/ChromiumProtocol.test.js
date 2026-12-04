@@ -32,7 +32,7 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
     await writeFile(join(extension,'manifest.json'),JSON.stringify(manifest));
     const background=join(extension,'background.js');
     await writeFile(background,(await readFile(background,'utf8')).replace('function connect() {', 'function connect() { return; // No native host in unpacked test fixture.\n')+
-      '\nglobalThis.__testTypes={BrowserBridge,createDOMExecutor}; globalThis.__testProduction={bridge,ready,instance:crypto.randomUUID()};\n');
+      '\nglobalThis.__testTypes={BrowserBridge,createDOMExecutor}; globalThis.__testProduction={bridge,ready,instance:crypto.randomUUID(),setReady:value=>{ready=value;}};\n');
     browser=await chromium.launchPersistentContext(join(root,'profile'),{headless:true,channel:'chromium',
       args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
     let worker=browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker',{timeout:15000});
@@ -102,6 +102,45 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       const state=await worker.evaluate(async()=>({tasks:fixture.bridge.tasks.size,stopped:fixture.bridge.stopped,tabs:await chrome.tabs.query({})}));
       assert.equal(state.tasks,0);assert.equal(state.stopped,true);assert.equal(state.tabs.length,1);assert.equal(state.tabs[0].groupId,-1);
       assert.equal((await dispatch('browser.open',{url:origin+'/unadmitted'})).error,'cancelled');
+    });
+    await t.test('production history listener captures scope and invalidates refs before a held readiness promise',async()=>{
+      const result=await worker.evaluate(async ctx=>{
+        const {bridge,ready,setReady}=__testProduction;await ready;
+        const scoped={...ctx,observation_scope:'a'.repeat(32)};
+        await bridge.dispatch('task.begin',{},scoped,bridge.epoch);
+        const opened=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/admission'},scoped,bridge.epoch);
+        // Observe Chrome delivering the real history event independently of the
+        // production listener. Hold ONLY its readiness await, never the event.
+        const seen=[];const listener=d=>{if(d.tabId===opened.tab_id && d.frameId===0)seen.push(d.url);};
+        chrome.webNavigation.onHistoryStateUpdated.addListener(listener);
+        const originalSend=bridge.send,events=[];bridge.send=m=>events.push(m);
+        let release;setReady(new Promise(r=>{release=r;}));
+        try {
+          const state=bridge.tabs.get(opened.tab_id),before=state.nav;
+          bridge.nonces.set('old-consent',{});
+          const navigate=path=>chrome.scripting.executeScript({target:{tabId:opened.tab_id},world:'MAIN',
+            func:path=>history.pushState({},'',path),args:[path]});
+          await navigate('/old-admission?secret=discarded');
+          for(let i=0;i<100 && seen.length<1;i++)await new Promise(r=>setTimeout(r,10));
+          if(seen.length!==1)throw new Error('Chrome did not deliver first history event');
+          const admitted={nav:state.nav,nonces:bridge.nonces.size,before};
+          state.policy={...scoped,observation_scope:'b'.repeat(32)};
+          release();setReady(ready);
+          await new Promise(r=>setTimeout(r,50));
+          const stale=events.filter(m=>m.operation==='browser.navigated');
+          await navigate('/fresh-admission?secret=discarded');
+          for(let i=0;i<100 && !events.some(m=>m.operation==='browser.navigated' && m.payload.url.endsWith('/fresh-admission'));i++)await new Promise(r=>setTimeout(r,10));
+          return {admitted,stale,fresh:events.filter(m=>m.operation==='browser.navigated')};
+        } finally {
+          release();setReady(ready);bridge.send=originalSend;
+          chrome.webNavigation.onHistoryStateUpdated.removeListener(listener);
+          await bridge.dispatch('task.end',{},scoped,bridge.epoch);
+        }
+      },{...ctx,task_id:'admission-proof'});
+      assert.equal(result.admitted.nav,result.admitted.before+1);
+      assert.equal(result.admitted.nonces,0);assert.deepEqual(result.stale,[]);
+      assert.equal(result.fresh.length,1);assert.equal(result.fresh[0].observation_scope,'b'.repeat(32));
+      assert.equal(result.fresh[0].payload.url,origin+'/fresh-admission');
     });
     await t.test('actual MV3 worker termination restores cleanup only and returns the real user tab',async()=>{
       // Unlike the in-memory fixture above, use production background.js's bridge,

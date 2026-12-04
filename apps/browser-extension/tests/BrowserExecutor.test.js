@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createDOMExecutor} from '../executor.js';
+import {BrowserBridge} from '../bridge.js';
 const policy={allowed_origins:['https://example.com'],blocked_origins:[]};
 function fixture(url='https://example.com'){
   const calls=[];
@@ -36,4 +37,37 @@ test('BrowserBridgeProtocolTests: navigation during injection never retargets su
     throw new Error('No document with id document-a');
   };
   await assert.rejects(f.execute(7,{op:'step'}),/No document/);assert.equal(f.calls.length,2);
+});
+for(const stage of ['frame lookup','script dispatch'])test(`BrowserBridgeProtocolTests: stale navigation Stop at ${stage} cannot stop a successor in the SAME document`,async()=>{
+  const operations=[],sent=[];
+  let release,entered,held=false;
+  const started=new Promise(r=>{entered=r;});
+  const api={webNavigation:{getFrame:async()=>{
+    if(stage==='frame lookup' && !held){held=true;entered();await new Promise(r=>{release=r;});}
+    return {documentId:'same-document',url:'https://bank.example'};
+  }},scripting:{executeScript:async injection=>{
+    if(injection.files)return [];
+    if(stage==='script dispatch' && !held && injection.args[0].op==='stop'){
+      held=true;entered();await new Promise(r=>{release=r;});
+    }
+    operations.push(injection.args[0].op);return [{result:{result:{}}}];
+  }},tabs:{get:async()=>({url:'https://bank.example'})}};
+  const dom=createDOMExecutor(api,id=>bridge.tabs.get(id)?.policy);
+  const bridge=new BrowserBridge(api,m=>sent.push(m),dom);
+  const ctx={task_id:'task',...policy,observation_scope:'a'.repeat(32)};
+  const task={id:'task',suspended:false};
+  bridge.tasks.set('task',task);
+  bridge.tabs.set(7,{task:'task',owned:true,nav:0,policy:ctx,suspended:false});
+  const navigation=bridge.navigated(7,'https://bank.example','same-document');
+  await started;
+  await bridge.stop(); // Global Stop must bypass the held navigation Stop.
+  const next={...ctx,allowed_origins:['https://bank.example'],observation_scope:'b'.repeat(32)};
+  const beginning=bridge.dispatch('task.begin',{},next,bridge.epoch);
+  // Give a broken implementation every opportunity to resume before the old
+  // lookup/injection completes; correctness is asserted by final operation order.
+  await new Promise(r=>setImmediate(r));release();
+  await Promise.all([navigation,beginning]);
+  const resumed=operations.lastIndexOf('resume');assert.ok(resumed>=0);
+  assert.equal(operations.slice(resumed+1).includes('stop'),false,JSON.stringify(operations));
+  assert.equal(sent.filter(m=>m.operation==='browser.navigated').length,0);
 });

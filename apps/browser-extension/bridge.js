@@ -192,20 +192,29 @@ export class BrowserBridge {
     assert(state.nav === seq, 'conflict', 'page navigated');
     return {tab_id: id, nav_seq: seq, url: cleanURL(tab.url), title: (tab.title || '').slice(0, 256), ...result};
   }
-  async navigated(id, url, documentId) {
+  async navigated(id, url, documentId, ready) {
+    // Called directly by Chromium's listener, BEFORE its readiness await. Pin
+    // identity/scope and invalidate refs/consent in that same synchronous turn.
+    // Deferring this call via ready.then could relabel an old URL with a fresh
+    // native scope, or admit a stale ref/consent before nav_seq advances.
     const state = this.tabs.get(id); if (!state) return;
     const scope = state.policy?.observation_scope;
     const task = this.tasks.get(state.task);
     const epoch = this.epoch;
-    const seq = ++state.nav; this.nonces.clear();
-    this.viewChanged(); await this.persist();
+    const seq = ++state.nav; this.nonces.clear(); this.viewChanged();
+    const current = () => this.tabs.get(id) === state && this.tasks.get(state.task) === task && task &&
+      !task.ended && !task.suspended && !state.suspended && !this.stopped && epoch === this.epoch &&
+      state.nav === seq && state.policy?.observation_scope === scope;
+    if (ready) await ready;
+    if (!current()) return;
+    await this.persist();
+    // Neither readiness nor storage may transfer this observation to a new
+    // task/turn. Check BEFORE even a document-pinned Stop on a blocked origin.
+    if (!current()) return;
     try { allowedURL(url, state.policy); }
-    catch { await this.dom(id, {op: 'stop'}, documentId).catch(() => {}); return; }
-    // A delayed storage write or old native mailbox must not publish navigation
-    // into a successor. The scope is private metadata, not guest CBOR authority.
-    if (this.tabs.get(id) !== state || this.tasks.get(state.task) !== task || !task ||
-        task.ended || task.suspended || state.suspended || this.stopped || epoch !== this.epoch || state.nav !== seq ||
-        !/^[0-9a-f]{32}$/.test(scope || '') || state.policy?.observation_scope !== scope) return;
+    catch { await this.dom(id, {op: 'stop'}, documentId, current).catch(() => {}); return; }
+    // The scope is private metadata, never guest CBOR authority.
+    if (!/^[0-9a-f]{32}$/.test(scope || '')) return;
     this.send({type: 'event', operation: 'browser.navigated', observation_scope: scope,
       payload: {tab_id: id, nav_seq: seq, url: cleanURL(url)}});
   }
