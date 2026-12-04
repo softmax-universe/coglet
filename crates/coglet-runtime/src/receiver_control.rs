@@ -175,6 +175,11 @@ impl RuntimeService {
             self.private_step_export_gate(actor, None, id).unwrap_err(),
             "permission_denied"
         );
+        self.state.receiver.operations.get_mut(id).unwrap().receipt["state"] = json!("cancelled");
+        assert_eq!(
+            self.private_step_export_gate(actor, None, id).unwrap_err(),
+            "permission_denied"
+        );
         self.state.receiver.operations.insert(id.to_owned(), saved);
         assert_eq!(self.receiver_step_result(id).unwrap(), before);
         assert!(self.private_step_export_gate(actor, None, id).is_ok());

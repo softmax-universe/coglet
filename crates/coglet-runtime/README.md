@@ -128,7 +128,7 @@ correlation negatives, WAL reopen and an actual prepared-owner read refusal.
 later non-speech snapshot dependencies, legacy history, stale epochs and tampered
 heard bytes. The binary heard archive itself is still not a UTF-8 read positive.
 
-A successful unary `manage.read` reply now goes through the transport's
+Successful unary `manage.read` and terminal `manage.step` replies go through the transport's
 handler-owned `ReplyPublication` hook (default `None` = unchanged ordinary write).
 Before EVERY write poll, a blocking worker re-runs fresh Authority, path limits
 and the WAL owner/epoch/revision stamps captured for that exact local invocation;
@@ -157,14 +157,19 @@ not additional wire or acceptance qualification.
 This is periodic detection, NOT atomic independent revoke-and-drain: timers are
 scheduler-driven, external revoke does not wait for a reset, and bytes already
 received cannot be recalled. Local prepare/unbind remain the explicit synchronous
-drain boundary. Remaining gaps: streaming/tail/status/receipt/error surfaces are
-not on this path; stronger independent-revoke cancellation qualification and
-reconnect/restart transport races remain. H-private is NOT qualified.
+drain boundary. Terminal step results retain their exact committed journal digest
+and cumulative provenance with the original operation in the same WAL commit.
+Missing/tainted legacy custody, failed/cancelled operations and ambiguous numeric
+step IDs after a signed code cut refuse export rather than borrowing newer
+provenance. Unknown and inaccessible private `hub.receipt` IDs and private-bearing
+`hub.status` replies are conservatively refused; these are not owner positives.
+Real iroh terminal-step tests currently retrieve a locally seeded, genuinely
+committed operation; fresh wire admission through guest execution is not proven.
+Remaining gaps include owner-positive streaming/tail/status/receipt/error surfaces,
+stronger independent-revoke cancellation qualification, reconnect/restart transport
+races, action/provider paths and archive/sealing consumers. No test above qualifies
+all seven ADR-0038 acceptance cases. H-private is NOT qualified.
 Do not enable it in a product.
-Status/step-result/receipt/error publication, general log positives, action/provider
-paths and archive/sealing consumers still need the full private-observation
-provenance/export review. No test above qualifies those missing paths or the seven
-ADR-0038 acceptance cases. Do not enable it in a product.
 
 The ADR-0038 local sequence is initial owner/observer provisioning, then explicit
 `DeviceHandler::pin_private_transfer` on each participant, followed by prepare,

@@ -7,6 +7,9 @@
 fn commit_private_step(node: &Node) -> u64 {
     let mut context = node.setup["inputs"].clone();
     context["budgets"] = node.setup["manifest"]["budgets"].clone();
+    if let Some(trace_id) = &node.lock().state.runtime.trace_id {
+        context["trace_id"] = trace_id.clone();
+    }
     let record = node
         .lock()
         .run_next(
@@ -263,4 +266,130 @@ fn receiver_read_classifies_private_artifacts_from_retained_provenance_only() {
     let guard = node.lock();
     assert!(guard.state.private_step_provenance[&legacy_successor].tainted);
     denied(guard.receiver_read_for("alice", &format!("@step/{legacy_successor}"), 0, 4096));
+}
+
+#[test]
+fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
+    let coglet = id("coglet", 10);
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("runtime.wal");
+    let actor = id("hub", 80);
+    let request = json!({"method":"manage.step","target":coglet,
+        "correlation_id":"ab".repeat(16),"params":{},
+        "context":{"actor":actor},"timeout_ms":10000});
+    let (source, step) = seed_classified_heard_operation(
+        &wal,
+        &coglet,
+        |service| {
+            service
+                .managed_install(&json!({"live_commit":"a".repeat(40)}), &"f".repeat(32))
+                .unwrap();
+            service.managed_start().unwrap();
+        },
+        Some(&request),
+    );
+    let mut config = setup(&coglet);
+    config["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|p, _| !p.starts_with("/data/"));
+    let mut service = RuntimeService::open(&wal, &config, 128).unwrap();
+    service.private_bind_actor(&source, 1, &actor).unwrap();
+    let op_id = request["correlation_id"].as_str().unwrap();
+    let before = service.receiver_step_result(op_id).unwrap();
+    assert!(
+        service
+            .private_step_export_gate(&actor, None, op_id)
+            .is_ok()
+    );
+    assert!(
+        service
+            .receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536)
+            .is_ok()
+    );
+    let old_records = service.store.records().to_vec();
+
+    // A real signed, installed-code cut resets the ABI-local step counter but
+    // leaves all prior journals and private source/epoch custody intact.
+    let (mut files, base, _) = service.managed_patch_basis().unwrap();
+    files.insert("revision.txt".into(), hex::encode("next"));
+    let router = key(37);
+    let mut patch = json!({"base":base,
+        "revision":coglet_proto::manage_patch::code_tree_hash(&files).unwrap(),
+        "generation":1,"files":[{"path":"revision.txt","bytes":hex::encode("next")}],
+        "signature":"0".repeat(128)});
+    let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+        .unwrap()
+        .preimage(&router.public().to_string(), &coglet)
+        .unwrap();
+    patch["signature"] = json!(hex::encode(router.sign(&preimage).to_bytes()));
+    let code: serde_json::Map<String, Value> = files
+        .into_iter()
+        .map(|(p, b)| (format!("/code/{p}"), json!(b)))
+        .collect();
+    let revision = CodeRevision::from_patch(
+        json!({"manifest":config["manifest"],"initial_files":code}),
+        patch,
+        router.public().to_string(),
+        "cd".repeat(16),
+        "ef".repeat(32),
+        ReceiptScope {
+            actor: actor.clone(),
+            ticket: None,
+            method: "manage.patch".into(),
+        },
+    );
+    service
+        .complete_code_revision(&revision, &|| Ok(0))
+        .unwrap();
+    service.managed_start().unwrap();
+    // The fresh segment delivers another truly admitted speech event.
+    service.test_clock_sample = Some(Arc::new(|| Ok(("test-boot".into(), NOW))));
+    let node = Node {
+        dir,
+        coglet: coglet.clone(),
+        setup: config.clone(),
+        clock: Arc::new(AtomicU64::new(NOW)),
+        service: Some(Arc::new(Mutex::new(service))),
+    };
+    let session = node.connect(4, true);
+    node.admit(&session, &start(3)).unwrap();
+    let repeated = commit_private_step(&node);
+    assert_eq!(
+        repeated, step,
+        "ABI step numbers really repeat across the cut"
+    );
+    let service = node.lock();
+    assert_eq!(
+        &service.store.records()[..old_records.len()],
+        old_records.as_slice(),
+        "historical journals unchanged"
+    );
+    assert_eq!(
+        service
+            .store
+            .records()
+            .iter()
+            .filter(|r| r["step"] == step)
+            .count(),
+        2
+    );
+    // Neither old operation nor numeric path may use overwritten provenance.
+    denied(service.private_step_export_gate(&actor, None, op_id));
+    denied(service.receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536));
+    assert_eq!(
+        service.receiver_step_result(op_id).unwrap(),
+        before,
+        "export refusal never rewrites original receipt"
+    );
+    drop(service);
+    drop(session);
+    // WAL reopen preserves the same refusal, not just an in-memory guard.
+    let mut node = node;
+    node.reopen();
+    denied(node.lock().private_step_export_gate(&actor, None, op_id));
+    denied(
+        node.lock()
+            .receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536),
+    );
 }
