@@ -137,10 +137,14 @@ Mutation-checked: removing the parent-final-pin check fails the first refusal te
 future session owner. It encodes every `QueryPlan` field, exact retained actor
 write receipts, and a target/epoch-derived WAL **basename** in a version-1
 canonical JSON envelope. Binary fields use lowercase hex, not JSON integer
-arrays. The entire encoded payload is bounded to 8 MiB. Decode requires a
-separately retained `PreparationPin` (payload/configuration/guest/target/epoch/
-parent/slot); it rejects noncanonical bytes, unknown fields, mismatched pins,
-invalid runtime setup/index, and inconsistent write receipt digests/bindings.
+arrays. The entire encoded payload is bounded to 8 MiB. Decode requires an
+opaque `PreparationPin` issued only by encoding an already valid actor plan;
+its private fields and lack of Deserialize prevent caller-supplied hashes from
+becoming an unchecked QueryPlan constructor. Read-only accessors expose its
+payload/configuration/guest/target/epoch/parent/slot values. There is deliberately
+no serialized-pin restoration API yet. A future sole-Store loader must establish
+trusted pin custody before adding one. Decode rejects altered bytes and checks
+canonical encoding, runtime setup/index and write receipt digests/bindings.
 Debug is redacted. It performs no Store observations, filesystem access, native
 guest execution, admission, or publication. The pin is integrity metadata, never
 authority, and the codec does not establish that receipts are retained in Store
@@ -159,9 +163,10 @@ an occupied WAL or infer permission to open one.
 
 `preparation::compiled_actor_preparation_roundtrip_preserves_live_gates_and_replay`
 uses the real qualified guest: canonical round-trip, original receipt preservation,
-unchanged completed-WAL retry/reopen, independent native replay, every pin-field
-mismatch, payload corruption/bounds/noncanonical refusal, bad/missing receipts,
-administrator-plan refusal, and expired-original-ID denial with unchanged WAL.
+unchanged completed-WAL retry/reopen, independent native replay, altered payload
+and host-mirror refusal, payload bounds, bad/missing receipts, administrator-plan
+refusal, and expired-original-ID denial with unchanged WAL. Compile-fail API
+controls reject deserializing a pin or changing a cloned pin's digest.
 This is codec/finite-runner proof, not historical session recovery qualification.
 
 ## Durable custody ordering

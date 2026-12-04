@@ -8,19 +8,54 @@ use serde::{Deserialize, Serialize};
 /// or physical SQLite size guarantee). Bytes use lowercase hex, never arrays.
 pub const MAX_PREPARATION_BYTES: usize = 8 * 1024 * 1024;
 
-/// Non-private pins retained separately by the trusted session embedding.
-/// None of these fields is an authorization credential.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Opaque integrity pins issued only by `Preparation::encode` of an already
+/// valid actor QueryPlan. They are not effect or disclosure authority. There is
+/// deliberately no serialized-pin restoration API yet: a future sole-Store
+/// loader must establish trusted custody rather than accept caller hashes.
+/// A pin cannot be reconstructed from caller-supplied serialized fields:
+/// ```compile_fail
+/// use coglet_memory_runner::preparation::PreparationPin;
+/// let _pin: PreparationPin = serde_json::from_slice(b"{}").unwrap();
+/// ```
+/// Nor can its digest be replaced on a clone:
+/// ```compile_fail
+/// use coglet_memory_runner::preparation::PreparationPin;
+/// fn forge(pin: &PreparationPin) { let mut p = pin.clone(); p.digest = "00".repeat(32); }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparationPin {
-    pub digest: String,
-    pub configuration: String,
-    pub guest: String,
-    pub target: String,
-    pub epoch: u64,
-    pub parent: Option<RuntimePin>,
-    /// A basename derived from target and epoch, not a caller-supplied path.
-    pub slot: String,
+    digest: String,
+    configuration: String,
+    guest: String,
+    target: String,
+    epoch: u64,
+    parent: Option<RuntimePin>,
+    slot: String,
+}
+impl PreparationPin {
+    /// Digest for comparison/storage, not a constructor or disclosure lease.
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+    pub fn configuration(&self) -> &str {
+        &self.configuration
+    }
+    pub fn guest(&self) -> &str {
+        &self.guest
+    }
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+    pub fn parent(&self) -> Option<&RuntimePin> {
+        self.parent.as_ref()
+    }
+    /// Host-derived basename only; this API opens no directory or WAL.
+    pub fn slot(&self) -> &str {
+        &self.slot
+    }
 }
 
 /// Private canonical bytes with deliberately redacted Debug, no Serialize and
