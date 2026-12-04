@@ -303,7 +303,7 @@ fn compiled_work_finish_private_expiry_revoke_and_atomic_rollback() {
         // Completed verification deliberately happens before independent revoke;
         // finish cannot inherit its released private authorization.
         f.store()
-            .work_memory_completed(&f.w, &id, &request, true, &clock)
+            .work_memory_completed(&f.w, &id, &request, true, clock)
             .unwrap();
         if mode == "revoke-query" {
             f.store()
