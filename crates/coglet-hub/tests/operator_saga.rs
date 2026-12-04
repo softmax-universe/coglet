@@ -658,21 +658,70 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
     if daemon {
-        let expected_patch: Value = {
-            let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
-            let metadata: Vec<u8> = db
-                .query_row("SELECT metadata FROM build_artifacts", [], |r| r.get(0))
-                .unwrap();
-            serde_json::from_slice::<Value>(&metadata).unwrap()["signed"].clone()
+        use coglet_hub::kernel::promotion::local_applied::{AppliedBinding, AppliedClient};
+        let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+        let (metadata, signed_bytes): (Vec<u8>, Vec<u8>) = db
+            .query_row("SELECT metadata,bundle FROM build_artifacts", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        let expected_patch = &serde_json::from_slice::<Value>(&metadata).unwrap()["signed"];
+        let audit_count = || {
+            db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
+                .unwrap()
         };
+        let before = audit_count();
+        let binding =
+            emergency_native::binding(&root.path().join("producer"), uid, &p.actor, &target);
+        let executable = hash(&wat::parse_str(WAT).unwrap());
+        let client = AppliedClient::new(AppliedBinding {
+            socket: binding.socket.clone(),
+            producer_uid: binding.producer_uid,
+            principal: binding.principal.clone(),
+            actor: binding.actor.clone(),
+            target: binding.target.clone(),
+            ticket: binding.ticket.clone(),
+            generation: expected_patch["generation"].as_u64().unwrap(),
+            commit: running["result"]["live_tree"].as_str().unwrap().into(),
+            executable_sha256: executable.clone(),
+            router: router.id().to_string(),
+        })
+        .unwrap();
+        let attestation = client.attest().await.unwrap();
+        let applied = attestation.result();
+        assert_eq!(before, audit_count(), "attestation alone adds no hub audit");
+        assert_eq!(applied["code"]["patch"], *expected_patch);
+        assert_eq!(
+            coglet_proto::wire::encode(&applied["code"]["patch"]).unwrap(),
+            signed_bytes
+        );
+        assert_eq!(applied["initial"]["code"], applied["code"]);
+        for (original, child) in [
+            (&applied["code"], &progress["children"][1]),
+            (&applied["initial"]["install"], &progress["children"][2]),
+        ] {
+            let mut scope = json!({"actor":child["context"]["actor"], "method":child["method"]});
+            if let Some(ticket) = child["context"].get("ticket") {
+                scope["ticket"] = ticket.clone();
+            }
+            assert_eq!(original["scope"], scope, "exact original scope");
+            assert_eq!(original["operation_id"], child["correlation_id"]);
+        }
+        let install_op = &progress["children"][2]["correlation_id"];
+        assert_eq!(
+            applied["boundary"],
+            json!({"kind":"install","operation_id":install_op,"step":0})
+        );
+        assert_eq!(
+            applied["receipt"],
+            json!({"state":"applied","operation_id":install_op,"step":0,"error":null})
+        );
         emergency_native::fence_running(
-            emergency_native::binding(&root.path().join("producer"), uid, &p.actor, &target),
+            binding,
             &running["result"]["live_tree"],
-            &hash(&wat::parse_str(WAT).unwrap()),
+            &executable,
             &session,
             child.as_ref().unwrap().0.id(),
-            &expected_patch,
-            &progress["children"],
         )
         .await;
     }

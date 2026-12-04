@@ -149,6 +149,20 @@ executable before changing live state. Preparation currently signs at admission;
 ADR-0019's dispatch-time signing and native lifecycle qualification remain open.
 Nothing here sends, activates code, starts probation or qualifies a native runtime.
 
+`kernel::promotion::local_applied::AppliedClient` reads retained applied
+evidence from the operator-pinned ordinary cogletd Unix socket. It checks socket
+ownership, mode and peer UID, binds the reply to the request and expected pins,
+and verifies the current and initial signed `manage.patch` records for the pinned
+router and target. The daemon attests to its retained receipt and active
+executable digest. Historical ref admissions return an unsupported error.
+The read-only result preserves the original admissions, scopes, receipt, boundary
+and raw reply. The existing explicit
+`operator_saga::operator_cogletd_deploy_running_stop_status` test checks the real
+compact builder publication's signed bytes and original code/install IDs and
+scopes against the Store, with no hub audit from attestation itself. This proof
+covers retained install evidence. Health and lease observations are separate
+from attestation, and promotion, probation and rollback remain outside this API.
+
 Named `promotion_admission` proofs cover:
 - `proposal_receipt_is_exact_and_survives_restart_without_new_audit`,
   `same_actor_and_id_on_other_target_does_not_alias_receipt`,

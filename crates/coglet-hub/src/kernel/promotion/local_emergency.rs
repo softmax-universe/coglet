@@ -122,13 +122,13 @@ pub struct EmergencyClient {
     reconcile_capacity: Arc<Semaphore>,
 }
 
-fn name(s: &str) -> bool {
+pub(super) fn name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 256
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._:@-".contains(&b))
 }
-fn hex(s: &str, n: usize) -> bool {
+pub(super) fn hex(s: &str, n: usize) -> bool {
     s.len() == n
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -140,12 +140,7 @@ fn reserved(socket: &Path) -> PathBuf {
 }
 impl EmergencyClient {
     pub fn new(binding: EmergencyBinding) -> Result<Self, EmergencyError> {
-        if !binding.socket.is_absolute()
-            || binding.socket.file_name().is_none()
-            || binding
-                .socket
-                .components()
-                .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        if !absolute_socket(&binding.socket)
             || !name(&binding.principal)
             || !name(&binding.actor)
             || !name(&binding.target)
@@ -211,51 +206,67 @@ impl EmergencyClient {
         path: &Path,
         permit: Arc<OwnedSemaphorePermit>,
     ) -> Result<Success<T>, EmergencyError> {
-        // Filesystem probes run off the async reactor and are included in the
-        // total deadline. Held peer credentials, not a prior stat, authenticate
-        // the connected server. Trusted ancestor provisioning is an operator duty.
-        let binding = self.binding.clone();
-        let path = path.to_owned();
-        tokio::time::timeout(DEADLINE, async {
-            let _permit = permit;
-            let check_path = path.clone();
-            let uid = binding.producer_uid;
-            // Cancellation cannot release capacity while an uncancellable
-            // filesystem probe is still blocked on the OS/storage device.
-            let probe_permit = _permit.clone();
-            blocking_probe(probe_permit, move || check_socket(&check_path, uid)).await?;
-            let mut stream = UnixStream::connect(&path)
-                .await
-                .map_err(|_| EmergencyError::Transport)?;
-            let peer = stream.peer_cred().map_err(|_| EmergencyError::WrongPeer)?;
-            if peer.uid() != binding.producer_uid {
-                return Err(EmergencyError::WrongPeer);
-            }
-            let mut frame = serde_json::to_vec(&json!({"version":1,"method":method,"nonce":nonce,
-                "principal":binding.principal,"actor":binding.actor,"target":binding.target,
-                "ticket":binding.ticket,"params":{}}))
-            .map_err(|_| EmergencyError::InvalidBinding)?;
-            if frame.len() > MAX_FRAME {
-                return Err(EmergencyError::InvalidBinding);
-            }
-            frame.push(b'\n');
-            stream
-                .write_all(&frame)
-                .await
-                .map_err(|_| EmergencyError::Transport)?;
-            let mut line = Vec::new();
-            let n = BufReader::new(stream.take((MAX_FRAME + 2) as u64))
-                .read_until(b'\n', &mut line)
-                .await
-                .map_err(|_| EmergencyError::Transport)?;
-            if n == 0 || line.pop() != Some(b'\n') || line.is_empty() || line.len() > MAX_FRAME {
-                return Err(EmergencyError::InvalidReply);
-            }
-            decode(&line, &binding, method, nonce)
-        })
-        .await
-        .map_err(|_| EmergencyError::Timeout)?
+        let binding = &self.binding;
+        let frame = json!({"version":1,"method":method,"nonce":nonce,
+            "principal":binding.principal,"actor":binding.actor,"target":binding.target,
+            "ticket":binding.ticket,"params":{}});
+        let line = exchange_frame(path, binding.producer_uid, permit, frame).await?;
+        decode(&line, binding, method, nonce)
     }
+}
+
+pub(super) fn absolute_socket(path: &Path) -> bool {
+    path.is_absolute()
+        && path.file_name().is_some()
+        && !path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+}
+
+pub(super) async fn exchange_frame(
+    path: &Path,
+    uid: u32,
+    permit: Arc<OwnedSemaphorePermit>,
+    request: serde_json::Value,
+) -> Result<Vec<u8>, EmergencyError> {
+    let mut frame = serde_json::to_vec(&request).map_err(|_| EmergencyError::InvalidBinding)?;
+    frame.push(b'\n');
+    if frame.len() > MAX_FRAME {
+        return Err(EmergencyError::InvalidBinding);
+    }
+    tokio::time::timeout(DEADLINE, async {
+        // Keep capacity until even an uncancellable filesystem probe finishes.
+        // Trusted ancestor provisioning belongs to the operator.
+        let check_path = path.to_owned();
+        blocking_probe(permit.clone(), move || check_socket(&check_path, uid)).await?;
+        let mut stream = UnixStream::connect(path)
+            .await
+            .map_err(|_| EmergencyError::Transport)?;
+        authenticate_peer(&stream, uid)?;
+        stream
+            .write_all(&frame)
+            .await
+            .map_err(|_| EmergencyError::Transport)?;
+        let mut line = Vec::new();
+        BufReader::new(stream.take(MAX_FRAME as u64))
+            .read_until(b'\n', &mut line)
+            .await
+            .map_err(|_| EmergencyError::Transport)?;
+        if line.last() != Some(&b'\n') || line.len() == 1 {
+            return Err(EmergencyError::InvalidReply);
+        }
+        Ok(line)
+    })
+    .await
+    .map_err(|_| EmergencyError::Timeout)?
+}
+
+pub(super) fn authenticate_peer(stream: &UnixStream, uid: u32) -> Result<(), EmergencyError> {
+    let peer = stream.peer_cred().map_err(|_| EmergencyError::WrongPeer)?;
+    if peer.uid() != uid {
+        return Err(EmergencyError::WrongPeer);
+    }
+    Ok(())
 }
 
 async fn blocking_probe(
@@ -286,16 +297,50 @@ fn check_socket(path: &Path, uid: u32) -> Result<(), EmergencyError> {
     Ok(())
 }
 
-// Typed closed objects reject duplicates at EVERY nesting level as well as
-// floats, negative integers, trailing text, unknown fields and missing fields.
-// Required nullable fields use Value? No: Option would accept absence. Instead
-// NullableString requires presence and accepts only string or explicit null.
-#[derive(Deserialize)]
+// Using a field deserializer makes Option nullable without allowing omission.
+pub(super) fn required_nullable<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(d)
+}
+
+// Serde's derived struct readers also accept positional arrays. Restrict
+// closed wire objects to JSON maps before dispatching to their derived readers.
+#[derive(serde::Serialize, PartialEq, Eq)]
 #[serde(transparent)]
-struct NullableString(serde_json::Value);
+pub(super) struct Object<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visitor<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Visitor<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        d.deserialize_map(Visitor(std::marker::PhantomData))
+    }
+}
+
+pub(super) struct Success<T> {
+    pub daemon_instance: String,
+    pub result: T,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Success<T> {
+struct SuccessEnvelope<T> {
     version: u64,
     ok: bool,
     method: String,
@@ -303,17 +348,19 @@ struct Success<T> {
     principal: String,
     actor: String,
     target: String,
-    ticket: NullableString,
+    #[serde(deserialize_with = "required_nullable")]
+    ticket: Option<String>,
     daemon_instance: String,
-    result: T,
+    result: Object<T>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Failure {
     version: u64,
     ok: bool,
-    nonce: NullableString,
-    error: FailureDetail,
+    #[serde(deserialize_with = "required_nullable")]
+    nonce: Option<String>,
+    error: Object<FailureDetail>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -362,38 +409,59 @@ fn decode<T: serde::de::DeserializeOwned>(
     method: &str,
     nonce: &str,
 ) -> Result<Success<T>, EmergencyError> {
+    decode_reply(
+        line,
+        method,
+        nonce,
+        [&binding.principal, &binding.actor, &binding.target],
+        binding.ticket.as_deref(),
+    )
+}
+
+pub(super) fn decode_reply<T: serde::de::DeserializeOwned>(
+    line: &[u8],
+    method: &str,
+    nonce: &str,
+    identity: [&str; 3],
+    ticket: Option<&str>,
+) -> Result<Success<T>, EmergencyError> {
     // Try both exact closed shapes, never deserialize through Value (which
     // would erase duplicate keys before validation). No untagged buffering.
-    if let Ok(reply) = serde_json::from_slice::<Success<T>>(line) {
+    if let Ok(Object(reply)) = serde_json::from_slice::<Object<SuccessEnvelope<T>>>(line) {
         if reply.version != 1
             || !reply.ok
             || reply.method != method
             || reply.nonce != nonce
-            || reply.principal != binding.principal
-            || reply.actor != binding.actor
-            || reply.target != binding.target
-            || reply.ticket.0 != json!(binding.ticket)
+            || [
+                reply.principal.as_str(),
+                reply.actor.as_str(),
+                reply.target.as_str(),
+            ] != identity
+            || reply.ticket.as_deref() != ticket
             || !hex(&reply.daemon_instance, 64)
         {
             return Err(EmergencyError::InvalidReply);
         }
-        return Ok(reply);
+        return Ok(Success {
+            daemon_instance: reply.daemon_instance,
+            result: reply.result.0,
+        });
     }
-    let failure: Failure =
+    let Object(failure): Object<Failure> =
         serde_json::from_slice(line).map_err(|_| EmergencyError::InvalidReply)?;
     let retryable = matches!(
-        failure.error.code,
+        failure.error.0.code,
         Refusal::Unavailable | Refusal::ResourceExhausted
     );
     if failure.version != 1
         || failure.ok
-        || failure.error.retryable != retryable
-        || (!failure.nonce.0.is_null() && failure.nonce.0 != nonce)
+        || failure.error.0.retryable != retryable
+        || failure.nonce.as_deref().is_some_and(|echo| echo != nonce)
     {
         return Err(EmergencyError::InvalidReply);
     }
     Err(EmergencyError::Refused {
-        code: failure.error.code,
+        code: failure.error.0.code,
         retryable,
     })
 }
