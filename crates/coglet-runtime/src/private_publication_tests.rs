@@ -4,7 +4,7 @@
 //! publication; it only parks `enter` (and optionally ignores cancellation) so a
 //! reply can be HELD between handler return and transport write while local
 //! administration changes ownership. It never grants anything itself.
-//! Not the full ADR acceptance: no streaming/log/status surfaces or router saga.
+//! Not the full ADR acceptance: no private tail stream or full router saga.
 use super::*;
 use coglet_proto::{
     private_ownership::{Preparation, Terms},

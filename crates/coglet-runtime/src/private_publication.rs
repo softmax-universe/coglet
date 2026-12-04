@@ -1,4 +1,4 @@
-//! ADR-0038 manage.read unary reply publication fence on the existing receiver
+//! ADR-0038 read/step/status/receipt unary reply fence on the existing receiver
 //! and transport `Session`. No wire/schema/RPC change: the receiver supplies a
 //! `ReplyPublication` through the default-off `OperationHandler::publication`
 //! hook, so the transport (not the handler) holds the fence at the real write.
@@ -461,7 +461,7 @@ impl DeviceHandler {
                 if locked.managed_identity().is_none() {
                     return Err(deny());
                 }
-                b.selector.gate(&locked, &b.actor, b.ticket.as_deref())?
+                b.selector.gate(locked, &b.actor, b.ticket.as_deref())?
             } else if matches!(
                 b.selector,
                 PrivateSelector::Receipt { .. } | PrivateSelector::Status
