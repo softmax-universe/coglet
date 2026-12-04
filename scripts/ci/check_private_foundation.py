@@ -62,6 +62,9 @@ def main():
 
     # Hub builder fixtures resolve these sibling executables, even for --lib.
     run("tools", ["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"])
+    run("clippy", ["cargo", "clippy", "--locked", "-p", "coglet-runtime", "-p", "coglet-proto", "-p", "coglet-hub",
+                   "--all-targets", "--features", "coglet-runtime/private-ownership-foundation,coglet-hub/private-ownership-foundation",
+                   "--", "-D", "warnings"])
     counts = {}
     for package, required in REQUIRED.items():
         base = ["cargo", "test", "--locked", "-p", package, "--features", "private-ownership-foundation", "--lib"]

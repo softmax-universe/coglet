@@ -776,7 +776,7 @@ async fn ownership_commit_needs_every_ack_and_is_idempotent() {
     let [ack_a, ack_b]: [Ack; 2] = fx.acks(&prep).try_into().unwrap();
     // Missing participant, duplicate participant, forged (other terms) all refuse.
     assert!(
-        k.commit_private_transfer("admin", &id(1), &[ack_a.clone()], &fx.hub)
+        k.commit_private_transfer("admin", &id(1), std::slice::from_ref(&ack_a), &fx.hub)
             .await
             .is_err()
     );
