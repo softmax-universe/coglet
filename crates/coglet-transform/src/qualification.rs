@@ -379,7 +379,7 @@ fn github_with_wait(
     operation: Acquisition,
     wait: &mut impl FnMut(std::time::Duration),
 ) -> Result<Vec<u8>> {
-    // Only archive transport is retried, never authentication, verification,
+    // Only archive/jobs transport is retried, never authentication, verification,
     // digest/pin checks, Identity failures, or the mandatory test itself.
     for attempt in 1..=3 {
         let mut retry_after = None;
@@ -404,7 +404,7 @@ fn github_once(
 ) -> Result<Vec<u8>> {
     let mut command = Command::new(&trust.github_client);
     command.arg("api");
-    if matches!(operation, Acquisition::Archive) {
+    if matches!(operation, Acquisition::Archive | Acquisition::Jobs) {
         command.arg("--include");
     }
     let mut child = command
@@ -478,7 +478,7 @@ fn github_once(
             std::io::stderr().lock(),
             "r3-ci client-failure class={class} stderr={stderr} request_attempt={attempt}"
         );
-        if matches!(operation, Acquisition::Archive)
+        if matches!(operation, Acquisition::Archive | Acquisition::Jobs)
             && matches!(
                 class,
                 "http-502"
@@ -505,7 +505,7 @@ fn github_once(
         }
         return Err(QualificationError::Transport);
     }
-    if matches!(operation, Acquisition::Archive) {
+    if matches!(operation, Acquisition::Archive | Acquisition::Jobs) {
         let (body, _) = archive_response(&bytes)?;
         let header_len = bytes.len() - body.len();
         bytes.drain(..header_len);
