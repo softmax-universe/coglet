@@ -20,6 +20,21 @@ class PathClassificationTests(unittest.TestCase):
             with self.subTest(suite=suite):
                 self.assertFalse(ci_paths.needs_suite(suite, docs))
 
+    def test_repopt_and_gitattributes_skip_code_suites_unless_mixed_with_code(self):
+        repopt_and_gitattributes = [
+            ".repopt/repo-loop.yaml",
+            ".repopt/pop-quiz.jsonl",
+            ".gitattributes",
+        ]
+        for suite in ci_paths.SUITES:
+            with self.subTest(suite=suite, case="combined"):
+                self.assertFalse(ci_paths.needs_suite(suite, repopt_and_gitattributes))
+            for path in repopt_and_gitattributes:
+                with self.subTest(suite=suite, path=path):
+                    self.assertFalse(ci_paths.needs_suite(suite, [path]))
+        mixed = [".repopt/repo-loop.yaml", "crates/coglet-types/src/lib.rs"]
+        self.assertTrue(ci_paths.needs_suite("rust", mixed))
+
     def test_spec_or_conformance_markdown_fails_closed(self):
         for path in ("spec/abi.md", "conformance/README.md"):
             for suite in ci_paths.SUITES:

@@ -1,0 +1,2 @@
+.repopt/notes/*.md merge=union
+docs/ideas/README.md merge=union

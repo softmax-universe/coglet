@@ -36,6 +36,14 @@ Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are
   result, so the reviewed head stays as it is. Rebase only for a real conflict.
   A PR that leaves the queue failed says why in its timeline; fix that and
   re-enqueue.
+- **Immediate post-merge card closeout:** Once a card's final slice PR has passed
+  all required checks + `merge_group` and GitHub reports the PR `MERGED` onto
+  `main`, complete the Kanban card as `done` immediately on merge readback
+  (unless the card's own acceptance criteria require a live host/device
+  deployment step) — do **not** re-park in `scheduled (github_run)` waiting
+  30–50 minutes on post-merge `push` to `main` CI (`repo-manager`'s
+  `red_main_cap` already guards `main`), so downstream dependent cards fan out
+  immediately.
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the
   non-required `stability` workflow, never in a required job.

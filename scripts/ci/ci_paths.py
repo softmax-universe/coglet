@@ -18,11 +18,12 @@ ROOT_DOCS = frozenset({
     "FOUNDATION-STATE.md",
     "M1b2-acceptance.md",
     ".gitignore",
+    ".gitattributes",
 })
 
 # Suites that can safely skip a changed path. Anything not explicitly matched
 # fails closed (runs the suite).
-DOCS_PREFIXES = ("docs/",)
+DOCS_PREFIXES = ("docs/", ".repopt/")
 
 
 def is_doc_only(path: str) -> bool:
