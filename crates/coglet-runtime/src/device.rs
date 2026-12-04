@@ -789,7 +789,7 @@ impl DeviceHandler {
             // eligibility: retain the native epoch even for an idle coglet.
             // Health observation itself must remain lookup-only. Existing
             // mappings are reused; prepared legacy dispatches still refuse.
-            locked.supervised_now()?;
+            locked.supervised_start_now()?;
         }
         // enable_native can be expensive and the kill switch may latch while
         // waiting: re-read both immediately before the effect.

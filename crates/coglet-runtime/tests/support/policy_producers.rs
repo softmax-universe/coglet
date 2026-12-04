@@ -86,6 +86,7 @@ async fn idle_running_recovery_never_infers_missing_health_clock() {
             // Keep the listener configured: failed recovery must not let its
             // attachment create a replacement epoch after faulting the coglet.
             no_adapter: false,
+            receiver: true,
             ..Opts::default()
         },
     )
@@ -150,9 +151,20 @@ async fn idle_running_recovery_never_infers_missing_health_clock() {
         "install retry remapped clock: {health}"
     );
     assert_eq!(health["error"]["code"], "unavailable");
+    // A validly authorized action rejection is not epoch-recovery authority.
+    let action = json!({"id":"a7".repeat(16),"coglet":d.env.coglet,
+        "capability":"test.move","args":{},"deadline":0,"correlation_id":"a8".repeat(16)});
+    let request = d.env.request("hub.actions", json!({"action":action}));
+    let rejected = d.env.call(request.clone()).await;
+    assert_eq!(rejected["error"]["code"], "unavailable", "{rejected}");
+    let health = d.health(&a).await;
+    assert_eq!(health["ok"], false, "action inferred clock: {health}");
     // Only a fresh authorized operation may recover the idle epoch. The
     // configured adapter must become reachable in this same process lifetime.
     applied(&d.env.simple("hub.start").await);
+    let rejected = d.env.call(request).await;
+    assert_eq!(rejected["result"]["accepted"], false, "{rejected}");
+    assert_eq!(rejected["result"]["error"]["code"], "deadline_exceeded");
     let health = d.health(&a).await;
     assert_eq!(health["ok"], true, "fresh start health: {health}");
     assert_eq!(health["result"]["lifecycle"], "running");
@@ -250,7 +262,7 @@ impl Daemon {
             options.manage = true;
             options
                 .delegation_methods
-                .extend(["hub.inbox", "manage.pause"]);
+                .extend(["hub.inbox", "manage.pause", "hub.actions"]);
         }
         let mut env = Env::new(seed, options.clone()).await.unwrap();
         let device_key = key(seed, 4);
@@ -279,6 +291,7 @@ impl Daemon {
                 .into_iter()
                 .chain(opts.receiver.then_some("hub.inbox"))
                 .chain(opts.receiver.then_some("manage.pause"))
+                .chain(opts.receiver.then_some("hub.actions"))
                 .map(|method| Grant {
                     method: method.into(),
                     // Receiver authority is valid, so only the ID can collide.
