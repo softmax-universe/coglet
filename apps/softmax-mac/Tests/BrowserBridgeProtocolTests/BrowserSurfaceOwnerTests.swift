@@ -176,6 +176,46 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         XCTAssertTrue(successor.isControlClosed)
     }
 
+    func testNavigationScopeRotatesAcrossTurnsOfTheSameMailbox() async throws {
+        let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent())
+        let transport = LaneTransport()
+        transport.allowInitialBegin()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task.detached { await adapter.receive(data, generation: generation) } }
+        let native = BrowserSurfaceOwner(), box = try mailbox()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(box, "first-turn")
+        await eventually("first action completed") { !box.drainReceipts().isEmpty }
+        let oldScope = try XCTUnwrap(transport.all.first { $0["operation"]?.stringValue == "task.begin" }?["context"]?["observation_scope"]?.stringValue)
+        func navigate(_ scope: String) async throws {
+            let event: BrowserJSON = .object(["type": .string("event"), "operation": .string("browser.navigated"),
+                "observation_scope": .string(scope), "payload": .object([
+                    "tab_id": .int(1), "nav_seq": .int(2), "url": .string("https://example.com/")])])
+            await adapter.receive(try event.serialized(), generation: generation)
+        }
+        try await navigate(oldScope)
+        // An already queued old-turn event must not cross the boundary either.
+        box.endTasks()
+        XCTAssertTrue(box.drainEvents().isEmpty)
+        try await navigate(oldScope)
+        XCTAssertTrue(box.drainEvents().isEmpty, "old navigation is fenced before native cleanup finishes")
+        try enqueue(box, "second-turn")
+        await eventually("old cleanup dispatched") { transport.operations.contains("task.end") }
+        transport.releaseEnd()
+        await eventually("second action completed") {
+            box.drainReceipts().contains { $0.id == "second-turn" }
+        }
+        let newScope = try XCTUnwrap(transport.all.last { $0["operation"]?.stringValue == "task.begin" }?["context"]?["observation_scope"]?.stringValue)
+        XCTAssertNotEqual(oldScope, newScope, "a mailbox is not an observation turn")
+        try await navigate(oldScope)
+        XCTAssertTrue(box.drainEvents().isEmpty)
+        try await navigate(newScope)
+        XCTAssertEqual(box.drainEvents().map(\.operation), ["browser.navigated"])
+        await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
+        XCTAssertTrue(box.isControlClosed, "toolbar Stop stays global across scope rotation")
+    }
+
     func testRevokedOrdinaryActionDoesNotReachTransport() async throws {
         let (adapter, transport) = await fixture()
         do {
