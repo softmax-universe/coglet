@@ -78,6 +78,38 @@ pub async fn fence_running(
         "no armed obligation is not a stopped claim"
     );
     let pins = json!({"generation":1,"commit":commit,"executable_sha256":wasm});
+    // An idle native start must establish its durable clock before any adapter
+    // traffic. This probe does not consume the oversized applied-attestation
+    // frame or qualify a promotion/probation supervisor.
+    let health = raw(socket, actor, target, "observe_health", pins.clone()).await;
+    assert_eq!(health["ok"], true, "idle native health: {health}");
+    let sample = &health["result"];
+    assert_eq!(sample["generation"], pins["generation"]);
+    assert_eq!(sample["commit"], pins["commit"]);
+    assert_eq!(sample["executable_sha256"], pins["executable_sha256"]);
+    assert_eq!(sample["lifecycle"], "running");
+    assert_eq!(
+        sample["counters"],
+        json!({"attempted":0,"committed":0,"failed":0,"budget_exceeded":0})
+    );
+    assert_eq!(sample["attempt_fence"], "clear");
+    assert_eq!(sample["output_lease_state"], "closed");
+    assert!(sample["clock"]["continuous_millis"].as_u64().is_some());
+    assert!(sample["clock"]["logical_millis"].as_u64().is_some());
+    assert_eq!(
+        sample["clock"]["runtime_anchor"].as_str().unwrap().len(),
+        64
+    );
+    let next = raw(socket, actor, target, "observe_health", pins.clone()).await;
+    assert_eq!(next["ok"], true, "second idle native health: {next}");
+    assert!(
+        next["result"]["observation_sequence"].as_u64().unwrap()
+            > sample["observation_sequence"].as_u64().unwrap()
+    );
+    assert_eq!(
+        next["result"]["clock"]["runtime_anchor"],
+        sample["clock"]["runtime_anchor"]
+    );
     // Any prior authenticated reply supplies this per-process identity. This
     // proof intentionally does not qualify the potentially large attestation
     // frame; exact applied-generation consumption belongs to M3 reconciliation.

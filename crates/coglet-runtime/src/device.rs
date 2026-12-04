@@ -393,6 +393,12 @@ impl DeviceHandler {
                                 locked.managed_recovery()?;
                                 handler.require_kill_clear()?;
                                 recheck()?;
+                                // Restart may only reuse a retained epoch. Never
+                                // infer time for an already-running legacy WAL,
+                                // even if no adapter dispatch was prepared.
+                                if handler.inner.config.profile.is_some() {
+                                    locked.policy_clock_mapping()?;
+                                }
                                 handler.enable_native(&target, &mut locked)?;
                                 handler.require_kill_clear()?;
                                 recheck()?;
@@ -760,6 +766,13 @@ impl DeviceHandler {
         }
         locked.managed_verify_code(setup)?;
         self.enable_native(coglet, &mut locked)?;
+        if self.inner.config.profile.is_some() {
+            // Authorized fresh start, before running state/receipt or output
+            // eligibility: retain the native epoch even for an idle coglet.
+            // Health observation itself must remain lookup-only. Existing
+            // mappings are reused; prepared legacy dispatches still refuse.
+            locked.supervised_now()?;
+        }
         // enable_native can be expensive and the kill switch may latch while
         // waiting: re-read both immediately before the effect.
         self.require_kill_clear()?;
