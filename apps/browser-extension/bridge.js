@@ -194,11 +194,20 @@ export class BrowserBridge {
   }
   async navigated(id, url, documentId) {
     const state = this.tabs.get(id); if (!state) return;
-    state.nav++; this.nonces.clear();
+    const scope = state.policy?.observation_scope;
+    const task = this.tasks.get(state.task);
+    const epoch = this.epoch;
+    const seq = ++state.nav; this.nonces.clear();
     this.viewChanged(); await this.persist();
     try { allowedURL(url, state.policy); }
     catch { await this.dom(id, {op: 'stop'}, documentId).catch(() => {}); return; }
-    this.send({type: 'event', operation: 'browser.navigated', payload: {tab_id: id, nav_seq: state.nav, url: cleanURL(url)}});
+    // A delayed storage write or old native mailbox must not publish navigation
+    // into a successor. The scope is private metadata, not guest CBOR authority.
+    if (this.tabs.get(id) !== state || this.tasks.get(state.task) !== task || !task ||
+        task.ended || task.suspended || state.suspended || this.stopped || epoch !== this.epoch || state.nav !== seq ||
+        !/^[0-9a-f]{32}$/.test(scope || '') || state.policy?.observation_scope !== scope) return;
+    this.send({type: 'event', operation: 'browser.navigated', observation_scope: scope,
+      payload: {tab_id: id, nav_seq: seq, url: cleanURL(url)}});
   }
   async groupTab(id, task, epoch) {
     this.liveTask(task, epoch);

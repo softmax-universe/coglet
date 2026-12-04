@@ -17,20 +17,28 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     private var mailbox: BrowserSurfaceMailbox?
     private var adapter: BrowserBridgeAdapter?
     private var pump: Task<Void, Never>?
+    private var observationScope: String?
 
     func attach(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter) {
         detach()
-        lock.withLock {
-            self.mailbox = mailbox
-            self.adapter = adapter
-        }
         // Route Stop immediately, including while the old incarnation is
         // cleaning up. The adapter's relay is lock-protected and nonisolated.
-        adapter.setEventHandler { [weak self, weak adapter] operation, payload in
+        // Publish ALL attachment state together. An old cancelled pump can
+        // still enter drain(), but may never reserve a successor command with
+        // an uninstalled/nil scope. Event callbacks wait on the same lock.
+        lock.withLock {
+          let scope = adapter.setEventHandler { [weak self, weak adapter, weak mailbox] operation, payload in
             guard let self, let adapter,
                   let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
             let current = self.lock.withLock { self.adapter === adapter ? self.mailbox : nil }
-            current?.observe(operation: operation, payload: bytes)
+            // Navigation belongs to its exact mailbox, unlike global toolbar
+            // Stop. A callback copied before replacement cannot reach a successor.
+            let target = operation == "browser.navigated" ? (current === mailbox ? mailbox : nil) : current
+            target?.observe(operation: operation, payload: bytes)
+          }
+          self.mailbox = mailbox
+          self.adapter = adapter
+          self.observationScope = scope
         }
         mailbox.setHandlers(.init(
             wake: { [weak self] in Task { await self?.drain() } },
@@ -74,7 +82,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     func detach() {
         let (mailbox, pump) = lock.withLock {
             let previous = (self.mailbox, self.pump)
-            self.mailbox = nil; self.adapter = nil; self.pump = nil
+            self.mailbox = nil; self.adapter = nil; self.pump = nil; self.observationScope = nil
             return previous
         }
         pump?.cancel()
@@ -84,7 +92,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     }
 
     private func drain() async {
-        let (mailbox, adapter) = lock.withLock { (self.mailbox, self.adapter) }
+        let (mailbox, adapter, scope) = lock.withLock { (self.mailbox, self.adapter, self.observationScope) }
         guard let mailbox, let adapter else { return }
         guard let next = mailbox.nextRunnable() else {
             if let refresh = mailbox.nextTabsRefresh() {
@@ -104,18 +112,18 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         let command = next.command
         let startsTask = next.startsTask
         let task = lane.submit {
-            let result = await Self.execute(command, startsTask: startsTask, adapter: adapter, mailbox: mailbox)
+            let result = await Self.execute(command, startsTask: startsTask, adapter: adapter, mailbox: mailbox, observationScope: scope)
             mailbox.finish(command, result)
         }
         mailbox.attach(task: task, to: command)
     }
 
     private static func execute(_ command: BrowserSurfaceCommand, startsTask: Bool,
-                                adapter: BrowserBridgeAdapter, mailbox: BrowserSurfaceMailbox) async -> BrowserSurfaceResult {
+                                adapter: BrowserBridgeAdapter, mailbox: BrowserSurfaceMailbox, observationScope: String?) async -> BrowserSurfaceResult {
         guard command.isCurrent, !Task.isCancelled else { return .cancelled }
         do {
             if startsTask {
-                do { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel) }
+                do { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel, observationScope: observationScope) }
                 catch {
                     // nextRunnable already reserved the task start. No later
                     // command may skip begin after a failed/ambiguous start.
@@ -126,7 +134,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
             guard command.isCurrent, !Task.isCancelled else { return .cancelled }
             let args = try CogletTypes.CBORCodec.decodeProfile(command.args)
             let value = try await adapter.handle(command.operation, args: args, cogletID: command.owner,
-                                                 taskLabel: command.taskLabel, authorized: { command.isCurrent })
+                                                 taskLabel: command.taskLabel, observationScope: observationScope, authorized: { command.isCurrent })
             guard command.isCurrent else { return .cancelled }
             return .succeeded(try CogletTypes.CBORCodec.encodeProfile(value))
         } catch is CancellationError {

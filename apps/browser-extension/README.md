@@ -29,7 +29,13 @@ exercise signed Native Messaging, five vendor browsers, or native person consent
 Permission setup requires both an explicit exact origin permission in this
 extension's options page and an allowlisted origin in Softmax Settings. Clicking
 the toolbar action always means Stop, not start/resume. A new host task.begin
-is required after Stop. Raw screenshot data travels only over the private native
+is required after Stop. Navigation events carry a native-generated mailbox scope
+only in the private Native Messaging envelope. Each attachment rotates that scope;
+queued commands retain their original scope, and old-mailbox navigation is dropped
+rather than forwarded into a successor. Scope metadata never enters guest CBOR and
+cannot grant control or consent. Toolbar Stop remains global and unscoped. This
+is not yet waiting-tab observation/resume: task-end still releases kept-tab tracking.
+Raw screenshot data travels only over the private native
 port; the app replaces it with an owner-scoped expiring frame handle.
 
 Release gates still outstanding:

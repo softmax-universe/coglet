@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 import {BrowserBridge, allowedURL} from '../bridge.js';
-const context = {task_id: 'task-a', task_label: 'Research', allowed_origins: ['https://example.com'], blocked_origins: [], sensitive_origins: []};
+const context = {task_id: 'task-a', task_label: 'Research', allowed_origins: ['https://example.com'], blocked_origins: [], sensitive_origins: [], observation_scope: 'a'.repeat(32)};
 function fake() {
   const tabs = new Map([[1, {id:1,url:'https://example.com',title:'User',active:true,windowId:1,index:0,groupId:-1}]]);
   const removed = [], groups = []; let next = 2;
@@ -21,6 +21,61 @@ function fake() {
   return {bridge:new BrowserBridge(api,m=>sent.push(m),dom),tabs,removed,groups,sent};
 }
 async function open(f) { if(!f.bridge.tasks.has(context.task_id))await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},context,f.bridge.epoch); }
+test('BrowserBridgeProtocolTests: navigation scope stays private and Stop stays global', async () => {
+  const f=fake(), t=await open(f);
+  await f.bridge.navigated(t.tab_id,'https://example.com/next?secret=discarded#fragment','doc');
+  const event=f.sent.find(m=>m.operation==='browser.navigated');
+  assert.equal(event.observation_scope,context.observation_scope);
+  assert.deepEqual(Object.keys(event.payload).sort(),['nav_seq','tab_id','url']);
+  assert.equal(event.payload.url,'https://example.com/next');
+  await f.bridge.stop();
+  const stop=f.sent.find(m=>m.operation==='browser.stopped');
+  assert.equal(stop.observation_scope,undefined);
+  f.sent.length=0;
+  await f.bridge.navigated(t.tab_id,'https://example.com/after-stop','doc2');
+  assert.equal(f.sent.length,0);
+});
+test('BrowserBridgeProtocolTests: delayed navigation cannot cross end or scope replacement', async () => {
+  for(const replacement of ['end','scope']) {
+    const f=fake(), t=await open(f);let release;
+    const pending=new Promise(r=>release=r);
+    f.bridge.persist=()=>pending;
+    const navigation=f.bridge.navigated(t.tab_id,'https://example.com/next','doc');
+    if(replacement==='end') f.bridge.tasks.get(context.task_id).ended=true;
+    else f.bridge.tabs.get(t.tab_id).policy={...context,observation_scope:'b'.repeat(32)};
+    release();await navigation;
+    assert.equal(f.sent.length,0);
+  }
+});
+test('BrowserBridgeProtocolTests: overlapping navigations do not pair old URL with new sequence', async () => {
+  const f=fake(), t=await open(f);let release;
+  const gate=new Promise(r=>release=r);
+  f.bridge.persist=()=>gate;
+  const first=f.bridge.navigated(t.tab_id,'https://example.com/old','doc1');
+  const second=f.bridge.navigated(t.tab_id,'https://example.com/current','doc2');
+  release();await Promise.all([first,second]);
+  assert.equal(f.sent.length,1);
+  assert.equal(f.sent[0].payload.url,'https://example.com/current');
+  assert.equal(f.sent[0].payload.nav_seq,f.bridge.tabs.get(t.tab_id).nav);
+});
+test('BrowserBridgeProtocolTests: no navigation without native observation scope', async () => {
+  const f=fake(), t=await open(f);
+  f.bridge.tabs.get(t.tab_id).policy={...context,observation_scope:undefined};
+  await f.bridge.navigated(t.tab_id,'https://example.com/next','doc');
+  assert.equal(f.sent.length,0);
+});
+test('BrowserBridgeProtocolTests: delayed navigation cannot survive Stop and fresh begin', async () => {
+  const f=fake(), t=await open(f);let release;
+  const persist=f.bridge.persist.bind(f.bridge);
+  f.bridge.persist=()=>new Promise(r=>release=r);
+  const navigation=f.bridge.navigated(t.tab_id,'https://example.com/old','doc');
+  await f.bridge.stop();
+  f.bridge.persist=persist;
+  await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+  f.sent.length=0;
+  release();await navigation;
+  assert.equal(f.sent.length,0,'old epoch never becomes a fresh navigation event');
+});
 test('BrowserBridgeProtocolTests: initial tabs read never creates or resumes control', async () => {
   const f=fake();
   const r=await f.bridge.dispatch('browser.tabs',{},context,0);

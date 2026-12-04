@@ -434,6 +434,35 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertFalse(transport.operations.contains("browser.commit"))
     }
 
+    func testNavigationScopeRejectsOldMailboxAndNeverEntersGuestPayload() async throws {
+        let events = LockedBox<[CBORValue]>([])
+        let adapter = BrowserBridgeAdapter(policy: { .init() },
+            consent: Consent(answer: false, delayNs: 0, onRequest: { _ in }))
+        let generation = await adapter.attach(Scripted())
+        let old = try XCTUnwrap(adapter.setEventHandler { _, payload in events.mutate { $0.append(payload) } })
+        let current = try XCTUnwrap(adapter.setEventHandler { _, payload in events.mutate { $0.append(payload) } })
+        XCTAssertNotEqual(old, current)
+        let payload = obj(["tab_id": .int(1), "nav_seq": .int(2), "url": .string("https://example.com/")])
+        func event(_ scope: String?) throws -> Data {
+            var fields: [String: BrowserJSON] = ["type": .string("event"), "operation": .string("browser.navigated"), "payload": payload]
+            if let scope { fields["observation_scope"] = .string(scope) }
+            return try obj(fields).serialized()
+        }
+        XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(event(nil)))
+        XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(event("invalid")))
+        await adapter.receive(try event(old), generation: generation)
+        XCTAssertTrue(events.value.isEmpty)
+        await adapter.receive(try event(current), generation: generation)
+        XCTAssertEqual(events.value.count, 1)
+        let bytes = try CBORCodec.encodeProfile(try XCTUnwrap(events.value.first))
+        XCTAssertEqual(try CBORCodec.encodeProfile(.map([
+            .init("tab_id", .unsigned(1)), .init("nav_seq", .unsigned(2)), .init("url", .text("https://example.com/"))])), bytes)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(current))
+        // Toolbar Kill intentionally has no mailbox scope and revokes the new one.
+        await adapter.receive(Data(#"{"type":"kill","reason":"user_toolbar_stop"}"#.utf8), generation: generation)
+        XCTAssertEqual(events.value.count, 2)
+    }
+
     func testToolbarStopCancelsInFlightRequestsAndEmitsEvent() async throws {
         let events = LockedBox<[String]>([])
         let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot(allowedOrigins: ["https://shop.example"]) },

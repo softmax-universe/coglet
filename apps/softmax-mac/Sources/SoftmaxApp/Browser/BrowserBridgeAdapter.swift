@@ -57,10 +57,16 @@ public typealias BrowserEventHandler = @Sendable (String, CBORValue) -> Void
 private final class BrowserEventRelay: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: BrowserEventHandler?
-    init(_ handler: BrowserEventHandler?) { self.handler = handler }
-    func set(_ handler: BrowserEventHandler?) { lock.withLock { self.handler = handler } }
-    func emit(_ operation: String, _ payload: CBORValue) {
-        let handler = lock.withLock { self.handler }
+    private var scope: String?
+    init(_ handler: BrowserEventHandler?) { self.handler = handler; self.scope = try? BrowserRandom.hex(bytes: 16) }
+    func set(_ handler: BrowserEventHandler?) -> String? {
+        let scope = try? BrowserRandom.hex(bytes: 16)
+        return lock.withLock { self.handler = handler; self.scope = scope; return scope }
+    }
+    func emit(_ operation: String, _ payload: CBORValue, observationScope: String? = nil) {
+        let handler = lock.withLock {
+            operation == "browser.navigated" && (scope == nil || scope != observationScope) ? nil : self.handler
+        }
         handler?(operation, payload)
     }
 }
@@ -100,7 +106,8 @@ public actor BrowserBridgeAdapter {
         self.eventRelay = BrowserEventRelay(eventHandler)
     }
 
-    public nonisolated func setEventHandler(_ handler: BrowserEventHandler?) { eventRelay.set(handler) }
+    @discardableResult
+    public nonisolated func setEventHandler(_ handler: BrowserEventHandler?) -> String? { eventRelay.set(handler) }
 
     public var isConnected: Bool { transport != nil }
 
@@ -137,11 +144,11 @@ public actor BrowserBridgeAdapter {
             // Pixels are only accepted for an in-flight screenshot, once.
             guard pendingOperation[id] == "browser.screenshot", frames[id] == nil else { return }
             frames[id] = dataURL
-        case .event(let operation, let payload):
+        case .event(let operation, let payload, let scope):
             if operation == "browser.stopped", payload["reason"]?.stringValue == "user_toolbar_stop" {
                 await kill(reason: "user_toolbar_stop", notifyExtension: false)
             } else if let cbor = Self.cbor(from: payload) {
-                eventRelay.emit(operation, cbor)
+                eventRelay.emit(operation, cbor, observationScope: scope)
             }
         case .kill(let reason):
             _ = reason
@@ -174,14 +181,14 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Task lifecycle (host-only operations)
 
-    public func beginTask(cogletID: String, label: String?) async throws {
+    public func beginTask(cogletID: String, label: String?, observationScope: String? = nil) async throws {
         // A previous incarnation may have failed its bounded cleanup. Never
         // resume that same extension task and silently inherit its authority.
         if activeTasks.contains(cogletID), !(await endTask(cogletID: cogletID)) {
             throw BrowserBridgeError.unavailable("previous browser task cleanup is incomplete")
         }
         activeTasks.insert(cogletID)
-        _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label))
+        _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, observationScope: observationScope))
     }
 
     @discardableResult
@@ -197,9 +204,10 @@ public actor BrowserBridgeAdapter {
     // MARK: CBOR control-wire dispatch
 
     public func handle(_ operation: String, args: CBORValue, cogletID: String, taskLabel: String? = nil,
+                       observationScope: String? = nil,
                        authorized: @escaping @Sendable () -> Bool = { true }) async throws -> CBORValue {
         guard let json = Self.json(from: args) else { throw BrowserBridgeError.invalidArgument("args") }
-        let result = try await perform(operation, args: json, cogletID: cogletID, taskLabel: taskLabel, authorized: authorized)
+        let result = try await perform(operation, args: json, cogletID: cogletID, taskLabel: taskLabel, observationScope: observationScope, authorized: authorized)
         guard let out = Self.cbor(from: result) else { throw BrowserBridgeError.internalError("result") }
         return out
     }
@@ -207,12 +215,13 @@ public actor BrowserBridgeAdapter {
     // MARK: Operations
 
     public func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String? = nil,
+                        observationScope: String? = nil,
                         authorized: @escaping @Sendable () -> Bool = { true }) async throws -> BrowserJSON {
         guard authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
         let validated = try BrowserOperationPolicy.validateGuest(operation: operation, args: args)
         let snapshot = policy()
-        let context = context(cogletID, taskLabel, snapshot)
+        let context = context(cogletID, taskLabel, snapshot, observationScope: observationScope)
         if operation == "browser.open" {
             try checkNavigable(url: validated["url"]?.stringValue ?? "", snapshot)
         }
@@ -306,14 +315,16 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Policy
 
-    private func context(_ cogletID: String, _ label: String?, _ snapshot: BrowserPolicySnapshot? = nil) -> BrowserTaskContext {
+    private func context(_ cogletID: String, _ label: String?, _ snapshot: BrowserPolicySnapshot? = nil,
+                         observationScope: String? = nil) -> BrowserTaskContext {
         let snap = snapshot ?? policy()
         return BrowserTaskContext(
             taskID: cogletID,
             taskLabel: label.map { BrowserLimits.truncate($0, maxBytes: 64) },
             allowedOrigins: Array(snap.allowedOrigins.prefix(BrowserLimits.maxOriginsPerList)),
             blockedOrigins: Array(snap.blockedOrigins.prefix(BrowserLimits.maxOriginsPerList)),
-            sensitiveOrigins: Array(snap.sensitiveOrigins.prefix(BrowserLimits.maxOriginsPerList)))
+            sensitiveOrigins: Array(snap.sensitiveOrigins.prefix(BrowserLimits.maxOriginsPerList)),
+            observationScope: observationScope)
     }
 
     func checkOriginAllowed(_ origin: String, _ snapshot: BrowserPolicySnapshot) throws {

@@ -141,6 +141,41 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         XCTAssertFalse(successor.isControlClosed, "old incarnation Kill cannot close successor control")
     }
 
+    func testNavigationIsBoundToExactMailboxWhileToolbarStopReachesSuccessor() async throws {
+        let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent())
+        let transport = LaneTransport()
+        transport.allowInitialBegin(); transport.releaseEnd()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task.detached { await adapter.receive(data, generation: generation) } }
+        let native = BrowserSurfaceOwner(), old = try mailbox(), successor = try mailbox()
+        native.attach(mailbox: old, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(old, "old")
+        await eventually("old action completed") { !old.drainReceipts().isEmpty }
+        let oldScope = try XCTUnwrap(transport.all.first { $0["operation"]?.stringValue == "task.begin" }?["context"]?["observation_scope"]?.stringValue)
+        func navigate(_ scope: String) async throws {
+            let event: BrowserJSON = .object(["type": .string("event"), "operation": .string("browser.navigated"),
+                "observation_scope": .string(scope), "payload": .object([
+                    "tab_id": .int(1), "nav_seq": .int(2), "url": .string("https://example.com/")])])
+            await adapter.receive(try event.serialized(), generation: generation)
+        }
+        try await navigate(oldScope)
+        XCTAssertEqual(old.drainEvents().map(\.operation), ["browser.navigated"])
+        native.attach(mailbox: successor, adapter: adapter)
+        try await navigate(oldScope)
+        XCTAssertTrue(successor.drainEvents().isEmpty)
+        try enqueue(successor, "new")
+        await eventually("successor action completed") { !successor.drainReceipts().isEmpty }
+        let newScope = try XCTUnwrap(transport.all.last { $0["operation"]?.stringValue == "task.begin" }?["context"]?["observation_scope"]?.stringValue)
+        XCTAssertNotEqual(oldScope, newScope)
+        try await navigate(oldScope)
+        XCTAssertTrue(successor.drainEvents().isEmpty)
+        try await navigate(newScope)
+        XCTAssertEqual(successor.drainEvents().map(\.operation), ["browser.navigated"])
+        await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
+        XCTAssertTrue(successor.isControlClosed)
+    }
+
     func testRevokedOrdinaryActionDoesNotReachTransport() async throws {
         let (adapter, transport) = await fixture()
         do {

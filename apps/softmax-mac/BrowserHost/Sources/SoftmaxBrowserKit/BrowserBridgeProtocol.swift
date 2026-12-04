@@ -131,14 +131,17 @@ public struct BrowserTaskContext: Sendable, Equatable {
     public var allowedOrigins: [String]
     public var blockedOrigins: [String]
     public var sensitiveOrigins: [String]
+    /// Native-only mailbox identity; never a guest field or control grant.
+    public var observationScope: String?
 
     public init(taskID: String, taskLabel: String? = nil, allowedOrigins: [String] = [],
-                blockedOrigins: [String] = [], sensitiveOrigins: [String] = []) {
+                blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
         self.taskID = taskID
         self.taskLabel = taskLabel
         self.allowedOrigins = allowedOrigins
         self.blockedOrigins = blockedOrigins
         self.sensitiveOrigins = sensitiveOrigins
+        self.observationScope = observationScope
     }
 
     public func json() -> BrowserJSON {
@@ -149,6 +152,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
             "sensitive_origins": .array(sensitiveOrigins.map { .string($0) })
         ]
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
+        if let observationScope { fields["observation_scope"] = .string(observationScope) }
         return .object(fields)
     }
 }
@@ -337,7 +341,7 @@ public enum BrowserInbound: Sendable, Equatable {
     case response(id: String, result: BrowserJSON)
     case failure(id: String, error: BrowserBridgeError)
     case frame(id: String, dataURL: String)
-    case event(operation: String, payload: BrowserJSON)
+    case event(operation: String, payload: BrowserJSON, observationScope: String?)
     case kill(reason: String)
 }
 
@@ -382,11 +386,17 @@ public enum BrowserEnvelope {
                 }
                 return .frame(id: id, dataURL: dataURL)
             case "event":
-                try BrowserOperationPolicy.closed(fields, required: ["type", "operation", "payload"], optional: [])
+                try BrowserOperationPolicy.closed(fields, required: ["type", "operation", "payload"], optional: ["observation_scope"])
                 guard let op = fields["operation"]?.stringValue, eventOperations.contains(op),
                       let payload = fields["payload"] else { throw BrowserBridgeError.invalidArgument("event") }
                 try validateEvent(operation: op, payload: payload)
-                return .event(operation: op, payload: payload)
+                let scope = fields["observation_scope"]?.stringValue
+                if op == "browser.navigated" {
+                    guard let scope, isRequestID(scope) else { throw BrowserBridgeError.invalidArgument("observation scope") }
+                } else if fields["observation_scope"] != nil {
+                    throw BrowserBridgeError.invalidArgument("global Stop cannot be observation-scoped")
+                }
+                return .event(operation: op, payload: payload, observationScope: scope)
             case "kill":
                 try BrowserOperationPolicy.closed(fields, required: ["type", "reason"], optional: [])
                 guard let reason = fields["reason"]?.stringValue, reason.utf8.count <= 64 else {
