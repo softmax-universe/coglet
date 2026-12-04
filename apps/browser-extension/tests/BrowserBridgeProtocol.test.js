@@ -201,6 +201,22 @@ test('BrowserBridgeProtocolTests: waiting observation never injects or discloses
   assert.equal(f.bridge.observers.has(t.tab_id),true);
   assert.equal(f.bridge.tabs.has(t.tab_id),false);
 });
+test('BrowserBridgeProtocolTests: recovery preserves relinquishment checks for resumed waiting tabs', async () => {
+  const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+  await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+  await f.bridge.dispatch('task.end',{},waiting,0);
+  let saved;
+  const store={load:async()=>structuredClone(saved),save:async value=>{saved=structuredClone(value);}};
+  f.bridge.store=store;
+  await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+  const restored=new BrowserBridge(f.bridge.api,()=>{},async(id,m)=>{
+    if(m.op==='stop')f.tabs.get(id).groupId=-1;return {};
+  },store);
+  await restored.restore();await restored.cleanupAll();
+  assert.deepEqual(f.removed,[],'a person-moved waiting tab must not become scratch through recovery');
+  assert.ok(f.tabs.has(t.tab_id));
+  assert.equal(restored.tabs.size,0);
+});
 test('BrowserBridgeProtocolTests: initial tabs read never creates or resumes control', async () => {
   const f=fake();
   const r=await f.bridge.dispatch('browser.tabs',{},context,0);

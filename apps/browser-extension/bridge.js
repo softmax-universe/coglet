@@ -48,6 +48,7 @@ export class BrowserBridge {
         nav: s.nav, keep: s.keep || false, window: s.window, group: s.group,
         ...(s.scratch ? {scratch: s.scratch} : {}),
         ...(s.joining ? {joining: true} : {}),
+        ...(s.reclaimed ? {reclaimed: true} : {}),
         ...(s.relinquished ? {relinquished: true} : {}),
         previousGroup: s.previousGroup ?? -1}))};
     this.writes = this.writes.then(() => this.store.save(value)).catch(() => {

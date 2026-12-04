@@ -217,6 +217,28 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
         assert.equal(result.groupId,-1);assert.equal(result.owned,false);assert.equal(result.rules.length,0);
       }
     });
+    await t.test('real recovery preserves resumed waiting custody when the person moves a tab during recovery Stop',async()=>{
+      const result=await worker.evaluate(async ctx=>{
+        const {bridge,ready}=__testProduction;await ready;
+        await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/recover-move'},ctx,bridge.epoch);
+        try {
+          await bridge.dispatch('browser.keep',{tab_id:tab.tab_id,why:'waiting'},ctx,bridge.epoch);
+          await bridge.dispatch('task.end',{}, {...ctx,observation_scope:'b'.repeat(32)},bridge.epoch);
+          await bridge.dispatch('task.begin',{}, {...ctx,observation_scope:'c'.repeat(32)},bridge.epoch);
+          let saved=(await chrome.storage.session.get('softmax.taskOwnership.v1'))['softmax.taskOwnership.v1'];
+          const restored=new bridge.constructor(chrome,()=>{},async(id,m)=>{
+            if(id===tab.tab_id&&m.op==='stop')await chrome.tabs.ungroup([id]);return {};
+          },{load:async()=>saved,save:async value=>{saved=value;}});
+          await restored.restore();await restored.cleanupAll();
+          return {tab:await chrome.tabs.get(tab.tab_id),custody:restored.tabs.size,
+            rules:await chrome.declarativeNetRequest.getSessionRules()};
+        } finally {
+          await bridge.dispatch('task.end',{},ctx,bridge.epoch);await chrome.tabs.remove(tab.tab_id);
+        }
+      },{...ctx,task_id:'recovery-move'});
+      assert.equal(result.tab.groupId,-1);assert.equal(result.custody,0);assert.equal(result.rules.length,0);
+    });
     for (const scenario of ['ordinary','waiting-resume']) await t.test(`actual MV3 termination during ${scenario} restores cleanup only and returns the real user tab`,async()=>{
       // Unlike the in-memory fixture above, use production background.js's bridge,
       // trusted session key, restore promise and browser event listeners.
