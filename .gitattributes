@@ -1,2 +1,3 @@
 .repopt/notes/*.md merge=union
+.repopt/pop-quiz.jsonl merge=union
 docs/ideas/README.md merge=union

@@ -141,6 +141,11 @@ roles:
   shepherd:
     tier: standard
     failure_only_cb: true
+  accelerate:
+    prompt: ".repopt/roles/accelerate.md"
+  retro:
+    prompt: ".repopt/roles/retro.md"
+    commit_cadence: 10
 
 scanners:
   - id: repo-cleanup
