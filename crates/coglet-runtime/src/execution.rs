@@ -74,7 +74,7 @@ pub(crate) use managed::StartRecovery;
 #[cfg(feature = "private-ownership-foundation")]
 pub use managed::{PrivateState, PrivateStatus};
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-pub(crate) use private_admission_tests::seed_classified_heard;
+pub(crate) use private_admission_tests::{seed_classified_heard, seed_classified_heard_operation};
 #[cfg(feature = "private-ownership-foundation")]
 pub(crate) use private_read::PrivateStamp;
 #[cfg(feature = "native-engine")]

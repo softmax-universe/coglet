@@ -75,7 +75,34 @@ pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registrie
         .collect()
 }
 
+/// Closed local selector: never infer an operation's custody from a wire path.
+#[derive(Clone)]
+pub(super) enum PrivateSelector {
+    ReadPath(String),
+    StepOperation(String),
+}
+impl PrivateSelector {
+    fn method(&self) -> &'static str {
+        match self {
+            Self::ReadPath(_) => "manage.read",
+            Self::StepOperation(_) => "manage.step",
+        }
+    }
+    pub(super) fn gate(
+        &self,
+        service: &RuntimeService,
+        actor: &str,
+        ticket: Option<&str>,
+    ) -> Result<Vec<PrivateStamp>> {
+        match self {
+            Self::ReadPath(path) => service.private_read_gate(actor, path),
+            Self::StepOperation(id) => service.private_step_export_gate(actor, ticket, id),
+        }
+    }
+}
+
 pub(super) struct ReadBinding {
+    selector: PrivateSelector,
     invocation: Arc<()>,
     target: String,
     actor: String,
@@ -292,8 +319,10 @@ impl DeviceHandler {
         ticket: Option<&str>,
         result: &Value,
         stamps: Vec<PrivateStamp>,
+        selector: PrivateSelector,
     ) -> Result<()> {
         let binding = Arc::new(ReadBinding {
+            selector,
             invocation: context.invocation.clone(),
             target: request["target"]
                 .as_str()
@@ -336,7 +365,11 @@ impl DeviceHandler {
         request: &Value,
         reply: &Value,
     ) -> Option<Arc<dyn ReplyPublication>> {
-        if request["method"] != "manage.read" {
+        if !matches!(
+            request["method"].as_str(),
+            Some("manage.read" | "manage.step")
+        ) || reply.get("result").is_none()
+        {
             return None;
         }
         let registry = self
@@ -393,8 +426,7 @@ impl DeviceHandler {
         let pin = self.pin(&b.target).map_err(|_| deny())?.clone();
         let setup = self.original_setup(&b.target)?.ok_or_else(deny)?;
         let service = self.open_service(&b.target, &setup)?;
-        let method = "manage.read";
-        let path = b.request["params"]["path"].as_str().ok_or_else(deny)?;
+        let method = b.selector.method();
         self.inner.authority.runtime_boundary_operation(
             self.inner.config.hub,
             self.inner.config.device,
@@ -418,7 +450,7 @@ impl DeviceHandler {
                 if locked.managed_identity().is_none() {
                     return Err(deny());
                 }
-                let stamps = locked.private_read_gate(&b.actor, path)?;
+                let stamps = b.selector.gate(&locked, &b.actor, b.ticket.as_deref())?;
                 if stamps != b.stamps {
                     return Err(deny());
                 }

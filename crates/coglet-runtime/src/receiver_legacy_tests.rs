@@ -179,6 +179,7 @@ fn predecessor_receiver_ledgers_reopen_without_rebinding_or_guest_reentry() {
                 id.clone(),
                 ReceiverOperation {
                     completed_trace: None,
+                    private_completion: None,
                     request: req.clone(),
                     intent: intent.clone(),
                     scope: scope.clone(),

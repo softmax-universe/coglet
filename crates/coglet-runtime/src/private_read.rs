@@ -130,11 +130,15 @@ impl RuntimeService {
                 .private_step_provenance
                 .get(&step)
                 .ok_or_else(deny)?;
-            if !self
+            // Step numbers restart at code cuts. The paging receiver chooses
+            // the first numeric match, so ambiguity MUST NOT use newer custody.
+            if self
                 .store
                 .records()
                 .iter()
-                .any(|r| r["step"].as_u64() == Some(step))
+                .filter(|r| r["step"].as_u64() == Some(step))
+                .count()
+                != 1
             {
                 return Err(deny());
             }
@@ -174,7 +178,7 @@ impl RuntimeService {
     }
 
     #[cfg(feature = "private-ownership-foundation")]
-    fn private_sources_authorized(
+    pub(super) fn private_sources_authorized(
         &self,
         actor: &str,
         entry: &FileProvenance,
@@ -205,6 +209,14 @@ impl RuntimeService {
         let mut entry = if let Some(previous) = self.store.records().last() {
             previous["step"]
                 .as_u64()
+                .filter(|step| {
+                    self.store
+                        .records()
+                        .iter()
+                        .filter(|r| r["step"].as_u64() == Some(*step))
+                        .count()
+                        == 1
+                })
                 .and_then(|step| self.state.private_step_provenance.get(&step))
                 .cloned()
                 .unwrap_or(FileProvenance {

@@ -297,10 +297,11 @@ impl DeviceHandler {
             // ADR-0038: private-capable reads hold the per-target export fence
             // (blocks a transfer ack) and never wait: uniform bare refusal.
             #[cfg(feature = "private-ownership-foundation")]
-            let _export_fence = if method == "manage.read"
-                && request["params"]["path"]
-                    .as_str()
-                    .is_some_and(|p| p == crate::heard::PATH || p.starts_with("@step/"))
+            let _export_fence = if method == "manage.step"
+                || method == "manage.read"
+                    && request["params"]["path"]
+                        .as_str()
+                        .is_some_and(|p| p == crate::heard::PATH || p.starts_with("@step/"))
             {
                 Some(
                     handler
@@ -358,6 +359,26 @@ impl DeviceHandler {
                     gate()?;
                     if locked.managed_identity().is_none() {
                         return Err("permission_denied".into());
+                    }
+                    #[cfg(feature = "private-ownership-foundation")]
+                    if method == "manage.step"
+                        && locked
+                            .receiver_step_result(
+                                request["correlation_id"]
+                                    .as_str()
+                                    .ok_or("invalid_argument")?,
+                            )
+                            .is_ok()
+                    {
+                        // Scope/classification refusal precedes dedup conflict:
+                        // an existing private operation is not an existence oracle.
+                        locked.private_step_export_gate(
+                            &scope.actor,
+                            scope.ticket.as_deref(),
+                            request["correlation_id"]
+                                .as_str()
+                                .ok_or("invalid_argument")?,
+                        )?;
                     }
                     let mut result = match method {
                         "manage.read" => locked.receiver_read_for(
@@ -422,14 +443,36 @@ impl DeviceHandler {
                             scope.ticket.as_deref(),
                             &result,
                             stamps,
+                            private_publication::PrivateSelector::ReadPath(
+                                request["params"]["path"]
+                                    .as_str()
+                                    .ok_or("invalid_argument")?
+                                    .to_owned(),
+                            ),
                         )?;
                     }
                     if method == "manage.step" && result["state"] != "queued" {
-                        return locked.receiver_step_result(
-                            request["correlation_id"]
-                                .as_str()
-                                .ok_or("invalid_argument")?,
-                        );
+                        let id = request["correlation_id"]
+                            .as_str()
+                            .ok_or("invalid_argument")?;
+                        let result = locked.receiver_step_result(id)?;
+                        #[cfg(feature = "private-ownership-foundation")]
+                        {
+                            let selector =
+                                private_publication::PrivateSelector::StepOperation(id.to_owned());
+                            let stamps =
+                                selector.gate(&locked, &scope.actor, scope.ticket.as_deref())?;
+                            handler.capture_private_read(
+                                &context,
+                                &request,
+                                &scope.actor,
+                                scope.ticket.as_deref(),
+                                &result,
+                                stamps,
+                                selector,
+                            )?;
+                        }
+                        return Ok(result);
                     }
                     Ok(result)
                 },

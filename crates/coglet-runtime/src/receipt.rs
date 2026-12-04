@@ -76,6 +76,16 @@ impl DeviceHandler {
             self.clock_fn(),
             |_, recheck| deadline_gate(context, recheck).map(|_| ()),
         )?;
+        // Fail closed before ID lookup: unknown and inaccessible private
+        // receipts have the same refusal. No operation is retried or changed.
+        #[cfg(feature = "private-ownership-foundation")]
+        if let Some(setup) = self.original_setup(coglet)? {
+            let service = self.open_service(coglet, &setup)?;
+            service
+                .lock()
+                .map_err(|_| "unavailable")?
+                .private_unclassified_export_gate()?;
+        }
         let Some((method, receipt)) =
             self.find_receipt(coglet, &scope, operation_id, pin.grant_generation)?
         else {
@@ -100,6 +110,14 @@ impl DeviceHandler {
             self.clock_fn(),
             |_, recheck| {
                 deadline_gate(context, recheck)?;
+                #[cfg(feature = "private-ownership-foundation")]
+                if let Some(setup) = self.original_setup(coglet)? {
+                    let service = self.open_service(coglet, &setup)?;
+                    service
+                        .lock()
+                        .map_err(|_| "unavailable")?
+                        .private_unclassified_export_gate()?;
+                }
                 validate("hub-mutation-receipt", &receipt)?;
                 Ok(receipt)
             },
@@ -126,6 +144,8 @@ impl DeviceHandler {
         };
         if let Some(service) = service {
             let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+            #[cfg(feature = "private-ownership-foundation")]
+            locked.private_unclassified_export_gate()?;
             if let Some(found) =
                 locked.managed_receipt_for(operation_id, &scope.actor, scope.ticket.as_deref())
             {

@@ -116,6 +116,100 @@ impl ReplyPublication for HeldPublication {
     }
 }
 
+fn step_request(target: &str, actor: &str) -> Value {
+    json!({"method":"manage.step", "target":target, "correlation_id":"ab".repeat(16),
+        "params":{}, "context":{"actor":actor}, "timeout_ms":10000})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn terminal_step_publication_owner_and_private_status_receipt_refusals() {
+    let f = fixture_operation(true, false, true).await;
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    let request = step_request(&f.coglet, &f.owner);
+    f.handler
+        .share_service(&f.coglet)
+        .unwrap()
+        .lock()
+        .unwrap()
+        .test_private_completion_controls(&f.owner, request["correlation_id"].as_str().unwrap());
+    let positive = f.hub_session.request(request.clone()).await.unwrap();
+    assert_eq!(
+        positive["result"]["receipt"]["state"], "applied",
+        "{positive}"
+    );
+    assert!(positive["result"]["step"].is_u64(), "{positive}");
+    f.wait_idle().await;
+    let mut foreign = request.clone();
+    foreign["context"]["actor"] = json!(f.revoked);
+    let mut ticket = request.clone();
+    ticket["context"]["ticket"] = json!(TICKET);
+    for req in [
+        foreign,
+        ticket,
+        json!({"method":"hub.status","target":f.coglet,"correlation_id":"aa".repeat(16),"params":{},"context":{"actor":f.owner},"timeout_ms":10000}),
+        json!({"method":"hub.receipt","target":f.coglet,"correlation_id":"ac".repeat(16),"params":{"operation_id":request["correlation_id"]},"context":{"actor":f.owner},"timeout_ms":10000}),
+        json!({"method":"hub.receipt","target":f.coglet,"correlation_id":"ad".repeat(16),"params":{"operation_id":"ff".repeat(16)},"context":{"actor":f.owner},"timeout_ms":10000}),
+    ] {
+        let denied = f.hub_session.request(req).await.unwrap();
+        assert_eq!(denied["error"]["code"], "permission_denied", "{denied}");
+        assert!(denied.get("result").is_none(), "{denied}");
+    }
+    let retry = f.hub_session.request(request).await.unwrap();
+    assert_eq!(
+        positive, retry,
+        "denial must not rewrite or rerun the operation"
+    );
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn terminal_step_held_reply_does_not_survive_revoke_rebind() {
+    let f = fixture_operation(false, false, true).await;
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    f.gate.hold.store(true, Ordering::SeqCst);
+    let session = f.hub_session.clone();
+    let request = step_request(&f.coglet, &f.owner);
+    let held = tokio::spawn(async move { session.request(request).await });
+    f.wait_entered(1).await;
+    let admin = f.handler.clone();
+    let (coglet, source, actor) = (f.coglet.clone(), f.source.clone(), f.owner.clone());
+    let unbinding =
+        tokio::spawn(async move { admin.unbind_private_actor(&coglet, &source, &actor).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while f
+            .handler
+            .authorize_private_export(&f.coglet, &f.source, "speech.position", &f.owner)
+            .is_ok()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    f.gate.release();
+    assert!(finished(held).await.is_err(), "old reply was resurrected");
+    unbinding.await.unwrap().unwrap();
+    f.wait_idle().await;
+    f.gate.hold.store(false, Ordering::SeqCst);
+    let retry = f
+        .hub_session
+        .request(step_request(&f.coglet, &f.owner))
+        .await
+        .unwrap();
+    assert_eq!(retry["result"]["receipt"]["state"], "applied", "{retry}");
+    f.finish().await;
+}
+
 fn read(target: &str, path: &str, actor: &str, id: u64) -> Value {
     json!({"method":"manage.read","target":target,"correlation_id":format!("{id:032x}"),
         "params":{"path":path,"offset":0,"limit":4096},
@@ -215,6 +309,10 @@ async fn fixture(honor_cancel: bool) -> Fixture {
 /// datagram (including ACKs). No byte is acknowledged, so the transport waits in
 /// SendStream::stopped() with no further write poll. Stopped by `finish`.
 async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
+    fixture_operation(honor_cancel, cut_acks, false).await
+}
+
+async fn fixture_operation(honor_cancel: bool, cut_acks: bool, managed: bool) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let serial = NEXT.fetch_add(1, Ordering::SeqCst);
@@ -277,27 +375,32 @@ async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
 
     let authority = Authority::open(root.path().join("authority.db")).unwrap();
     authority.open_window(Duration::from_secs(30)).unwrap();
-    let grants = vec![Grant {
-        method: "manage.read".into(),
-        target: Some(coglet.clone()),
-        expires: 1000,
-        generation: 7,
-    }];
+    let grants: Vec<_> = ["manage.read", "manage.step", "hub.status", "hub.receipt"]
+        .into_iter()
+        .map(|method| Grant {
+            method: method.into(),
+            target: Some(coglet.clone()),
+            expires: 1000,
+            generation: 7,
+        })
+        .collect();
     let invite = authority
         .issue_invite(hub.id(), Duration::from_secs(30), grants.clone())
         .unwrap();
     authority.enroll(hub.id(), Some(&invite)).unwrap();
-    for actor in [&owner, &revoked, &granted_unbound] {
-        authority
-            .provision_scope(
-                hub.id(),
-                &Scope {
-                    actor: actor.clone(),
-                    ticket: None,
-                },
-                &grants[0],
-            )
-            .unwrap();
+    for grant in &grants {
+        for actor in [&owner, &revoked, &granted_unbound] {
+            authority
+                .provision_scope(
+                    hub.id(),
+                    &Scope {
+                        actor: actor.clone(),
+                        ticket: None,
+                    },
+                    grant,
+                )
+                .unwrap();
+        }
     }
     authority
         .provision_scope(
@@ -309,7 +412,7 @@ async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
             &grants[0],
         )
         .unwrap();
-    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.read"]});
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.read","manage.step","hub.status","hub.receipt"]});
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(coglet_key.sign(&signing::preimage("delegation",&statement).unwrap()).to_bytes())});
     authority
         .accept_delegation(hub.id(), device.id(), &coglet, &proof, || Some(10))
@@ -319,15 +422,21 @@ async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
     let wal = wal_root.join(digest(coglet.as_bytes())).join("state.wal");
     create_private_dir(wal.parent().unwrap()).unwrap();
     let delegation = proof.clone();
-    let (source, step) = crate::execution::seed_classified_heard(&wal, &coglet, |service| {
-        service
-            .managed_install(
-                &json!({"live_commit":"a".repeat(40),"delegation":delegation}),
-                &"f".repeat(32),
-            )
-            .unwrap();
-        service.managed_start().unwrap();
-    });
+    let operation = step_request(&coglet, &owner);
+    let (source, step) = crate::execution::seed_classified_heard_operation(
+        &wal,
+        &coglet,
+        |service| {
+            service
+                .managed_install(
+                    &json!({"live_commit":"a".repeat(40),"delegation":delegation}),
+                    &"f".repeat(32),
+                )
+                .unwrap();
+            service.managed_start().unwrap();
+        },
+        managed.then_some(&operation),
+    );
 
     let path = format!("@step/{step}");
     let config = DeviceConfig {

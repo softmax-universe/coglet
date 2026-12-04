@@ -1043,6 +1043,8 @@ impl DeviceHandler {
         if locked.managed_identity().is_none() {
             return Err("permission_denied".into());
         }
+        #[cfg(feature = "private-ownership-foundation")]
+        locked.private_unclassified_export_gate()?;
         let status = locked.managed_status();
         validate("hub-status", &status)?;
         Ok(status)
