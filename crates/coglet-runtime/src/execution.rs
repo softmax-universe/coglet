@@ -34,6 +34,7 @@ type StagedBoundaryInputs = (
 
 #[path = "clock.rs"]
 mod clock;
+pub use clock::supervisor_clock_sample;
 
 #[cfg(test)]
 #[path = "log_stream_tests.rs"]
