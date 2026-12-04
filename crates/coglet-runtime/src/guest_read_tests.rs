@@ -760,6 +760,49 @@ fn guest_read_c_abi_copy_holds_coordinator_and_refuses_prior_eligibility_after_c
 }
 
 #[test]
+fn guest_read_c_abi_post_copy_cut_preserves_next_unpublished_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let (setup, _, catalog) = fixture(false);
+    let service = service(&dir.path().join("wal"), &setup, catalog);
+    let mut adapter = session(&service, 1);
+    adapter.pump_dispatch(0).unwrap();
+    let expected = adapter.front().unwrap().to_vec();
+    let correlation = "7".repeat(32);
+    send(
+        &mut adapter,
+        "health",
+        json!({"state":"ready","clock":1000,"pending":0,"correlation_id":correlation}),
+    );
+    let mut link = crate::ffi::CogletSurfaceLink::for_read_copy_test(adapter, Box::new(|| {}));
+    let coordinator = service.clone();
+    link.after_read_copy_test(Box::new(move || {
+        coordinator
+            .lock()
+            .unwrap()
+            .record_surface_epoch(SURFACE, 2)
+            .unwrap();
+    }));
+    let mut output = vec![0xcc; expected.len()];
+    let mut n = usize::MAX;
+    let status = unsafe {
+        crate::ffi::coglet_surface_recv(&mut link, output.as_mut_ptr(), output.len(), &mut n)
+    };
+    assert_eq!(status, 0);
+    assert_eq!(output, expected);
+    let mut output = vec![0; 4096];
+    let status = unsafe {
+        crate::ffi::coglet_surface_recv(&mut link, output.as_mut_ptr(), output.len(), &mut n)
+    };
+    assert_eq!(status, 0);
+    let next: Value = coglet_types::decode_profile(&output[..n])
+        .unwrap()
+        .deserialized()
+        .unwrap();
+    assert_eq!(next["type"], "health");
+    assert_eq!(next["body"]["correlation_id"], correlation);
+}
+
+#[test]
 fn native_guest_read_restart_terminalizes_uncertain_attempt_without_resampling() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wal");

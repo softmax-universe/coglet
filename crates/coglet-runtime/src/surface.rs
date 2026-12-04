@@ -315,6 +315,13 @@ impl SurfaceSession {
         }
         self.output.pop_front()
     }
+    /// Consume exactly the front frame already published by the transport.
+    /// Exclusive session custody keeps the queue stable across publication.
+    /// Do not prune here: a later authority cut may remove that read and would
+    /// make an ordinary pop consume the next, still-unpublished frame instead.
+    pub(crate) fn pop_published_front(&mut self) {
+        self.output.pop_front();
+    }
     pub fn disconnect(&mut self) {
         #[cfg(feature = "native-engine")]
         self.execution_live

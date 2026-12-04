@@ -222,6 +222,8 @@ pub struct CogletSurfaceLink {
     timings: timing::History,
     #[cfg(all(test, feature = "native-engine"))]
     before_copy: Option<Box<dyn FnOnce()>>,
+    #[cfg(all(test, feature = "native-engine"))]
+    after_copy: Option<Box<dyn FnOnce()>>,
     #[cfg(feature = "ffi-test-hooks")]
     recv_pump_hold: Option<Arc<timing::obstruction::PumpHold>>,
 }
@@ -237,9 +239,15 @@ impl CogletSurfaceLink {
             generation: GENERATION.load(Ordering::SeqCst),
             timings: timing::History::default(),
             before_copy: Some(before_copy),
+            after_copy: None,
             #[cfg(feature = "ffi-test-hooks")]
             recv_pump_hold: None,
         }
+    }
+
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn after_read_copy_test(&mut self, hook: Box<dyn FnOnce()>) {
+        self.after_copy = Some(hook);
     }
 
     /// Native diagnostic snapshot, with the same exclusive custody as recv.
@@ -348,6 +356,8 @@ pub unsafe extern "C" fn coglet_surface_open(
             timings: timing::History::default(),
             #[cfg(all(test, feature = "native-engine"))]
             before_copy: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            after_copy: None,
             #[cfg(feature = "ffi-test-hooks")]
             recv_pump_hold: None,
         });
@@ -474,7 +484,11 @@ pub unsafe extern "C" fn coglet_surface_recv(
             #[cfg(not(feature = "native-engine"))]
             let status = copy(false);
             if status == 0 {
-                link.session.pop();
+                #[cfg(all(test, feature = "native-engine"))]
+                if let Some(hook) = link.after_copy.take() {
+                    hook();
+                }
+                link.session.pop_published_front();
             }
             status
         })
