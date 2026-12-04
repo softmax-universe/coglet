@@ -88,6 +88,9 @@ impl Host {
                     (
                         t.clone(),
                         TargetPin {
+                            contract_profile: Default::default(),
+                            gateway_origin: None,
+                            trusted_extension_catalog: None,
                             trace_archive: None,
                             manage: ManageLimits::default(),
                             grant_generation: 7,

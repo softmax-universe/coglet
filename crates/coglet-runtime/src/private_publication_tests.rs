@@ -341,6 +341,9 @@ async fn fixture_with(honor_cancel: bool, cut_acks: bool) -> Fixture {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                contract_profile: Default::default(),
+                gateway_origin: None,
+                trusted_extension_catalog: None,
                 trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec![

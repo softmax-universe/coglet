@@ -145,6 +145,9 @@ async fn private_read_receiver_authenticated_owner_slice() {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                contract_profile: Default::default(),
+                gateway_origin: None,
+                trusted_extension_catalog: None,
                 trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec![
@@ -337,6 +340,9 @@ async fn private_read_receiver_authenticated_owner_slice() {
         targets: BTreeMap::from([(
             coglet.clone(),
             TargetPin {
+                contract_profile: Default::default(),
+                gateway_origin: None,
+                trusted_extension_catalog: None,
                 trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec![
