@@ -939,7 +939,7 @@ impl Runner {
         index
             .query(&req.query, req.limit)
             .map_err(|_| anyhow!("invalid query"))?;
-        let last = last;
+
         ensure!(
             last["output_hash"].as_str() == Some(pin.snapshot.as_str()),
             "runtime custody mismatch"

@@ -243,8 +243,7 @@ fn request_from_plan(plan: &QueryPlan) -> Result<ContinuationRequest> {
     let row: Value = serde_json::from_slice(
         bytes
             .split(|b| *b == b'\n')
-            .filter(|b| !b.is_empty())
-            .next_back()
+            .rfind(|b| !b.is_empty())
             .ok_or_else(|| anyhow!("empty inbox"))?,
     )?;
     let command = &row["event"]["payload"]["command"];
