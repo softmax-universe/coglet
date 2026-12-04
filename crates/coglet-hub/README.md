@@ -3,8 +3,11 @@
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store
-source/grant/dependency/intent/record/publication APIs and authenticated existing
-AF_UNIX operator configuration. Exact per-source startup ceilings and operation
+source/grant/dependency/intent/record/publication APIs, bounded private replay
+capsule custody (ADR-0048 Amendment B), atomic actor-session metadata admission
+(head/command/write batch/runtime reservation), and authenticated existing
+AF_UNIX operator configuration. Capsule reads still require the original live
+intent; no historical runner recovery or private service is enabled. Exact per-source startup ceilings and operation
 opt-ins are mandatory. No runtime dependency, private data, new frozen hub method,
 owner transfer or private export route is enabled. The separate compiled-guest
 fixture remains test-only; full M1b.2 execution/export/custody gates remain open.
@@ -36,7 +39,49 @@ No product, mindister or legacy/v0 implementation was copied.
 - Local `Kernel::status` is an explicit operator-only metadata snapshot, not a
   remotely authorized debug endpoint. It contains no event contents or prompts.
 
+## Event-kernel fixture readiness
+
+`conformance.toml` waits for `COGLET_CONFORMANCE_READY` on stderr after the
+actual local encrypted peer has completed registration and enrollment. Startup
+remains under the harness's existing connection and whole-case watchdogs; frozen
+case bytes and first/subsequent response deadlines are unchanged. No case
+request is executed before readiness.
+
+After `cargo build --locked -j2 -p coglet-hub --example conformance_peer`, run
+`python3 crates/coglet-hub/check_conformance_startup.py --output target/hub-startup`
+on Linux with a C compiler. The test-only preload delays exactly the first real
+SQLite sync process-wide. The same binary and unchanged event-batch-dedup case
+must fail its first reply under old exec-only startup, pass with readiness, and
+still fail on a delayed actual post-ready reply or a suppressed readiness marker.
+This controlled reproduction identifies initialization charged to the reply
+budget; it does not identify a historical host's particular disk/scheduler stall.
+The helper is never linked into the peer or any production executable. Run the
+unchanged ten-case gate separately with `python3 crates/coglet-hub/run_conformance.py`.
+
 ## M3 components (not freeze or activation qualification)
+
+`Kernel::promotion_time` is a trusted-local observation API, not a supervisor or
+activation authority. It samples the runtime's existing native BOOTTIME / Apple
+continuous-clock implementation after acquiring an IMMEDIATE writer transaction,
+retains boot identity and uint64 millisecond high-water in this Store, and commits
+its audit before returning time. Reopen includes process downtime. Boot changes
+and observed clock regression durably latch uncertainty; no automatic reanchor,
+wall-clock fallback or reset API is provided. Unsupported OS samplers fail closed.
+Missing anchors cannot be inferred for already activating/probation/rollback work.
+A write-ahead pending-check marker commits before sampling; crashes, unavailable
+sampling and failed final audit/commit leave it pending across connections and
+reopen, refusing further time instead of forgetting uncertainty. Concurrent
+observations can conservatively refuse during that pending interval. Only the
+owning successful observation clears it; there is no automatic repair/reset API.
+An independently retried pending check records at most one generic uncertainty
+diagnostic once auditing recovers (not a fabricated crash or regression reason).
+Audit failure releases no time and rolls back ordinary anchor/high-water writes,
+not this precommitted containment marker. Tests exercise actual
+child-process death, independent SQLite connections, uint64 limits, audit failure
+and native Kernel reopen. This does not authenticate runtime health or map runtime
+logical time, persist probation, or invoke emergency output containment. Future
+promotion transitions must sample inside their own exact Store transaction rather
+than treating a previously returned `SupervisorTime` as a renewable lease.
 
 PR95 / Accepted ADR0019 establishes the design and component foundation: closed
 draft-policy validation, explicit gate artifact authority and a pure probation
@@ -50,8 +95,8 @@ eligibility requirement; it does not authorize the administrative caller.
 
 `promotion_installation` exercises restart/idempotency, role isolation,
 credential-URL rejection, injected audit failure and competing SQLite-connection
-CAS. Policy replacement invalidates unattempted proposals atomically; activating
-work refuses replacement until explicit recovery is available. Existing probation
+CAS. Policy replacement invalidates unattempted proposals atomically. Activating,
+probation, and rollback-required work refuse replacement. Existing probation
 limits remain pinned. Operator installation errors are returned, not promotion
 rejection receipts. Corrupt/deleted store rows fail closed; there is no automatic
 policy repair API.
@@ -65,27 +110,162 @@ under `(actor, coglet, correlation_id)`; identical retries return the exact old
 receipt without new effects or audit. Conflicting bytes/context cannot replace it.
 
 Admission holds the State → boundary fence and an IMMEDIATE SQL transaction,
-serializing registry/current-policy/generation reads through commit. Actor authority
-uses a revision CAS witness. Shared enrollment/delegation Authority uses a separate
-connection to `kernel.db` and is freshly rechecked before commit. Those existing
-cross-connection checks are **not** a single transaction-bound authority lease.
+serializing registry, current policy, generation, enrollment and exact signed
+delegation reads through commit. It uses the Store transaction for
+`manage.patch` eligibility before and after callbacks. The final trusted Unix
+clock sample must be available and at least as recent as the first. Actor
+authority uses a revision CAS witness. Callbacks under this writer, including
+`PromotionBoundary::prepare` and the configured Unix clock, must avoid shared
+Authority locks, Store writes and Kernel reentry.
 Build/signature, required policy+ticket gate union, original-propose approval and
 capability/state compatibility are rechecked at promote, including after adapter
 preparation. Even optional approval references must authenticate before audit.
 Semantic refusal rolls back tentative state via a savepoint, then retains a static
 reason-code rejection receipt+audit; storage failure aborts the entire transaction.
 
-Propose does not move live state. Promote reserves a checked higher generation and
-atomically retains receipt, audit, state and **unsigned** outbox intent. Outbox
-metadata includes a unique common-grammar operation ID, full original propose and
-promote contexts, binding, signature reference and device identity. The verified
-bundle is a separate BLOB (nonempty, at most 64 MiB), not a CBOR integer array.
-The local schema is unreleased; incompatible experimental outbox layouts fail
-closed instead of silently rewriting retained commands. Card C must extend this
-same outbox, revalidate all authorities, retain exact signed bytes before I/O,
-reconcile the original `manage.patch`/`hub.receipt` scope, and independently attest
-applied generation/executable before changing live state. Nothing here signs,
-sends, activates code, starts probation or qualifies a native runtime.
+Propose does not move live state. Before calling the signing adapter for a fresh,
+well-shaped promote request, the kernel commits a separate signing reservation,
+operation ID, high-water mark and reservation audit in this same Store. Only then
+may `PromotionBoundary::prepare` return a signed ADR-0031 patch. The later
+admission transaction atomically retains receipt, audit, state, exact signed
+patch bytes and the original bounded code-only base snapshot. Savepoint rollback,
+adapter error and post-sign storage/audit failure never unburn a generation. Rejected requests may leave legal generation gaps.
+`expected_generation` compares against promotion state. Both generation values
+are decimal TEXT to preserve the full u64 range.
+
+If a reservation survives without a final receipt (for example a crash during
+signing), an identical retry returns unavailable and never reenters the signer.
+Use a fresh correlation ID for a fresh attempt; changing bytes/context under the
+old ID conflicts. An existing final receipt still replays exactly, before new
+authority checks or allocation. Reservation-audit failure prevents signing and
+rolls back the reservation, so that request may safely retry. Reservation and
+watermark tombstones survive policy replacement and process restart.
+
+Outbox metadata includes the reserved common-grammar operation ID, full original
+propose and promote contexts, binding, signature reference and device identity.
+The exact signed Patch is a separate BLOB (at most 64 MiB). An immutable
+commitment pins the original metadata and patch digest. The Store retains
+the original base as a bounded JSON map (at most 64 MiB), including an empty map
+for initial staging. Historical commands without retained base custody fail
+closed. Incompatible experimental outbox layouts fail closed on open.
+
+`Kernel::check_promotion_dispatch` is a trusted-local observational check. It
+matches the original receipts, signing reservation and current activating state,
+reauthorizes both original actor and ticket scopes, checks fresh artifacts and
+current device grants, and re-prepares the exact signed patch against its retained
+base to verify the resulting executable. The State and boundary locks and an
+IMMEDIATE Store transaction pin the SQL state through the final checks, including
+current enrollment and the exact signed delegation. External artifact and actor
+checks are fresh observations. Their callbacks must avoid shared Authority locks,
+Store writes and Kernel reentry while that transaction is held. The check returns
+only success or failure, without command bytes, a send/sign/activation lease, or
+changes to state, receipts or audit. Verifying the retained base establishes the
+original patch input. Reconciliation with the authoritative runtime staged tip
+and currently applied code remains open.
+
+`Kernel::dispatch_promotion(target, operation_id, session, authority)` is an
+explicit trusted-local transport API for an admitted outbox entry. It requires
+an enrolled Session from the owning hub to the registered device. It persists
+the deterministic request, signed Patch digest and attempt audit atomically in
+the same Store before polling `Session::patch`. Its upload envelope carries
+`params.size` and `params.sha256`, the outbox operation ID, and the original
+promoter actor and optional ticket. After a
+durable attempt, calls across connections and Kernel reopens only request
+`hub.receipt` for that operation and scope. Transport errors, error frames
+(including `not_found`), invalid replies and timeouts leave the effect unknown.
+A valid receiver reply retains its original observation correlation ID and
+operation ID. The Store retains the first queued observation and the terminal
+reply with their respective audits. A cached terminal reply requires fresh
+eligibility, including the current receipt grant and delegation, and uses no
+network I/O.
+
+The bounded dispatch driver repeats the admission revalidation for each
+transport poll and fences revocation, ended tickets, clock expiry and caller
+cancellation. A five-second overall deadline includes driver setup.
+`promotion_dispatch` exercises encrypted iroh transport and production
+`DeviceHandler` staging and receipt lookup with fixture build, gate and actor
+authorities. Controlled faults exercise a held applied reply, a durable
+queued receipt refined by the receiver's recovery driver, audit failures and
+invalid receiver replies. The reopen test observes one patch followed by an
+original-ID receipt lookup. Preparation still signs during admission. Authoritative runtime
+staged/live tracking, dispatch-time signing, executable and generation
+attestation, activation, probation and rollback remain separate work.
+There is no startup wiring or M3 qualification from this slice.
+
+`kernel::promotion::local_applied::AppliedClient` reads retained applied
+evidence from the operator-pinned ordinary cogletd Unix socket. It checks socket
+ownership, mode and peer UID, binds the reply to the request and expected pins,
+and verifies the current and initial signed `manage.patch` records for the pinned
+router and target. The daemon attests to its retained receipt and active
+executable digest. Historical ref admissions return an unsupported error.
+The read-only result preserves the original admissions, scopes, receipt, boundary
+and raw reply. The existing explicit
+`operator_saga::operator_cogletd_deploy_running_stop_status` test checks the real
+compact builder publication's signed bytes and original code/install IDs and
+scopes against the Store, with no hub audit from attestation itself. This proof
+covers retained install evidence. Health and lease observations are separate
+from attestation, and promotion, probation and rollback remain outside this API.
+
+`kernel::promotion::local_health::HealthClient` uses that authenticated attestation
+to pin health reads to the same ordinary socket, request scope, daemon and applied
+activation. The first accepted sample fixes the producer and clock domain. Each
+client retains sequence, cumulative counters and clock high-water marks in
+memory and refuses changes of domain. The explicit native operator saga checks
+two idle samples for applied code identity, activation and ordering. It exercises
+zero-attempt cumulative accounting.
+
+`kernel::promotion::durable_probation::ProbationSupervisor` binds one operation
+and device to matching operator-pinned ordinary and reserved Unix clients.
+`Kernel::begin_promotion_probation` requires the original outbox, receipts and
+current dispatch eligibility. The independently authenticated code attestation
+must match the exact signed patch, original scope, and retained terminal applied
+dispatch receipt. Fresh enabled-running health starts the probation window. In
+the same transaction the Store retains the original policy and applied evidence,
+advances the matching target and proposal to probation, and moves the local
+live commit from the proposal base to the attested candidate. The operator drives
+subsequent `check_promotion_probation` calls at the pinned policy's health interval.
+Each observation requires the same target, generation, pending proposal, and live
+candidate in probation.
+
+Before reading a producer or sampling time, each check commits a per-operation
+pending token. Each check fetches fresh authenticated health, then samples the
+native boot identity and continuous clock inside its final IMMEDIATE writer.
+Sequence advances strictly, and cumulative counters and the producer clock
+high-water marks cannot regress across reopen. Healthy samples require running
+code, a clear attempt fence, an enabled output lease, and no pending code.
+The enabled-only rule applies to all policies in this slice. Expiry requires a
+fresh healthy sample within the pinned timeout.
+
+Failure synchronously requests a closed gate on the reserved socket before
+retaining `rollback_required` and the exact acknowledgement. The Store transitions
+the matching target and proposal in the same transaction, preserving the live
+commit and any existing last-known-good pointer. A refused request or failed
+transition write leaves the pending token. If another caller finds a pending token,
+it poisons that check, requests the reserved fence, and returns unavailable.
+The poisoned token stays pending even when the Store retains a rollback-required
+decision. The original owner cannot stabilize after the poison commits. Dropping
+a caller's waiter leaves its bounded driver running through the socket deadlines.
+An initial claim infrastructure failure (including a busy Store, failed poison
+write, or unavailable blocking-work capacity) requests the reserved fence without
+requiring another Store operation. It returns the original error after an
+acknowledgement, or unavailable if revocation is refused; neither result fabricates
+a retained decision or clears an old guard. Semantic pre-admission refusals do
+not invoke containment. Admission to the bounded supervisor driver itself can
+return resource exhaustion before a check begins; operators must retain their
+independent emergency client and schedule supervision within that capacity.
+
+A stable decision clears the pending proposal and atomically appends the full
+code tree reconstructed from the original signed patch and retained base. Its
+evidence keys identify the original outbox, dispatch receipt, policy and applied
+pins, and the qualifying health observation. A separate pointer selects the
+latest qualified snapshot for the target. The snapshots provide historical
+attested code custody. Installed staged-tip authority, data compatibility,
+dispatch authority, and restore or stop reconciliation require separate work.
+Existing decision-only observations without a matching probation lifecycle fail
+closed. The 64 KiB local frame cap applies to signed attestation evidence.
+The `durable_probation` tests exercise UID-authenticated sockets, independent
+Store writers and a deterministic clock with scripted producer frames. They
+establish component behavior. The native operator saga remains a separate proof.
 
 Named `promotion_admission` proofs cover:
 - `proposal_receipt_is_exact_and_survives_restart_without_new_audit`,
@@ -94,8 +274,19 @@ Named `promotion_admission` proofs cover:
   `simultaneous_distinct_requests_have_one_pending_proposal`;
 - `proposal_faults_leave_no_partial_receipt_or_transition_after_restart`,
   `rejection_receipt_is_exact_after_fault_and_restart`,
-  `promote_admits_one_exact_outbox_intent_without_claiming_activation` (including
-  receipt/audit/outbox fault injection, exact BLOB bytes and restart);
+  `promote_admits_one_exact_outbox_intent_without_claiming_activation` (exact
+  signed Patch BLOB bytes and restart);
+- `signed_generation_survives_outbox_receipt_and_post_sign_audit_failure`,
+  `signer_error_burns_generation_and_exact_rejection_replays`,
+  `reservation_audit_failure_prevents_signing_and_does_not_burn`,
+  `distinct_kernel_connections_never_sign_the_same_reserved_generation`,
+  `process_death_after_signing_never_reuses_escaped_generation`,
+  `allocator_exhaustion_never_enters_signer`;
+- `admission_rejects_a_different_valid_delegation_at_the_same_generation`,
+  `admission_checks_canonical_authority_counters_without_narrowing_u64`,
+  `admission_requires_fresh_nondecreasing_unix_time`,
+  `promote_rechecks_expiry_after_preparation_and_keeps_burned_generation`,
+  `shared_authority_storage_fault_does_not_consume_request_id`;
 - `authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_audit`,
   `policy_replacement_invalidates_unactivated_proposal_and_audit_failure_is_atomic`,
   `proposal_rejects_wrong_base_generation_policy_and_ended_ticket`;
@@ -106,8 +297,52 @@ Named `promotion_admission` proofs cover:
 - `absent_boundary_and_generation_overflow_leave_proposal_unactivated`,
   `invalid_boundary_bindings_or_bundle_hash_never_enter_outbox`,
   `incompatible_unreleased_outbox_schema_fails_closed_on_open`.
+The hub unit test
+`promotion_admission_commits_while_authority_mutex_held_by_pending_revoke`
+uses the same admission fixture, a separate SQLite connection and the real
+Authority guard. It observes SQLite writer contention, verifies admission
+commits while revocation waits, and checks the original receipt and a fresh
+request after revocation.
 These fixture authorities prove local storage behavior, not production artifact
 verification or native activation qualification.
+
+### Trusted-local emergency producer consumer
+
+`kernel::promotion::local_emergency::EmergencyClient` consumes the existing
+ADR-0033/0043 native producer on Unix. The operator explicitly pins the private
+socket path, producer UID, principal/actor/target/ticket and the original emergency
+stop operation ID. Every call checks owner/mode/type and connected kernel peer
+credentials. Provision trusted ancestor directories separately; filesystem checks
+are not an authority lease. No remote endpoint, guest authority, new startup flag
+or permissive default is introduced.
+
+`revoke()` connects only to the literal `<socket>.revoke` sibling, never falls
+back to the ordinary pool and returns a typed closed-gate acknowledgement.
+`recorded`, `pending`, `not_opened`, `not_required` and `uncertain` remain distinct;
+no revoke result proves that a target is stopped. `reconcile_stop()` uses the ordinary
+socket with independent capacity and accepts `stopped` only for the pinned
+original operation ID. `none` means no retained obligation, not a stopped claim.
+Timeout, refusal and malformed/misbound replies remain errors with uncertain
+effect; the client never synthesizes success or automatically resends effects.
+
+Frames are bounded to 64 KiB with a six-second total deadline. Exact typed closed
+objects reject unknown/missing/duplicate members, object-form enum aliases,
+non-integer versions and mismatched nonce/context/process identity. Shared
+unchanged emergency reply vectors exercise the same production decoder; socket
+fixtures exercise missing reserved endpoints, unsafe paths, independent client
+capacity, bounded replies and ambiguity. Client clones share four slots per
+lane; a cancelled filesystem probe retains its slot until its blocking worker
+actually exits.
+
+The explicit ignored native selector
+`operator_saga::operator_cogletd_deploy_running_stop_status` additionally exercises
+the production consumer against a real native `cogletd`: arm a lease for running
+code, occupy ordinary workers, revoke through the reserved sibling, retain the
+still-running observation, reconcile the original applied stop, SIGKILL/restart
+and recover that same stop. Run it with `COGLET_TEST_COGLETD` naming an explicitly
+built `native-engine` binary; default package execution does not run it. This seam
+is not failed-candidate rollback, physical output/no-disclosure qualification,
+automatic supervisor integration or a policy-v0 freeze.
 
 The reusable `sim/coglet_sim/evaluation.py` runs exact rewritten guest bytes with
 real cogletd/WAMR and independent replay, returning behavioral pass/fail. Its M2
@@ -261,6 +496,134 @@ directory per case. Never translate incoming tokens or provision via SQLite.
 ```sh
 cargo test --locked -p coglet-hub --features test-controls --test test_controls
 ```
+
+## Opt-in fixed-origin local gateway (qualification incomplete)
+
+`serve` accepts an optional closed `gateway` object (typed fields are documented
+by `gateway_worker::Settings`). Absence creates no gateway task/database. This
+supports one current ordinary ABI 1.0 origin with an immutable local contract
+profile (surface-0.1 by default, surface-0.2 only when explicitly pinned),
+one enrolled device and one dedicated
+non-ticket sender actor. The operator must already own/run the receiving daemon,
+provision its exact grants/delegation and supply its existing private Authority
+file, readiness Unix socket/UID, immutable origin tuple, generations, explicit
+budget/route/pricing/output bounds and exact AWS secret mapping. No daemon is
+launched. The pool is literal-loopback HTTP only, OpenAI-compatible text API;
+there is no fallback/retry/cache policy enabled.
+
+One blocking worker waits for actual Service enrollment/selection, pins that
+Session/token, queries readiness with channel binding, reads bounded paged
+`@step/N` committed records in chain order, durably binds requests, and pumps the
+existing driver. An absent next step is idle; unsupported records, authority loss,
+replacement, uncertain claims or conflicts stop the worker for operator recovery.
+Restart revalidates from step zero and never automatically resends uncertain work.
+SIGINT and operator listener failure stop/join the worker. Worker failure also
+stops the daemon with a static error, rather than leaving a silently inactive
+configured gateway. The dedicated actor must differ from the router's ordinary
+`hub:<node-id>` sender and have no other sequence producer. The local operator
+must preserve that exclusive assignment across other processes; StateLock only
+serializes this host state directory. This host owns its durable driver sequence.
+A stopped former producer may have admitted that actor's messages before startup:
+validated committed inbox snapshots provide a sequence floor for those messages.
+This does not discover later/uncommitted inbox appends: the operator must quiesce
+that producer and commit its final input before activation. No concurrent transcript
+producer or second sequence owner is authorized by this fixture or API.
+
+The entire versioned host configuration and hub identity are permanently pinned
+in the same gateway SQLite ledger before waiting for enrollment. Identical
+restart is allowed; a changed origin, sender, provider, secret reference, pricing
+or budget refuses. Changing the origin's contract profile also refuses; this is
+not an upgrade path for an existing ledger. Existing surface-0.1 policy encoding
+is unchanged. Retained unpinned ledgers refuse adoption. There is no policy
+migration or reset command here. UPDATE, DELETE and INSERT OR REPLACE cannot
+replace the retained pin. The policy contains opaque references, never fetched
+secret values. Startup validates pool URL, pricing and secret-reference policy
+without constructing a blocking HTTP client or accessing a secret. Record reads
+recheck the boundary for each page, cap each page at 64 KiB and the whole record
+at 16 MiB with a sixty-second aggregate read allowance (including per-page
+readiness work) and a three-second per-page transport timeout. The receiver
+reuses one immutable committed record's JSON allocation across pages, retaining
+at most 16 MiB of allocation capacity; larger records retain the prior uncached
+read semantics. This cache contains no authority or current snapshot metadata
+and starts empty on reopen. Every page still checks the live boundary.
+
+The provider now checks live Session/token, channel-bound readiness and current
+SQL authority inside the actual pre- and post-secret callbacks, in that order.
+`gateway_dispatch_guard` exercises the callback seam against real local TCP and
+independent SQL revocation. The two `actual_host_pool_fences_*` controls run the
+production Boundary/Pool with a real encrypted selected Session and synthetic
+Unix readiness: detach and a changed readiness process pin during a held secret
+both refuse before HTTP. These remain component controls, not native configured
+worker qualification. `gateway_startup` exercises actual
+serve-process idle wait, socket responsiveness, SIGINT/join, same-policy restart,
+policy-refusal process exit and invalid startup policy.
+
+The explicitly selected runtime selector
+`configured_host::product::configured_compiled_product_retention_success_error_timeout_restart`
+requires a separately built `COGLET_GATEWAY_HOST_BIN`. It uses the pinned compiled
+Baby Bear shadow guest, production `serve` and `cogletd`, fake dispatch-time AWS
+and real local TCP. Its finite scope is a stopped-producer handoff, success/401/
+partial-response timeout, retained original inbox receipt, two-process reopen and
+provider-disabled native replay after explicit operator-driven reply consumption.
+Timeout requires a reconciliation exit, never a fabricated terminal reply; the
+native peer's corresponding transport-close exit is distinct from SIGKILL.
+Raw/decoded retained-file controls do not establish natural product `/logs`
+content, a Git store, concurrent transcript ingress or live deployment. The
+separate `configured_host_native_success_restart_exact_inbox` WAT control uses
+its existing real `Host::log` call as a nonempty `/logs/events.jsonl` positive
+control, scans decoded committed trace-record files and stable retained raw/hex
+streams, and checks identical logs/record after restart. It does not manufacture
+product logs or claim a settled trace receipt for a pending WAT step.
+
+The additional explicit selector
+`configured_host::product::configured_compiled_product_with_current_memory_git_retention`
+requires `COGLET_MEMORY_SYNC_FIXTURE_BIN`, built with
+`cargo build --locked -j2 --manifest-path coglets/memory/runner/Cargo.toml --example brain_sync_retention_fixture`
+into a separate private target. That synthetic helper uses the production
+`brain_sync::sync_read_only` file transport. Its fetched public seed is the exact
+seed installed in the pinned product before the committed request. Before and
+after gateway/runtime restart, the same in-memory dispatch canary is passed over
+stdin (never argv) to fresh helper processes: scan raw Git files and every
+uncompressed object before/after local repacking, with same-stream raw/hex
+positive detection probes, public seed/blob coverage, unchanged upstream
+refs/object inventory and a separately rejected push instrumentation control.
+This is the current external memory Git mirror, not the removed runtime GitStore.
+No natural product `/logs` content or production import/export authority is claimed.
+
+This is not shipping-qualified: actual configured-worker -> native runtime ->
+synthetic pool success/revoke/restart, held-secret real Session/readiness loss,
+product log coverage, composed canary, independent review and CI remain gates.
+Do not enable with private data until qualified.
+
+## Installed-target builder publication (trusted-local component only)
+
+`Candidate::sign_and_retain` remains initial-only: absent base and positive
+reserved generation, with unchanged initial intent/retry semantics.
+`Candidate::sign_installed_and_retain` separately consumes a protected
+`StagedCodeSnapshot`: the full relative `/code` path → lowercase hex map, its
+ADR-0035 tree hash, and generation high-water. The snapshot is the authoritative
+**staged tip**, not a live status/commit inference. The request base must match
+that tip and its already reserved generation must strictly exceed the watermark.
+This API does **not** allocate or guarantee generation reservations; callers must
+use the existing reserved generation and protect snapshot provenance themselves.
+
+Publication emits sorted differential writes and deletions to the complete new
+candidate tree, preflights through `Patch::prepare` against the supplied files,
+tip and watermark, then rechecks current publication authority before signing.
+Paths/hex/hash, snapshot serialization (1 MiB), final metadata (1 MiB) and patch
+encoding (64 MiB) are bounded. Empty diffs refuse rather than invent a write.
+The full base snapshot/high-water is bound into installed intent and retained as
+reproduction evidence alongside exact signed bytes and audit in the existing
+Store transaction. No second database is introduced. Same-ID changed snapshot or
+watermark conflicts; exact retained retries do not renew authority.
+
+The protected local snapshot is **not runtime attestation or dispatch authority**.
+There is no admission, supervisor, network/dispatch or lifecycle integration here,
+no hot-apply/native replay qualification, and no `policy-v0` claim. R3's existing
+admission binds a base field but this builder has no installed-target R3 replay
+qualification; installed R3 publication fails closed rather than reusing initial
+proof. Initial R3 behavior is unchanged. Focused coverage is in
+`tests/build_installed.rs`, reusing unchanged shared build fixtures.
 
 ## Build and tests
 

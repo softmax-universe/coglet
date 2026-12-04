@@ -43,6 +43,23 @@ async fn private_pipe_helper_enroll_drop_reconnect_and_eof() {
         .await
         .unwrap();
     assert_eq!(event(&mut lines).await["state"], "connected");
+    for (id, route, error) in [
+        ("mint-1", "openai_realtime", "unavailable"),
+        ("mint-2", "gemini_live", "unavailable"),
+        ("mint-3", "local_mac", "invalid_argument"),
+    ] {
+        input
+            .write_all(
+                format!("{}\n", json!({"realtime_token":{"id":id,"route":route}})).as_bytes(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            event(&mut lines).await,
+            json!({"realtime_token":{"id":id,"error":error}})
+        );
+    }
+    // Failed/unauthorized mints leave the enrolled link connected.
     input.write_all(b"{}\n").await.unwrap();
     assert_eq!(event(&mut lines).await["state"], "offline");
     config["invite"] = Value::Null;

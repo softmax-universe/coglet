@@ -84,9 +84,10 @@ final class SourceIncarnationTests: XCTestCase {
         XCTAssertEqual(try publish(third, utterance: id), 6) // no collision with 0,2,4,5
         XCTAssertEqual(try third.reserveSourceIncarnation(), 7)
         try third.close()
-        // No extra stored keys: schema is unchanged.
+        // Source reservation still adds no keys of its own. Speech work has
+        // its independent durable epoch so restart cannot reuse callback custody.
         guard case .map(let entries) = try CBORCodec.decodeProfile(store.bytes) else { return XCTFail() }
-        XCTAssertEqual(Set(entries.map(\.key)), ["identity", "contract_profile", "catalog_pin", "epoch", "sequence", "killed", "running", "records"])
+        XCTAssertEqual(Set(entries.map(\.key)), ["identity", "contract_profile", "catalog_pin", "epoch", "work_epoch", "sequence", "killed", "running", "records"])
     }
 
     func testDisconnectFromSaveCallbackReturnsNoIncarnationAndKeepsConsumedGap() throws {

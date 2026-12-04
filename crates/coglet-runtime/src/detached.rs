@@ -109,12 +109,21 @@ impl RuntimeService {
         }
         Ok(())
     }
+    #[cfg(any(test, feature = "device"))]
     pub(super) fn prepare_detached(&mut self, context: &Value) -> Result<Option<DetachedRun>> {
+        self.prepare_detached_batch(context, false)
+    }
+
+    pub(super) fn prepare_detached_batch(
+        &mut self,
+        context: &Value,
+        single_wake: bool,
+    ) -> Result<Option<DetachedRun>> {
         let phase = self.store.phase_sink();
         mark(&phase, Phase::PrepareEnter);
         let result = (|| {
             self.require_deliverable()?;
-            let Some((inputs, _, next)) = self.begin_attempt(context)? else {
+            let Some((inputs, _, next)) = self.begin_attempt_batch(context, single_wake)? else {
                 return Ok(None);
             };
             let basis = DetachedBasis {

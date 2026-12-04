@@ -103,6 +103,13 @@ public final class HubConnection {
         do { try link.connect(value) }
         catch { state = .offline; errorMessage = "Could not contact the hub."; scheduleRetry(); changed?(); throw error }
     }
+    public func mintRealtimeToken(route: VoiceRoute) async throws -> EphemeralRealtimeToken {
+        guard state == .connected, let source = link as? any RealtimeHubLink else { throw HubError.unavailable }
+        let current = generation
+        let token = try await source.mintRealtimeToken(route: route)
+        guard state == .connected, generation == current else { throw HubError.unavailable }
+        return token
+    }
     public func retryNow() {
         guard reconnectCommand == nil else { return }
         guard running else { return }

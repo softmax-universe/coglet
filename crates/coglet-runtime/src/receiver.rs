@@ -12,6 +12,14 @@ const LEDGER_LIMIT: usize = 4096;
 const PENDING_LIMIT: usize = 256;
 const PENDING_BYTES: usize = 4 * 1024 * 1024;
 
+/// One immutable committed record, never authorization or snapshot metadata.
+/// Bound retained extra memory independently of the complete WAL history.
+pub(crate) struct RecordReadCache {
+    index: usize,
+    bytes: std::sync::Arc<Vec<u8>>,
+}
+const RECORD_READ_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ReceiverState {
@@ -306,11 +314,48 @@ impl RuntimeService {
             .unwrap_or(&self.state.runtime)
     }
 
+    fn receiver_record_bytes(&self, step: u64) -> Result<std::sync::Arc<Vec<u8>>> {
+        // DurableStore only appends records; a reopened service starts with an
+        // empty cache. Bind to the journal index (steps can repeat after cuts).
+        let (index, record) = self
+            .store
+            .records()
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r["step"].as_u64() == Some(step))
+            .ok_or("not_found")?;
+        if record["version"] == guest_read::VERSION {
+            return Err("permission_denied".into());
+        }
+        let mut cache = self
+            .receiver_record_cache
+            .lock()
+            .map_err(|_| "unavailable")?;
+        if let Some(cached) = cache.as_ref().filter(|c| c.index == index) {
+            return Ok(cached.bytes.clone());
+        }
+        *cache = None;
+        let bytes = std::sync::Arc::new(serde_json::to_vec(record).map_err(|e| e.to_string())?);
+        if bytes.capacity() <= RECORD_READ_CACHE_BYTES {
+            *cache = Some(RecordReadCache {
+                index,
+                bytes: bytes.clone(),
+            });
+        }
+        Ok(bytes)
+    }
+
     pub(crate) fn receiver_read(&self, path: &str, offset: u64, limit: u64) -> Result<Value> {
+        let runtime = self.receiver_snapshot();
+        // Path grants do not authorize private archive or inbox disclosure.
+        if guest_read::selected(&runtime.manifest)
+            && (path.starts_with("@step/") || path == "/data/inbox.jsonl")
+        {
+            return Err("permission_denied".into());
+        }
         if limit == 0 || limit > 65536 {
             return Err("invalid_argument".into());
         }
-        let runtime = self.receiver_snapshot();
         let raw = if let Some(step) = path.strip_prefix("@step/") {
             if step.is_empty()
                 || !step.bytes().all(|c| c.is_ascii_digit())
@@ -319,21 +364,17 @@ impl RuntimeService {
                 return Err("permission_denied".into());
             }
             let step: u64 = step.parse().map_err(|_| "invalid_argument")?;
-            let record = self
-                .store
-                .records()
-                .iter()
-                .find(|r| r["step"].as_u64() == Some(step))
-                .ok_or("not_found")?;
-            serde_json::to_vec(record).map_err(|e| e.to_string())?
+            self.receiver_record_bytes(step)?
         } else {
             if !crate::valid_path(path)
                 || !(path.starts_with("/data/") || path.starts_with("/logs/"))
             {
                 return Err("permission_denied".into());
             }
-            hex::decode(runtime.files.files().get(path).ok_or("not_found")?)
-                .map_err(|e| e.to_string())?
+            std::sync::Arc::new(
+                hex::decode(runtime.files.files().get(path).ok_or("not_found")?)
+                    .map_err(|e| e.to_string())?,
+            )
         };
         let text = std::str::from_utf8(&raw).map_err(|_| "invalid_argument")?;
         let start = usize::try_from(offset).map_err(|_| "invalid_argument")?;

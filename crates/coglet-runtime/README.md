@@ -43,6 +43,68 @@ qualification: restricted WASI preview1 file imports use the `coglet-fs`
 step overlay with `/code`, `/data` and `/logs` preopens. Forbidden imports
 still fail admission; no ambient host filesystem is exposed.
 
+## Fixed gateway-origin prerequisite (trusted local opt-in)
+
+`device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 origin under
+an exact trusted-local surface-0.1 or surface-0.2 name-validation profile.
+`GatewayOriginPin.contract_profile` defaults to surface-0.1 when omitted; default
+serialization remains unchanged for existing WAL and gateway policy pins.
+Surface-0.2 must be explicitly pinned and cannot adopt or rebind a surface-0.1
+policy. The same pinned profile selects the gateway's committed-record validator.
+`TargetPin.contract_profile` independently pins installed admission (omission is
+surface-0.1; null and unknown profiles are refused). A configured gateway origin
+must use exactly that profile before recovery can start. Locally constructed
+surface-0.2 setups retain the profile through signed artifact history and every
+code successor; surface-0.1 keeps its historical omitted-field shape. Recovered
+WALs are checked, never relabeled, before service publication or installation.
+Profile-aware manifest admission still requires catalog membership, operation
+grants and resource leases and refuses ABI 1.1 without Database authority.
+These are installed admission/recovery prerequisites, not native execution or
+private memory/provider disclosure qualification; private transport and provider
+fences remain unchanged. `GatewayOriginPin` binds the target and trace, decoded executable SHA-256,
+deterministic-CBOR manifest SHA-256, and the Git tree hash of the **complete**
+`/code/` projection. `GatewayOriginPin::from_setup` derives these pins from trusted
+setup; it is not remote attestation. `RuntimeService::open_with_gateway_origin`
+and device install/open validate the actual recovered and staged runtime before
+normalization, install or migration commits and before service-map publication.
+Device targets additionally require native-engine support and a matching native
+schedule. Existing completed segments and legacy ABI states are ineligible.
+
+The optional policy is retained in the local WAL and compared on reopen: an
+opted-in WAL cannot be reopened without the same policy, including through the
+ordinary unrestricted constructor. Old WAL state omitting the field remains
+compatible. A previously unrestricted, otherwise eligible origin may adopt a
+policy; after adoption there is no disable/rebind setter. WAL/config ownership
+and rollback protection remain operator responsibilities; deleting/replacing a
+WAL is not runtime attestation or an authorized migration mechanism.
+
+The coordinator fences first attempt and seal traces, attempt reconciliation,
+native enable, every segment/code/hash successor, and new installed patch
+admission. Exact prior operation receipts remain reconcilable. Database recovery
+retains the coordinator policy and revalidates before publishing reloaded state.
+A same-origin trailing seal is allowed, but **cannot be followed by a new
+segment**: export-induced sealing can therefore permanently stop this target's
+execution. This safety/availability tradeoff is intentional in the narrow mode.
+
+This is a prerequisite only, **not a configured or qualified shipping gateway
+host**. Authenticated daemon adoption/readiness, record paging/binding/cursor
+custody, provider authorization, worker lifetime and retention remain separate
+host obligations. No RPC, frozen schema, historical step lookup or provider
+adapter is changed by this policy.
+
+The opt-in `gateway_origin_daemon` controls
+`configured_host::configured_host_native_success_restart_exact_inbox` and
+`configured_host::configured_host_surface02_native_success_restart_exact_inbox`
+require an explicitly built `COGLET_GATEWAY_HOST_BIN` and `--ignored` selection.
+They compose the actual `coglet-hub serve` and `cogletd --router-service`
+subprocesses with a synthetic WAT guest and loopback provider. The Surface02
+control pins both installed target and origin profiles, negotiates 0.2 through
+`DeviceConfig.adapter` before and after process restart, and checks exact durable
+inbox confirmation with one provider call. Fresh fixture socket paths preserve
+stale socket entries instead of pretending the daemon recovers them. This is
+public synthetic listener/gateway composition, not compiled product, app
+operation, private disclosure, whole-suite, or deployed service qualification.
+
 ## Verification
 
 See [daemon-restart.md](daemon-restart.md) for ADR-0027 boot revalidation,

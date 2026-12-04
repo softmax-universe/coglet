@@ -116,7 +116,8 @@ other export paths use the same independently retained dependency set; guest
 labels can add restrictions but cannot subtract them.
 
 For this first implementation, `memory.write` is **trusted-local administrator
-only**, not an actor-granted remote operation. The operator is authenticated at
+only**, not an actor-granted remote operation (except the separate,
+explicitly granted entry point in Amendment A). The operator is authenticated at
 the existing local administrative boundary. Admission binds immutable source,
 owner/scope, target, current source/grant generation, original correlation and
 content digest. The runner assigns provenance from provisioned source bindings
@@ -202,6 +203,141 @@ Native remains default. Default CI uses synthetic data and TCP provider fakes,
 never private downloads or paid calls. This ADR enables no service deployment,
 installed-byte claim, private route or ABI fence bypass. The original deployment
 owner retains authenticated live pool/vault qualification.
+
+### Amendment A: actor-authorized scoped `memory.write` admission (peered Face)
+
+Owner approval (David) extends this ADR and ADR-0051 in the same cohesive PR for
+explicitly granted, scoped, actor-authorized memory writes by an enrolled peer
+(for example Face). It supersedes the administrator-only rule above **only for
+the new Store entry point below**; the administrator entry point
+(`memory_write_admit`) is unchanged and MUST NOT be invoked on behalf of an
+actor. No wire, hub RPC, ABI, runner or transport is added or changed: this
+amendment defines a Store contract. A remote transport, Face wiring and the
+ADR-0051 `remember` tool each still require their own reviewed implementation
+and independent security review; this text does not claim any is qualified.
+
+**Authority.** A write is authorized only by a trusted-local-installed exact
+`Purpose::Write` access grant, provisioned through the existing administrator
+path (`memory_provision_grant`/`memory_revoke_grant`). `Write` is a distinct
+purpose: `Query` and `ProviderDisclosure` grants never authorize a write, and a
+`Write` grant never authorizes any query, dependency append, record retention,
+publication, runtime custody or provider disclosure (each denies `Write`). The
+grant pins exactly: actor, source id, owner, scope, target, source generation,
+grant generation and absolute expiry (exclusive). Wildcards and empty or
+non-opaque identifiers are invalid at provisioning and admission; grant
+generations are strictly monotonic with revocation tombstones (existing rules).
+Nothing here mints, upgrades or deserializes a trusted-local capability: the
+caller supplies the same `Witness` as for query admission, which only the
+authenticated outer runner may build from existing Authority state. The actor
+is always `witness.scope.actor`, never a request field.
+
+**Admission** (`Store::memory_actor_write_admit(witness, ActorWrite, now)`)
+runs in ONE immediate SQLite transaction containing the persistent clock
+advance, authorization, state change, receipt and audit row; any failure,
+including audit insertion, rolls back all of it. It requires: a current
+monotonic time (missing or rolled-back time denies); current Authority
+enrollment, scope and delegation; the exact provisioned, unfenced source binding
+for `record.source`; a current unexpired unrevoked `Write` grant for that actor
+on that source whose generation equals the request's pinned `grant_generation`;
+and a current `Write` grant for that actor on **every** source already in the
+target's dependency union. A target whose union holds any source the actor cannot
+write is mixed-audience and refuses whole: no partial write, and the receipt
+names only the written record. Provision one target per audience.
+
+**Record rules.** Provenance is immutable per record ID across both write paths
+and imports. Updates require `expected_revision` equal to the current latest
+revision (absent for creation) and the new revision exactly latest+1 (starting
+at 1; no skip, no overflow). Only the text digest is admitted. The record's
+source joins the target dependency union in the same transaction, before any
+guest-readable bytes can exist. As with the administrator path, a target with
+runtime custody refuses new writes (installed bytes are pinned), and a target is
+bounded to 65,536 records.
+
+**Receipts and retries.** The original operation ID is immutable per target and
+shared by both write paths. The `WriteReceipt` (actor, record, expected
+revision, grant generation and expiry, delegation generation, original admission
+time, SHA-256 digest of those fields) is retained in the existing immutable
+`scoped_memory_writes` custody. An identical retry that still passes every
+current check returns the retained receipt unchanged and adds only an audit row.
+Any different field, actor, witness or grant pin under the same ID, or reuse
+across the administrator and actor paths, is refused. A retry after revocation,
+expiry, a fenced source or a replacement grant generation is refused: an
+original ID cannot renew, relabel or disclose a denied write. The receipt is
+admission evidence, not an export lease; queries still run the full-union fence.
+
+**Audit.** Metadata only (method, target, operation id, actor, source id, record
+id, revision, grant generation, outcome `admitted`/`retained`); never text,
+digests or owner/scope labels. Refusals roll back and leave no row; a denial
+audit would need a second, non-atomic commit and is not claimed.
+
+**Verification (implemented by focused Store tests, independent connections on a
+real on-disk database).** `memory_actor_write_admits_receipts_audits_and_retries_identically`,
+`memory_actor_write_requires_write_purpose_and_write_grants_authorize_no_reads`,
+`memory_actor_write_rejects_foreign_scope_source_generation_and_actor`,
+`memory_actor_write_rejects_wildcards_and_malformed_input`,
+`memory_actor_write_denies_expired_revoked_fenced_and_clockless`,
+`memory_actor_write_conflicting_id_reuse_and_revision_cas`,
+`memory_actor_write_refuses_mixed_audience_target_and_runtime_custody`,
+`memory_actor_write_is_atomic_under_audit_failure`. They do not qualify a remote
+transport, authenticated receiver, Face or the compiled runner. Merge still
+requires independent exact-head security review and required CI.
+
+### Amendment B: bounded private replay custody and fresh-command recovery
+
+The approved hosted-runtime implementation may retain private replay capsules in
+the **existing sole local Store**, under the same owner-controlled storage and
+sidecar protections as its private runtime records. This amends the metadata-only
+command-retention boundary, not the metadata-only audit rule. Capsules may contain
+canonical command payloads, prepared setup, private record text and validation
+index state. They are immutable integrity-pinned data, never authorization. No
+second database, upstream push, automatic deletion, new key, external disclosure,
+rollback resistance or physical SQLite file-size ceiling is implied.
+
+Hard logical limits are **8 MiB per capsule, 128 MiB per target and 512 MiB across
+the Store, including outstanding reservations**. Admission reserves capacity for
+both the admitted command and its maximum prepared capsule **before consuming a
+permanent command ID**, in the same Immediate transaction as intent and audit.
+Prepared setup is a second immutable row linked to the admitted capsule; it never
+rewrites the admission. Once that row commits, its actual payload length replaces
+the reserved allowance for accounting. Unfulfilled reservations remain charged;
+no timeout, failed step, restart or expired grant releases them. Retained history
+is not deleted to make room. Refuse at capacity without consuming the new ID.
+Retain the 1,024-continuation-epoch bound and guest/index bounds; this is bounded
+custody, not an indefinite-runtime claim.
+
+A **genuinely new command** with a new ID and current full-union Query authority
+may validate and mount a **complete** historical state after its predecessor's
+intent deadline or Write grant expires. Historical integrity validation must be
+a distinct internal path, never an `ignore_expiry` switch on original-ID APIs:
+validate contiguous complete custody, retained original admission bodies, exact
+configuration/guest/profile/parent/final snapshot/trace pins and retained write
+receipt digests. Current actor/audience/source ownership and the entire retained
+dependency union must authorize before any private historical capsule or WAL is
+read, and must be rechecked before successor admission and publication. Fenced
+historical sources remain fenced. New writes require current exact Write grants
+and the existing full-union Write check; historical receipt custody cannot grant
+new effects. Historical data is not reclassified by a replacement grant.
+
+This exception **never** resumes pending, begun, uncertain, malformed or expired
+unfinished work; reexecutes a historical step; retries/materializes an expired
+original ID; rebinds an old ID; republishes old candidates as a new query result;
+or renews any deadline, receipt, Write grant or provider authority. A new command
+must execute its own query and publish under its own original current pins.
+Existing finite runner entry points keep their historical live-intent checks.
+No private transport/provider guard may be removed on the strength of this
+amendment or a Store-only test.
+
+Implementation is staged on the hosted-runtime delivery card. The initial
+`memory_capsule_*` Store APIs retain exact command/preparation bytes and provide
+**original-live-intent local reads only**; they implement no session head,
+historical-state mount, compiled execution, WorkRouter, remote receiver or provider
+path. A metadata-only previously admitted ID cannot retrospectively acquire a
+capsule. Read results have content-redacted Debug and no serialization contract;
+returned bytes are not a disclosure lease. Historical recovery requires the
+separate compiled runner integration and exact-head independent security review,
+real compiled recovery/replay/race/quota/canary tests, required CI and normal
+landing before private deployment. Live multi-turn/restart/app acceptance remains
+required; this text is not qualification or cutover permission.
 
 ## Alternatives
 

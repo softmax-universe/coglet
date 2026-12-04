@@ -14,7 +14,6 @@ use coglet_hub::{
 use coglet_mock::lifecycle::LifecyclePeer;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
-    signing,
     transport::{ALPN, OperationHandler, RequestContext},
 };
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
@@ -23,8 +22,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, process::Command, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[path = "support/lifecycle.rs"]
+mod lifecycle;
 #[path = "operator_saga/r3.rs"]
 mod r3;
+use lifecycle::{WAT, sign};
+
 const NOW: u64 = 1_800_000_000;
 const METHODS: [&str; 6] = [
     "manage.patch",
@@ -34,7 +37,6 @@ const METHODS: [&str; 6] = [
     "hub.status",
     "hub.receipt",
 ];
-const WAT: &str = "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
 fn hash(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
@@ -51,10 +53,6 @@ fn source_tree(root: &Path) -> String {
         })
         .collect();
     coglet_proto::manage_patch::code_tree_hash(&files).unwrap()
-}
-fn sign(key: &SecretKey, statement: Value) -> Value {
-    let sig = key.sign(&signing::preimage("delegation", &statement).unwrap());
-    json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())})
 }
 async fn call(root: &Path, request: &Value) -> Value {
     let mut stream = tokio::net::UnixStream::connect(root.join("operator.sock"))
@@ -187,11 +185,15 @@ async fn operator_saga_crash_each_stage() {
         exercise(Some(method), false).await;
     }
 }
+#[path = "promotion/emergency_native.rs"]
+mod emergency_native;
+
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
     use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::set_permissions(&router_root, std::fs::Permissions::from_mode(0o700)).unwrap();
     let key = SecretKey::generate();
     let device_key = SecretKey::generate();
@@ -263,7 +265,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let kill = root.path().join("kill.json");
     std::fs::write(&kill, b"{\"latched\":false}").unwrap();
     let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),
-  targets:BTreeMap::from([(target.clone(),TargetPin{grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile:None},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
+  targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile:None},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
     let boundary = Arc::new(CrashBoundary {
         handler: handler.clone(),
         method: crash,
@@ -362,6 +364,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             "catalog":[],"grants":{"coglet":target,"operations":[],"resources":[]},
             "kill_switch":root.path().join("kill.json"),"invite":invite,
             "hub_addr":router.addr().ip_addrs().next().unwrap(),
+            "profile": emergency_native::profile(&root.path().join("producer"),uid,&p.actor,&target),
             "targets":{(target.clone()):{"grant_generation":1,"delegation_generation":1,
             "native_schedule":{"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536}}}
         })).unwrap()).unwrap();
@@ -382,7 +385,13 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             router.accept().await.unwrap().await.unwrap()
         })
         .await
-        .expect("actual cogletd connects");
+        .unwrap_or_else(|error| {
+            panic!(
+                "actual cogletd connects: {error}; child: {:?}; stderr: {}",
+                child.as_mut().unwrap().0.try_wait().unwrap(),
+                std::fs::read_to_string(&log).unwrap()
+            )
+        });
         let session = coglet_proto::transport::Session::new(
             connection,
             router.id(),
@@ -646,6 +655,73 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let running = call(&router_root, &status).await;
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
+    if daemon {
+        use coglet_hub::kernel::promotion::local_applied::{AppliedBinding, AppliedClient};
+        let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+        let (metadata, signed_bytes): (Vec<u8>, Vec<u8>) = db
+            .query_row("SELECT metadata,bundle FROM build_artifacts", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        let expected_patch = &serde_json::from_slice::<Value>(&metadata).unwrap()["signed"];
+        let audit_count = || {
+            db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        let before = audit_count();
+        let binding =
+            emergency_native::binding(&root.path().join("producer"), uid, &p.actor, &target);
+        let executable = hash(&wat::parse_str(WAT).unwrap());
+        let client = AppliedClient::new(AppliedBinding {
+            socket: binding.socket.clone(),
+            producer_uid: binding.producer_uid,
+            principal: binding.principal.clone(),
+            actor: binding.actor.clone(),
+            target: binding.target.clone(),
+            ticket: binding.ticket.clone(),
+            generation: expected_patch["generation"].as_u64().unwrap(),
+            commit: running["result"]["live_tree"].as_str().unwrap().into(),
+            executable_sha256: executable,
+            router: router.id().to_string(),
+        })
+        .unwrap();
+        let attestation = client.attest().await.unwrap();
+        let applied = attestation.result();
+        assert_eq!(before, audit_count(), "attestation alone adds no hub audit");
+        assert_eq!(applied["code"]["patch"], *expected_patch);
+        assert_eq!(
+            coglet_proto::wire::encode(&applied["code"]["patch"]).unwrap(),
+            signed_bytes
+        );
+        assert_eq!(applied["initial"]["code"], applied["code"]);
+        for (original, child) in [
+            (&applied["code"], &progress["children"][1]),
+            (&applied["initial"]["install"], &progress["children"][2]),
+        ] {
+            let mut scope = json!({"actor":child["context"]["actor"], "method":child["method"]});
+            if let Some(ticket) = child["context"].get("ticket") {
+                scope["ticket"] = ticket.clone();
+            }
+            assert_eq!(original["scope"], scope, "exact original scope");
+            assert_eq!(original["operation_id"], child["correlation_id"]);
+        }
+        let install_op = &progress["children"][2]["correlation_id"];
+        assert_eq!(
+            applied["boundary"],
+            json!({"kind":"install","operation_id":install_op,"step":0})
+        );
+        assert_eq!(
+            applied["receipt"],
+            json!({"state":"applied","operation_id":install_op,"step":0,"error":null})
+        );
+        emergency_native::fence_running(
+            binding,
+            &attestation,
+            &session,
+            child.as_ref().unwrap().0.id(),
+        )
+        .await;
+    }
     let stop = json!({"version":"local-1","operation_id":"03".repeat(16),"op":"stop","timeout_ms":30000,"params":{"device":device.to_string(),"target":target}});
     let stopped = call(&router_root, &stop).await;
     assert_eq!(stopped["receipt"]["state"], "applied", "{stopped}");
@@ -701,6 +777,8 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         let observation = call(&router_root, &fresh).await;
         assert_eq!(observation["receipt"]["state"], "applied", "{observation}");
         assert_eq!(observation["result"]["state"], "stopped", "{observation}");
+        emergency_native::after_restart(&root.path().join("producer"), uid, &p.actor, &target)
+            .await;
         assert_eq!(
             call(&router_root, &deploy).await,
             response,

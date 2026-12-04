@@ -3,7 +3,7 @@
 import json
 import os
 
-REQUIRED = {"apple-runtime", "apple-factory", "apple-release-smoke", "ios-runtime", "armv7-qemu"}
+REQUIRED = {"apple-runtime", "apple-build", "apple-factory", "apple-release-smoke", "ios-runtime", "armv7-qemu"}
 
 
 def accepted(needs):

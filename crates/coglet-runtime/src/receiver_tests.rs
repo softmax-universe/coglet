@@ -5,6 +5,8 @@ use super::*;
 mod detached_logs;
 #[path = "receiver_legacy_tests.rs"]
 mod legacy;
+#[path = "receiver_paging_tests.rs"]
+mod paging;
 #[path = "receiver_recovery_tests.rs"]
 mod recovery;
 

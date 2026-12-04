@@ -24,6 +24,13 @@ impl Engine for ObservedTransition<'_> {
             if database && call["op"] == "db" {
                 continue;
             }
+            if *call == json!({"op":"read","result":1}) {
+                if host.read_context.is_none() {
+                    return Err("read call outside ABI 1.2".into());
+                }
+                host.calls.push(call.clone());
+                continue;
+            }
             let raw = if let Some(raw) = call["argument_hex"].as_str() {
                 hex::decode(raw).map_err(|e| e.to_string())?
             } else {
@@ -118,6 +125,8 @@ pub(super) struct CompletedSegment {
     pub(super) code_revision: Option<CodeRevision>,
     #[serde(default)]
     pub(super) hash_upgrade: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) final_read_attempts: guest_read::Attempts,
 }
 
 impl RuntimeService {
@@ -140,6 +149,8 @@ impl RuntimeService {
         {
             return Err("uninstalled code transition".into());
         }
+        let empty = guest_read::Attempts::new();
+        let mut initial_attempts = &empty;
         for segment in &state.completed_segments {
             validate("correlation-id", &segment.trace_id)?;
             if !seen.insert(segment.trace_id.as_str().unwrap())
@@ -154,6 +165,12 @@ impl RuntimeService {
                 return Err("invalid recovered segment header/cutoff/identity".into());
             }
             let old = Runtime::reconstruct(&segment.initial_setup, &records[offset..segment.end])?;
+            guest_read::validate_attempt_transfer(
+                initial_attempts,
+                &segment.final_read_attempts,
+                &old.reads,
+            )?;
+            initial_attempts = &segment.final_read_attempts;
             if records
                 .get(offset)
                 .filter(|_| offset < segment.end)
@@ -219,6 +236,7 @@ impl RuntimeService {
     /// router ordinals, pending wakes, dispatch receipts, leases, lifetime IDs,
     /// source reservations and epoch clock in the same exclusively locked WAL.
     pub fn start_segment(&mut self, trace_id: &Value) -> Result<()> {
+        self.guard_gateway_successor()?;
         if !self.store.is_healthy() || self.state.staged_boundary.is_some() {
             return Err("segment transfer requires healthy WAL and no staged boundary".into());
         }
@@ -243,6 +261,7 @@ impl RuntimeService {
             successor_trace: Some(trace_id.clone()),
             code_revision: None,
             hash_upgrade: false,
+            final_read_attempts: next.guest_read_attempts.clone(),
         });
         next.runtime = runtime;
         self.store.commit(
@@ -290,6 +309,67 @@ impl RuntimeService {
         Ok(())
     }
 
+    #[cfg(feature = "native-engine")]
+    pub fn replay_guest_read_segment(&self, trace_id: &Value) -> Result<Vec<String>> {
+        let trace = self.private_guest_read_trace(trace_id)?;
+        Runtime::reexecute_guest_read_archive(&trace, self.state.contract_profile)
+    }
+
+    /// Trusted in-process archive custody only. The caller supplies its
+    /// existing private-data authorization for this coglet and trace before any
+    /// bytes leave the service. No daemon method or generic export uses this.
+    /// The recipient needs an independently authenticated digest of the bytes.
+    #[cfg(feature = "native-engine")]
+    pub fn export_guest_read_archive(
+        &self,
+        trace_id: &Value,
+        authorize: &dyn Fn(&Value, &Value) -> Result<()>,
+    ) -> Result<Vec<u8>> {
+        validate("correlation-id", trace_id)?;
+        authorize(&self.state.runtime.manifest["id"], trace_id)?;
+        cbor(&self.private_guest_read_trace(trace_id)?)
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn private_guest_read_trace(&self, trace_id: &Value) -> Result<Value> {
+        if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
+            return Err("runtime requires recovery before guest read archive".into());
+        }
+        let mut offset = 0;
+        let empty = guest_read::Attempts::new();
+        let mut initial_attempts = &empty;
+        for segment in &self.state.completed_segments {
+            if &segment.trace_id == trace_id {
+                let runtime = Runtime::reconstruct(
+                    &segment.initial_setup,
+                    &self.store.records()[offset..segment.end],
+                )?;
+                return runtime.export_private_guest_read_trace(
+                    trace_id,
+                    initial_attempts,
+                    &segment.final_read_attempts,
+                );
+            }
+            offset = segment.end;
+            initial_attempts = &segment.final_read_attempts;
+        }
+        if self.state.runtime.trace_id.as_ref() != Some(trace_id)
+            || self.state.staged_boundary.is_some()
+            || !self.state.guest_read_preparations.is_empty()
+        {
+            return Err("unknown or unquiesced guest read segment".into());
+        }
+        let runtime = Runtime::reconstruct(
+            &self.state.runtime.initial_setup,
+            &self.store.records()[offset..],
+        )?;
+        runtime.export_private_guest_read_trace(
+            trace_id,
+            initial_attempts,
+            &self.state.guest_read_attempts,
+        )
+    }
+
     /// Export a retained sealed predecessor. Caller separately authorizes
     /// private-data release and authenticates the cutoff and complete header.
     pub fn export_segment(&self, trace_id: &Value) -> Result<Value> {
@@ -319,6 +399,9 @@ impl RuntimeService {
     /// staged applied boundary is first sealed in the WAL, without a guest wake.
     /// A resulting sealed trace cannot resume until explicitly segmented.
     pub fn export_trace(&mut self, trace_id: &Value, logical_time: u64) -> Result<Value> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read archive is private".into());
+        }
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents complete export".into());
         }
@@ -377,7 +460,7 @@ impl Runtime {
                     return Err("recovered step mismatch".into());
                 }
             } else {
-                let actual = runtime.seal_boundary(
+                let actual = runtime.seal_boundary_inner(
                     &record["trace_id"],
                     record["logical_time"].as_u64().ok_or("boundary time")?,
                     record["boundary"].as_array().ok_or("boundary changes")?,
@@ -410,8 +493,55 @@ impl Runtime {
         if database {
             return Self::import_database_trace(trace, profile);
         }
+        if trace["version"] == guest_read::VERSION {
+            return Err("guest read archive requires private replay".into());
+        }
         profile.validate("trace", trace)?;
         Self::import_archive(trace, "manifest", profile)
+    }
+
+    /// Reexecute a private archive with no WAL, adapters, or live authority.
+    /// The caller authenticates and authorizes the cutoff digest out of band.
+    #[cfg(feature = "native-engine")]
+    pub fn replay_guest_read_archive(
+        bytes: &[u8],
+        authorized_digest: &str,
+        profile: crate::ContractProfile,
+    ) -> Result<Vec<String>> {
+        if digest(bytes) != authorized_digest {
+            return Err("private archive digest mismatch".into());
+        }
+        let trace: Value = coglet_types::decode_profile(bytes)?
+            .deserialized()
+            .map_err(|_| "invalid private archive")?;
+        Self::reexecute_guest_read_archive(&trace, profile)
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn reexecute_guest_read_archive(
+        trace: &Value,
+        profile: crate::ContractProfile,
+    ) -> Result<Vec<String>> {
+        if trace["version"] != guest_read::VERSION {
+            return Err("private archive requires ABI 1.2".into());
+        }
+        guest_read::validate_trace(profile, trace)?;
+        let observed = Self::import_archive(trace, "guest-read-manifest", profile)?;
+        let mut runtime = Self::from_fixture(&observed.initial_setup)?;
+        let wasm = hex::decode(&runtime.files.files()["/code/bin/step.wasm"])
+            .map_err(|_| "invalid pinned guest code")?;
+        let mut engine = super::native_engine::NativeEngine::with_profile(
+            wasm,
+            &runtime.manifest["budgets"],
+            8 * 1024 * 1024,
+            64 * 1024,
+            true,
+        )?;
+        let hashes = runtime.replay_in_place(&observed.records, &mut engine)?;
+        if runtime.reads != observed.reads {
+            return Err("guest replay changed the final read ledger".into());
+        }
+        Ok(hashes)
     }
 
     fn import_database_trace(trace: &Value, profile: crate::ContractProfile) -> Result<Self> {
@@ -471,19 +601,34 @@ impl Runtime {
                 .ok_or("missing manifest blob")?,
         )
         .map_err(|e| e.to_string())?;
-        let manifest: Value = if profile == crate::ContractProfile::Surface01 {
-            hash_upgrade::decode_current(manifest_rule, &manifest_raw)?
+        let manifest: Value = if manifest_rule == "guest-read-manifest" {
+            let value = coglet_types::decode_profile(&manifest_raw)?;
+            let manifest = value
+                .deserialized()
+                .map_err(|_| "invalid private archive manifest")?;
+            guest_read::manifest(profile, &manifest)?;
+            if !guest_read::selected(&manifest) {
+                return Err("guest read archive requires ABI 1.2 manifest".into());
+            }
+            manifest
         } else {
-            crate::profile_codec::decode(profile.rule(manifest_rule), &manifest_raw)?
-        }
-        .deserialized()
-        .map_err(|e| e.to_string())?;
+            if profile == crate::ContractProfile::Surface01 {
+                hash_upgrade::decode_current(manifest_rule, &manifest_raw)?
+            } else {
+                crate::profile_codec::decode(profile.rule(manifest_rule), &manifest_raw)?
+            }
+            .deserialized()
+            .map_err(|e| e.to_string())?
+        };
         if manifest["id"] != trace["coglet"] {
             return Err("trace manifest identity mismatch".into());
         }
         let mut setup = json!({"manifest":manifest,"contract_profile":profile});
         if manifest_rule == "database::db-manifest" {
             setup["initial_db_revision"] = trace["initial_db_revision"].clone();
+        }
+        if manifest_rule == "guest-read-manifest" {
+            setup["initial_reads"] = trace["initial_reads"].clone();
         }
         for key in [
             "initial_files",
@@ -523,7 +668,7 @@ impl Runtime {
         }
         if !trace["trailing_boundary"].is_null() {
             let record = &trace["trailing_boundary"];
-            let actual = runtime.seal_boundary(
+            let actual = runtime.seal_boundary_inner(
                 &trace["trace_id"],
                 record["logical_time"].as_u64().ok_or("boundary time")?,
                 record["boundary"].as_array().ok_or("boundary changes")?,
@@ -531,6 +676,9 @@ impl Runtime {
             if actual != *record {
                 return Err("archive trailing boundary mismatch".into());
             }
+        }
+        if manifest_rule == "guest-read-manifest" && trace["final_reads"] != json!(runtime.reads) {
+            return Err("private archive final read ledger mismatch".into());
         }
         if trace["final_hash"] != runtime.files.tree_hash()? {
             return Err("trace final hash mismatch".into());
@@ -543,6 +691,9 @@ impl Runtime {
     /// ABI 0.2 exports require content-addressed exact record bytes (WAL or an
     /// imported archive). A JSON-only 0.2 projection stays closed.
     pub fn export_trace(&self, trace_id: &Value) -> Result<Value> {
+        if guest_read::selected(&self.manifest) {
+            return Err("guest read archive is private".into());
+        }
         if self.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents complete export".into());
         }
@@ -679,7 +830,33 @@ impl Runtime {
         ] {
             trace[key] = self.initial_setup[key].clone();
         }
-        self.contract_profile.validate("trace", &trace)?;
+        if !guest_read::selected(&self.manifest) {
+            self.contract_profile.validate("trace", &trace)?;
+        }
+        Ok(trace)
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn export_private_guest_read_trace(
+        &self,
+        trace_id: &Value,
+        initial_attempts: &guest_read::Attempts,
+        final_attempts: &guest_read::Attempts,
+    ) -> Result<Value> {
+        if !guest_read::selected(&self.manifest) {
+            return Err("segment is not ABI 1.2".into());
+        }
+        let mut trace = self.export_frozen_trace(trace_id)?;
+        trace["contract_profile"] = json!(self.contract_profile);
+        trace["initial_reads"] = self
+            .initial_setup
+            .get("initial_reads")
+            .cloned()
+            .unwrap_or_else(|| json!(guest_read::Ledger::default()));
+        trace["final_reads"] = json!(self.reads);
+        trace["initial_read_attempts"] = json!(initial_attempts);
+        trace["final_read_attempts"] = json!(final_attempts);
+        guest_read::validate_trace(self.contract_profile, &trace)?;
         Ok(trace)
     }
 
@@ -699,6 +876,9 @@ impl Runtime {
             "initial_effect_ids":self.ledger,"initial_actions":self.pending_actions.values().collect::<Vec<_>>(),
             "initial_inbox_wakes":self.inbox_wakes,"initial_timers":self.pending_timers.values().collect::<Vec<_>>(),
             "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>()});
+        if !self.reads.is_empty() {
+            setup["initial_reads"] = json!(self.reads);
+        }
         if let Some(revision) = self.db_revision {
             setup["initial_db_revision"] = json!(revision);
         }

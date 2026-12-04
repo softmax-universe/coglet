@@ -62,6 +62,12 @@ impl RuntimeService {
         now: u64,
     ) -> Result<Option<String>> {
         if self.state.runtime.unresolved_attempt.is_some() {
+            #[cfg(feature = "native-engine")]
+            if self.native_observation_deferred() {
+                // No state/sequence/clock copy. The bounded caller retains and
+                // retries the SAME frame after reconciliation under fresh authority.
+                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+            }
             return Err("observations deferred until attempt reconciliation".into());
         }
         session.wire_profile().validate("event", event)?;
@@ -146,6 +152,8 @@ impl RuntimeService {
         Ok(heard)
     }
     pub(crate) fn purge_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
+        #[cfg(feature = "native-engine")]
+        self.revoke_execution_source(surface, epoch);
         let mut next = self.state.clone();
         let old_heard = next.heard_pending.len();
         next.heard_pending

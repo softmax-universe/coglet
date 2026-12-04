@@ -85,6 +85,7 @@ impl RuntimeService {
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.guard_gateway_recovery(record)?;
         let historical = legacy_version(&self.state.runtime.manifest["version"]);
         historical_scope(historical, || self.recover_attempt_inner(record, logs))?;
         self.upgrade_hash_if_ready()
@@ -117,6 +118,7 @@ impl RuntimeService {
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.guard_gateway_recovery(record)?;
         if self.state.contract_profile != crate::ContractProfile::Surface01
             || legacy_version(&self.state.runtime.manifest["version"])
         {
@@ -187,6 +189,7 @@ impl RuntimeService {
             "grants",
             "events",
             "boundary",
+            "read_context",
         ] {
             if record.get(key) != inputs.get(key) {
                 return Err(format!("recovered attempt input mismatch: {key}"));

@@ -1,10 +1,43 @@
 name: swift
-# Runs on the coglet Mac minis (self-hosted, label coglet-mac) only when something
+# Runs on Blacksmith hosted Macs (blacksmith-12vcpu-macos-27) only when something
 # it tests changes. The Linux swift-codegen and apple-check jobs cover every PR.
 on:
   push:
     branches: [main]
-    paths: &swift_paths ['sdk/surface-swift/**', 'surfaces/face-mac/**', 'coglets/face/**', 'crates/coglet-runtime/tests/face_mac_adapter.rs', 'crates/coglet-runtime/tests/support/face_persisted.rs', 'codegen/**', 'spec/**', 'conformance/**', 'crates/coglet-engine-wamr/**', 'scripts/build-ios-runtime-xcframework.sh', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/swift.yml']
+    paths: &swift_paths
+      - 'sdk/surface-swift/**'
+      - 'surfaces/face-mac/**'
+      - 'coglets/face/**'
+      - 'crates/coglet-runtime/tests/face_mac_adapter.rs'
+      - 'crates/coglet-runtime/tests/support/face_persisted.rs'
+      - 'crates/coglet-runtime/examples/face_embedded_fixture.rs'
+      - 'crates/coglet-runtime/examples/qualify_apple_guest.rs'
+      - 'spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs'
+      - 'codegen/**'
+      - 'spec/*.cddl'
+      - 'spec/messages/**'
+      - 'spec/fixtures/**'
+      - 'conformance/abi/cases.json'
+      - 'conformance/run'
+      - 'conformance/harness.py'
+      - 'conformance/wire.py'
+      - 'conformance/loopback.py'
+      - 'conformance/impls.toml'
+      - 'conformance/impls-surface02.toml'
+      - 'conformance/impls-surface02-swift.toml'
+      - 'conformance/self-test/**'
+      - 'conformance/speech/**'
+      - 'conformance/surface/**'
+      - 'conformance/surface02/**'
+      - 'conformance/surface02-fixtures/**'
+      - 'conformance/tests/profile_probe.py'
+      - 'conformance/tests/test_contract_profile.py'
+      - 'sim/pyproject.toml'
+      - 'sim/uv.lock'
+      - 'sim/tests/test_face_mac_executable.py'
+      - 'crates/coglet-engine-wamr/**'
+      - '.github/workflows/swift.yml'
+      - '!**/*.md'
   pull_request:
     paths: *swift_paths
 permissions:
@@ -12,11 +45,12 @@ permissions:
 concurrency:
   # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
   # head on a PR cancels that PR's older run; pushes and dispatches never cancel.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: swift-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   swift:
-    runs-on: [self-hosted, macOS, coglet-mac]
+    runs-on: blacksmith-12vcpu-macos-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: swift build --package-path sdk/surface-swift
@@ -48,6 +82,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: swift-mac-rust
+      # Cold Rust dependency compilation is not part of the replay deadline.
+      # Build the exact test target first; the replay below stays bounded at 5m.
+      - name: Build Face adapter production-runtime WAL replay
+        timeout-minutes: 25
+        run: cargo test --locked -p coglet-runtime --test face_mac_adapter --no-run
       - name: Face adapter production-runtime WAL replay (simulated media)
         timeout-minutes: 5
         env:

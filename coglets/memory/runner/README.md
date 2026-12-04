@@ -57,6 +57,204 @@ provide its trusted clock. Fixture values 10–100 are explicit synthetic test
 controls only; tests do not claim these values authenticate anyone. Missing time,
 rollback, deadline, expired/replaced/revoked grants and foreign audience refuse.
 
+## Actor-authorized execution amendment (ADR-0048/0051)
+
+`QueryPlan::prepare_actor` and `Runner::{create_actor,reopen_actor,query_actor}`
+provide a distinct scoped-actor entry path; they never construct `TrustedLocal`.
+The embedding must independently authenticate the supplied Witness. Each write
+also pins its exact `Purpose::Write` grant generation, separate from Query and
+ProviderDisclosure. Store admits the write receipt before any WAL byte exists,
+then the real compiled guest applies it under the existing unresolved-before-step
+custody fence. Reopen and execution recheck current write authority. A revoked or
+replaced Write grant refuses entry even while Query authority stays valid.
+
+Actor input cannot import arbitrary data under Query authority. Every imported
+seed record must match exact independently retained metadata (including its text
+digest); only the trusted importer/admin path can establish those records. Actor
+mode and write-grant generations are included in the runtime configuration pin,
+so actor reopen cannot adopt an administrator WAL. All returned records remain
+local-only: no method here authorizes a peering reply or provider disclosure.
+
+This section's original entry path is the finite, single-step runner (epoch 0).
+Persistent continuation is below; neither is a long-lived memory daemon.
+
+### Persistent actor commands (continuation epochs)
+
+`Runner::{continue_actor, reopen_continuation}` with `ContinuationRequest` run a
+LATER write*/query batch on the SAME target and Store custody. `write_receipts()`
+returns the Store's immutable original-operation-ID receipts (grant generation,
+expiry, delegation, digest). `epoch()` is 0 for the original plan.
+
+Mechanism and why: the runtime exposes no public way to append inbox rows or wakes
+to a live, unsealed WAL (`seal_boundary` ends the trace; receiver/`hub.inbox` is
+`pub(crate)`/device-only). So each batch is a NEW runtime epoch (its own WAL path,
+`next_wal` must not exist) whose initial files are the previous epoch's verified
+final files (`output_hash` equals the Store-pinned snapshot, and the previous epoch
+was custody-checked and observed immediately before) plus the full prior inbox and
+only the new wakes. The compiled guest's own cursor, persisted index and original
+IDs continue; the host does not re-derive any guest effect, it only resolves the
+guest's candidate IDs against known records (host `Index` mirror validates requests
+only). Nothing mints `TrustedLocal`; administrator plans and runners are refused.
+
+Store (`memory_boundary/epoch_custody.rs`, new append-only `scoped_memory_epochs`
+table, update/delete/replace triggers; epoch-0 `scoped_memory_runtime` untouched):
+reserve/installed/begin/complete per epoch >= 1, each entry bound to the epoch's own
+admitted intent, exact runtime configuration, and the previous epoch's exact FINAL
+pin (`parent`). Epochs are strictly sequential (no skip, one open epoch, no reset),
+intents are never reused across epochs, fresh Query authority is checked at every
+boundary, pending custody blocks both new writes and new epochs. Later writes use
+`Store::memory_actor_epoch_admit`: all Write-grant/binding/CAS checks, revisions,
+original-ID receipts, audits and next-epoch reserve commit in ONE Immediate
+transaction. A denied sibling, stale historical parent or reserve-audit failure
+rolls back the entire batch. `memory_actor_continuation_write_admit` is lookup-only
+for an already retained receipt, with fresh independent Write-grant checks; a new
+ID refuses outside the atomic batch. The original `memory_actor_write_admit` still
+refuses new revisions once custody exists. No wildcard variant.
+
+Limitations: restart recovery requires the caller to re-supply the same requests
+(chain reopen epoch 0, 1, ...) because the runner keeps no durable request journal;
+each historical intent must still be live when reopening/continuing its epoch, so
+this is a bounded multi-command chain, not yet indefinite long-lived session memory.
+Each epoch carries the full retained files,
+so per-epoch cost grows with state (index/inbox bounds still apply, 1,024 epochs
+max); WAL+SQLite are not one transaction and whole-Store+WAL rollback is not
+resisted; results stay local-only; not an authenticated receiver, voice path,
+provider/peer disclosure, or full-app acceptance.
+
+Named tests (`tests/support/actor_persist.rs`, real compiled guest, WAMR):
+`compiled_actor_persistent_commands_share_custody_reopen_and_replay` (3 epochs: CAS
+update + new note + query, then query-only seeing guest-persisted state; receipts;
+retry and full-chain reopen never re-execute, WAL bytes unchanged; append-only
+triggers; independent `Runtime::replay` of every epoch WAL),
+`compiled_actor_continuation_refuses_unauthorized_or_inconsistent_batches`,
+`compiled_actor_continuation_revocation_and_changed_request_never_enter_guest`,
+`compiled_actor_continuation_changed_request_or_foreign_audience_refuses_reopen`.
+Mutation-checked: removing the parent-final-pin check fails the first refusal test.
+
+## Atomic epoch-zero compiled entry (not historical session recovery)
+
+`Runner::create_actor_atomic` is distinct from the unchanged legacy entries.
+It accepts only a validated actor epoch-zero plan with no parent and checks the
+exact target and unoccupied WAL path. A canonical version-1 command envelope
+retains the complete setup/corpus/records/writes, Write generations, dependency
+union, guest/index bytes and **original finite intent**. The new session intent
+hashes that envelope, avoiding a digest cycle. Logical command and preparation
+payloads are each bounded to 8 MiB; this is not a parser peak-allocation bound.
+
+`Store::memory_actor_session_admit_records` checks current full-union Query
+permission and exact independently retained imported metadata in the same
+Immediate transaction as all Write grants/receipts, dependency additions,
+command capsule, session metadata and runtime reservation. A denied second
+write or audit failure rolls back the entire admission. It never imports seed
+metadata, admits a separate seed intent, or commits individual writes first.
+The original metadata-only Store method remains compatible.
+
+Then `Preparation::encode` of the exact admitted plan/receipts is retained as the
+second immutable prepared row **before** WAL creation. Subsequent installation,
+begin, complete, query and original-live reopen use existing compiled Runner
+gates. Preparation/installation failure may leave pending Store custody but no
+usable runtime; there is no repair/adoption or old-ID renewal. The embedding can
+retain the initial `Preparation` returned alongside the runner and its opaque
+in-memory pin to reopen the same immutable plan. There is deliberately no raw
+preparation accessor on Runner (including later continuation runners).
+No raw loader, pin restoration or historical capsule permission
+is added. The caller must exclusively own and protect the WAL and parent under
+the existing embedding boundary; no protected-directory qualification is claimed.
+
+Named real compiled-guest selector:
+`atomic_entry::compiled_actor_atomic_entry_rolls_back_batch_and_preserves_live_reopen_replay`
+covers two writes, second-grant denial, second-write audit failure, forged seed
+metadata, successful query, retained exact prepared bytes, completed retry/reopen
+without WAL mutation, independent native replay and expired-original denial.
+This is a bounded prerequisite only: **M1b live remains unmet**, not a long-lived
+historical session owner, private transport/provider admission or full-app proof.
+
+## Completed session owner (trusted-local; not peering/provider qualification)
+
+`session::Session` is a distinct Unix-only owner for NEW actor commands over
+completed history. It does not relax `Runner` or `memory_capsule_*` original-live
+checks. `create` executes atomic epoch zero and returns only local results and a
+`SessionHead`. `open` retains no old plan or preparation; `advance` requires a new
+ID/deadline and exact completed head, and executes that command's own compiled
+query. Historical Write receipts are integrity evidence only; new writes still
+require their own current exact Write grants and full-union Write permission.
+
+Before historical bytes, the sole Store checks current entire-union Query
+permission and proposed new dependencies, fresh ID disjointness, authenticated
+actor/target bindings and every complete contiguous session/custody row. It
+returns opaque `CompletedEpoch` values (no caller constructor/Deserialize).
+Preparation restoration compares their exact retained command, preparation,
+configuration, guest, receipts, records and initial runtime pins; each historical
+WAL is independently validated against its completed snapshot/trace, without
+executing any old guest step. Successor setup is derived from verified final files
+and the full inbox/cursor; retained successor commands must also match that
+lineage. Fresh checks precede each mount, follow observation, and precede the
+existing single-transaction successor admission. Missing, pending, begun or
+uncertain work refuses the chain; no fallback, repair or old-ID resume exists.
+
+`ProtectedRoot::open` is deliberately unsafe: the authenticated local embedding
+must provision an effective-UID-owned 0700 root under trusted nonreplaceable
+parents, exclude unsafe ACLs/hostile same-UID or root writers, and require every
+writer to honor the permanent exclusive lease. The root retains its directory
+and lease descriptors, checks path/inode identity, and derives target/epoch WAL
+basenames internally. WAL leaves must be private regular unaliased files. These
+checks do not secure an attacker-writable ancestor namespace. Legacy arbitrary
+WAL paths are not adopted into this owner; rollout uses an isolated new target.
+
+`RuntimeService::open_completed` and `DurableStore::open_completed` use an
+existing-only read-only descriptor, with Unix no-follow/nonblocking opens and
+regular-file classification. Empty/torn history refuses instead of truncating;
+normalization/migration/initialization requiring a write fails on the read-only
+descriptor. Ordinary `open` recovery behavior is unchanged. The runtime API does
+not itself authenticate private read authority; Session supplies that fence.
+
+Named compiled controls are in `tests/support/session_history.rs` and the strict
+checker inventory: fresh-process expired-history/new-query/independent replay;
+current-union authorization before historical bytes; corrupt/uncertain history;
+protected owner and expiry during history. Actual process-death and remaining
+race/quota/privacy controls must be exercised before qualification. This module
+is not an authenticated remote receiver, a provider disclosure lease, or M1b
+live deployment/restart/app acceptance. Private guards remain closed.
+
+## Prepared-plan integrity codec (not session recovery)
+
+`preparation::Preparation` is a normal-build, integrity-only prerequisite for a
+future session owner. It encodes every `QueryPlan` field, exact retained actor
+write receipts, and a target/epoch-derived WAL **basename** in a version-1
+canonical JSON envelope. Binary fields use lowercase hex, not JSON integer
+arrays. The entire encoded payload is bounded to 8 MiB. Decode requires an
+opaque `PreparationPin` issued only by encoding an already valid actor plan;
+its private fields and lack of Deserialize prevent caller-supplied hashes from
+becoming an unchecked QueryPlan constructor. Read-only accessors expose its
+payload/configuration/guest/target/epoch/parent/slot values. There is deliberately
+no serialized-pin restoration API yet. A future sole-Store loader must establish
+trusted pin custody before adding one. Decode rejects altered bytes and checks
+canonical encoding, runtime setup/index and write receipt digests/bindings.
+Debug is redacted. It performs no Store observations, filesystem access, native
+guest execution, admission, or publication. The pin is integrity metadata, never
+authority, and the codec does not establish that receipts are retained in Store
+or that any guest step completed.
+
+The embedding must authorize the current entire dependency union **before loading
+private bytes**; decoding is not that fence. A future session owner must retain
+this prepared payload linked to the exact atomic `memory_actor_session_admit`
+command/session reservation and recheck current authority after observations.
+The atomic epoch-zero entry above supplies the finite admission-command and
+prepared-row integration. The codec itself supplies no historical capsule reads,
+protected runtime-directory ownership, completed history recovery, or command B
+after A expiry. In particular it adds no
+`ignore_expiry` mode: restored plans still encounter every existing finite
+Runner original-live Query/Write check. Never use the derived basename to adopt
+an occupied WAL or infer permission to open one.
+
+`preparation::compiled_actor_preparation_roundtrip_preserves_live_gates_and_replay`
+uses the real qualified guest: canonical round-trip, original receipt preservation,
+unchanged completed-WAL retry/reopen, independent native replay, altered payload
+and host-mirror refusal, payload bounds, bad/missing receipts, administrator-plan
+refusal, and expired-original-ID denial with unchanged WAL. Compile-fail API
+controls reject deserializing a pin or changing a cloned pin's digest.
+This is codec/finite-runner proof, not historical session recovery qualification.
+
 ## Durable custody ordering
 
 1. Check actual Authority + exact private grants for **all** mounted seed records
@@ -157,5 +355,35 @@ cargo +1.100.0 clippy --offline --locked -p coglet-hub --all-targets -- -D warni
 Native-engine-only dependency builds currently emit pre-existing runtime dead-code/
 unused-import warnings; runner/hub strict Clippy selectors do not suppress these
 and pass for selected packages. Do not claim dependency-wide `-D warnings` coverage.
+
+The `brain_sync_retention_fixture` example is synthetic-only test support for the
+runtime's explicit `configured_compiled_product_with_current_memory_git_retention`
+selector (see `crates/coglet-hub/README.md` for the two-binary setup). It uses a
+fixed public local corpus, exercises this production fetch-only adapter, and scans
+all raw/decompressed Git bytes before/after packing with the gateway's synthetic
+canary supplied on stdin. It is not an authenticated administrator CLI, a real
+brain sync, a memory export lease, or native product log qualification.
+Full memory authority/privacy is not implied by the following finite gate.
+
+### Required hosted standalone native gate
+
+`rust-core` now runs `python3 coglets/memory/check.py --out ABS_NEW_DIRECTORY`
+(unfiltered, outside workspace quarantine). It builds a fresh bounded guest,
+keeps pristine bytes, qualifies a separate copy exactly once, and uses those
+same qualified bytes for all 14 production runner `compiled` selectors,
+`brain_sync_never_pushes` over real synthetic read-only Git, and both standalone
+native guest/recovery targets. The checker lists each complete target first,
+then requires every exact inventoried name to execute successfully, with zero
+ignored, failed or filtered cases. It also checks host/runner strict Clippy and
+formatting. `python3 coglets/memory/test_check.py` tests the report refusals.
+
+The hosted artifact retains source SHA/run/attempt, toolchain, all four lockfiles,
+pristine/qualified Wasm hashes and raw build/list/execution logs. A local manifest
+is explicitly `hosted:false`; a hosted manifest requires a clean selected checkout.
+These per-run build hashes do not replace the separately reviewed immutable
+synthetic guest pin or claim cross-checkout reproducibility. This finite CI gate
+does not qualify an authenticated memory service, configured gateway daemon,
+private-data operation, live deployment or complete M1b.2 acceptance.
+
 Full workspace/conformance/hosted CI and original M1b.2 gateway, vault, canary, sync,
 deploy, installed-byte, private route and same-card review gates remain outstanding.

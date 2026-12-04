@@ -276,16 +276,7 @@ struct Link<'a> {
 }
 impl Receiver for Link<'_> {
     fn authorize(&mut self, coglet: &str) -> coglet_llm::Result<()> {
-        let grants = &self.shadow.config["grants"];
-        if grants["coglet"] == coglet
-            && grants["operations"]
-                .as_array()
-                .is_some_and(|ops| ops.iter().any(|op| op == "llm.complete"))
-        {
-            Ok(())
-        } else {
-            Err("permission_denied".into())
-        }
+        self.shadow.llm_authority().authorize(coglet)
     }
     fn deliver(&mut self, message: &Value) -> coglet_llm::Result<()> {
         let handle = self.handle.clone();
@@ -345,6 +336,31 @@ struct Shadow {
 }
 
 impl Shadow {
+    fn llm_authority(&self) -> coglet_llm::runtime_authority::RuntimeAuthority {
+        use coglet_llm::runtime_authority::{RuntimeAuthority, RuntimePins};
+        RuntimeAuthority::new(
+            Authority::open(self.root.join("authority.sqlite")).unwrap(),
+            RuntimePins {
+                hub: self.env.hub.id().to_string(),
+                device: self.device.to_string(),
+                coglet: self.coglet.clone(),
+                scope: Scope {
+                    actor: self.router.clone(),
+                    ticket: Some(self.env.ticket.clone()),
+                },
+                grant_generation: self.config["targets"][&self.coglet]["grant_generation"]
+                    .as_u64()
+                    .unwrap(),
+                delegation_generation:
+                    self.config["targets"][&self.coglet]["delegation_generation"]
+                        .as_u64()
+                        .unwrap(),
+            },
+            self.config["grants"].clone(),
+            Arc::new(|| Some(now_ms() / 1000)),
+        )
+        .unwrap()
+    }
     async fn start(seed: u8) -> Self {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -478,7 +494,18 @@ impl Shadow {
         let log_text = std::fs::read_to_string(&log).unwrap_or_default();
         assert_eq!(installed["type"], "reply", "{installed}\n{log_text}");
         applied(&installed);
-        applied(&env.simple("hub.start").await);
+        // Keep diagnostics from this actual child before the temp root is
+        // removed on panic. A later isolated pass cannot explain a missing
+        // startup failure from a concurrent package run. This is still one
+        // request: do not retry an uncertain lifecycle operation here.
+        let started = env.simple("hub.start").await;
+        assert_eq!(
+            started["type"],
+            "reply",
+            "hub.start: {started}\n{}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        applied(&started);
         applied(&env.simple("manage.pause").await);
         Self {
             env,
@@ -867,6 +894,8 @@ async fn unauthorized_shadow_probe_is_refused_without_provider_io() {
 }
 
 // Trace-receipt commit/publication recovery (separate file; shares this fixture).
+#[path = "shadow_aws_retention.rs"]
+mod aws_retention;
 #[path = "shadow_replay.rs"]
 mod replay;
 #[path = "shadow_trace_recovery.rs"]

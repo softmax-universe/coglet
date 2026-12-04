@@ -29,7 +29,7 @@ def validate_workflow(workflow):
     assert set(jobs["apple"]["needs"]) == gate.REQUIRED
     assert jobs["apple"]["if"] == "always()"
     assert set(jobs) == gate.REQUIRED | {"apple"}
-    for name in ("apple-runtime", "apple-factory", "apple-release-smoke"):
+    for name in ("apple-runtime", "apple-build", "apple-factory", "apple-release-smoke"):
         assert jobs[name]["timeout-minutes"] == 25
     assert jobs["ios-runtime"]["timeout-minutes"] == 40
     assert jobs["armv7-qemu"]["timeout-minutes"] == 15
@@ -38,15 +38,20 @@ def validate_workflow(workflow):
     for name in ("apple-factory", "apple-release-smoke"):
         assert jobs[name]["needs"] == "apple-runtime"
     assert "needs" not in jobs["apple-runtime"]
+    assert "needs" not in jobs["apple-build"]
     for job in jobs.values():
         assert not job.get("continue-on-error", False)
         for step in job["steps"]:
             assert not step.get("continue-on-error", False)
     commands = "\n".join(step.get("run", "") for step in jobs["apple-runtime"]["steps"])
     for expected in ("apple-native-tests.py runtime", "--features aot",
-                     "--target x86_64-apple-darwin", "apple-link-probe.sh",
                      "qualify_apple_guest", "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1"):
         assert expected in commands
+    cross = "\n".join(step.get("run", "") for step in jobs["apple-build"]["steps"])
+    assert "cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin" in cross
+    assert "bash crates/coglet-runtime/tools/apple-link-probe.sh" in cross
+    assert "--target x86_64-apple-darwin" not in commands
+    assert "apple-link-probe.sh" not in commands
     factory = "\n".join(step.get("run", "") for step in jobs["apple-factory"]["steps"])
     assert "apple-native-tests.py factory --shard ${{ matrix.shard }}" in factory
     steps = jobs["apple"]["steps"]
@@ -185,6 +190,10 @@ class Partitions(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github/workflows/wamr-platforms.yml").read_text())
         validate_workflow(workflow)
         mutations = [lambda w: w["jobs"]["apple"]["needs"].remove("apple-factory"),
+                     lambda w: w["jobs"]["apple"]["needs"].remove("apple-build"),
+                     lambda w: w["jobs"]["apple-build"]["steps"].pop(),
+                     lambda w: w["jobs"]["apple-build"]["steps"].pop(-2),
+                     lambda w: w["jobs"]["apple-build"].update({"timeout-minutes": 30}),
                      lambda w: w["jobs"]["apple"].update({"if": "success()"}),
                      lambda w: w["jobs"]["apple-factory"]["strategy"]["matrix"].update({"shard": [0, 1]}),
                      lambda w: w["jobs"]["apple-factory"].update({"continue-on-error": True}),

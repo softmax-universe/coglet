@@ -18,9 +18,9 @@ fn check_action_deadline(request: &Value, clock: Option<&RuntimeClock>) -> Resul
     Ok(())
 }
 
-struct ActiveDispatch {
-    boundary: Arc<Mutex<DispatchFence>>,
-    key: (String, String),
+pub(super) struct ActiveDispatch {
+    pub(super) boundary: Arc<Mutex<DispatchFence>>,
+    pub(super) key: (String, String),
 }
 impl Drop for ActiveDispatch {
     fn drop(&mut self) {

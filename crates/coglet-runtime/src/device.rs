@@ -2,13 +2,21 @@
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
-use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, validate};
+use crate::{
+    ContractProfile, DurableStore, Result, RuntimeService, admit_manifest_with_profile, digest,
+    validate,
+};
 #[path = "code_recovery.rs"]
 mod code_recovery;
+#[cfg(unix)]
+#[path = "gateway_readiness.rs"]
+mod gateway_readiness;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
 #[path = "producer_ops.rs"]
 mod producer_ops;
+#[cfg(unix)]
+pub use gateway_readiness::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
 #[path = "receipt.rs"]
 mod receipt;
 #[cfg(test)]
@@ -39,6 +47,10 @@ pub use manage_control::ManageLimits;
 #[cfg(test)]
 #[path = "manage_control_tests.rs"]
 mod manage_control_tests;
+
+#[cfg(test)]
+#[path = "managed_catalog_tests.rs"]
+mod managed_catalog_tests;
 
 #[path = "receiver_actions.rs"]
 mod receiver_actions;
@@ -85,6 +97,14 @@ pub struct DeviceConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetPin {
+    /// Immutable trusted-local contract selection; never inferred from code or WAL.
+    #[serde(default)]
+    pub contract_profile: crate::ContractProfile,
+    /// Reviewed local schema bytes, never capability advertisements.
+    #[serde(default)]
+    pub trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
+    #[serde(default)]
+    pub gateway_origin: Option<crate::GatewayOriginPin>,
     #[serde(default)]
     pub manage: ManageLimits,
     pub grant_generation: u64,
@@ -100,6 +120,29 @@ pub struct TargetPin {
     /// Absent by default: nothing is exported without operator configuration.
     #[serde(default)]
     pub trace_archive: Option<PathBuf>,
+}
+
+/// Closed operator-local record; the hash covers exact UTF-8 bytes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedExtensionCatalogPin {
+    pub json: String,
+    pub sha256: String,
+}
+
+impl TargetPin {
+    fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
+        match &self.trusted_extension_catalog {
+            Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                pin.json.as_bytes(),
+                &pin.sha256,
+                self.contract_profile,
+            ),
+            None => Ok(crate::TrustedExtensionCatalog::without_artifact(
+                self.contract_profile,
+            )),
+        }
+    }
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service
@@ -132,6 +175,10 @@ struct Inner {
     /// Targets whose emergency obligation THIS process retained.
     retained_here: Mutex<BTreeSet<String>>,
     producer_started: AtomicBool,
+    /// Epoch of the currently serving authenticated hub connection, if any.
+    /// Never persisted; see `gateway_readiness`.
+    #[cfg(unix)]
+    serving: Mutex<Option<gateway_readiness::ServingSession>>,
     /// ADR-0045 runtime-local presence tracker learned from the configured hub.
     presence: Mutex<crate::presence::PresenceTracker>,
     /// Per target: the debug step whose trace receipt this process has
@@ -171,6 +218,16 @@ impl DeviceHandler {
         }
         if !config.catalog.is_array() || !config.grants.is_object() {
             return Err("catalog must be an array and grants an object".into());
+        }
+        for target in config.targets.values() {
+            if target
+                .gateway_origin
+                .as_ref()
+                .is_some_and(|origin| origin.contract_profile != target.contract_profile)
+            {
+                return Err("gateway origin target contract profile mismatch".into());
+            }
+            target.extension_catalog()?;
         }
         create_private_dir(&config.wal_root)?;
         create_private_dir(&config.quarantine)?;
@@ -215,6 +272,8 @@ impl DeviceHandler {
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
+                #[cfg(unix)]
+                serving: Mutex::new(None),
                 presence: Mutex::new(presence),
                 #[cfg(feature = "native-engine")]
                 trace_published: Mutex::new(BTreeMap::new()),
@@ -228,6 +287,11 @@ impl DeviceHandler {
                 .store
                 .require_settled(handler.inner.config.hub, target)
                 .map_err(|_| "unresolved or corrupt retired operation custody".to_owned())?;
+        }
+        // Validate local origin/schedule policy before recovery tasks can admit
+        // work. A configured policy is not evidence of installed-target readiness.
+        for target in handler.inner.config.targets.keys() {
+            handler.gateway_policy(target)?;
         }
         handler.resume_manage_patches()?;
         handler.resume_receiver()?;
@@ -309,20 +373,28 @@ impl DeviceHandler {
                     .managed_identity()
                     .ok_or("missing installed identity")?;
                 handler.verify_install_identity(&target, identity)?;
-                let running = locked.managed_status()["state"] == "running";
+                let status = locked.managed_status();
+                let running = status["state"] == "running";
+                let faulted = status["state"] == "faulted";
                 drop(locked);
-                Ok(Some((service, running)))
+                Ok(Some((service, running, faulted)))
             })
             .await
             .map_err(|_| "recovery task failed")??;
-            let Some((service, running)) = opened else {
+            let Some((service, running, faulted)) = opened else {
                 continue;
             };
+            // A previous refusal remains fenced on every subsequent restart.
+            // Adapter construction samples/retains time; it is not recovery
+            // authority and must not replace a lost epoch for a faulted WAL.
+            if faulted {
+                continue;
+            }
             if running {
                 let verified = self.recover_setup(coglet).await;
                 let handler = self.clone();
                 let target = coglet.clone();
-                tokio::task::spawn_blocking(move || -> Result<()> {
+                let admitted = tokio::task::spawn_blocking(move || -> Result<bool> {
                     let admission = (|| -> Result<()> {
                         let (_, setup, _) = verified?.ok_or("missing installed artifact")?;
                         let recovery = service
@@ -335,11 +407,7 @@ impl DeviceHandler {
                         {
                             return Err("changed start authority generations".into());
                         }
-                        admit_manifest(
-                            &setup["manifest"],
-                            &handler.inner.config.catalog,
-                            &handler.inner.config.grants,
-                        )?;
+                        handler.admit_target_manifest(&target, &setup)?;
                         let scope = Scope {
                             actor: recovery.scope.actor.clone(),
                             ticket: recovery.scope.ticket.clone(),
@@ -364,6 +432,12 @@ impl DeviceHandler {
                                 locked.managed_recovery()?;
                                 handler.require_kill_clear()?;
                                 recheck()?;
+                                // Restart may only reuse a retained epoch. Never
+                                // infer time for an already-running legacy WAL,
+                                // even if no adapter dispatch was prepared.
+                                if handler.inner.config.profile.is_some() {
+                                    locked.policy_clock_mapping()?;
+                                }
                                 handler.enable_native(&target, &mut locked)?;
                                 handler.require_kill_clear()?;
                                 recheck()?;
@@ -378,11 +452,17 @@ impl DeviceHandler {
                             .lock()
                             .map_err(|_| "unavailable")?
                             .managed_recovery_fault()?;
+                        return Ok(false);
                     }
-                    Ok(())
+                    Ok(true)
                 })
                 .await
                 .map_err(|_| "recovery task failed")??;
+                if !admitted {
+                    // In particular, an adapter listener must not manufacture
+                    // a new epoch after running recovery refused continuity.
+                    continue;
+                }
             }
             self.start_adapter(coglet);
         }
@@ -469,7 +549,11 @@ impl DeviceHandler {
             .validate(&Validator::new(&self.inner.validator), Limits::default())
             .await
             .map_err(validation_text)?;
-        setup_from_contents(bundle.contents(), coglet)
+        setup_from_contents(
+            bundle.contents(),
+            coglet,
+            self.pin(coglet)?.contract_profile,
+        )
     }
 
     fn peek_identity(&self, coglet: &str) -> Result<Value> {
@@ -587,11 +671,8 @@ impl DeviceHandler {
         if proof["statement"]["generation"] != pin.delegation_generation {
             return Err("permission_denied".into());
         }
-        admit_manifest(
-            &setup["manifest"],
-            &self.inner.config.catalog,
-            &self.inner.config.grants,
-        )?;
+        self.admit_target_manifest(coglet, setup)?;
+        let catalog = pin.extension_catalog()?;
         if setup["manifest"]["id"] != coglet || self.inner.config.grants["coglet"] != coglet {
             return Err("permission_denied".into());
         }
@@ -642,6 +723,7 @@ impl DeviceHandler {
             let mut services = self.inner.services.lock().map_err(|_| "unavailable")?;
             if let Some(service) = services.get(coglet) {
                 let mut locked = service.lock().map_err(|_| "unavailable")?;
+                self.check_gateway_policy(coglet, &locked)?;
                 gate()?;
                 // A cached coordinator must already have its immutable install
                 // identity. Never bind new metadata to stale unmanaged bytes.
@@ -665,13 +747,13 @@ impl DeviceHandler {
             } else {
                 let path = self.wal(coglet);
                 create_private_dir(path.parent().ok_or("invalid WAL path")?)?;
-                let opened = RuntimeService::open_for_install(
+                let opened = RuntimeService::open_for_install_with_catalog(
                     &path,
                     setup,
                     QUEUE,
-                    &identity,
-                    operation_id,
-                    &receipt_scope(request),
+                    catalog,
+                    (&identity, operation_id, &receipt_scope(request)),
+                    self.gateway_policy(coglet)?,
                     gate,
                 )?;
                 let receipt = opened
@@ -687,6 +769,22 @@ impl DeviceHandler {
         Ok(receipt)
     }
 
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn test_apply_start(
+        &self,
+        target: &str,
+        request: &Value,
+        setup: &Value,
+        service: Arc<Mutex<RuntimeService>>,
+    ) -> Result<Value> {
+        self.inner
+            .services
+            .lock()
+            .unwrap()
+            .insert(target.into(), service);
+        self.apply_start(target, request, setup, &json!({}), &|| Ok(100))
+    }
+
     fn apply_start(
         &self,
         coglet: &str,
@@ -695,11 +793,7 @@ impl DeviceHandler {
         proof: &Value,
         gate: Gate<'_>,
     ) -> Result<Value> {
-        admit_manifest(
-            &setup["manifest"],
-            &self.inner.config.catalog,
-            &self.inner.config.grants,
-        )?;
+        self.admit_target_manifest(coglet, setup)?;
         self.require_kill_clear()?;
         let service = self.open_service(coglet, setup)?;
         let mut locked = service.lock().map_err(|_| "unavailable".to_owned())?;
@@ -712,11 +806,24 @@ impl DeviceHandler {
         let id = request["correlation_id"]
             .as_str()
             .ok_or("invalid_argument")?;
-        if let Some(receipt) = locked.managed_operation_receipt(id, &intent)? {
+        // Resolve retained operation identity before native initialization can
+        // refuse a concurrent detached guest with a transient busy error.
+        if let Some(receipt) = locked.managed_start_receipt(id, &intent, &receipt_scope(request))? {
             return Ok(receipt);
         }
         locked.managed_verify_code(setup)?;
         self.enable_native(coglet, &mut locked)?;
+        // Engine initialization can outlive both windows. Clock retention is a
+        // durable administrative write too, not an authority-free observation.
+        self.require_kill_clear()?;
+        gate()?;
+        if self.inner.config.profile.is_some() {
+            // Authorized fresh start, before running state/receipt or output
+            // eligibility: retain the native epoch even for an idle coglet.
+            // Health observation itself must remain lookup-only. Existing
+            // mappings are reused; prepared legacy dispatches still refuse.
+            locked.supervised_start_now()?;
+        }
         // enable_native can be expensive and the kill switch may latch while
         // waiting: re-read both immediately before the effect.
         self.require_kill_clear()?;
@@ -731,10 +838,33 @@ impl DeviceHandler {
             delegation: proof.clone(),
         })?;
         validate("hub-mutation-receipt", &receipt)?;
+        // Fresh authorized recovery may be the first permitted listener launch
+        // in this daemon. Never construct it while holding the service mutex.
+        drop(locked);
+        self.start_adapter(coglet);
         Ok(receipt)
     }
 
+    fn check_setup_profile(&self, coglet: &str, setup: &Value) -> Result<()> {
+        if ContractProfile::from_setup(setup)? != self.pin(coglet)?.contract_profile {
+            return Err("installed target contract profile mismatch".into());
+        }
+        Ok(())
+    }
+
+    fn admit_target_manifest(&self, coglet: &str, setup: &Value) -> Result<()> {
+        self.check_setup_profile(coglet, setup)?;
+        admit_manifest_with_profile(
+            &setup["manifest"],
+            &self.inner.config.catalog,
+            &self.inner.config.grants,
+            self.pin(coglet)?.contract_profile,
+        )
+    }
+
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {
+        self.check_setup_profile(coglet, setup)?;
+        let catalog = self.pin(coglet)?.extension_catalog()?;
         let path = self.wal(coglet);
         if let Some(parent) = path.parent() {
             create_private_dir(parent)?;
@@ -745,12 +875,53 @@ impl DeviceHandler {
             .lock()
             .map_err(|_| "unavailable".to_owned())?;
         if let Some(existing) = services.get(coglet) {
+            let locked = existing.lock().map_err(|_| "unavailable")?;
+            self.check_gateway_policy(coglet, &locked)?;
             return Ok(existing.clone());
         }
-        let opened = RuntimeService::open(&path, setup, QUEUE)?;
+        let opened = RuntimeService::open_with_catalog_and_gateway_origin(
+            &path,
+            setup,
+            QUEUE,
+            catalog,
+            self.gateway_policy(coglet)?,
+        )?;
         let shared = Arc::new(Mutex::new(opened));
         services.insert(coglet.to_owned(), shared.clone());
         Ok(shared)
+    }
+
+    fn gateway_policy(&self, coglet: &str) -> Result<Option<crate::GatewayOriginPin>> {
+        let target = self.pin(coglet)?;
+        if let Some(pin) = &target.gateway_origin {
+            if pin.contract_profile != target.contract_profile {
+                return Err("gateway origin target contract profile mismatch".into());
+            }
+            if !cfg!(feature = "native-engine") {
+                return Err("gateway origin requires native-engine support".into());
+            }
+            let schedule = target
+                .native_schedule
+                .as_ref()
+                .ok_or("gateway origin requires native schedule")?;
+            #[cfg(feature = "native-engine")]
+            let _: crate::NativeSchedule = serde_json::from_value(schedule.clone())
+                .map_err(|e| format!("gateway origin invalid native schedule: {e}"))?;
+            if pin.coglet != coglet || schedule["trace_id"] != pin.trace_id {
+                return Err("gateway origin configured target/schedule mismatch".into());
+            }
+        }
+        Ok(target.gateway_origin.clone())
+    }
+
+    fn check_gateway_policy(&self, coglet: &str, service: &RuntimeService) -> Result<()> {
+        if service.contract_profile() != self.pin(coglet)?.contract_profile {
+            return Err("cached target contract profile mismatch".into());
+        }
+        if self.gateway_policy(coglet)?.as_ref() != service.gateway_origin() {
+            return Err("gateway origin cached policy mismatch".into());
+        }
+        Ok(())
     }
 
     fn operation_intent(&self, request: &Value) -> Result<String> {
@@ -853,13 +1024,11 @@ impl DeviceHandler {
             .map_err(|_| "unavailable".to_owned())?;
         if let Some(service) = services.get(coglet).cloned() {
             drop(services);
-            return Ok(Some(
-                service
-                    .lock()
-                    .map_err(|_| "unavailable".to_owned())?
-                    .managed_setup()
-                    .clone(),
-            ));
+            let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+            self.check_gateway_policy(coglet, &locked)?;
+            let setup = locked.managed_setup().clone();
+            self.check_setup_profile(coglet, &setup)?;
+            return Ok(Some(setup));
         }
         let path = self.wal(coglet);
         if !path.is_file() {
@@ -869,7 +1038,8 @@ impl DeviceHandler {
         let Some(state) = store.state() else {
             return Ok(None);
         };
-        let setup = state
+        self.check_setup_profile(coglet, state)?;
+        let setup: Result<Option<Value>> = state
             .pointer("/completed_segments/0/initial_setup")
             .or_else(|| state.pointer("/runtime/initial_setup"))
             .cloned()
@@ -877,7 +1047,11 @@ impl DeviceHandler {
             .ok_or_else(|| "unavailable".into());
         drop(store);
         drop(services);
-        setup
+        let setup = setup?;
+        if let Some(value) = &setup {
+            self.check_setup_profile(coglet, value)?;
+        }
+        Ok(setup)
     }
 
     fn start_adapter(&self, coglet: &str) {
@@ -903,6 +1077,17 @@ impl DeviceHandler {
                 self.inner.adapter_started.store(false, Ordering::SeqCst);
                 return;
             };
+            // Every launch path (including identical install receipt replay)
+            // obeys the durable recovery fence. Listener construction can
+            // retain a missing clock, but cannot authorize fault recovery.
+            if service
+                .lock()
+                .map(|locked| locked.managed_status()["state"] == "faulted")
+                .unwrap_or(true)
+            {
+                self.inner.adapter_started.store(false, Ordering::SeqCst);
+                return;
+            }
             let adapter = adapter.clone();
             let _ = std::thread::Builder::new()
                 .name("cogletd-adapter".into())
@@ -1064,7 +1249,7 @@ impl DeviceHandler {
                     handler
                         .verify_patch_code(&coglet, &patch.files)
                         .map_err(|e| e.code().to_owned())?;
-                    let setup = setup_from_files(&patch.files, &coglet)?;
+                    let setup = setup_from_files(&patch.files, &coglet, pin.contract_profile)?;
                     handler.apply_install(&coglet, &request, &setup, proof, patch, &gate)
                 },
             )
@@ -1264,10 +1449,20 @@ fn create_private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Setup from an exact /code-relative file map (hex bytes), as retained by a
-/// signed filesystem patch. Paths and sizes were checked by the patch gate; the
-/// manifest identity is re-checked here.
-fn setup_from_files(files: &BTreeMap<String, String>, coglet: &str) -> Result<Value> {
+/// Stamp only locally constructed setups; never relabel retained WAL state.
+fn stamp_setup_profile(mut setup: Value, profile: ContractProfile) -> Value {
+    if profile == ContractProfile::Surface02 {
+        setup["contract_profile"] = json!(profile);
+    }
+    setup
+}
+
+/// Setup from exact signed /code-relative bytes using the trusted target profile.
+fn setup_from_files(
+    files: &BTreeMap<String, String>,
+    coglet: &str,
+    profile: ContractProfile,
+) -> Result<Value> {
     let manifest: Value = serde_json::from_slice(
         &hex::decode(files.get("manifest.json").ok_or("permission_denied")?)
             .map_err(|_| "invalid_argument".to_owned())?,
@@ -1290,18 +1485,25 @@ fn setup_from_files(files: &BTreeMap<String, String>, coglet: &str) -> Result<Va
     {
         return Err("permission_denied".into());
     }
-    Ok(json!({
-        "manifest": manifest,
-        "initial_files": initial_files,
-        "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
-        "initial_llm_requests": [],
-        "initial_inbox_wakes": [],
-        "initial_timers": [],
-        "initial_actions": []
-    }))
+    Ok(stamp_setup_profile(
+        json!({
+            "manifest": manifest,
+            "initial_files": initial_files,
+            "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
+            "initial_llm_requests": [],
+            "initial_inbox_wakes": [],
+            "initial_timers": [],
+            "initial_actions": []
+        }),
+        profile,
+    ))
 }
 
-fn setup_from_contents(contents: &VerifiedContents, coglet: &str) -> Result<Value> {
+fn setup_from_contents(
+    contents: &VerifiedContents,
+    coglet: &str,
+    profile: ContractProfile,
+) -> Result<Value> {
     let manifest: Value =
         serde_json::from_slice(contents.file("manifest.json").ok_or("permission_denied")?)
             .map_err(|_| "invalid_argument".to_owned())?;
@@ -1330,15 +1532,18 @@ fn setup_from_contents(contents: &VerifiedContents, coglet: &str) -> Result<Valu
     {
         return Err("permission_denied".into());
     }
-    Ok(json!({
-        "manifest": manifest,
-        "initial_files": initial_files,
-        "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
-        "initial_llm_requests": [],
-        "initial_inbox_wakes": [],
-        "initial_timers": [],
-        "initial_actions": []
-    }))
+    Ok(stamp_setup_profile(
+        json!({
+            "manifest": manifest,
+            "initial_files": initial_files,
+            "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
+            "initial_llm_requests": [],
+            "initial_inbox_wakes": [],
+            "initial_timers": [],
+            "initial_actions": []
+        }),
+        profile,
+    ))
 }
 
 fn reply(request: &Value, result: Value) -> Value {

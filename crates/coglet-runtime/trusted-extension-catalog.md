@@ -27,6 +27,20 @@ cogletd --surface-service-socket SOCKET BINDING_JSON UID WAL SETUP_JSON \
   --trusted-extension-catalog CATALOG_JSON SHA256
 ```
 
+Managed router daemon (`--router-service`): each local `targets[COGLET_ID]`
+record selects `contract_profile` independently of the optional
+`"trusted_extension_catalog":{"json":"<exact reviewed catalog JSON text>","sha256":"<64 lowercase hex SHA-256>"}`.
+The profile defaults to `surface-0.1` and is used to construct setups from
+signed patches during both installation and code-history authentication.
+The closed catalog record supplies reviewed schema bytes. The top-level
+`catalog` only advertises capabilities. Invalid local artifacts fail before
+daemon recovery tasks or listeners. Install and recovery load the exact pinned
+bytes under the target's profile and require the installed setup to agree.
+The adapter listener shares that managed runtime service.
+The existing WAL catalog/profile pin refuses recovery with omitted or different
+catalog bytes; whitespace-only changes require a new WAL too. Omission preserves
+built-ins-only behavior. No remote install request can provision this authority.
+
 Embedded C ABI start (after the unchanged immutable `coglet_runtime_configure`):
 
 ```json
@@ -161,6 +175,31 @@ on reconnect/reopen. To request another sample use a new supervisor lifecycle,
 not reuse of a correlation or silent reset. Queued results remain owner-scoped and
 revocation-purged through the existing native read lifecycle.
 
+## Same-runtime catalog composition
+
+`TrustedExtensionCatalog::compose(Vec<TrustedExtensionCatalog>)` composes
+individually pinned, validated local units; the daemon accepts repeated
+`--trusted-extension-catalog CATALOG_JSON SHA256` arguments. All units MUST use
+one contract profile. Empty sets, fixture catalogs, duplicate entries,
+operations, exclusive resources and schema URIs MUST be rejected, even when
+colliding definitions are identical. Disjoint units MAY share a namespace;
+namespace equality alone grants no operation, resource or read-result authority.
+Rule names remain artifact-local and MUST NOT be merged into a global rule map.
+Selected-read bindings still resolve only within their original artifact.
+
+Canonical unit order is `(namespace, exact-byte SHA-256)` lexicographic order.
+One unit retains its original pin. Multiple units use SHA-256 of UTF-8
+`coglet-catalog-set-v1:` followed by their ordered pins joined by commas. This
+preserves existing distinct-namespace composite identities, makes same-namespace
+order irrelevant and fences removal/addition/changed bytes across WAL recovery.
+Passing an already composed set is equivalent to passing its individual units;
+repeating a unit is a collision, not an idempotent new authority grant.
+
+This is trusted startup provisioning only. It neither dynamically installs a
+coglet nor changes the daemon's target/lifecycle authorization. Multiple managed
+coglets keep their existing per-target services and single supervisor policy;
+composition does not make one coglet another's private owner.
+
 ## Historical results
 
 Persisted action identity/operation/correlation select the result rule. A new
@@ -182,6 +221,8 @@ Target: `cargo test -p coglet-runtime --locked --test trusted_extension_catalog`
 | Per-operation sibling args/value, missing event/read grant, wrong source/owner, multi-owner refusal | `CogletdTrustedExtensionCatalogTest` |
 | Exact entry/direction/URI/resource advertisement, built-ins-only refusal | `CogletdTrustedExtensionCatalogTest` |
 | Missing control/overlay/helper grants with positive controls | `CogletdTrustedExtensionCatalogTest` -> `extra::resource_matrix` |
+| Disjoint same-namespace units, both daemon reads, reverse-order recovery and changed/missing pin refusal | `catalog_composition::same_namespace_daemon_reads_and_recovery_fence` |
+| Artifact-local rules, every global collision, canonical pins and old distinct-namespace identities | `trusted_catalog::composition_tests` (library target) |
 | Original durable read binding, sibling response refusal, reopen/no resampling/no invented event | `CogletdTrustedExtensionCatalogTest` -> `extra::daemon_reads` |
 | Results use original dispatch, sibling outputs refused, pin fence across reopen | `CogletdTrustedExtensionCatalogTest` |
 | Revoke, replacement epoch, kill and grantless reconnect retain audit without guest disclosure | `CogletdTrustedExtensionCatalogTest` -> `extra::fenced_results` |

@@ -81,22 +81,32 @@ final class RuntimeHostTests: XCTestCase {
             }
             if !returnFromPreservationFailure { try? FileManager.default.removeItem(at: root) }
         }
-        let good = root.appendingPathComponent("good")
-        try Self.provision(good, from: source)
-        let host = RuntimeHost(directory: good)
-        addTeardownBlock { @MainActor in await Self.stopForTeardown(host) }
-        host.automaticallyPolls = false
-        let device = RuntimeNativePlaybackDevice()
-        let speech = FaceSpeechSink(device: device)
-        let ptt = PushToTalk(keys: RuntimeNativeKeys(), audio: RuntimeNativeCapture())
-        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: speech), synthesis: RuntimeNativeSynthesis())
-        host.onStopOutput = { player.stop() }
-        host.onAction = { action in
-            guard let text = action.text, let stream = action.stream, let chunk = action.chunk else {
-                host.complete(action, error: "unavailable"); return
+        @MainActor func makeHost(_ subdir: String, from install: String, wireSpeech: Bool = true, automaticallyPolls: Bool = false) async throws -> (host: RuntimeHost, device: RuntimeNativePlaybackDevice, speech: FaceSpeechSink) {
+            let dir = root.appendingPathComponent(subdir)
+            try Self.provision(dir, from: install)
+            let created = RuntimeHost(directory: dir)
+            addTeardownBlock { @MainActor in await Self.stopForTeardown(created) }
+            created.automaticallyPolls = automaticallyPolls
+            #if COGLET_RUNTIME_TEST_HOOKS
+            await created.configureTimingForTesting(helperReadyPollMicroseconds: 1_000, settledPollMicroseconds: 500, healthPollInterval: .milliseconds(20))
+            #endif
+            let dev = RuntimeNativePlaybackDevice()
+            let sp = FaceSpeechSink(device: dev)
+            if wireSpeech {
+                let ptt = PushToTalk(keys: RuntimeNativeKeys(), audio: RuntimeNativeCapture())
+                let pl = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: sp), synthesis: RuntimeNativeSynthesis())
+                created.onStopOutput = { pl.stop() }
+                created.onAction = { action in
+                    guard let text = action.text, let stream = action.stream, let chunk = action.chunk else {
+                        created.complete(action, error: "unavailable"); return
+                    }
+                    pl.enqueue(text: text, stream: stream, chunk: chunk, final: action.final, deadline: action.deadline) { created.complete(action, error: $0) }
+                }
             }
-            player.enqueue(text: text, stream: stream, chunk: chunk, final: action.final, deadline: action.deadline) { host.complete(action, error: $0) }
+            return (created, dev, sp)
         }
+        let (host, device, speech) = try await makeHost("good", from: source)
+        let good = host.directory
         func requireRunning(_ checked: RuntimeHost, boundary: String, file: StaticString = #filePath, line: UInt = #line) async throws {
             guard checked.state == .running else {
                 #if COGLET_RUNTIME_TEST_HOOKS
@@ -132,8 +142,8 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(host.actions.first?.text, text)
         try await stopOnAssertionFailure(host)
         let firstAction = try XCTUnwrap(host.actions.first)
-        func outcome(_ action: RuntimeAction) throws -> CBORValue? {
-            let ledger = try CBORCodec.decodeProfile(Array(Data(contentsOf: good.appendingPathComponent("surface/ledger.cbor"))))
+        func outcome(_ action: RuntimeAction, in directory: URL = good) throws -> CBORValue? {
+            let ledger = try CBORCodec.decodeProfile(Array(Data(contentsOf: directory.appendingPathComponent("surface/ledger.cbor"))))
             guard case .array(let values) = ledger["records"]?[action.owner + "/" + action.id]?["outcome"] else { return nil }
             return values.first
         }
@@ -198,69 +208,88 @@ final class RuntimeHostTests: XCTestCase {
         await host.stop() // Deliberately no poll between native callback and stop.
         XCTAssertEqual(try outcome(beforeStop)?["status"], .text("succeeded"))
         try await stopOnAssertionFailure(host)
-        await host.start()
-        try await requireRunning(host, boundary: "expected running")
-        let restartActionCount = host.actions.count, restartCallbackCount = device.callbacks.count
-        await host.submitTranscript("Rendered immediately before restart", generation: host.generation)
-        try await requireRunning(host, boundary: "after poll or transcript handoff")
-        XCTAssertEqual(host.actions.count, restartActionCount + 1)
-        try await stopOnAssertionFailure(host)
-        XCTAssertEqual(device.callbacks.count, restartCallbackCount + 1)
-        try await stopOnAssertionFailure(host)
-        let beforeRestartReceipt = try XCTUnwrap(host.actions.last)
-        XCTAssertEqual(beforeRestartReceipt.text, "Rendered immediately before restart")
-        try await stopOnAssertionFailure(host)
-        XCTAssertNil(try outcome(beforeRestartReceipt))
-        try await stopOnAssertionFailure(host)
-        device.renderedFrames = 2
-        try XCTUnwrap(device.callbacks.last)()
-        XCTAssertNil(try outcome(beforeRestartReceipt), "native receipt has not been reconciled")
-        try await stopOnAssertionFailure(host)
-        await host.restart() // Deliberately no poll before restarting either.
 
-        try await requireRunning(host, boundary: "expected running")
-        XCTAssertEqual(try outcome(beforeRestartReceipt)?["status"], .text("succeeded"))
-        try await stopOnAssertionFailure(host)
+        // Isolate independent restart, crash-recovery, generation-fencing, and
+        // ledger-tamper checks into fresh WAL directories so restarts do not
+        // re-replay unrelated prior steps.
+        let (restartHost, restartDevice, _) = try await makeHost("restart", from: source)
+        await restartHost.start()
+        try await requireRunning(restartHost, boundary: "expected running")
+        let restartActionCount = restartHost.actions.count, restartCallbackCount = restartDevice.callbacks.count
+        await restartHost.submitTranscript("Rendered immediately before restart", generation: restartHost.generation)
+        try await requireRunning(restartHost, boundary: "after poll or transcript handoff")
+        XCTAssertEqual(restartHost.actions.count, restartActionCount + 1)
+        try await stopOnAssertionFailure(restartHost)
+        XCTAssertEqual(restartDevice.callbacks.count, restartCallbackCount + 1)
+        try await stopOnAssertionFailure(restartHost)
+        let beforeRestartReceipt = try XCTUnwrap(restartHost.actions.last)
+        XCTAssertEqual(beforeRestartReceipt.text, "Rendered immediately before restart")
+        try await stopOnAssertionFailure(restartHost)
+        XCTAssertNil(try outcome(beforeRestartReceipt, in: restartHost.directory))
+        try await stopOnAssertionFailure(restartHost)
+        restartDevice.renderedFrames = 2
+        try XCTUnwrap(restartDevice.callbacks.last)()
+        XCTAssertNil(try outcome(beforeRestartReceipt, in: restartHost.directory), "native receipt has not been reconciled")
+        try await stopOnAssertionFailure(restartHost)
+        await restartHost.restart() // Deliberately no poll before restarting either.
+
+        try await requireRunning(restartHost, boundary: "expected running")
+        XCTAssertEqual(try outcome(beforeRestartReceipt, in: restartHost.directory)?["status"], .text("succeeded"))
+        try await stopOnAssertionFailure(restartHost)
+        await restartHost.stop()
+        XCTAssertEqual(restartHost.state, .stopped)
+        try await stopOnAssertionFailure(restartHost)
+
+        let (helperCrashHost, _, _) = try await makeHost("helper-crash", from: source)
+        await helperCrashHost.start()
+        try await requireRunning(helperCrashHost, boundary: "helper-crash expected running")
         // No synthetic UI-success path: a real helper SIGKILL becomes an error.
         #if COGLET_RUNTIME_TEST_HOOKS
-        await host.killHelperForTesting()
-        try await Self.waitForState(host, .error)
-        XCTAssertEqual(host.state, .error)
-        try await stopOnAssertionFailure(host)
-        await host.restart()
-        try await requireRunning(host, boundary: "expected running")
-        await host.submitTranscript("After helper crash", generation: host.generation)
-        try await requireRunning(host, boundary: "after poll or transcript handoff")
-        XCTAssertEqual(host.actions.last?.text, "After helper crash")
-        try await stopOnAssertionFailure(host)
+        await helperCrashHost.killHelperForTesting()
+        try await Self.waitForState(helperCrashHost, .error)
+        XCTAssertEqual(helperCrashHost.state, .error)
+        try await stopOnAssertionFailure(helperCrashHost)
+        await helperCrashHost.restart()
+        try await requireRunning(helperCrashHost, boundary: "expected running")
+        await helperCrashHost.submitTranscript("After helper crash", generation: helperCrashHost.generation)
+        try await requireRunning(helperCrashHost, boundary: "after poll or transcript handoff")
+        XCTAssertEqual(helperCrashHost.actions.last?.text, "After helper crash")
+        try await stopOnAssertionFailure(helperCrashHost)
         #else
         XCTFail("Native acceptance must enable COGLET_RUNTIME_TEST_HOOKS")
         #endif
-        await host.stop()
-        XCTAssertEqual(host.state, .stopped)
-        try await stopOnAssertionFailure(host)
-        await host.start()
-        try await requireRunning(host, boundary: "expected running")
-        await host.stop()
-        let oldGeneration = host.generation
-        await host.start()
-        try await requireRunning(host, boundary: "expected running")
-        let beforeStale = host.actions.count
-        await host.submitTranscript("Old recognition callback", generation: oldGeneration)
-        try await requireRunning(host, boundary: "after poll or transcript handoff")
-        XCTAssertEqual(host.actions.count, beforeStale)
-        try await stopOnAssertionFailure(host)
-        let beforeRestart = host.generation
-        await host.restart()
-        try await requireRunning(host, boundary: "expected running")
-        await host.submitTranscript("Pre-restart callback", generation: beforeRestart)
-        try await requireRunning(host, boundary: "after poll or transcript handoff")
-        XCTAssertEqual(host.actions.count, beforeStale)
-        try await stopOnAssertionFailure(host)
-        await host.stop()
+        await helperCrashHost.stop()
+        XCTAssertEqual(helperCrashHost.state, .stopped)
+        try await stopOnAssertionFailure(helperCrashHost)
 
+        let (generationHost, _, _) = try await makeHost("generation", from: source)
+        await generationHost.start()
+        try await requireRunning(generationHost, boundary: "expected running")
+        await generationHost.stop()
+        let oldGeneration = generationHost.generation
+        await generationHost.start()
+        try await requireRunning(generationHost, boundary: "expected running")
+        let beforeStale = generationHost.actions.count
+        await generationHost.submitTranscript("Old recognition callback", generation: oldGeneration)
+        try await requireRunning(generationHost, boundary: "after poll or transcript handoff")
+        XCTAssertEqual(generationHost.actions.count, beforeStale)
+        try await stopOnAssertionFailure(generationHost)
+        let beforeRestart = generationHost.generation
+        await generationHost.restart()
+        try await requireRunning(generationHost, boundary: "expected running")
+        await generationHost.submitTranscript("Pre-restart callback", generation: beforeRestart)
+        try await requireRunning(generationHost, boundary: "after poll or transcript handoff")
+        XCTAssertEqual(generationHost.actions.count, beforeStale)
+        try await stopOnAssertionFailure(generationHost)
+        await generationHost.stop()
+
+        let (crashHost, _, _) = try await makeHost("crash", from: source, wireSpeech: false)
+        let crashDir = crashHost.directory
+        await crashHost.start()
+        try await requireRunning(crashHost, boundary: "crash host expected running")
+        await crashHost.stop()
         // Simulate the exact durable running marker left by a process crash.
-        let ledger = good.appendingPathComponent("surface/ledger.cbor")
+        let ledger = crashDir.appendingPathComponent("surface/ledger.cbor")
         let saved = try Data(contentsOf: ledger)
         guard case .map(var entries) = try CBORCodec.decodeProfile(Array(saved)),
               let running = entries.firstIndex(where: { $0.key == "running" }) else {
@@ -268,25 +297,23 @@ final class RuntimeHostTests: XCTestCase {
         }
         entries[running].value = .boolean(true)
         try Data(CBORCodec.encodeProfile(.map(entries))).write(to: ledger)
-        await host.start()
-        XCTAssertEqual(host.state, .error, "Unclean restart must fail closed")
-        try await stopOnAssertionFailure(host)
-        await host.restart()
-        try await requireRunning(host, boundary: "expected running")
-        await host.stop()
+        await crashHost.start()
+        XCTAssertEqual(crashHost.state, .error, "Unclean restart must fail closed")
+        try await stopOnAssertionFailure(crashHost)
+        await crashHost.restart()
+        try await requireRunning(crashHost, boundary: "expected running")
+        await crashHost.stop()
         // Loss of the entire ledger directory cannot mean a NEW identity.
-        try FileManager.default.removeItem(at: good.appendingPathComponent("surface"))
-        await host.start()
-        XCTAssertEqual(host.state, .error)
-        try await stopOnAssertionFailure(host)
+        try FileManager.default.removeItem(at: crashDir.appendingPathComponent("surface"))
+        await crashHost.start()
+        XCTAssertEqual(crashHost.state, .error)
+        try await stopOnAssertionFailure(crashHost)
         XCTAssertFalse(FileManager.default.fileExists(atPath: ledger.path))
-        try await stopOnAssertionFailure(host)
-        await host.stop()
+        try await stopOnAssertionFailure(crashHost)
+        await crashHost.stop()
 
-        let bad = root.appendingPathComponent("trap")
-        try Self.provision(bad, from: trap)
-        let faultHost = RuntimeHost(directory: bad)
-        addTeardownBlock { @MainActor in await Self.stopForTeardown(faultHost) }
+        let (faultHost, _, _) = try await makeHost("trap", from: trap, wireSpeech: false, automaticallyPolls: true)
+        let bad = faultHost.directory
         await faultHost.start()
         try await requireRunning(faultHost, boundary: "trap host expected running")
         await faultHost.submitTranscript("This executes unreachable in the guest", generation: faultHost.generation)

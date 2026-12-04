@@ -33,6 +33,8 @@ mod attach_runtime;
 use attach_runtime::{ATTACH_WAT, qualify_attach};
 #[path = "support/attach_daemon.rs"]
 mod attach_daemon;
+#[path = "support/console.rs"]
+mod console;
 const METHODS: [&str; 6] = [
     "manage.patch",
     "hub.install",
@@ -78,31 +80,50 @@ fn result(out: Output) -> Value {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_reference_router_deploy_push_status_stop_and_idempotent_retry() {
-    exercise(false, false, false, false).await;
+    exercise(false, false, false, false, false).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_reference_router_push_is_staging_not_install_or_start() {
-    exercise(true, false, false, false).await;
+    exercise(true, false, false, false, false).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_attach_read_and_tail_actual_runtime_original_bytes_no_implicit_step() {
-    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, false, false))
-        .await
-        .expect("bounded actual CLI/runtime attach qualification");
+    tokio::time::timeout(
+        Duration::from_secs(90),
+        exercise(false, true, false, false, false),
+    )
+    .await
+    .expect("bounded actual CLI/runtime attach qualification");
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_attach_tail_checks_historical_runtime_log_paths() {
-    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, true, false))
-        .await
-        .expect("bounded historical-path qualification");
+    tokio::time::timeout(
+        Duration::from_secs(90),
+        exercise(false, true, true, false, false),
+    )
+    .await
+    .expect("bounded historical-path qualification");
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cli_attach_actual_daemon_sigkill_restart_original_results_and_cursor() {
-    tokio::time::timeout(Duration::from_secs(90), exercise(false, true, false, true))
-        .await
-        .expect("bounded real daemon CLI restart qualification");
+    tokio::time::timeout(
+        Duration::from_secs(90),
+        exercise(false, true, false, true, false),
+    )
+    .await
+    .expect("bounded real daemon CLI restart qualification");
 }
-async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit Python/Chromium acceptance; build cogletd and validator first"]
+async fn console_actual_daemon_router_live_browser() {
+    tokio::time::timeout(
+        Duration::from_secs(120),
+        exercise(false, true, false, true, true),
+    )
+    .await
+    .expect("bounded Console browser proof");
+}
+async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool, console: bool) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -121,6 +142,10 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
             "manage.pause",
             "manage.step",
         ]);
+    }
+    let surface = format!("surface:{}", "44".repeat(32));
+    if console {
+        methods.push("hub.events");
     }
     let wat = if attach { ATTACH_WAT } else { WAT };
     let router = Endpoint::builder(presets::Minimal)
@@ -141,7 +166,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(sig.to_bytes())});
     let kernel = Kernel::open(&router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
     kernel.open_window(Duration::from_secs(60)).await.unwrap();
-    let grants: Vec<_> = methods
+    let mut grants: Vec<_> = methods
         .iter()
         .map(|m| Grant {
             method: (*m).into(),
@@ -150,6 +175,14 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
             generation: 1,
         })
         .collect();
+    if console {
+        grants.push(Grant {
+            method: "hub.health".into(),
+            target: None,
+            expires: NOW + 10000,
+            generation: 1,
+        });
+    }
     let invite = kernel
         .invite(device, Duration::from_secs(60), grants.clone())
         .await
@@ -160,7 +193,14 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
             device: device.to_string(),
             grant_generation: 1,
             delegation: proof.clone(),
-            events: vec![],
+            events: if console {
+                vec![coglet_hub::kernel::EventGrant {
+                    source: surface.clone(),
+                    kind: "sensor.tick".into(),
+                }]
+            } else {
+                vec![]
+            },
             actions: vec![],
         })
         .await
@@ -222,6 +262,9 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
         targets: BTreeMap::from([(
             target.clone(),
             TargetPin {
+                contract_profile: Default::default(),
+                trusted_extension_catalog: None,
+                gateway_origin: None,
                 grant_generation: 1,
                 delegation_generation: 1,
                 manage: Default::default(),
@@ -439,6 +482,17 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
                 &handler,
                 &format!("hub:{}", router.id()),
                 historical,
+            )
+            .await;
+        }
+        if console {
+            console::qualify(
+                &router_root,
+                &router,
+                &kernel,
+                &device_key,
+                &target,
+                &surface,
             )
             .await;
         }

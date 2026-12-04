@@ -1,10 +1,26 @@
+use crate::guest_read;
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
+#[cfg(all(test, feature = "device", feature = "native-engine"))]
+#[path = "device_start_tests.rs"]
+mod device_start_tests;
+#[path = "gateway_origin.rs"]
+mod gateway_origin;
+#[cfg(test)]
+#[path = "gateway_origin_tests.rs"]
+mod gateway_origin_tests;
 #[path = "hash_upgrade.rs"]
 pub(crate) mod hash_upgrade;
 #[cfg(test)]
 #[path = "hash_upgrade_tests.rs"]
 mod hash_upgrade_tests;
+pub use gateway_origin::GatewayOriginPin;
 use hash_upgrade::{database_version, historical_scope, legacy_version};
+#[cfg(feature = "native-engine")]
+#[path = "guest_read_service.rs"]
+mod guest_read_service;
+#[cfg(all(test, feature = "native-engine"))]
+#[path = "guest_read_tests.rs"]
+mod guest_read_tests;
 #[path = "supervisor_reads.rs"]
 mod supervisor_reads;
 use crate::{EffectLedger, Result, Snapshot, StepHost, cbor, digest, profile_value, validate};
@@ -21,10 +37,12 @@ type StagedBoundaryInputs = (
     BTreeMap<String, Value>,
     BTreeMap<String, Value>,
     u64,
+    guest_read::Ledger,
 );
 
 #[path = "clock.rs"]
 mod clock;
+pub use clock::supervisor_clock_sample;
 
 #[cfg(test)]
 #[path = "log_stream_tests.rs"]
@@ -59,6 +77,9 @@ pub(crate) use managed::StartRecovery;
 #[cfg(feature = "native-engine")]
 #[path = "detached.rs"]
 mod detached;
+#[cfg(feature = "native-engine")]
+#[path = "native_authority.rs"]
+mod native_authority;
 #[cfg(feature = "native-engine")]
 #[path = "native_engine.rs"]
 pub mod native_engine;
@@ -180,6 +201,8 @@ pub(crate) fn log_capacity_gate(
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gateway_origin: Option<GatewayOriginPin>,
     #[cfg(feature = "device")]
     #[serde(default)]
     receiver: receiver::ReceiverState,
@@ -192,6 +215,11 @@ struct ServiceState {
     #[serde(default)]
     supervisor_reads: BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
     runtime: Runtime,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    guest_read_attempts: guest_read::Attempts,
+    /// Private reply candidates. These have no journal, file or queue effects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    guest_read_preparations: BTreeMap<String, Value>,
     router: Router,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
@@ -227,14 +255,24 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    gateway_origin: Option<GatewayOriginPin>,
     /// New identity for each exclusively owned producer open, never restored.
     policy_instance: Option<String>,
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
+    /// Live connection authority only; deliberately absent from ServiceState/WAL.
+    #[cfg(feature = "native-engine")]
+    execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
+    #[cfg(feature = "native-engine")]
+    guest_read_live: BTreeMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     #[cfg(feature = "device")]
     manage_executing: bool,
+    #[cfg(feature = "device")]
+    receiver_record_cache: std::sync::Mutex<Option<receiver::RecordReadCache>>,
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
+    #[cfg(all(test, feature = "native-engine"))]
+    test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     state: ServiceState,
     store: DurableStore,
@@ -396,6 +434,28 @@ impl RuntimeService {
                 }
             }
         }
+        let effective = state
+            .staged_boundary
+            .as_ref()
+            .map_or(&state.runtime, |s| &s.runtime);
+        guest_read::validate_attempt_transfer(
+            state
+                .completed_segments
+                .last()
+                .map(|segment| &segment.final_read_attempts)
+                .unwrap_or(&guest_read::Attempts::new()),
+            &state.guest_read_attempts,
+            &effective.reads,
+        )?;
+        for (id, payload) in &state.guest_read_preparations {
+            guest_read::validate_reply(payload)?;
+            if payload["id"] != *id
+                || payload["ok"] != true
+                || !state.guest_read_attempts.contains_key(id)
+            {
+                return Err("invalid private guest read preparation".into());
+            }
+        }
         Self::validate_source_reservations(&state, configured, store.records())?;
         Self::validate_queued_wakes(&state)?;
         Self::validate_private_events(&state)?;
@@ -429,28 +489,78 @@ impl RuntimeService {
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
     ) -> Result<Self> {
-        Self::open_configured(path, setup, queue_capacity, catalog, None, &|| Ok(0))
+        Self::open_configured(path, setup, queue_capacity, catalog, None, None, &|| Ok(0))
+    }
+
+    /// Open under an immutable trusted-local origin policy before any WAL effects.
+    pub fn open_with_gateway_origin(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        Self::open_with_catalog_and_gateway_origin(path, setup, queue_capacity, catalog, policy)
+    }
+
+    /// One coordinator/catalog shared with managed adapters and recovery.
+    pub(crate) fn open_with_catalog_and_gateway_origin(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
+        Self::open_configured(path, setup, queue_capacity, catalog, None, policy, &|| {
+            Ok(0)
+        })
     }
 
     /// Construct and pin the stopped identity in the very first state frame.
     /// Failure/expiry before that frame leaves only an empty WAL, never an
     /// unmanaged service whose code could be rebound to a later install.
-    #[cfg(feature = "device")]
+    #[cfg(all(test, feature = "device"))]
     pub(crate) fn open_for_install(
         path: &Path,
         setup: &Value,
         queue_capacity: usize,
-        identity: &Value,
-        operation_id: &str,
-        scope: &ReceiptScope,
+        install: (&Value, &str, &ReceiptScope),
+        gateway_origin: Option<GatewayOriginPin>,
+        gate: &dyn Fn() -> Result<u64>,
+    ) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        Self::open_for_install_with_catalog(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            install,
+            gateway_origin,
+            gate,
+        )
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn open_for_install_with_catalog(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        install: (&Value, &str, &ReceiptScope),
+        gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
         Self::open_configured(
             path,
             setup,
             queue_capacity,
-            crate::TrustedExtensionCatalog::default(),
-            Some((identity, operation_id, Some(scope))),
+            catalog,
+            Some((install.0, install.1, Some(install.2))),
+            gateway_origin,
             gate,
         )
     }
@@ -461,16 +571,74 @@ impl RuntimeService {
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
         install: Option<(&Value, &str, Option<&ReceiptScope>)>,
+        gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
+    ) -> Result<Self> {
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            install,
+            gateway_origin,
+            gate,
+            None,
+        )
+    }
+    /// Existing-only read-only recovery for completed historical inspection.
+    /// No creation, tail repair, migration, guest execution or normalization write.
+    pub fn open_completed(path: &Path, setup: &Value, queue_capacity: usize) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        let store = DurableStore::open_completed(path)?;
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            None,
+            &|| Ok(0),
+            Some(store),
+        )
+    }
+    #[allow(clippy::too_many_arguments)] // Retains the existing constructor policy and a pre-opened read-only WAL.
+    fn open_configured_store(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        install: Option<(&Value, &str, Option<&ReceiptScope>)>,
+        gateway_origin: Option<GatewayOriginPin>,
+        gate: &dyn Fn() -> Result<u64>,
+        existing: Option<DurableStore>,
     ) -> Result<Self> {
         let catalog = std::sync::Arc::new(catalog);
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
             return Err("setup and catalog contract profiles differ".into());
         }
-        let store = DurableStore::open(path)?;
-        let fresh = store.state().is_none();
+        if guest_read::selected(&setup["manifest"]) && !cfg!(feature = "native-engine") {
+            return Err("guest-read-1.2 requires native-engine support".into());
+        }
         let configured = Runtime::from_fixture(setup)?;
+        if guest_read::selected(&configured.manifest)
+            && (!configured.reads.is_empty()
+                || crate::boundary::inbox_with_profile(
+                    &configured.files,
+                    configured.contract_profile,
+                )?
+                .iter()
+                .any(|message| message["event"]["kind"] == guest_read::REPLY))
+        {
+            return Err("initial guest read custody must come from the runtime WAL".into());
+        }
         let configured_reads = Self::configured_reads(setup, &catalog)?;
+        let store = match existing {
+            Some(store) => store,
+            None => DurableStore::open(path)?,
+        };
+        let fresh = store.state().is_none();
         let mut state: ServiceState = if let Some(saved) = store.state() {
             let saved_state: ServiceState = historical_scope(
                 legacy_version(&saved["runtime"]["manifest"]["version"]),
@@ -487,12 +655,15 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                gateway_origin: None,
                 #[cfg(feature = "device")]
                 receiver: receiver::ReceiverState::default(),
                 managed: None,
                 catalog_pin: catalog.pin().map(str::to_owned),
                 contract_profile: catalog.contract_profile(),
                 supervisor_reads: configured_reads,
+                guest_read_attempts: BTreeMap::new(),
+                guest_read_preparations: BTreeMap::new(),
                 runtime: configured.clone(),
                 router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
                 completed_segments: Vec::new(),
@@ -520,6 +691,9 @@ impl RuntimeService {
             }
             state
         };
+        Self::validate_gateway_origin(&state, store.records(), gateway_origin.as_ref())?;
+        let policy_adopted = state.gateway_origin != gateway_origin;
+        state.gateway_origin = gateway_origin.clone();
         // Reconstruct from immutable initial intent order and committed call
         // order, never BTreeMap key order. Upgrade pre-order WALs atomically.
         let mut order = Vec::new();
@@ -553,7 +727,7 @@ impl RuntimeService {
         {
             return Err("durable dispatch call order mismatch".into());
         }
-        let mut normalized = false;
+        let mut normalized = policy_adopted && !fresh;
         if state.dispatch_order != order {
             state.dispatch_order = order;
             normalized = true;
@@ -573,6 +747,7 @@ impl RuntimeService {
             normalized = true;
         }
         let mut service = Self {
+            gateway_origin,
             policy_instance: {
                 use std::io::Read;
                 let mut bytes = [0u8; 32];
@@ -583,8 +758,16 @@ impl RuntimeService {
             },
             #[cfg(feature = "native-engine")]
             detached_execution: false,
+            #[cfg(feature = "native-engine")]
+            execution_sources: BTreeMap::new(),
+            #[cfg(feature = "native-engine")]
+            guest_read_live: BTreeMap::new(),
+            #[cfg(all(test, feature = "native-engine"))]
+            test_native_prepared: None,
             #[cfg(feature = "device")]
             manage_executing: false,
+            #[cfg(feature = "device")]
+            receiver_record_cache: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_clock_sample: None,
             state,
@@ -612,6 +795,10 @@ impl RuntimeService {
                 &serde_json::to_value(&service.state).map_err(|e| e.to_string())?,
                 None,
             )?;
+        }
+        #[cfg(feature = "native-engine")]
+        if !fresh {
+            service.terminalize_reopened_guest_reads()?;
         }
         Ok(service)
     }
@@ -693,6 +880,22 @@ impl RuntimeService {
         &mut self,
         context: &Value,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
+        self.begin_attempt_batch(context, false)
+    }
+
+    fn begin_attempt_batch(
+        &mut self,
+        context: &Value,
+        single_wake: bool,
+    ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
+        self.guard_gateway_trace(&context["trace_id"])?;
+        if context["boundary"].as_array().is_some_and(|changes| {
+            changes
+                .iter()
+                .any(|change| change["method"] == guest_read::REPLY)
+        }) {
+            return Err("guest read replies require native custody".into());
+        }
         self.expire_private_events(
             context["logical_time"]
                 .as_u64()
@@ -701,18 +904,22 @@ impl RuntimeService {
         if !self.state.heard_pending.is_empty() {
             return Ok(None);
         }
-        self.queue_due_timers(
-            context["logical_time"]
-                .as_u64()
-                .ok_or("missing logical_time")?,
-        )?;
+        if !single_wake {
+            self.queue_due_timers(
+                context["logical_time"]
+                    .as_u64()
+                    .ok_or("missing logical_time")?,
+            )?;
+        }
         let max_events = context["budgets"]["max_events"]
             .as_u64()
             .ok_or("missing max_events")?;
-        let events = self
-            .state
-            .router
-            .batch(usize::try_from(max_events).map_err(|_| "max_events overflow")?)?;
+        let max_events = usize::try_from(max_events).map_err(|_| "max_events overflow")?;
+        let events = self.state.router.batch(if single_wake {
+            max_events.min(1)
+        } else {
+            max_events
+        })?;
         if events.is_empty() {
             return Ok(None);
         }
@@ -765,6 +972,9 @@ impl RuntimeService {
     }
 
     pub fn run_next(&mut self, context: &Value, engine: &mut impl Engine) -> Result<Option<Value>> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("ABI 1.2 requires native execution custody".into());
+        }
         if self.code_pending() {
             return Ok(None);
         }
@@ -884,6 +1094,42 @@ impl RuntimeService {
         logical_time: u64,
         changes: &[Value],
     ) -> Result<Value> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read archive is private".into());
+        }
+        self.seal_boundary_inner(trace_id, logical_time, changes)
+    }
+
+    /// Seal the current ABI 1.2 segment after checking private-data release
+    /// authority for its coglet and trace. Staged replies retain native custody.
+    pub fn seal_guest_read_boundary(
+        &mut self,
+        trace_id: &Value,
+        logical_time: u64,
+        changes: &[Value],
+        authorize: &dyn Fn(&Value, &Value) -> Result<()>,
+    ) -> Result<Value> {
+        if !guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read profile required".into());
+        }
+        validate("correlation-id", trace_id)?;
+        authorize(&self.state.runtime.manifest["id"], trace_id)?;
+        self.seal_boundary_inner(trace_id, logical_time, changes)
+    }
+
+    fn seal_boundary_inner(
+        &mut self,
+        trace_id: &Value,
+        logical_time: u64,
+        changes: &[Value],
+    ) -> Result<Value> {
+        self.guard_gateway_trace(trace_id)?;
+        if changes
+            .iter()
+            .any(|change| change["method"] == guest_read::REPLY)
+        {
+            return Err("guest read replies require native custody".into());
+        }
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());
         }
@@ -893,13 +1139,21 @@ impl RuntimeService {
         )?
         .len();
         let mut next = self.state.clone();
+        // Both terminal receipts and ordinary authenticated hub.inbox appends
+        // reserve their wake while staging. Sealing must queue only appends
+        // supplied by this call, not duplicate already durable queued wakes.
         let staged_count = next
             .staged_boundary
             .as_ref()
             .map(|s| {
                 s.changes
                     .iter()
-                    .filter(|c| c["method"] == "runtime.receipt")
+                    .filter(|c| {
+                        matches!(
+                            c["method"].as_str(),
+                            Some("runtime.receipt" | "hub.inbox" | guest_read::REPLY)
+                        )
+                    })
                     .count()
             })
             .unwrap_or(0);
@@ -911,7 +1165,7 @@ impl RuntimeService {
         all_changes.extend_from_slice(changes);
         let record = next
             .runtime
-            .seal_boundary(trace_id, logical_time, &all_changes)?;
+            .seal_boundary_inner(trace_id, logical_time, &all_changes)?;
         let messages =
             crate::boundary::inbox_with_profile(&next.runtime.files, next.contract_profile)?;
         for message in &messages[old_count + staged_count..] {
@@ -933,8 +1187,44 @@ impl RuntimeService {
     pub fn queued(&self) -> usize {
         self.state.router.len()
     }
+    /// Generic journal access excludes private ABI 1.2 histories. Use
+    /// `guest_read_records` with trace-scoped private-data authorization.
     pub fn records(&self) -> &[Value] {
+        if guest_read::selected(&self.state.runtime.manifest)
+            || self
+                .state
+                .completed_segments
+                .iter()
+                .any(|segment| guest_read::selected(&segment.initial_setup["manifest"]))
+        {
+            return &[];
+        }
         self.store.records()
+    }
+
+    /// Read the durable ABI 1.2 journal for one authorized trace.
+    pub fn guest_read_records(
+        &self,
+        trace_id: &Value,
+        authorize: &dyn Fn(&Value, &Value) -> Result<()>,
+    ) -> Result<&[Value]> {
+        validate("correlation-id", trace_id)?;
+        let mut offset = 0;
+        for segment in &self.state.completed_segments {
+            if &segment.trace_id == trace_id
+                && guest_read::selected(&segment.initial_setup["manifest"])
+            {
+                authorize(&segment.initial_setup["manifest"]["id"], trace_id)?;
+                return Ok(&self.store.records()[offset..segment.end]);
+            }
+            offset = segment.end;
+        }
+        let runtime = &self.state.runtime;
+        if !guest_read::selected(&runtime.manifest) || runtime.trace_id.as_ref() != Some(trace_id) {
+            return Err("unknown guest read segment".into());
+        }
+        authorize(&runtime.manifest["id"], trace_id)?;
+        Ok(&self.store.records()[offset..])
     }
 }
 
@@ -1010,6 +1300,8 @@ pub struct Runtime {
     #[serde(skip)]
     records: std::sync::Arc<Vec<Value>>,
     ledger: EffectLedger,
+    #[serde(default, skip_serializing_if = "guest_read::Ledger::is_empty")]
+    reads: guest_read::Ledger,
     inbox_wakes: VecDeque<u64>,
     pending_llm: BTreeMap<String, Value>,
     pending_timers: BTreeMap<String, Value>,
@@ -1024,12 +1316,15 @@ pub struct Runtime {
 }
 impl Runtime {
     pub fn from_fixture(setup: &Value) -> Result<Self> {
-        // Current deployments pin ABI 1.0 or database ABI 1.1. The private
-        // historical reader alone can reconstruct the corresponding old pins.
-        // Surface-0.1 keeps ADR-0035 version routing; the selected surface-0.2
-        // profile uses its own manifest rules.
+        // Select the manifest ABI independently of the Surface wire profile.
+        // The private historical reader alone can reconstruct legacy pins.
         let contract_profile = crate::ContractProfile::from_setup(setup)?;
-        if contract_profile == crate::ContractProfile::Surface01 {
+        if guest_read::selected(&setup["manifest"]) {
+            guest_read::manifest(contract_profile, &setup["manifest"])?;
+            if setup.get("initial_db_revision").is_some() {
+                return Err("combined database and guest read profiles are unsupported".into());
+            }
+        } else if contract_profile == crate::ContractProfile::Surface01 {
             if database_version(&setup["manifest"]["version"]) {
                 validate("database::db-manifest", &setup["manifest"])?;
             } else {
@@ -1139,6 +1434,33 @@ impl Runtime {
             .get("initial_db_revision")
             .map(|value| value.as_u64().ok_or("invalid initial database revision"))
             .transpose()?;
+        let reads: guest_read::Ledger = if let Some(state) = setup.get("initial_reads") {
+            if !guest_read::selected(&setup["manifest"]) {
+                return Err("guest read ledger requires ABI 1.2".into());
+            }
+            serde_json::from_value(state.clone()).map_err(|_| "invalid initial read ledger")?
+        } else {
+            Default::default()
+        };
+        let owner = &setup["manifest"]["id"];
+        reads.validate(owner)?;
+        for message in inbox
+            .iter()
+            .filter(|message| message["event"]["kind"] == guest_read::REPLY)
+        {
+            let event = &message["event"];
+            let id = event["payload"]["id"]
+                .as_str()
+                .ok_or("missing initial read ID")?;
+            if !guest_read::selected(&setup["manifest"])
+                || event["source"] != *owner
+                || message["id"] != guest_read::inbox_identity(owner, id)?
+                || !reads.ids.contains(id)
+                || reads.pending.contains_key(id)
+            {
+                return Err("invalid initial guest read terminal or tombstone".into());
+            }
+        }
         let mut runtime = Self {
             contract_profile,
             db_revision,
@@ -1154,6 +1476,7 @@ impl Runtime {
             previous: Value::Null,
             records: Default::default(),
             ledger,
+            reads,
             inbox_wakes,
             pending_llm,
             pending_timers,
@@ -1164,6 +1487,9 @@ impl Runtime {
             trace_id: None,
             step_logs: Vec::new(),
         };
+        if !runtime.reads.is_empty() {
+            runtime.initial_setup["initial_reads"] = json!(runtime.reads);
+        }
         if let Some(revision) = db_revision {
             runtime.initial_setup["initial_db_revision"] = json!(revision);
         }
@@ -1236,11 +1562,21 @@ impl Runtime {
             return Err("invalid event batch size".into());
         }
         for event in events {
+            if event["kind"] == guest_read::REPLY {
+                return Err("guest read replies require an inbox wake".into());
+            }
             self.contract_profile.validate("event", event)?;
         }
         let before_hash = self.files.tree_hash()?;
-        let (input, mut inbox_wakes, mut pending_llm, mut pending_actions, mut next_source_seq) =
-            self.stage_boundary(inputs["boundary"].as_array().ok_or("missing boundary")?)?;
+        let (
+            input,
+            mut inbox_wakes,
+            mut pending_llm,
+            mut pending_actions,
+            mut next_source_seq,
+            reads,
+        ) = self.stage_boundary(inputs["boundary"].as_array().ok_or("missing boundary")?)?;
+        let inbox_wake_count = inbox_wakes.len();
         let inbox = crate::boundary::inbox_with_profile(&input, self.contract_profile)?;
         let mut pending_timers = self.pending_timers.clone();
         for event in events {
@@ -1289,6 +1625,33 @@ impl Runtime {
             inputs,
             self.contract_profile,
         );
+        let read_profile = guest_read::selected(&self.manifest);
+        if read_profile {
+            let context =
+                guest_read::Context::parse(&inputs["read_context"], &inputs["coglet"], time)?;
+            // Like live admission, replay must account for every materialized
+            // wake because the guest can read the entire inbox file.
+            if context.sources.is_empty() && inbox_wake_count != 1 {
+                return Err(
+                    "empty guest read authority requires exactly one pending inbox wake".into(),
+                );
+            }
+            if context.code_hash
+                != digest(&crate::filesystem::decode_hex(
+                    self.files
+                        .files()
+                        .get("/code/bin/step.wasm")
+                        .ok_or("missing step code")?,
+                )?)
+                || context.manifest_hash != digest(&cbor(&self.manifest)?)
+            {
+                return Err("guest read context differs from execution pins".into());
+            }
+            host.read_context = Some(context);
+            host.reads = reads.clone();
+        } else if inputs.get("read_context").is_some() {
+            return Err("guest read context outside ABI 1.2".into());
+        }
         engine.admit(inputs, &host)?;
         self.unresolved_attempt = Some(inputs.clone());
         let mut report = engine.execute(inputs, &mut host)?;
@@ -1359,6 +1722,13 @@ impl Runtime {
             "input_files":input.files(),"output_files":output.files(),"usage":report.usage,
             "status":if report.failure.is_some() { "aborted" } else { "committed" }
         });
+        if read_profile {
+            if observation.is_some() || recorded_database {
+                return Err("combined database and guest read profiles are unsupported".into());
+            }
+            record["version"] = json!(guest_read::VERSION);
+            record["read_context"] = inputs["read_context"].clone();
+        }
         if let Some(failure) = report.failure {
             record["failure"] = failure;
         }
@@ -1446,7 +1816,7 @@ impl Runtime {
             record = recorded.clone();
         } else {
             record["record_hash"] = Value::String(crate::cbor_digest(&record)?);
-            self.contract_profile.validate("step-record", &record)?;
+            guest_read::record(self.contract_profile, "step-record", &record)?;
         }
         let mut result = json!({"state_hash":record["output_hash"],"record_hash":record["record_hash"],"journal":record});
         if let Some(raw) = raw_record {
@@ -1456,6 +1826,7 @@ impl Runtime {
         self.trace_id = Some(inputs["trace_id"].clone());
         self.files = output;
         self.inbox_wakes = inbox_wakes;
+        self.reads = if committed { host.reads } else { reads };
         if committed {
             self.step_logs = std::mem::take(&mut host.log_stream);
             self.ledger = host.ledger;
@@ -1499,6 +1870,7 @@ impl Runtime {
                 .is_some_and(|revision| Some(revision) != derived.db_revision)
             || self.manifest != derived.manifest
             || self.ledger != derived.ledger
+            || self.reads != derived.reads
             || self.inbox_wakes != derived.inbox_wakes
             || self.pending_actions != derived.pending_actions
             || self.pending_llm != derived.pending_llm
@@ -1509,13 +1881,15 @@ impl Runtime {
         }
         // Revalidate semantic host-state constraints; a valid WAL checksum does
         // not establish that decoded pending work or pins are self-consistent.
-        Self::from_fixture(
-            &json!({"manifest":self.manifest,"contract_profile":self.contract_profile,"initial_files":self.files.files(),
+        let mut recovered = json!({"manifest":self.manifest,"contract_profile":self.contract_profile,"initial_files":self.files.files(),
             "initial_effect_ids":self.ledger,"initial_inbox_wakes":self.inbox_wakes,
             "initial_timers":self.pending_timers.values().collect::<Vec<_>>(),
             "initial_actions":self.pending_actions.values().collect::<Vec<_>>(),
-            "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>() }),
-        )?;
+            "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>() });
+        if guest_read::selected(&self.manifest) {
+            recovered["initial_reads"] = json!(self.reads);
+        }
+        Self::from_fixture(&recovered)?;
         let mut previous = Value::Null;
         let mut count = 0u64;
         let mut output_hash = None;
@@ -1569,6 +1943,7 @@ impl Runtime {
                 self.pending_llm.clone(),
                 self.pending_actions.clone(),
                 self.next_source_seq,
+                self.reads.clone(),
             ));
         }
         let mut staged = self.clone();
@@ -1579,6 +1954,7 @@ impl Runtime {
             staged.pending_llm,
             staged.pending_actions,
             staged.next_source_seq,
+            staged.reads,
         ))
     }
 
@@ -1626,6 +2002,29 @@ impl Runtime {
                         return Err("terminal message correlation/source mismatch".into());
                     }
                 }
+                if event["kind"] == guest_read::REPLY {
+                    if !guest_read::selected(&self.manifest) {
+                        return Err("read reply outside ABI 1.2".into());
+                    }
+                    let id = event["payload"]["id"].as_str().ok_or("missing read ID")?;
+                    let read = self
+                        .reads
+                        .pending
+                        .remove(id)
+                        .ok_or("read reply has no pending request")?;
+                    let request = read.request()?;
+                    if event["source"] != self.manifest["id"]
+                        || event["correlation_id"] != request.correlation_id
+                        || change["audit_id"] != message["id"]
+                        || message["id"] != guest_read::inbox_identity(&self.manifest["id"], id)?
+                        || (event["payload"]["ok"] == true
+                            && event["logical_time"].as_u64().is_none_or(|time| {
+                                time >= request.deadline.min(read.source.expires)
+                            }))
+                    {
+                        return Err("read reply binding mismatch".into());
+                    }
+                }
                 if event["kind"] == "llm.reply" {
                     let id = event["payload"]["request_id"].as_str().unwrap();
                     let request = self
@@ -1651,6 +2050,18 @@ impl Runtime {
         logical_time: u64,
         changes: &[Value],
     ) -> Result<Value> {
+        if guest_read::selected(&self.manifest) {
+            return Err("guest read archive is private".into());
+        }
+        self.seal_boundary_inner(trace_id, logical_time, changes)
+    }
+
+    fn seal_boundary_inner(
+        &mut self,
+        trace_id: &Value,
+        logical_time: u64,
+        changes: &[Value],
+    ) -> Result<Value> {
         validate("correlation-id", trace_id)?;
         if self.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());
@@ -1668,7 +2079,8 @@ impl Runtime {
             "previous":self.previous,"logical_time":logical_time,"boundary":changes,
             "before_hash":self.files.tree_hash()?,"output_hash":next.files.tree_hash()?,"output_files":next.files.files()});
         record["record_hash"] = json!(digest(&cbor(&record)?));
-        validate(
+        guest_read::record(
+            self.contract_profile,
             if database {
                 "database::db-boundary-record"
             } else {
@@ -1684,7 +2096,11 @@ impl Runtime {
         Ok(record)
     }
 
+    /// Generic journal access excludes private ABI 1.2 histories.
     pub fn records(&self) -> &[Value] {
+        if guest_read::selected(&self.manifest) {
+            return &[];
+        }
         &self.records[..]
     }
 
@@ -1692,11 +2108,19 @@ impl Runtime {
     /// inputs are passed to the engine, NEVER output files or recorded returns.
     /// This has no dispatch or live-provider/surface callback path.
     pub fn replay(&mut self, records: &[Value], engine: &mut impl Engine) -> Result<Vec<String>> {
-        let mut candidate = self.clone();
+        self.clone().replay_in_place(records, engine)
+    }
+
+    fn replay_in_place(
+        &mut self,
+        records: &[Value],
+        engine: &mut impl Engine,
+    ) -> Result<Vec<String>> {
         let mut hashes = Vec::new();
         for record in records {
             let is_step = record.get("step").is_some();
-            candidate.contract_profile.validate(
+            guest_read::record(
+                self.contract_profile,
                 if is_step {
                     "step-record"
                 } else {
@@ -1717,7 +2141,7 @@ impl Runtime {
                 }
             }
             if !is_step {
-                let actual = candidate.seal_boundary(
+                let actual = self.seal_boundary_inner(
                     &record["trace_id"],
                     record["logical_time"].as_u64().unwrap(),
                     record["boundary"].as_array().unwrap(),
@@ -1744,7 +2168,10 @@ impl Runtime {
             ] {
                 inputs.insert(key.into(), record[key].clone());
             }
-            let result = candidate.step(&Value::Object(inputs), engine)?;
+            if let Some(context) = record.get("read_context") {
+                inputs.insert("read_context".into(), context.clone());
+            }
+            let result = self.step(&Value::Object(inputs), engine)?;
             // Wall duration is a host observation, not deterministic guest
             // state. Both executions independently enforced their wall limits.
             // Compare every other field, including deterministic usage counters,
@@ -1762,7 +2189,7 @@ impl Runtime {
             if actual != expected {
                 return Err(format!("replay mismatch at step {}", record["step"]));
             }
-            candidate.previous = record["record_hash"].clone();
+            self.previous = record["record_hash"].clone();
             hashes.push(result["state_hash"].as_str().unwrap().into());
         }
         Ok(hashes)

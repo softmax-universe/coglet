@@ -1,5 +1,5 @@
-//! Trusted-local admission only. No wire endpoint, signing or runtime activation.
-use super::{GateAuthority, GateBinding, Policy};
+//! Trusted-local admission and preparation-time signing. No wire endpoint or runtime activation.
+use super::{GateAuthority, GateBinding, Policy, registration};
 use crate::{Error, Result, audit, kernel::Kernel};
 use coglet_proto::{
     manage_patch::{Patch, PatchError},
@@ -38,13 +38,17 @@ pub struct BuiltCandidate {
     pub signature_ref: String,
 }
 /// Operator-pinned services, not an implementation chosen by a factory. Calls
-/// are bounded/local and must not reenter Kernel or perform network I/O. There
+/// are bounded/local and must avoid shared Authority locks, Store writers,
+/// Kernel reentry and network I/O while the admission transaction is held. There
 /// is no permissive default. The returned authorization revision is rechecked
 /// as a CAS witness; it must change on revoke/regrant, including A→B→A.
 /// Gate/build/approval/ticket methods authenticate their own immutable artifacts.
 /// now_ms is the trusted supervisor observation clock, not caller timestamps.
 pub trait PromotionAuthority: GateAuthority + Send + Sync {
     fn now_ms(&self) -> Result<u64>;
+    /// Check the actor and any caller ticket for this operation. For promote,
+    /// this owns the promoter's ticket restrictions. The artifact ticket check
+    /// below binds the factory result to the original proposal.
     fn authorize(&self, caller: &PromotionCaller, target: &str, operation: &str) -> Result<String>;
     fn built_candidate(&self, binding: &GateBinding) -> Result<BuiltCandidate>;
     /// Bind approval to the ORIGINAL propose correlation ID, including at promote.
@@ -83,6 +87,8 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
 /// Explicit qualified adapter is required for promote admission. Preparation
 /// supplies exact signed manage.patch bytes, never an applied receipt. Dispatch
 /// must independently reauthorize and use the retained original scope (card C).
+/// Preparation runs under the admission writer and must avoid shared Authority
+/// locks, Store writers and Kernel reentry.
 pub trait PromotionBoundary: Send + Sync {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
 }
@@ -105,19 +111,33 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
       CREATE UNIQUE INDEX IF NOT EXISTS promotion_one_pending ON promotion_proposals(target) WHERE state IN ('proposed','activating');
       CREATE TABLE IF NOT EXISTS promotion_state(target TEXT PRIMARY KEY,generation TEXT NOT NULL,live_commit TEXT,proposal TEXT,state TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS promotion_outbox(operation_id TEXT PRIMARY KEY,target TEXT NOT NULL,proposal TEXT NOT NULL,generation TEXT NOT NULL,actor TEXT NOT NULL,context TEXT NOT NULL,intent BLOB NOT NULL,bundle BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS promotion_outbox_bases(operation_id TEXT PRIMARY KEY,files BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS promotion_outbox_commitments(operation_id TEXT PRIMARY KEY,intent_sha256 BLOB NOT NULL);
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_commitments_no_replace BEFORE INSERT ON promotion_outbox_commitments WHEN EXISTS(SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'retained command commitment'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_no_replace BEFORE INSERT ON promotion_outbox WHEN EXISTS(SELECT 1 FROM promotion_outbox WHERE operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'retained command'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_bases_no_replace BEFORE INSERT ON promotion_outbox_bases WHEN EXISTS(SELECT 1 FROM promotion_outbox_bases WHERE operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'retained command base'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_commitments_no_update BEFORE UPDATE ON promotion_outbox_commitments BEGIN SELECT RAISE(ABORT,'immutable command commitment'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_commitments_no_delete BEFORE DELETE ON promotion_outbox_commitments BEGIN SELECT RAISE(ABORT,'retained command commitment'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_no_update BEFORE UPDATE ON promotion_outbox BEGIN SELECT RAISE(ABORT,'immutable command'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_no_delete BEFORE DELETE ON promotion_outbox BEGIN SELECT RAISE(ABORT,'retained command'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_bases_no_update BEFORE UPDATE ON promotion_outbox_bases BEGIN SELECT RAISE(ABORT,'immutable command base'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_bases_no_delete BEFORE DELETE ON promotion_outbox_bases BEGIN SELECT RAISE(ABORT,'retained command base'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_proposals_immutable_input BEFORE UPDATE OF id,target,actor,context,input,wasm,signature_ref ON promotion_proposals BEGIN SELECT RAISE(ABORT,'immutable proposal'); END;
       CREATE TRIGGER IF NOT EXISTS promotion_receipts_no_update BEFORE UPDATE ON promotion_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
       CREATE TRIGGER IF NOT EXISTS promotion_receipts_no_delete BEFORE DELETE ON promotion_receipts BEGIN SELECT RAISE(ABORT,'retained receipt'); END;")?;
     db.prepare("SELECT operation_id,intent,bundle FROM promotion_outbox LIMIT 0")?;
+    db.prepare("SELECT operation_id,files FROM promotion_outbox_bases LIMIT 0")?;
+    db.prepare("SELECT operation_id,intent_sha256 FROM promotion_outbox_commitments LIMIT 0")?;
     Ok(())
 }
-fn id() -> String {
+pub(super) fn id() -> String {
     // OS-random key material used only as a common-grammar random opaque ID.
     hex::encode(&iroh::SecretKey::generate().to_bytes()[..16])
 }
-fn text<'a>(v: &'a Value, field: &str) -> Result<&'a str> {
+pub(super) fn text<'a>(v: &'a Value, field: &str) -> Result<&'a str> {
     v[field].as_str().ok_or(Error::Invalid)
 }
-fn response(v: &Value, result: std::result::Result<Value, &'static str>) -> Value {
+pub(super) fn response(v: &Value, result: std::result::Result<Value, &'static str>) -> Value {
     let mut out = json!({"version":"0.1","correlation_id":v["correlation_id"],"op":v["op"],"ok":result.is_ok()});
     match result {
         Ok(value) => out["result"] = value,
@@ -140,7 +160,7 @@ fn reason(error: &Error) -> &'static str {
         _ => "unavailable",
     }
 }
-fn validate(v: &Value) -> Result<()> {
+pub(super) fn validate(v: &Value) -> Result<()> {
     let op = text(v, "op")?;
     let fields: &[&str] = match op {
         "propose" => &[
@@ -185,7 +205,7 @@ fn validate(v: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn check_artifacts(
+pub(super) fn check_artifacts(
     policy: &Policy,
     v: &Value,
     caller: &PromotionCaller,
@@ -331,6 +351,32 @@ impl Kernel {
                 return if old==bytes && old_context==context { Ok(reply) }
                     else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
             }
+            // A signing reservation owns this dedupe scope even when a later
+            // conflicting request is malformed or switches operation kind. Do
+            // not let such a request allocate a replacement rejection receipt.
+            let reserved: Option<(Vec<u8>,String)> = tx.query_row(
+                "SELECT input,context FROM promotion_signing_reservations WHERE actor=?1 AND target=?2 AND request_id=?3",
+                params![caller.actor,target,text(&v,"correlation_id")?],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+            if let Some((old,old_context)) = reserved {
+                return if old==bytes && old_context==context { Err(Error::Full) }
+                    else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
+            }
+            // Signing is an external effect even though the adapter is local.
+            // Burn its generation in a separate committed transaction BEFORE
+            // invoking prepare. Savepoint/audit/receipt failure below must never
+            // make a potentially signed generation available again.
+            let (tx, reservation) = if op == "promote" && validate(&v).is_ok() {
+                drop(tx);
+                let reservation = match super::reservation::reserve(&mut s.store.db, &caller.actor, target,
+                    text(&v,"correlation_id")?, &bytes, &context) {
+                    Ok(super::reservation::Outcome::Reserved(r)) => Some(r),
+                    Ok(super::reservation::Outcome::Replay(reply)) => return Ok(reply),
+                    Ok(super::reservation::Outcome::Conflict) => return wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid),
+                    Ok(super::reservation::Outcome::Exhausted) => None, // retain an overflow refusal, never sign
+                    Err(e) => return Err(e),
+                };
+                (s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?, reservation)
+            } else { (tx, None) };
             let snapshot: Option<(String,Option<String>,Option<String>)> = tx.query_row("SELECT generation,live_commit,proposal FROM promotion_state WHERE target=?1",[target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
             let mut audit_generation = snapshot.as_ref().map_or(Ok(0),|s|s.0.parse::<u64>().map_err(|_|Error::Invalid))?;
             let before_commit = snapshot.as_ref().and_then(|s|s.1.clone());
@@ -338,19 +384,17 @@ impl Kernel {
             let mut audit_revision: Option<String> = tx.query_row("SELECT revision FROM policy_current WHERE target=?1",[target],|r|r.get(0)).optional()?;
             let mut evidence_refs: Vec<String> = Vec::new();
             tx.execute_batch("SAVEPOINT promotion_admission")?;
-            let admission = (|| -> Result<Value> {
+            let admission = (|| -> Result<_> {
                 validate(&v)?;
+                let r = registration::load(&tx,target)?;
+                let initial_now = (s.clock)().ok_or(Error::Denied)?;
+                registration::check(&tx,s.hub,&r,initial_now)?;
                 let witness = authority.authorize(&caller,target,op)?;
                 if witness.is_empty() { return Err(Error::Denied); }
                 if let Some(t) = &caller.ticket {
                     let ended: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM ended_tickets WHERE actor=?1 AND ticket=?2)",params![caller.actor,t.ticket_id],|r|r.get(0))?;
                     if ended { return Err(Error::Denied); }
                 }
-                let registration: String = tx.query_row("SELECT config FROM registry WHERE target=?1",[target],|r|r.get(0)).optional()?.ok_or(Error::Denied)?;
-                let r: crate::Registration = serde_json::from_str(&registration)?;
-                let device = r.device.parse().map_err(|_|Error::Denied)?;
-                s.authority.authorize(device,"manage.patch",Some(target),(s.clock)(),r.grant_generation)?;
-                s.authority.authorize_delegation(s.hub,device,target,"manage.patch",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
                 let (role, repo, revision, document): (String,String,String,Vec<u8>) = tx.query_row(
                     "SELECT b.role,b.repo,c.revision,p.document FROM policy_registry b JOIN policy_current c ON c.target=b.target JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision WHERE b.target=?1",[target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?.ok_or(Error::Denied)?;
                 let policy = Policy::parse(&wire::decode(&document).map_err(|_|Error::Invalid)?,&role)?;
@@ -387,7 +431,9 @@ impl Kernel {
                     }
                     let (binding,built) = check_artifacts(&policy,&original,&origin,&repo,authority.as_ref())?;
                     if built.wasm_sha256!=wasm || built.signature_ref!=signature { return Err(Error::Denied); }
-                    let next = generation.checked_add(1).ok_or(Error::Full)?;
+                    let reserved = reservation.as_ref().ok_or(Error::Full)?;
+                    let next = reserved.generation;
+                    if next <= generation { return Err(Error::Conflict(generation)); }
                     let adapter = boundary_adapter.as_ref().ok_or(Error::Full)?;
                     let intent = adapter.prepare(&binding,next)?;
                     if intent.sha256 != hex::encode(Sha256::digest(&intent.patch))
@@ -398,6 +444,7 @@ impl Kernel {
                         || patch.value().get("base").and_then(Value::as_str) != live.as_deref() {
                         return Err(Error::Invalid);
                     }
+                    let base_files = super::dispatch_check::encode_base(&intent.base_files)?;
                     let candidate = patch.prepare(&s.hub.to_string(), target, &intent.base_files,
                         live.as_deref(), generation, |files| {
                             let wasm = files.get("bin/step.wasm").and_then(|v|hex::decode(v).ok())
@@ -416,13 +463,18 @@ impl Kernel {
                     // approval and compatibility after it, before retaining intent.
                     let (_,fresh_built)=check_artifacts(&policy,&original,&origin,&repo,authority.as_ref())?;
                     if fresh_built!=built { return Err(Error::Denied); }
-                    let operation_id = id();
+                    let operation_id = &reserved.operation_id;
                     let retained = wire::encode(&json!({"operation_id":operation_id,"intent":{"method":"manage.patch","sha256":intent.sha256,"size":intent.patch.len() as u64},"binding":{
                         "coglet":binding.coglet,"repo":binding.repo,"candidate":binding.candidate,"base":binding.base,
                         "policy_revision":binding.policy_revision,"wasm_sha256":binding.wasm_sha256},
                         "proposal_request":original,"proposal_context":origin,"promote_request":v,"promote_context":caller,
-                        "signature_ref":signature,"device":r.device})).map_err(|_|Error::Full)?;
+                        "signature_ref":signature,"device":r.device,"role":role,"policy_sha256":hex::encode(Sha256::digest(&document))})).map_err(|_|Error::Full)?;
+                    if retained.len() > super::dispatch_check::MAX_INTENT { return Err(Error::Full); }
                     tx.execute("INSERT INTO promotion_outbox(operation_id,target,proposal,generation,actor,context,intent,bundle) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![operation_id,target,proposal,next.to_string(),caller.actor,context,retained,intent.patch])?;
+                    tx.execute("INSERT INTO promotion_outbox_bases(operation_id,files) VALUES(?1,?2)",params![operation_id,base_files])?;
+                    // Independent immutable pin for exact metadata and, via
+                    // its digest, the exact signed bytes originally admitted.
+                    tx.execute("INSERT INTO promotion_outbox_commitments VALUES(?1,?2)",params![operation_id,&Sha256::digest(&retained)[..]])?;
                     if tx.execute("UPDATE promotion_state SET generation=?1,state='activating' WHERE target=?2 AND generation=?3 AND state='proposed' AND proposal=?4",params![next.to_string(),target,generation.to_string(),proposal])?!=1 { return Err(Error::Conflict(generation)); }
                     tx.execute("UPDATE promotion_proposals SET state='activating' WHERE id=?1 AND state='proposed'",[proposal])?;
                     if authority.authorize(&origin,target,"propose")? != origin_witness { return Err(Error::Conflict(generation)); }
@@ -430,14 +482,21 @@ impl Kernel {
                     audit_generation=next;
                     json!({"proposal_id":proposal,"state":"activating"})
                 };
-                // SQL snapshot is locked through commit. Shared Authority has its
-                // own DB: revalidate, do not pretend this is a revocation lease.
-                s.authority.authorize_delegation(s.hub,device,target,"manage.patch",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
-                s.authority.authorize(device,"manage.patch",Some(target),(s.clock)(),r.grant_generation)?;
                 if authority.authorize(&caller,target,op)? != witness { return Err(Error::Conflict(generation)); }
-                audit_revision=Some(revision);
-                Ok(result)
+                Ok((result,r,initial_now,revision))
             })();
+            // Sample after the last callback, including audit time observation.
+            // An audit clock error aborts the outer transaction as before.
+            let (admission, observed_at) = match admission {
+                Ok((result,r,initial_now,revision)) => {
+                    let observed_at = authority.now_ms()?;
+                    let eligibility = (s.clock)().filter(|now| *now >= initial_now).ok_or(Error::Denied)
+                        .and_then(|now| registration::check(&tx,s.hub,&r,now));
+                    if eligibility.is_ok() { audit_revision=Some(revision); }
+                    (eligibility.map(|()| result), Some(observed_at))
+                },
+                Err(e) => (Err(e), None),
+            };
             // Semantic refusals retain an audited receipt but no partial state.
             if admission.is_err() { tx.execute_batch("ROLLBACK TO promotion_admission")?; }
             tx.execute_batch("RELEASE promotion_admission")?;
@@ -453,9 +512,13 @@ impl Kernel {
                     (response(&v,Err(reason(&e))),"rejected")
                 },
             };
+            let observed_at = match observed_at {
+                Some(now) => now,
+                None => authority.now_ms()?,
+            };
             audit(&tx,json!({"version":"0.1","audit_id":id(),"correlation_id":v["correlation_id"],"coglet":target,
                 "actor":caller.actor,"operation":op,"phase":phase,"generation":audit_generation,
-                "observed_at_ms":authority.now_ms()?,"proposal_id":audit_proposal,"before_commit":before_commit,"after_commit":before_commit,
+                "observed_at_ms":observed_at,"proposal_id":audit_proposal,"before_commit":before_commit,"after_commit":before_commit,
                 "policy_revision":audit_revision,"reason":if phase=="admitted" {"admitted"} else {reply["error"]["code"].as_str().unwrap_or("unavailable")},
                 "evidence_refs":evidence_refs}))?;
             let encoded = receipt(&tx,&caller,&v,&bytes,&context,&reply)?;

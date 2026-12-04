@@ -130,3 +130,23 @@ fn embedded_ir_fails_closed_on_floats_bytes_unknown_fields_and_milli_range() {
     );
     assert!(validate_with_schema(&ir, "macos-step-args", &step(Value::Float(0.25))).is_err());
 }
+
+#[test]
+fn compose_combines_distinct_namespaces_and_rejects_collisions() {
+    let (screen_raw, screen_pin) = artifact("screen");
+    let (overlay_raw, overlay_pin) = artifact("overlay");
+    let screen = TrustedExtensionCatalog::from_pinned_bytes(&screen_raw, &screen_pin).unwrap();
+    let overlay = TrustedExtensionCatalog::from_pinned_bytes(&overlay_raw, &overlay_pin).unwrap();
+    let single = TrustedExtensionCatalog::compose(vec![screen.clone()]).unwrap();
+    let composed = TrustedExtensionCatalog::compose(vec![overlay.clone(), screen.clone()]).unwrap();
+    assert!(composed.contract_profile() == coglet_runtime::ContractProfile::Surface01);
+    assert!(TrustedExtensionCatalog::compose(vec![]).is_err());
+    assert!(TrustedExtensionCatalog::compose(vec![screen.clone(), screen]).is_err());
+    let overlay_v2 = TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+        &overlay_raw,
+        &overlay_pin,
+        coglet_runtime::ContractProfile::Surface02,
+    )
+    .unwrap();
+    assert!(TrustedExtensionCatalog::compose(vec![single, overlay_v2]).is_err());
+}

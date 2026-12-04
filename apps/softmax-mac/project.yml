@@ -33,9 +33,15 @@ targets:
       - path: Sources/SoftmaxApp
         excludes:
           - Screen/**
+          - Overlay/**
+      - path: OverlayWorkerSupport
+      - path: Resources/Overlay
+        type: folder
+        buildPhase: resources
       - path: Sources/SoftmaxApp/Screen
       # S4a: the Kit is compiled into the app module; the same sources build SoftmaxBrowserHost.
       - path: BrowserHost/Sources/SoftmaxBrowserKit
+      - path: Sources/SoftmaxApp/Overlay
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
@@ -46,6 +52,10 @@ targets:
       - path: Resources/Catalogs/browser.catalog.v1.json
         buildPhase: resources
       - path: Resources/Catalogs/browser.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.sha256
         buildPhase: resources
     dependencies:
       - package: SoftmaxCore
@@ -64,6 +74,11 @@ targets:
           destination: wrapper
           subpath: Contents/Helpers
     postBuildScripts:
+      - name: Bundle isolated universal overlay worker
+        script: bash "$SRCROOT/scripts/build-overlay-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/SoftmaxOverlayWorker"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxOverlayWorker
       - name: Bundle universal hub transport
         script: bash "$SRCROOT/scripts/build-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
         basedOnDependencyAnalysis: false
@@ -74,6 +89,11 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cogletd
+      - name: Bundle universal work hub helper (coglet-hub)
+        script: bash "$SRCROOT/scripts/build-work-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-hub"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-hub
     settings:
       base:
         PRODUCT_NAME: Softmax
@@ -149,6 +169,25 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.ui-tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: SoftmaxApp
+  ExtensionSurfaceOwnerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/ExtensionSurfaceOwners.swift
+      - path: OverlayWorkerSupport
+      - path: Sources/SoftmaxApp/Screen
+      - path: Sources/SoftmaxApp/Overlay
+      - path: Tests/ExtensionSurfaceOwnerTests
+    dependencies:
+      - package: SoftmaxRuntime
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.extension-owner-tests
+        GENERATE_INFOPLIST_FILE: YES
   ScreenCaptureExclusionTests:
     type: bundle.unit-test
     platform: macOS
@@ -165,6 +204,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.screen-tests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
+  SoftmaxExtensionOwners:
+    build:
+      targets:
+        ExtensionSurfaceOwnerTests: [test]
+    test:
+      targets:
+        - ExtensionSurfaceOwnerTests
   Softmax:
     build:
       targets:
@@ -172,12 +218,14 @@ schemes:
         SoftmaxCoreTests: [test]
         ScreenCaptureExclusionTests: [test]
         BrowserBridgeProtocolTests: [test]
+        ExtensionSurfaceOwnerTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
         - SoftmaxCoreTests
         - ScreenCaptureExclusionTests
         - BrowserBridgeProtocolTests
+        - ExtensionSurfaceOwnerTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:

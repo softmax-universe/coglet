@@ -41,16 +41,25 @@ def is_skip_safe(suite: str, path: str) -> bool:
         return False
     # Any workflow or CI script change must fail closed for the affected suite.
     if path.startswith((".github/", "scripts/ci/", "ci/")):
+        softmax_mac_ci_files = (
+            ".github/workflows/softmax-mac.yml",
+            ".github/workflows/softmax-mac-release.yml",
+            "scripts/ci/softmax_mac_paths.py",
+            "scripts/ci/test_softmax_mac_paths.py",
+            "scripts/ci/softmax_mac_tree_hash.py",
+            "scripts/ci/test_softmax_mac_tree_hash.py",
+        )
+        if path in softmax_mac_ci_files:
+            return True
         if suite == "go" and path in (
             ".github/workflows/docs.yml",
             ".github/workflows/python.yml",
             ".github/workflows/rust.yml",
             ".github/workflows/apple-check.yml",
-            ".github/workflows/softmax-mac.yml",
-            ".github/workflows/softmax-mac-release.yml",
             ".github/workflows/ios-runtime-release.yml",
             ".github/workflows/macos-runtime-release.yml",
             ".github/workflows/swift.yml",
+            ".github/workflows/surface-readiness.yml",
             ".github/workflows/wamr-platforms.yml",
         ):
             return True
@@ -58,11 +67,10 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/docs.yml",
             ".github/workflows/go.yml",
             ".github/workflows/apple-check.yml",
-            ".github/workflows/softmax-mac.yml",
-            ".github/workflows/softmax-mac-release.yml",
             ".github/workflows/ios-runtime-release.yml",
             ".github/workflows/macos-runtime-release.yml",
             ".github/workflows/swift.yml",
+            ".github/workflows/wamr-platforms.yml",
         ):
             return True
         if suite == "swift-codegen" and path in (
@@ -71,8 +79,6 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/python.yml",
             ".github/workflows/rust.yml",
             ".github/workflows/apple-check.yml",
-            ".github/workflows/softmax-mac.yml",
-            ".github/workflows/softmax-mac-release.yml",
             ".github/workflows/ios-runtime-release.yml",
             ".github/workflows/macos-runtime-release.yml",
             ".github/workflows/wamr-platforms.yml",
@@ -82,24 +88,23 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/docs.yml",
             ".github/workflows/go.yml",
             ".github/workflows/python.yml",
-            ".github/workflows/softmax-mac.yml",
-            ".github/workflows/softmax-mac-release.yml",
+            ".github/workflows/swift.yml",
+            ".github/workflows/surface-readiness.yml",
         ):
             return True
         if suite == "rust" and path in (
             ".github/workflows/docs.yml",
             ".github/workflows/go.yml",
-            ".github/workflows/softmax-mac.yml",
-            ".github/workflows/softmax-mac-release.yml",
             ".github/workflows/swift.yml",
+            ".github/workflows/surface-readiness.yml",
+            ".github/workflows/wamr-platforms.yml",
         ):
             return True
         if suite == "conformance" and path in (
             ".github/workflows/docs.yml",
-            ".github/workflows/softmax-mac.yml",
-            ".github/workflows/softmax-mac-release.yml",
             ".github/workflows/ios-runtime-release.yml",
             ".github/workflows/macos-runtime-release.yml",
+            ".github/workflows/wamr-platforms.yml",
         ):
             return True
         return False

@@ -279,7 +279,7 @@ def fixtures(family, rules):
         over('overlay-sketch', setp(['source'], 'x' * 32769), 'sketch-source-over')
         ok('overlay-sketch', setp(['source'], 'x' * 32768), 'sketch-source-max')
         over('overlay-sketch', setp(['format'], 'svg'), 'sketch-format-unknown')
-        part = {'part_id': 'p1', 'kind': 'box', 'recipe_json': '{}'}
+        part = {'part_id': 'p1', 'kind': 'box', 'params': []}
         ok('overlay-figure', setp(['parts'], [part] * 32), 'figure-parts-max')
         over('overlay-figure', setp(['parts'], [part] * 33), 'figure-parts-over')
         over('overlay-figure', setp(['parts'], []), 'figure-parts-empty')

@@ -70,10 +70,13 @@ impl DeviceHandler {
         if manifest["id"] != target {
             return Err(PatchError::Invalid("manifest_identity"));
         }
-        admit_manifest(
+        admit_manifest_with_profile(
             &manifest,
             &self.inner.config.catalog,
             &self.inner.config.grants,
+            self.pin(target)
+                .map_err(|_| PatchError::Invalid("target"))?
+                .contract_profile,
         )
         .map_err(|_| PatchError::Invalid("manifest_policy"))?;
         // Shared engine-independent ABI gate: no instantiation/guest execution
@@ -91,8 +94,13 @@ impl DeviceHandler {
             stack_bytes: 65536,
             deadline: std::time::Instant::now(),
         };
-        coglet_engine::admission::admit(&wasm, &limits)
-            .map_err(|_| PatchError::Invalid("executable_abi"))?;
+        use coglet_engine::admission::{Admission, admit_with};
+        let admission = if crate::guest_read::selected(&manifest) {
+            Admission::ABI_1_2_READ
+        } else {
+            Admission::ABI_0_1
+        };
+        admit_with(&wasm, &limits, admission).map_err(|_| PatchError::Invalid("executable_abi"))?;
         Ok(())
     }
 
@@ -176,7 +184,10 @@ impl DeviceHandler {
                         .iter()
                         .map(|(p, b)| (format!("/code/{p}"), b.clone()))
                         .collect();
-                    Ok(json!({"manifest":manifest,"initial_files":code}))
+                    Ok(stamp_setup_profile(
+                        json!({"manifest":manifest,"initial_files":code}),
+                        self.pin(target)?.contract_profile,
+                    ))
                 })();
                 let (setup, error) = match prepared {
                     Ok(setup) => (setup, None),

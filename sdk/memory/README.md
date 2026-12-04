@@ -1,6 +1,6 @@
 # Memory SDK
 
-Two independent APIs are available:
+Independent, opt-in APIs are available:
 
 - The root `Record`, `parse`, `encode`, and `query` API remains the pinned-consumer
   **token-overlap scorer**, unchanged. It is not full-text AND lookup and retains
@@ -124,3 +124,86 @@ revision conflicts/overflow, atomic failed updates and an independent synthetic
 scan oracle. Root `tests/memory.rs` retains legacy-consumer regression coverage.
 Only synthetic fixtures are used. No private corpus, raw logs, transcripts, or
 brain-store reads are necessary or permitted for this component proof.
+
+## Bounded Sleep (`sleep`)
+
+`Cut::new(step, target_dependencies, entries)` takes an owned, immutable snapshot
+(oldest entry first). The trusted embedding runner must pin snapshot identity,
+source bindings and the **entire target's historical readable dependency union**,
+not just the selected entries. Unknown/unclassified entries refuse. Source ID,
+source generation, owner principal and scope are preserved as distinct bindings;
+these labels are not permission. No change is made to index-v1 storage or records.
+
+`Sleep::run(&cut, requested, &asks)` does deterministic **extractive** consolidation:
+newest-first exact-text deduplication, keeping complete records that fit, skipping
+those that do not. This is not semantic model summarization. Include prior kept
+entries in a new Cut if they should remain eligible; no hidden corpus is retained.
+It returns kept records and an `Account` containing a smaller set of records and
+at most three typed `ScopedAsk`s. `ReviewMemory`, `ReviewPolicy` and `LookWider`
+map readily to the sibling optimizer's `Asker::Sleep` / `Deferred` requests, but
+there is no dependency on that unmerged API. The caller supplies spend estimates,
+scheduling/deduplication and Gate admission; no policy mutation API exists here.
+
+Hard limits (metadata and JSON escaping count):
+
+- Snapshot: 4 MiB serialized, 2,048 entries, 64 KiB text/entry, 256 distinct
+  dependency bindings, each identifier nonempty and at most 128 UTF-8 bytes.
+- Kept array: **2 MiB serialized**, including per-record dependency unions.
+- Entire serialized Account: **12,000 Unicode scalar values**, including asks,
+  provenance and JSON punctuation/escapes. Each ask brief is at most 600 chars,
+  with a nonempty dedupe key of at most 128 bytes. Over-budget metadata refuses
+  the whole run; it is never trimmed to fit by removing provenance.
+- No run before **200** new steps; requested runs are allowed thereafter. At
+  **20,000** new steps `due` is true even without a request. This is a pure
+  scheduling decision, not a background thread or a guarantee callers invoke it.
+  Regressing step numbers refuse. Failed runs leave the checkpoint unchanged.
+
+**Privacy:** every kept/account record and every ask inherits the full Cut union
+plus all prior successful Cuts' dependencies. Empty accounts, dropping text and
+omitting entries cannot narrow that union. Equal text from different scopes may
+merge only with the union attached, never into an untainted or single-scope result.
+The trusted runner must independently retain this union in the existing sole
+Store, including before admission, and reauthorize it at final publication and
+provider dispatch. Creating a new `Sleep` is not declassification or restart
+custody. This API has no Deserialize-based restore or authenticated exporter;
+its serialized outputs are local component data, not a frozen wire contract.
+
+`tests/sleep.rs` names the hard-budget/spacing, cross-scope negative, inherited
+union/ask, metadata-overflow atomicity, generation/owner, deterministic ordering,
+multibyte/escaping and invalid-snapshot cases.
+
+## Context decay (`context`)
+
+Additive helpers only: existing fast-loop APIs, serialized State bytes and the
+memory guest are unchanged. Embedders must opt in; these are not active runtime
+prompt or policy-installation limits.
+
+- `BoundedText::new(StaticSummary, text)`: at most **6,000 chars / 16 KiB**.
+- `BoundedText::new(CompiledPolicy, text)`: at most **60,000 chars / 192 KiB**;
+  admission only, no compilation or installation.
+- `EphemeralLines`: **256 lines / 12,000 chars / 32 KiB** total live text.
+  Over-limit additions refuse atomically, without evicting live lines.
+- Inject monotonically increasing **logical milliseconds**, never wall time.
+  Prompt views exclude lines at age **>=1 hour**; Factory views exclude lines at
+  age **>=3 hours**. Successful pushes/views physically prune 3-hour-old lines.
+  No timestamp addition is used, so near-`u64::MAX` times do not overflow.
+- Initialize with the full target dependency union, widen before admitting new
+  sources via `add_dependencies`, and never infer authority from it. All views,
+  even empty expired ones, retain that union: TTL is not declassification.
+
+`tests/context.rs` covers exact TTL boundaries, byte/char/count refusal, atomic
+admission, monotonic-time refusal and overflow-safe time comparisons.
+
+## Inbox remains append-only
+
+No runtime, guest inbox, ABI or spec changes are included. ABI 1.0 explicitly
+forbids truncation/rotation; current consumers pin `index` to line position and
+persist their own cursors. Removing a prefix either leaves invalid indices or
+rebases lines/wakes behind the guest's cursor. A host-only opt-in cannot repair
+arbitrary guest-owned cursor bytes or alter these semantics transparently.
+The existing fast-loop and memory guest 1 MiB inbox-read ceiling therefore remains;
+no >1 MiB cumulative-throughput/compaction proof is claimed. The runtime receiver
+itself appends without a dedicated 1 MiB inbox-size check (ordinary snapshot,
+transport and host budgets still apply); the documented 1 MiB cliff is in these
+consumers. A future reviewed ABI migration must address acknowledgment, base
+cursor, durable wake/ID custody, archives and replay before enabling compaction.

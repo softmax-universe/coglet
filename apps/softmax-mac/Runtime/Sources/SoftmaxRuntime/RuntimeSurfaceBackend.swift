@@ -4,16 +4,20 @@ import class SoftmaxAppSurface.AppSurfaceBackend
 import class SoftmaxAppSurface.AppSurfaceMailbox
 import class SoftmaxCore.BrowserSurfaceMailbox
 
-/// Confined to RuntimeExecutor. Routes face, `softmax.app.*` and `browser.*` only.
+/// Confined to RuntimeExecutor. Routes face, app, browser, screen and overlay.
 /// Product actions NEVER enter RuntimeAction's
 /// speech/Face decoding or its renderer queue. Both backends share SDK admission.
 final class RuntimeSurfaceBackend: SurfaceNativeBackend {
     let face: PendingFaceSink
     let app: AppSurfaceBackend?
     let browser: BrowserSurfaceBackend?
-    init(face: PendingFaceSink, mailbox: AppSurfaceMailbox?, browser browserMailbox: BrowserSurfaceMailbox? = nil) {
-        self.face = face; app = mailbox.map(AppSurfaceBackend.init)
+    let screen: ExtensionSurfaceBackend?
+    let overlay: ExtensionSurfaceBackend?
+    init(face: PendingFaceSink, mailbox: AppSurfaceMailbox?, browser browserMailbox: BrowserSurfaceMailbox? = nil,
+         screen: ExtensionSurfaceBackend? = nil, overlay: ExtensionSurfaceBackend? = nil) {
+        self.face = face; self.app = mailbox.map(AppSurfaceBackend.init)
         browser = browserMailbox.map(BrowserSurfaceBackend.init)
+        self.screen = screen; self.overlay = overlay
     }
     private func destination(_ operation: String) throws -> any SurfaceNativeBackend {
         if operation.hasPrefix("softmax.app.") {
@@ -22,7 +26,13 @@ final class RuntimeSurfaceBackend: SurfaceNativeBackend {
         if operation.hasPrefix("browser.") {
             guard let browser else { throw NativeSurfaceError("unavailable") }; return browser
         }
-        guard ["speech.speak_chunk", "expression.set_expression"].contains(operation) else {
+        if operation.hasPrefix("screen.") {
+            guard let screen else { throw NativeSurfaceError("unavailable") }; return screen
+        }
+        if operation.hasPrefix("overlay.") {
+            guard let overlay else { throw NativeSurfaceError("unavailable") }; return overlay
+        }
+        guard ["speech.speak_chunk", "expression.set_expression", "speech.tool_result", "speech.work_result", "speech.session_open", "speech.session_close"].contains(operation) else {
             throw NativeSurfaceError("unavailable")
         }
         return face
@@ -38,8 +48,11 @@ final class RuntimeSurfaceBackend: SurfaceNativeBackend {
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue {
         try destination(operation).read(operation: operation, args: args, owner: owner, now: now)
     }
-    func stop(owner: String?) { browser?.stop(owner: owner); app?.stop(owner: owner); face.stop(owner: owner) }
+    func stop(owner: String?) {
+        browser?.stop(owner: owner); app?.stop(owner: owner); screen?.stop(owner: owner); overlay?.stop(owner: owner); face.stop(owner: owner)
+    }
     func reconcile(_ session: SurfaceSession) throws {
         try face.reconcile(session); try app?.reconcile(session); try browser?.reconcile(session)
+        try screen?.reconcile(session); try overlay?.reconcile(session)
     }
 }

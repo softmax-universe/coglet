@@ -134,6 +134,11 @@ async fn manage_patch_session_stages_signed_bytes_and_retries_original_receipt()
     let h = handler.clone();
     let serving_hub = tokio::spawn(hub_session.clone().serve(h));
     let serving_device = tokio::spawn(device_session.clone().serve(handler));
+    let old = json!({"correlation_id":"06".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["0.1"]}},"timeout_ms":5000});
+    assert_eq!(
+        device_session.request(old.clone()).await.unwrap()["error"]["code"],
+        "unsupported_version"
+    );
     let enroll = json!({"correlation_id":"01".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":5000});
     assert_eq!(
         device_session.request(enroll).await.unwrap()["result"]["selection"]["version"],
@@ -232,15 +237,11 @@ async fn manage_patch_session_stages_signed_bytes_and_retries_original_receipt()
             .is_err()
     );
 
-    // Removed Git methods and old-version enrollment cannot enter handlers.
+    // Removed Git methods and post-enrollment version downgrade cannot enter handlers.
     let mut removed = request.clone();
     removed["method"] = json!(coglet_proto::retired_method::RetiredMethod::CodePush.as_str());
     assert!(hub_session.request(removed).await.is_err());
-    let old = json!({"correlation_id":"06".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["0.1"]}},"timeout_ms":5000});
-    assert_eq!(
-        device_session.request(old).await.unwrap()["error"]["code"],
-        "unsupported_version"
-    );
+    assert!(device_session.request(old).await.is_err());
 
     assert_eq!(
         store.staged(&hub.id(), &coglet).unwrap().unwrap().files(),

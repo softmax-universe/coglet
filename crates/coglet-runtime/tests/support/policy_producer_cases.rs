@@ -94,7 +94,39 @@ async fn failed_revoke_wal_write_leaves_original_stop_unresolved_until_reconcile
     )
     .await;
     let a = d.install(&action_wat(&d.env.coglet)).await;
-    let (mut link, _) = d.execute_action(&a).await;
+    // Fault only revoke persistence, not a still-running guest outcome. The
+    // shared execute_action helper feeds two events but waits for ONE action;
+    // arming there can strand the second attempt's durable begin fence. Start
+    // each event separately and require its physical publication (after commit).
+    d.start_enabled(&a).await;
+    let mut link = adapter_up(&d.socket, &d.surface, &d.env.coglet).await;
+    assert!(feed(&mut link, &d.surface, 1).await);
+    let first = wait_act(&mut link).await;
+    // Force pending second-event WAL work rather than relying on a fast guest
+    // or a sleep. The existing subprocess-local shim does not fail this write.
+    let (stall, stalled) = (d.root.join("fault-stall"), d.root.join("fault-stalled"));
+    std::fs::write(&stall, b"hold second event WAL write").unwrap();
+    assert!(feed(&mut link, &d.surface, 2).await);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !stalled.exists() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("second event reached a real WAL write before fault arming");
+    std::fs::remove_file(&stall).unwrap();
+    let second = wait_act(&mut link).await;
+    for act in [&first, &second] {
+        assert_eq!(act["body"]["action"]["capability"], "speech.speak_chunk", "{act}");
+        assert_eq!(act["body"]["action"]["coglet"], d.env.coglet, "{act}");
+    }
+    assert_ne!(first["body"]["action"]["id"], second["body"]["action"]["id"]);
+    let quiet = d.health(&a).await;
+    assert_eq!(quiet["ok"], true, "{quiet}");
+    assert_eq!(quiet["result"]["attempt_fence"], "clear", "{quiet}");
+    assert_eq!(quiet["result"]["counters"]["attempted"], 2, "{quiet}");
+    assert_eq!(quiet["result"]["counters"]["committed"], 2, "{quiet}");
+    assert_eq!(quiet["result"]["counters"]["failed"], 0, "{quiet}");
     let (arm, hits) = (d.root.join("fault-arm"), d.root.join("fault-hits"));
     assert!(!hits.exists(), "shim fired before it was armed");
     // Arm the exact WAL-file write shim: the stop-pending frame cannot land.

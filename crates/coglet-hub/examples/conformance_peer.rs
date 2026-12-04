@@ -111,10 +111,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let remote = accepting.await?.map_err(|_| "accept failed")?;
     let server = tokio::spawn(remote.serve(Arc::new(kernel.clone())));
-    let enrolled=session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["0.1"]},"invite":invite}})).await?;
+    let enrolled=session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await?;
     if enrolled["type"] != "reply" {
-        return Err("fixture enrollment failed".into());
+        return Err(format!("fixture enrollment failed for {case}: {enrolled}").into());
     }
+    // Fixture setup is not protocol response latency. Signal only after the
+    // real encrypted peer has durably enrolled; stdout remains framed wire data.
+    eprintln!("COGLET_CONFORMANCE_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
     for index in 0..requests {

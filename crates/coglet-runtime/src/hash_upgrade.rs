@@ -156,6 +156,7 @@ impl RuntimeService {
         {
             return Ok(());
         }
+        self.guard_gateway_successor()?;
         let mut next = self.state.clone();
         let old_id = match next.runtime.trace_id.clone() {
             Some(id) => id,
@@ -183,6 +184,7 @@ impl RuntimeService {
             successor_trace: Some(next_id),
             code_revision: None,
             hash_upgrade: true,
+            final_read_attempts: Default::default(),
         });
         next.runtime = successor;
         // Already acknowledged mutations are imported onto the NEW trace.

@@ -1,0 +1,192 @@
+//! Trusted-local router embedding over the receiving runtime's Authority file.
+//! No RPC, credential transport, remote database access or new grant method.
+use crate::{
+    Call, Completion, Provider, Result,
+    driver::Receiver,
+    http::{HttpConfig, HttpProvider, SecretStore},
+};
+use coglet_proto::authority::{Authority, Grant, Scope};
+use serde_json::Value;
+use std::sync::Arc;
+
+/// Pins loaded by the local administrator from the SAME configuration as the
+/// receiving DeviceHandler. Possessing these pins does not authenticate a caller.
+#[derive(Clone)]
+pub struct RuntimePins {
+    pub hub: String,
+    pub device: String,
+    pub coglet: String,
+    pub scope: Scope,
+    pub grant_generation: u64,
+    pub delegation_generation: u64,
+}
+
+/// Current ABI permission intersects the immutable local operations policy with
+/// current enrollment, exact inbox actor/ticket grant and signed delegation.
+/// `llm.complete` is NOT a proto grant method. Current `hub.inbox` authority is
+/// an additional fail-closed prerequisite for spending, not an invented alias.
+/// Requires local access to the receiver Authority; not a remote deployment API.
+#[derive(Clone)]
+pub struct RuntimeAuthority {
+    authority: Authority,
+    pins: RuntimePins,
+    grants: Value,
+    clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    require_confirmation: bool,
+}
+impl RuntimeAuthority {
+    pub fn new(
+        authority: Authority,
+        pins: RuntimePins,
+        grants: Value,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Result<Self> {
+        let this = Self {
+            authority,
+            pins,
+            grants,
+            clock,
+            require_confirmation: false,
+        };
+        this.local_policy(&this.pins.coglet)?;
+        Ok(this)
+    }
+    /// Require the ordinary receipt and read grants used by a confirming host.
+    /// This only tightens the trusted-local adapter; it grants no remote authority.
+    pub fn requiring_confirmation(mut self) -> Self {
+        self.require_confirmation = true;
+        self
+    }
+    fn local_policy(&self, coglet: &str) -> Result<()> {
+        if coglet != self.pins.coglet
+            || self.grants["coglet"] != coglet
+            || !self.grants["operations"]
+                .as_array()
+                .is_some_and(|ops| ops.iter().any(|op| op == "llm.complete"))
+        {
+            return Err("permission_denied".into());
+        }
+        Ok(())
+    }
+    fn check_method(&self, coglet: &str, method: &str) -> Result<()> {
+        self.local_policy(coglet)?;
+        let hub = self.pins.hub.parse().map_err(|_| "permission_denied")?;
+        let device = self.pins.device.parse().map_err(|_| "permission_denied")?;
+        let grant = Grant {
+            method: method.into(),
+            target: Some(coglet.into()),
+            expires: 0,
+            generation: self.pins.grant_generation,
+        };
+        self.authority.runtime_boundary(
+            hub,
+            device,
+            coglet,
+            &self.pins.scope,
+            &grant,
+            self.pins.delegation_generation,
+            None,
+            || (self.clock)(),
+            |_, recheck| recheck().map(|_| ()),
+        )
+    }
+    /// Reads current SQL under its writer fence on EVERY call. No lease is cached
+    /// across secret lookup, network wait, receiver append or process restart.
+    /// The fence ends before network I/O: revocation during a sent request cannot
+    /// undo billing, but it fences subsequent sends/cache hits and reply disclosure.
+    pub fn authorize(&self, coglet: &str) -> Result<()> {
+        if self.require_confirmation {
+            // Each check acquires its own current writer-fenced SQL snapshot;
+            // this is not an authority lease held across transport I/O.
+            self.check_method(coglet, "manage.read")?;
+            self.check_method(coglet, "hub.receipt")?;
+        }
+        self.check_method(coglet, "hub.inbox")
+    }
+    pub fn receiver<R: Receiver>(&self, inner: R) -> AuthorizedReceiver<R> {
+        AuthorizedReceiver {
+            authority: self.clone(),
+            inner,
+        }
+    }
+    /// Only a literal-loopback subscription pool, with no direct-provider fallback.
+    /// The HttpProvider retains HTTPS/general adapters separately for other hosts.
+    pub fn pool<S: SecretStore>(
+        &self,
+        config: HttpConfig,
+        secrets: S,
+        provider: String,
+    ) -> Result<AuthorizedPool<S>> {
+        config.validate_loopback()?;
+        if provider.is_empty() {
+            return Err("subscription pool must be literal loopback".into());
+        }
+        Ok(AuthorizedPool {
+            authority: self.clone(),
+            inner: HttpProvider::new(config, secrets)?,
+            provider,
+        })
+    }
+}
+
+/// The wrapped transport must authenticate the configured router and enforce
+/// its own current receiver boundary. Neither a SQL check nor this wrapper makes
+/// an arbitrary transport authenticated. The actual runtime allocates the line.
+pub struct AuthorizedReceiver<R> {
+    authority: RuntimeAuthority,
+    pub inner: R,
+}
+impl<R: Receiver> Receiver for AuthorizedReceiver<R> {
+    fn authorize(&mut self, coglet: &str) -> Result<()> {
+        self.authority.authorize(coglet)?;
+        self.inner.authorize(coglet)
+    }
+    fn deliver(&mut self, message: &Value) -> Result<()> {
+        self.authority.authorize(&self.authority.pins.coglet)?;
+        if message["sender"] != self.authority.pins.scope.actor {
+            return Err("permission_denied".into());
+        }
+        self.inner.deliver(message)
+    }
+    fn inbox_line(&mut self, id: &str) -> Result<Option<Vec<u8>>> {
+        self.authority.authorize(&self.authority.pins.coglet)?;
+        self.authority
+            .check_method(&self.authority.pins.coglet, "manage.read")?;
+        self.inner.inbox_line(id)
+    }
+}
+
+pub struct AuthorizedPool<S> {
+    authority: RuntimeAuthority,
+    inner: HttpProvider<S>,
+    provider: String,
+}
+impl<S: SecretStore> AuthorizedPool<S> {
+    pub fn required_ceiling(&self) -> i64 {
+        self.inner.required_ceiling()
+    }
+    /// Intersect current runtime authority with an embedder-owned live transport
+    /// or process fence before secret access AND after that blocking lookup.
+    /// The guard cannot grant permission. Sample SQL authority after the guard,
+    /// which may itself block; neither lock is held across HTTP I/O. A denial
+    /// remains uncertain after claim and cannot manufacture a provider receipt.
+    pub fn complete_checked(
+        &mut self,
+        call: &Call,
+        mut guard: impl FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        if call.provider != self.provider {
+            return Err("unsupported pool route".into());
+        }
+        let authority = &self.authority;
+        self.inner.complete_checked(call, || {
+            guard()?;
+            authority.authorize(&call.coglet)
+        })
+    }
+}
+impl<S: SecretStore> Provider for AuthorizedPool<S> {
+    fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_checked(call, || Ok(()))
+    }
+}

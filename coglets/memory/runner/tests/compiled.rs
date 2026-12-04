@@ -13,6 +13,18 @@ use iroh::SecretKey;
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
+#[path = "support/actor.rs"]
+mod actor;
+#[path = "support/actor_persist.rs"]
+mod actor_persist;
+#[path = "support/atomic_entry.rs"]
+mod atomic_entry;
+#[path = "support/preparation.rs"]
+mod preparation;
+#[cfg(unix)]
+#[path = "support/session_history.rs"]
+mod session_history;
+
 #[test]
 fn compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());

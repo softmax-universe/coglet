@@ -6,14 +6,34 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod admission;
+mod dispatch;
+mod dispatch_check;
+#[cfg(unix)]
+pub mod durable_probation;
 mod installation;
+#[cfg(unix)]
+pub mod local_applied;
+#[cfg(unix)]
+pub mod local_emergency;
+#[cfg(unix)]
+pub mod local_health;
+mod registration;
+mod reservation;
+mod supervisor_clock;
 pub use admission::{
     BoundaryIntent, BuiltCandidate, PromotionAuthority, PromotionBoundary, PromotionCaller,
     TicketLink, TicketRules,
 };
+pub use supervisor_clock::SupervisorTime;
 pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     installation::initialize(db)?;
-    admission::initialize(db)
+    reservation::initialize(db)?;
+    supervisor_clock::initialize(db)?;
+    admission::initialize(db)?;
+    dispatch::initialize(db)?;
+    #[cfg(unix)]
+    durable_probation::initialize(db)?;
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,6 +107,7 @@ pub trait GateAuthority {
 }
 /// Pure local decision, not a durable transition, authority check or output fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(unix, derive(Deserialize, Serialize))]
 pub enum ProbationDecision {
     Observe,
     Stable,
@@ -105,8 +126,8 @@ pub struct ProbationSample {
     pub budget_violations: u64,
 }
 /// Pinned decision state. Only the kernel may feed authenticated, clock-mapped
-/// observations after a verified activation. No serialization/recovery API yet;
-/// this component alone cannot establish durable probation or grant authority.
+/// observations after a verified activation. This component alone cannot
+/// establish durable probation or grant authority.
 #[derive(Clone, Debug)]
 pub struct Probation {
     coglet: String,
@@ -117,11 +138,18 @@ pub struct Probation {
     started_at: u64,
     expires_at: u64,
     last_now: u64,
-    last_sample: Option<(u64, bool)>,
+    last_sample: Option<LastSample>,
     consecutive_failures: u64,
     step_failures: u64,
     budget_violations: u64,
     decision: ProbationDecision,
+}
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(unix, derive(Deserialize, Serialize))]
+struct LastSample {
+    #[cfg_attr(unix, serde(with = "durable_probation::decimal"))]
+    at: u64,
+    healthy: bool,
 }
 impl Probation {
     pub fn start(
@@ -158,7 +186,7 @@ impl Probation {
         if self.decision != ProbationDecision::Observe {
             return;
         }
-        let health_at = self.last_sample.map_or(self.started_at, |s| s.0);
+        let health_at = self.last_sample.map_or(self.started_at, |s| s.at);
         if epoch != self.epoch
             || now_ms < self.last_now
             || now_ms - health_at >= self.limits.health_timeout_ms
@@ -169,7 +197,7 @@ impl Probation {
     }
     fn finish(&mut self, now_ms: u64) -> ProbationDecision {
         if self.decision == ProbationDecision::Observe && now_ms >= self.expires_at {
-            self.decision = if self.last_sample.is_some_and(|s| s.1) {
+            self.decision = if self.last_sample.is_some_and(|s| s.healthy) {
                 ProbationDecision::Stable
             } else {
                 ProbationDecision::Rollback
@@ -192,6 +220,19 @@ impl Probation {
         now_ms: u64,
         sample: &ProbationSample,
     ) -> ProbationDecision {
+        self.observe_ordered(epoch, now_ms, sample, false)
+    }
+
+    // The durable local supervisor has an independent, strictly increasing
+    // producer sequence. Separate observations can share a supervisor tick
+    // without increasing the time of the last accepted health evidence.
+    fn observe_ordered(
+        &mut self,
+        epoch: &str,
+        now_ms: u64,
+        sample: &ProbationSample,
+        allow_same_tick: bool,
+    ) -> ProbationDecision {
         let previous_now = self.last_now;
         self.advance(epoch, now_ms);
         if self.decision == ProbationDecision::Observe
@@ -200,7 +241,9 @@ impl Probation {
             && sample.commit == self.commit
             && sample.observed_at_ms >= previous_now
             && sample.observed_at_ms <= now_ms
-            && self.last_sample.is_none_or(|s| sample.observed_at_ms > s.0)
+            && self.last_sample.is_none_or(|s| {
+                sample.observed_at_ms > s.at || (allow_same_tick && sample.observed_at_ms == s.at)
+            })
         {
             if sample.step_failures < self.step_failures
                 || sample.budget_violations < self.budget_violations
@@ -214,7 +257,10 @@ impl Probation {
                 };
                 self.step_failures = sample.step_failures;
                 self.budget_violations = sample.budget_violations;
-                self.last_sample = Some((sample.observed_at_ms, sample.healthy));
+                self.last_sample = Some(LastSample {
+                    at: sample.observed_at_ms,
+                    healthy: sample.healthy,
+                });
                 if self.consecutive_failures >= self.limits.max_consecutive_failures
                     || self.step_failures >= self.limits.max_step_failures
                     || self.budget_violations >= self.limits.max_budget_violations

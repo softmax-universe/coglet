@@ -83,6 +83,9 @@ impl ContractProfile {
     /// Select the manifest format first; the profile only selects name rules.
     /// This is structural validation, not capability admission or DB authority.
     pub fn validate_manifest(self, manifest: &Value) -> Result<()> {
+        if crate::guest_read::selected(manifest) {
+            return crate::guest_read::manifest(self, manifest);
+        }
         let rule = match (self, manifest["version"].as_str()) {
             (Self::Surface01, Some("1.0")) => "abi::manifest",
             (Self::Surface01, Some("1.1")) => "database::db-manifest",

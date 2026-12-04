@@ -3,9 +3,9 @@
 mod r3;
 use coglet_hub::{
     Error, Store,
-    build::{Artifact, Builder, Candidate, Delegation, Profile, SignRequest, Target},
+    build::{Artifact, Builder, Profile, Target},
 };
-use coglet_proto::{authority::Authority, manage_patch::Patch};
+use coglet_proto::manage_patch::Patch;
 use serde_json::json;
 use std::{fs, process::Command};
 use tempfile::TempDir;
@@ -20,79 +20,10 @@ fn fixture_with(wat: &str, output_pin: Option<&str>) -> Fixture {
     fixture_with_version(wat, output_pin, "1.0")
 }
 
-struct Signing {
-    root: TempDir,
-    store: Store,
-    authority: Authority,
-    hub: iroh::SecretKey,
-    provision: Delegation,
-    request: SignRequest,
-}
-impl Signing {
-    fn new() -> Self {
-        let hub = iroh::SecretKey::from_bytes(&[8; 32]);
-        // Coglet key exists ONLY in fixture provisioning; never passed to builder.
-        let key = iroh::SecretKey::from_bytes(&[7; 32]);
-        let statement = json!({"purpose":"delegation","hub":hub.public().to_string(),"coglet":format!("coglet:{}",key.public()),"device":iroh::SecretKey::from_bytes(&[9;32]).public().to_string(),"generation":1,"expires":1000,"methods":["manage.patch","hub.install","hub.start"]});
-        let signature =
-            key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
-        let provision = Delegation {
-            id: "fixture-delegation".into(),
-            signed: json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())}),
-        };
-        drop(key);
-        let request = SignRequest {
-            uid: 42,
-            operation_id: "ab".repeat(16),
-            delegation_id: provision.id.clone(),
-            base: None,
-            generation: 1,
-        };
-        let root = tempfile::tempdir().unwrap();
-        let database = root.path().join("kernel.db");
-        let store = Store::open(&database).unwrap();
-        let authority = Authority::open(&database).unwrap();
-        authority
-            .accept_delegation(
-                hub.public(),
-                iroh::SecretKey::from_bytes(&[9; 32]).public(),
-                provision.signed["statement"]["coglet"].as_str().unwrap(),
-                &provision.signed,
-                || Some(100),
-            )
-            .unwrap();
-        Self {
-            root,
-            store,
-            authority,
-            hub,
-            provision,
-            request,
-        }
-    }
-    fn sign(
-        &mut self,
-        candidate: Candidate,
-        clock: impl Fn() -> Option<u64>,
-    ) -> coglet_hub::Result<Artifact> {
-        candidate.sign_and_retain(
-            &mut self.store,
-            &self.request,
-            &self.provision,
-            &self.hub,
-            &self.authority,
-            clock,
-        )
-    }
-    fn absent(&self) {
-        assert!(
-            self.store
-                .build_artifact(self.request.uid, &self.request.operation_id)
-                .unwrap()
-                .is_none()
-        );
-    }
-}
+#[path = "build/signing_fixture.rs"]
+mod signing_fixture;
+use signing_fixture::Signing;
+
 #[test]
 fn digest_addressed_build_evidence_roundtrip() {
     let f = fixture();
@@ -194,7 +125,6 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
         "bin/step.wasm",
         "manifest.json",
         "build/provenance.cbor",
-        "build/recipe.lock",
         "build/policy.txt",
         "source/guest.wat",
         "source/manifest.json",
@@ -259,6 +189,14 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
     ] {
         let bytes = hex::decode(retained.reproduction[input].as_str().unwrap()).unwrap();
         assert_eq!(retained.provenance[field], hash(&bytes), "{field}");
+        assert_eq!(
+            s.store
+                .build_evidence(retained.provenance[field].as_str().unwrap())
+                .unwrap()
+                .unwrap(),
+            bytes,
+            "digest custody: {field}"
+        );
     }
     // Identical retry returns the retained bytes even after expiry; this is
     // retrieval, never fresh signing or dispatch authority.
@@ -617,6 +555,13 @@ fn artifact_and_audit_rollback_together_then_exact_retry_succeeds() {
         Err(Error::Storage(_))
     ));
     s.absent();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM build_evidence", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0,
+        "audit failure rolls back recipe and all evidence too"
+    );
     db.execute_batch("DROP TRIGGER injected_build_audit_failure;")
         .unwrap();
     let artifact = s

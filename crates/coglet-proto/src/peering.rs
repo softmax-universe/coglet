@@ -5,6 +5,9 @@
 //! code 1 on malformed or trailing frames. Neither `coglet/hub/0` nor frozen
 //! snapshots are altered. Enrollment installs no grants; route admission
 //! requires successful enrollment in BOTH directions on this connection.
+mod atomic;
+pub use atomic::AtomicRouteFence;
+
 use crate::transport::TransportError;
 use crate::wire::{encode, profile, read_frame, write_frame};
 use iroh::{EndpointId, endpoint::Connection};
@@ -218,6 +221,24 @@ pub trait PeeringHandler: Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>>;
 }
 
+/// Per-poll authority/deadline fence for ONE outbound `peer.route` exchange.
+///
+/// `PeeringSession::route_fenced` calls [`RouteFence::permit`] synchronously
+/// immediately before EVERY poll of the transport future (including the polls
+/// that open the stream and write the request), and again whenever the
+/// `recheck` timer fires while the transport is `Pending` (flow-control or
+/// reply wait). Any refusal drops the transport future, which resets the stream
+/// with QUIC application code 1 (`StreamGuard`), before the refusal is returned.
+///
+/// `permit` runs on the reactor: it MUST NOT block (no SQL, no mutex that can be
+/// held across I/O). Implementations read a lease maintained by an off-reactor
+/// monitor plus a trusted clock sample. A refusal must be sticky.
+pub trait RouteFence: Send + Sync + 'static {
+    fn permit(&self) -> Result<(), TransportError>;
+    /// Maximum time the transport may stay `Pending` without a fence sample.
+    fn recheck(&self) -> Duration;
+}
+
 /// Reset any abandoned peering stream with QUIC application code 1.
 struct StreamGuard {
     send: iroh::endpoint::SendStream,
@@ -341,11 +362,31 @@ impl PeeringSession {
     /// Send one `peer.route` request after mutual enrollment. Fails closed if
     /// mutual enrollment has not completed or the session has been revoked.
     pub async fn route(&self, request: Value) -> Result<Value, TransportError> {
+        self.route_with(request, None).await
+    }
+
+    /// Like [`route`](Self::route) but every transport poll is first gated by
+    /// `fence`, and a refusal resets the stream (code 1) before returning. A
+    /// refusal after the first permitted poll leaves the remote effect UNKNOWN;
+    /// the caller must record it as such and never assume the request was lost.
+    pub async fn route_fenced(
+        &self,
+        request: Value,
+        fence: Arc<dyn RouteFence>,
+    ) -> Result<Value, TransportError> {
+        self.route_with(request, Some(fence)).await
+    }
+
+    async fn route_with(
+        &self,
+        request: Value,
+        fence: Option<Arc<dyn RouteFence>>,
+    ) -> Result<Value, TransportError> {
         if !self.is_mutually_enrolled() {
             return Err(err("peering session is not mutually enrolled"));
         }
         validate_peering("peer-route", &request).map_err(err)?;
-        let reply = self.exchange(&request).await?;
+        let reply = self.exchange_with(&request, fence.as_ref()).await?;
         match reply["method"].as_str() {
             Some("peer.accepted") => {
                 validate_peering("peer-accepted", &reply).map_err(err)?;
@@ -367,25 +408,67 @@ impl PeeringSession {
 
     /// Low-level framed request-reply exchange used by `enroll` and `route`.
     async fn exchange(&self, request: &Value) -> Result<Value, TransportError> {
-        timeout(DEFAULT_STREAM_TIMEOUT, async {
-            let (send, recv) = self.connection.open_bi().await.map_err(err)?;
-            let mut streams = StreamGuard::new(send, recv);
-            write_frame(&mut streams.send, request).await.map_err(err)?;
-            streams.send.finish().map_err(err)?;
-            let reply = read_frame(&mut streams.recv).await.map_err(err)?;
-            let mut extra = [0u8; 1];
-            if tokio::io::AsyncReadExt::read(&mut streams.recv, &mut extra)
+        self.exchange_with(request, None).await
+    }
+
+    async fn exchange_with(
+        &self,
+        request: &Value,
+        fence: Option<&Arc<dyn RouteFence>>,
+    ) -> Result<Value, TransportError> {
+        let Some(fence) = fence else {
+            return timeout(DEFAULT_STREAM_TIMEOUT, self.exchange_io(request))
                 .await
-                .map_err(err)?
-                != 0
-            {
-                return Err(err("trailing bytes after peering reply"));
-            }
-            streams.completed = true;
-            Ok(reply)
-        })
+                .map_err(err)?;
+        };
+        let mut io = Some(Box::pin(self.exchange_io(request)));
+        let mut tick = Box::pin(tokio::time::sleep(fence.recheck()));
+        timeout(
+            DEFAULT_STREAM_TIMEOUT,
+            std::future::poll_fn(|cx| {
+                if io.is_none() {
+                    return std::task::Poll::Ready(Err(err("peering route fenced")));
+                }
+                let gate = if self.is_mutually_enrolled() {
+                    fence.permit()
+                } else {
+                    Err(err("peering session revoked"))
+                };
+                if let Err(e) = gate {
+                    // Dropping the I/O future drops its StreamGuard: reset(1)/stop(1).
+                    io = None;
+                    return std::task::Poll::Ready(Err(e));
+                }
+                if let std::task::Poll::Ready(r) = io.as_mut().expect("checked").as_mut().poll(cx) {
+                    io = None;
+                    return std::task::Poll::Ready(r);
+                }
+                while tick.as_mut().poll(cx).is_ready() {
+                    tick.as_mut().reset(Instant::now() + fence.recheck());
+                }
+                std::task::Poll::Pending
+            }),
+        )
         .await
         .map_err(err)?
+    }
+
+    async fn exchange_io(&self, request: &Value) -> Result<Value, TransportError> {
+        let (send, recv) = self.connection.open_bi().await.map_err(err)?;
+        let mut streams = StreamGuard::new(send, recv);
+        write_frame(&mut streams.send, request).await.map_err(err)?;
+        streams.send.finish().map_err(err)?;
+        let reply = read_frame(&mut streams.recv).await.map_err(err)?;
+        let mut extra = [0u8; 1];
+        if tokio::io::AsyncReadExt::read(&mut streams.recv, &mut extra)
+            .await
+            .map_err(err)?
+            != 0
+        {
+            return Err(err("trailing bytes after peering reply"));
+        }
+        streams.completed = true;
+        Ok(reply)
     }
 
     /// Serve incoming `peer.enroll` and `peer.route` streams on this connection.

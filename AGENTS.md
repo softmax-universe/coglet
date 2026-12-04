@@ -16,6 +16,16 @@ Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are
   implementation details — document those in the PR description or code comments.
   When an ADR is genuinely needed, it may land in the same PR unless cross-repo
   coordination requires freezing the contract first.
+- **Normative spec precedence over older card bodies:** When an already-merged
+  normative spec or ADR on `main` supersedes an older card's transport, protocol
+  version, or security/resource mechanism **by tightening security/isolation or
+  aligning with the current supported protocol** (without adding spend,
+  weakening test/CI gates, or silently dropping user-facing deliverables),
+  follow the merged spec on `main` by default instead of blocking for human
+  sign-off, and document the spec alignment explicitly in the PR description and
+  card comment. Still stop and ask the owner if the conflict weakens security,
+  changes user-facing product scope, increases spend, or requires a new ADR/spec
+  change.
 - **Keep qualification ledgers out of code branches.** Record test runs,
   verification logs, and qualification evidence in PR comments or Kanban card
   attachments rather than adding trailing ledger commits that invalidate
@@ -48,3 +58,11 @@ Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are
   Do not interpret a zero-test run on another platform as artifact verification.
   After a disposable run, `cargo clean` unused private target dirs; never share
   writable target directories across concurrent owners.
+
+## Optimizable Repo Contract (`OPTIMIZE.md` & `.repopt/`)
+
+Coglet runs a continuous per-repo autonomous optimization loop coordinated by its standing Hermes Repo Manager session (`project_inbox_coglet`, Aurora lane `coglet`) following [OPTIMIZE.md](OPTIMIZE.md) and [.repopt/SPEC_GUIDE.md](.repopt/SPEC_GUIDE.md) ([`softmax-universe/repoptimizer`](https://github.com/softmax-universe/repoptimizer)):
+
+- **Loop & subsystem manifest:** [.repopt/repo-loop.yaml](.repopt/repo-loop.yaml) defines subsystem touch-sets, merge-queue backpressure caps, verification commands, bounded campaigns, and self-assessment probes.
+- **Ideas & executable specifications:** Record out-of-scope improvements as 1-page specs in `docs/ideas/<slug>.md` paired with an `idea` GitHub Issue (`repopt idea new ...`), never yak-shaving them into an unrelated PR. Store unapproved multi-slice proposals in `docs/specs/proposed/` (held for Desktop approval), approved active specs in `docs/specs/active/`, and completed specs in `docs/specs/implemented/` as black-box contracts so Blind-First Judges can verify implementations before reading diffs.
+- **Compounding Git memory:** Read [.repopt/notes/project.md](.repopt/notes/project.md) and `.repopt/notes/{worker,judge}.md` at the start of work, and update them in the same commit/PR whenever repo-wide commands or invariants change (`<= 4,000` tokens per file).

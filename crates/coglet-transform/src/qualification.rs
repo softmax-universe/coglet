@@ -191,7 +191,15 @@ impl RawCiEvidence {
                 trust,
                 &format!("repos/{REPO}/actions/artifacts/{id}/zip"),
                 Acquisition::Archive,
-            )?;
+            )
+            .inspect_err(|_| {
+                // Bind the preceding bounded class/HTTP diagnostic to this exact
+                // numeric archive and historical run; never log names or URLs.
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "r3-ci archive-failure artifact_id={id} run_id={run_id} run_attempt={run_attempt}"
+                );
+            })?;
             blobs.insert(format!("artifact/{name}.zip"), bytes);
         }
         Ok(Self {
@@ -230,10 +238,177 @@ impl Acquisition {
     }
 }
 
+// Client text is untrusted diagnostic input, never evidence or logged bytes.
+const MAX_STDERR: usize = 16 * 1024;
+struct ClientStderr {
+    bytes: Vec<u8>,
+    truncated: bool,
+    state: &'static str,
+}
+fn drain_stderr(mut reader: impl Read) -> ClientStderr {
+    let mut capture = ClientStderr {
+        bytes: Vec::new(),
+        truncated: false,
+        state: "empty",
+    };
+    let mut buffer = [0u8; 4096];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return capture,
+            Ok(n) => {
+                capture.state = "present";
+                let keep = n.min(MAX_STDERR - capture.bytes.len());
+                capture.bytes.extend_from_slice(&buffer[..keep]);
+                capture.truncated |= keep < n;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                capture.state = "read-error";
+                return capture;
+            }
+        }
+    }
+}
+fn stderr_labels(capture: &ClientStderr) -> (&'static str, &'static str) {
+    if capture.state == "read-error" {
+        return ("unknown", "read-error");
+    }
+    if capture.truncated {
+        return ("unknown", "truncated");
+    }
+    if !matches!(capture.state, "empty" | "present") {
+        return ("unknown", capture.state);
+    }
+    let mut class = None;
+    for line in capture.bytes.split(|b| *b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if let Some(label) = client_error_label(line) {
+            // Multiple recognized errors are ambiguous, even if identical.
+            if class.replace(label).is_some() {
+                return ("unknown", capture.state);
+            }
+        }
+    }
+    (class.unwrap_or("unknown"), capture.state)
+}
+
+// Fixed diagnostic labels; only the explicit archive transport allowlist retries.
+// gh api emits either `gh: <message> (HTTP NNN)` for JSON errors or
+// `gh: HTTP NNN` for non-JSON errors. Transport errors come from Go's client.
+// Never interpolate any client text: URLs can contain signed artifact credentials.
+fn client_error_label(line: &[u8]) -> Option<&'static str> {
+    let digits = line.strip_prefix(b"gh: HTTP ").or_else(|| {
+        let tail = line.strip_prefix(b"gh: ")?.strip_suffix(b")")?;
+        let split = tail.len().checked_sub(3)?;
+        let (prefix, digits) = tail.split_at(split);
+        prefix.ends_with(b" (HTTP ").then_some(digits)
+    });
+    if let Some(digits) = digits {
+        if digits.len() != 3 || !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let number = (digits[0] - b'0') as u16 * 100
+            + (digits[1] - b'0') as u16 * 10
+            + (digits[2] - b'0') as u16;
+        return match number {
+            401 => Some("http-401"),
+            403 => Some("http-403"),
+            404 => Some("http-404"),
+            410 => Some("http-410"),
+            429 => Some("http-429"),
+            500 => Some("http-500"),
+            502 => Some("http-502"),
+            503 => Some("http-503"),
+            504 => Some("http-504"),
+            100..=599 => Some("http-other"),
+            _ => None,
+        };
+    }
+    match line {
+        b"unexpected EOF" => return Some("unexpected-eof"),
+        b"EOF" => return Some("eof"),
+        b"the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway" => return Some("escape-sequence-refused"),
+        _ => {}
+    }
+    // Only recognize fixed terminal causes of the standard Go URL error shape.
+    // The URL and any peer/address text are discarded, not redacted heuristically.
+    let tail = line.strip_prefix(b"Get \"")?;
+    let quote = tail.iter().position(|byte| *byte == b'"')?;
+    let cause = tail[quote..].strip_prefix(b"\": ")?;
+    match cause {
+        b"EOF" => Some("eof"),
+        b"unexpected EOF" => Some("unexpected-eof"),
+        b"net/http: TLS handshake timeout" => Some("tls-handshake-timeout"),
+        b"context deadline exceeded (Client.Timeout exceeded while awaiting headers)" => {
+            Some("response-header-timeout")
+        }
+        _ if cause.starts_with(b"dial tcp: lookup ") && cause.ends_with(b": no such host") => {
+            Some("dns-not-found")
+        }
+        _ if cause.starts_with(b"read tcp ") && cause.ends_with(b": connection reset by peer") => {
+            Some("connection-reset")
+        }
+        _ => None,
+    }
+}
+fn collect_stderr(
+    receiver: &std::sync::mpsc::Receiver<ClientStderr>,
+    timeout: std::time::Duration,
+) -> ClientStderr {
+    receiver
+        .recv_timeout(timeout)
+        .unwrap_or_else(|error| ClientStderr {
+            bytes: Vec::new(),
+            truncated: false,
+            state: match error {
+                std::sync::mpsc::RecvTimeoutError::Timeout => "timeout",
+                std::sync::mpsc::RecvTimeoutError::Disconnected => "panic",
+            },
+        })
+}
 fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u8>> {
-    let mut child = Command::new(&trust.github_client)
+    github_with_wait(trust, path, operation, &mut std::thread::sleep)
+}
+#[path = "acquisition_retry.rs"]
+mod acquisition_retry;
+use acquisition_retry::archive_response;
+
+fn github_with_wait(
+    trust: &TrustRoot,
+    path: &str,
+    operation: Acquisition,
+    wait: &mut impl FnMut(std::time::Duration),
+) -> Result<Vec<u8>> {
+    // Only archive transport is retried, never authentication, verification,
+    // digest/pin checks, Identity failures, or the mandatory test itself.
+    for attempt in 1..=3 {
+        let mut retry_after = None;
+        let result = github_once(trust, path, operation, attempt, &mut retry_after);
+        if result.is_ok() || attempt == 3 || retry_after.is_none() {
+            return result;
+        }
+        wait(
+            retry_after
+                .unwrap()
+                .max(std::time::Duration::from_secs(1 << (attempt - 1))),
+        );
+    }
+    unreachable!("bounded attempt loop always returns")
+}
+fn github_once(
+    trust: &TrustRoot,
+    path: &str,
+    operation: Acquisition,
+    attempt: u32,
+    retry_after: &mut Option<std::time::Duration>,
+) -> Result<Vec<u8>> {
+    let mut command = Command::new(&trust.github_client);
+    command.arg("api");
+    if matches!(operation, Acquisition::Archive) {
+        command.arg("--include");
+    }
+    let mut child = command
         .args([
-            "api",
             "--hostname",
             "github.com",
             "--method",
@@ -248,12 +423,32 @@ fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u
         .env_remove("GH_REPO")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| {
             operation.failure("spawn-failed");
             QualificationError::Transport
         })?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    if let Some(stderr) = child.stderr.take() {
+        if std::thread::Builder::new()
+            .spawn(move || {
+                let _ = sender.send(drain_stderr(stderr));
+            })
+            .is_err()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            operation.failure("spawn-failed");
+            return Err(QualificationError::Transport);
+        }
+    } else {
+        let _ = sender.send(ClientStderr {
+            bytes: Vec::new(),
+            truncated: false,
+            state: "unavailable",
+        });
+    }
     let mut bytes = Vec::new();
     let read = child
         .stdout
@@ -276,7 +471,45 @@ fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u
             Some(code) => operation.failure(&code.to_string()),
             None => operation.failure("no-exit-code"),
         }
+        // A helper may inherit stderr. Never join or wait indefinitely for EOF.
+        let capture = collect_stderr(&receiver, std::time::Duration::from_secs(2));
+        let (class, stderr) = stderr_labels(&capture);
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "r3-ci client-failure class={class} stderr={stderr} request_attempt={attempt}"
+        );
+        if matches!(operation, Acquisition::Archive)
+            && matches!(
+                class,
+                "http-502"
+                    | "http-503"
+                    | "http-504"
+                    | "http-429"
+                    | "connection-reset"
+                    | "tls-handshake-timeout"
+                    | "response-header-timeout"
+            )
+        {
+            // A transport reset may have no response headers. Otherwise require
+            // bounded, valid framing; malformed Retry-After refuses, never retries early.
+            let delay = if bytes.is_empty() {
+                Ok(None)
+            } else {
+                archive_response(&bytes)
+                    .map(|(_, delay)| delay)
+                    .unwrap_or(Err(()))
+            };
+            if let Ok(delay) = delay {
+                *retry_after = Some(delay.unwrap_or(std::time::Duration::ZERO));
+            }
+        }
         return Err(QualificationError::Transport);
+    }
+    if matches!(operation, Acquisition::Archive) {
+        let (body, _) = archive_response(&bytes)?;
+        let header_len = bytes.len() - body.len();
+        bytes.drain(..header_len);
+        return Ok(bytes);
     }
     Ok(bytes)
 }

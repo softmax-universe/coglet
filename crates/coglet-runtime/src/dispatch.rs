@@ -191,6 +191,15 @@ impl RuntimeService {
         self.commit_dispatch(next)
     }
     pub(super) fn stage_terminal(next: &mut ServiceState, event: Value, now: u64) -> Result<()> {
+        Self::stage_owned_inbox(next, event, now, "runtime.receipt")
+    }
+
+    pub(super) fn stage_owned_inbox(
+        next: &mut ServiceState,
+        event: Value,
+        now: u64,
+        method: &str,
+    ) -> Result<()> {
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
@@ -208,7 +217,7 @@ impl RuntimeService {
         let index =
             crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?.len();
         let identity = digest(&cbor(&json!([
-            "runtime.receipt",
+            method,
             runtime.manifest["id"],
             event["payload"]["id"]
         ]))?)[..32]
@@ -218,7 +227,7 @@ impl RuntimeService {
         let mut bytes = hex::decode(before.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;
         bytes.extend(serde_json::to_vec(&message).map_err(|e| e.to_string())?);
         bytes.push(b'\n');
-        let change = json!({"actor":runtime.manifest["id"],"target":runtime.manifest["id"],"audit_id":identity,"ticket":null,"method":"runtime.receipt","path":"/data/inbox.jsonl","before":before,"after":hex::encode(bytes)});
+        let change = json!({"actor":runtime.manifest["id"],"target":runtime.manifest["id"],"audit_id":identity,"ticket":null,"method":method,"path":"/data/inbox.jsonl","before":before,"after":hex::encode(bytes)});
         runtime.apply_boundary_changes(std::slice::from_ref(&change))?;
         let seq = runtime.next_source_seq;
         runtime.next_source_seq = seq.checked_add(1).ok_or("source sequence exhausted")?;
@@ -369,6 +378,12 @@ impl RuntimeService {
                 .check_single_owner(dispatch.intent["coglet"].as_str().ok_or("missing owner")?)?;
         }
         dispatch.check_accept(body)?;
+        if body["accepted"] == false && self.state.runtime.unresolved_attempt.is_some() {
+            #[cfg(feature = "native-engine")]
+            if self.native_observation_deferred() {
+                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+            }
+        }
         if let Some(saved) = &dispatch.accept {
             return if saved == body {
                 Ok(())
@@ -405,6 +420,12 @@ impl RuntimeService {
             return Err("unauthenticated outcome source/correlation".into());
         }
         let id = event["payload"]["id"].as_str().ok_or("missing action ID")?;
+        if self.state.runtime.unresolved_attempt.is_some() {
+            #[cfg(feature = "native-engine")]
+            if self.native_observation_deferred() {
+                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+            }
+        }
         let mut next = self.state.clone();
         Self::advance_surface_sequence(&mut next, event)?;
         let dispatch = next
@@ -470,7 +491,7 @@ impl RuntimeService {
         self.commit_dispatch(next)?;
         Ok(true)
     }
-    fn commit_dispatch(&mut self, next: ServiceState) -> Result<()> {
+    pub(super) fn commit_dispatch(&mut self, next: ServiceState) -> Result<()> {
         self.store.commit(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
             None,

@@ -94,6 +94,7 @@ final class SurfaceLedger {
     let contractProfile: SurfaceContractProfile
     let catalogPin: String?
     var epoch: UInt64 = 0
+    var workEpoch: UInt64 = 0
     var sequence: UInt64 = 0
     var killed = false
     // Write-ahead authority marker. A missing marker in an old snapshot is
@@ -114,6 +115,9 @@ final class SurfaceLedger {
               case .unsigned(let sequence) = root["sequence"], case .boolean(let killed) = root["killed"],
               case .map(let rows) = root["records"] else { throw SurfaceFailure.protocolViolation("invalid/lost identity ledger") }
         self.epoch = epoch; self.sequence = sequence; self.killed = killed
+        if let saved = root["work_epoch"] {
+            guard case .unsigned(let value) = saved else { throw SurfaceFailure.protocolViolation("invalid work epoch") }; workEpoch = value
+        }
         running = root["running"] != .boolean(false)
         if running { self.killed = true }
         for row in rows {
@@ -148,7 +152,7 @@ final class SurfaceLedger {
         let bytes = try CBORCodec.encodeProfile(.record([
             ("identity", .text(identity)), ("contract_profile", .text(contractProfile.rawValue)),
             ("catalog_pin", catalogPin.map(CBORValue.text) ?? .null),
-            ("epoch", .unsigned(epoch)), ("sequence", .unsigned(sequence)),
+            ("epoch", .unsigned(epoch)), ("work_epoch", .unsigned(workEpoch)), ("sequence", .unsigned(sequence)),
             ("killed", .boolean(killed)), ("running", .boolean(running)), ("records", .map(rows))]))
         guard bytes.count <= 268_435_456 else { throw SurfaceFailure.exhausted }
         try store.save(bytes)

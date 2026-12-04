@@ -44,7 +44,7 @@ pub struct Rewrite {
 }
 
 pub fn rewrite(original: &[u8], pins: &Pins) -> Result<Rewrite, Refuse> {
-    if pins.profile != PROFILE {
+    if pins.profile != PROFILE && pins.profile != crate::READ_PROFILE {
         return Err(Refuse::Unsupported("profile"));
     }
     if original.len() > pins.max_bytes {
@@ -66,11 +66,15 @@ pub fn rewrite(original: &[u8], pins: &Pins) -> Result<Rewrite, Refuse> {
     admit_subset(&output, pins)?;
     let record = DigestRecord {
         parameters: pins.clone(),
-        profile: PROFILE.into(),
+        profile: pins.profile.clone(),
         original_sha256: sha256_hex(original),
         output_sha256: sha256_hex(&output),
         transform_source_sha256: sha256_hex(transform_source_bytes()),
-        profile_bytes_sha256: sha256_hex(profile_bytes()),
+        profile_bytes_sha256: sha256_hex(if pins.profile == crate::READ_PROFILE {
+            include_bytes!("../READ_PROFILE.md").as_slice()
+        } else {
+            profile_bytes()
+        }),
         wrapped,
     };
     Ok(Rewrite {
@@ -115,7 +119,12 @@ fn admit_subset(bytes: &[u8], pins: &Pins) -> Result<(), Refuse> {
                         return Err(Refuse::Unsupported("non-func-import"));
                     };
                     let ty = types.get(index as usize).ok_or(Refuse::Malformed)?;
-                    if !allowed_import(import.module, import.name, ty) {
+                    if !allowed_import(
+                        import.module,
+                        import.name,
+                        ty,
+                        pins.profile == crate::READ_PROFILE,
+                    ) {
                         return Err(Refuse::Unsupported("import"));
                     }
                 }
@@ -157,13 +166,14 @@ fn admit_subset(bytes: &[u8], pins: &Pins) -> Result<(), Refuse> {
     Ok(())
 }
 
-fn allowed_import(module: &str, name: &str, ty: &FuncType) -> bool {
+fn allowed_import(module: &str, name: &str, ty: &FuncType, allow_read: bool) -> bool {
     use wasmparser::ValType::I32;
     let sig = |p: &[wasmparser::ValType], r: &[wasmparser::ValType]| {
         ty.params() == p && ty.results() == r
     };
     if module == "coglet_v0" {
-        return ["timer", "emit", "llm", "log"].contains(&name) && sig(&[I32, I32], &[I32]);
+        return (["timer", "emit", "llm", "log"].contains(&name) || (allow_read && name == "read"))
+            && sig(&[I32, I32], &[I32]);
     }
     if module != "wasi_snapshot_preview1" {
         return false;

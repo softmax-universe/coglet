@@ -20,6 +20,7 @@ esac
 declare -A EXCLUDE=(
   [coglet-engine-wamr]='WAMR darwin platform needs sys/timeb.h'
   [coglet-cli]='depends on coglet-engine-wamr'
+  [coglet-gate]='native rehearsal depends on coglet-engine-wamr'
   [coglet-llm]='reqwest/rustls -> aws-lc-sys needs CoreServices.h'
   [coglet-mock]='depends on coglet-llm'
 )

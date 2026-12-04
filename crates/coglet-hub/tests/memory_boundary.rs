@@ -10,6 +10,13 @@ use iroh::SecretKey;
 use serde_json::json;
 use std::time::Duration;
 
+#[path = "memory_boundary/actor_session.rs"]
+mod actor_session;
+#[path = "memory_boundary/completed_history.rs"]
+mod completed_history;
+#[path = "memory_boundary/replay_capsules.rs"]
+mod replay_capsules;
+
 #[test]
 fn memory_production_materialization_exact_records_and_late_expiry() {
     use coglet_hub::memory_boundary::Record;

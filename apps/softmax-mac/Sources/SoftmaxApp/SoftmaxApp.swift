@@ -211,7 +211,10 @@ final class ShellModel: ObservableObject {
         }
     }
     var menuBarOpen = false {
-        didSet { if menuBarOpen != oldValue { synchronizeAppSurface?() } }
+        didSet {
+            if menuBarOpen != oldValue { synchronizeAppSurface?() }
+            if menuBarOpen { realtimeVoice?.activity() }
+        }
     }
     @Published private(set) var appControlRegistrationFailed = false
     func appControlFailure(_ failure: ControlRegistryFailure) {
@@ -230,6 +233,27 @@ final class ShellModel: ObservableObject {
     }()
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
+    var realtimeVoice: AppRealtimeVoice?
+    var realtimeEventDelivery: Task<Void, Never>?
+    @Published var activeVoiceRoute: VoiceRoute = .localMac
+    @Published var voiceRouteReason: String?
+    /// Redacted per-turn latency milestones (names and ms offsets only).
+    @Published var voiceTimingDiagnostics: String?
+    @Published var preferredVoiceRoute = VoiceRoute(rawValue: UserDefaults.standard.string(forKey: "voiceRoute") ?? "local_mac") ?? .localMac {
+        didSet {
+            guard !testing else { return }
+            UserDefaults.standard.set(preferredVoiceRoute.rawValue, forKey: "voiceRoute")
+            realtimeVoice?.routeChanged()
+        }
+    }
+    var voiceRouteLabel: String {
+        switch activeVoiceRoute {
+        case .openaiRealtime: "OpenAI Realtime"
+        case .geminiLive: "Gemini Live"
+        case .localMac: "On-device Mac speech"
+        case .text: "Text only"
+        }
+    }
     @Published private(set) var hubConnection: HubConnection?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {
@@ -251,7 +275,10 @@ final class ShellModel: ObservableObject {
             #endif
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
-            connection.changed = { [weak self] in self?.objectWillChange.send() }
+            connection.changed = { [weak self, weak connection] in
+                self?.objectWillChange.send()
+                if connection?.state != .connected { self?.realtimeVoice?.hubDisconnected() }
+            }
             hubConnection = connection
         }
         hubConnection?.start()
@@ -275,6 +302,7 @@ final class ShellModel: ObservableObject {
         runtime.onHelperFault = { [weak self] in self?.ptt.cancel() }
         runtime.onAction = { [weak self] action in
             guard let self else { return }
+            if performRealtimeAction(action) { return }
             faceHost.perform(action) { [weak self] error in self?.runtime.complete(action, error: error) }
         }
         Task { await runtime.start() }
@@ -283,20 +311,7 @@ final class ShellModel: ObservableObject {
             for await input in ptt.speechInput {
                 guard case .utterance(let utterance) = input,
                       ptt.operationID == utterance.operationID, ptt.state == .thinking else { continue }
-                let generation = runtime.generation
-                do {
-                    let text = try await recognizer.transcribe(utterance)
-                    guard ptt.operationID == utterance.operationID, ptt.state == .thinking else { continue }
-                    await runtime.submitTranscript(text, generation: generation)
-                    // Per-turn outcome only; never the sticky shell `message`.
-                    // A live runtime fault still drives the menu via runtime.state.
-                    if runtime.state == .error { voiceTurn.turnFailed(runtime.errorMessage ?? "Local runtime error") }
-                    else { voiceTurn.turnDelivered() }
-                    finishSpeechInput(operation: utterance.operationID)
-                } catch {
-                    voiceTurn.turnFailed(error.localizedDescription)
-                    finishSpeechInput(operation: utterance.operationID)
-                }
+                realtimeVoice?.submit(utterance)
             }
         }
     }
@@ -315,6 +330,8 @@ final class ShellModel: ObservableObject {
     /// Failure of the most recent voice turn; cleared when the next turn starts.
     @Published private(set) var voiceTurn = VoiceTurnAttention()
     var attentionMessage: String? { message ?? voiceTurn.failure }
+    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
+    func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure) }
     @Published var selectedTab: SettingsTab = .general {
         didSet {
             SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
@@ -337,6 +354,7 @@ final class ShellModel: ObservableObject {
     }
     let keySource = GlobalTalkKey()
     private let cues = SoundCues()
+    private let drawingCues = SoundCues()
     lazy var ptt = PushToTalk(keys: keySource, audio: EngineAudioCapture())
     var onTalkChange: (() -> Void)?
     var routePermissions: (() -> Void)?
@@ -378,6 +396,7 @@ final class ShellModel: ObservableObject {
                 inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
         }
         ptt.stopPlayback = { [weak self] in
+            self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
@@ -388,12 +407,14 @@ final class ShellModel: ObservableObject {
                 if ptt.state == .error { cues.play(.error) }
             }
             if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
+            realtimeVoice?.stateChanged()
             talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
             onTalkChange?()
         }
         ptt.permissions = permissions
         ptt.start()
         configureRuntime()
+        if realtimeVoice == nil { realtimeVoice = AppRealtimeVoice(shell: self) }
     }
     func recordHotkey() {
         recordingKey.toggle(); keySource.recording = recordingKey
@@ -416,10 +437,26 @@ final class ShellModel: ObservableObject {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
     }
     @Published var overlayVisible: Bool = false
+    lazy var screenAdapter = ScreenCaptureAdapter()
     private var overlayAdapterStorage: OverlayAdapter?
     var overlayAdapter: OverlayAdapter {
         if let existing = overlayAdapterStorage { return existing }
-        let adapter = OverlayAdapter()
+        // Register every overlay panel's window number with the screen-capture
+        // exclusion registry so `screen.perception` never sees our own overlay,
+        // matching CommandPalette / FacePanel / OrbOverlay registration.
+        let manager = OverlayWindowManager(onWindowNumberChanged: { windowNumber, registered in
+            if registered {
+                SoftmaxWindowExclusionRegistry.shared.register(windowNumber: windowNumber)
+            } else {
+                SoftmaxWindowExclusionRegistry.shared.unregister(windowNumber: windowNumber)
+            }
+        })
+        let adapter = OverlayAdapter(windowManager: manager)
+        adapter.onDrawingCue = { [weak self] in
+            guard let self, !self.testing, self.talkState != .speaking, self.talkState != .listening else { return }
+            self.drawingCues.play(.drawing)
+        }
+
         adapter.onVisibilityChanged = { [weak self] visible in
             if self?.overlayVisible != visible { self?.overlayVisible = visible }
         }
@@ -643,6 +680,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         guard !model.runtime.isTerminating else { return }
         model.refreshPermissions()
+        model.realtimeVoice?.activity()
         if !model.testing && model.machine.state != .onboarding && model.permissions.canUseGlobalPushToTalk {
             model.ptt.start()
         }
@@ -655,7 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// therefore decided by the OLD (terminating) build; requalify on a Sparkle upgrade.
     private lazy var runtimeTermination = RuntimeTerminationCoordinator(
         host: model.runtime,
-        quiesce: { [weak self] in self?.model.ptt.shutdown(); self?.model.killBrowserIfInitialized() },
+        quiesce: { [weak self] in self?.model.realtimeVoice?.close(); self?.model.ptt.shutdown(); self?.model.killBrowserIfInitialized() },
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
@@ -668,6 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wireProof?.stop()
         #endif
         if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
+        model.realtimeVoice?.close()
         model.hubConnection?.stop()
         model.shutdownOverlayIfInitialized()
         model.shutdownBrowserIfInitialized()
@@ -894,6 +933,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.model.appControls.onChange = handler
             })
         }
+        model.runtime.installScreenSurface(ScreenSurfaceOwner(adapter: model.screenAdapter))
+        model.runtime.installOverlaySurface(OverlaySurfaceOwner { [weak self] in
+            guard let self else { return OverlayAdapter() }
+            return self.model.overlayAdapter
+        })
     }
 
     /// S4a: hand each boot a fresh mailbox before the runtime starts. The owner

@@ -1,6 +1,10 @@
 //! Trusted application embedding API. Handles are owned/serialized by the caller.
 //! Unwinding Rust panics fence the entire embedding, not just the current link.
 //! This does not contain aborts, signals, OOM or invalid caller pointers.
+//!
+//! Export stable C names only from ordinary library builds. Unit-test binaries
+//! can also link the ordinary runtime through coglet-hub; their local copy is
+//! called by Rust tests, not C consumers, and must not duplicate those exports.
 use crate::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -28,7 +32,6 @@ static FAILED_AT_START: AtomicU64 = AtomicU64::new(0);
 
 /// Supervisor status: 0 running, 1 stopped, -2 new guest failure or caught panic.
 /// Historical failed batches are never replayed by Restart.
-#[unsafe(no_mangle)]
 pub extern "C" fn coglet_runtime_status() -> i32 {
     guarded(|| {
         if FENCED.load(Ordering::SeqCst) {
@@ -72,7 +75,6 @@ fn guarded(call: impl FnOnce() -> i32) -> i32 {
 /// A caught panic requires closing every link and calling stop before restart.
 /// # Safety
 /// `config` references `n` readable immutable bytes for this call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i32 {
     guarded(|| {
         const MAX_START_CONFIG: usize = 16 * 1024 * 1024;
@@ -91,6 +93,8 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
             native_schedule: Option<serde_json::Value>,
             #[serde(default)]
             trusted_extension_catalog: Option<serde_json::Map<String, serde_json::Value>>,
+            #[serde(default)]
+            trusted_extension_catalogs: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -103,7 +107,10 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
         else {
             return -1;
         };
-        if !config.wal.is_absolute() {
+        if !config.wal.is_absolute()
+            || (config.trusted_extension_catalog.is_some()
+                && config.trusted_extension_catalogs.is_some())
+        {
             return -1;
         }
         // Trusted setup selects local validation before loading catalog bytes.
@@ -112,14 +119,25 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
             Ok(profile) => profile,
             Err(_) => return -1,
         };
-        let catalog = match config.trusted_extension_catalog {
-            Some(fields) => {
+        let catalogs = if let Some(fields) = config.trusted_extension_catalog {
+            match serde_json::from_value::<CatalogConfig>(serde_json::Value::Object(fields)) {
+                Ok(catalog) => vec![catalog],
+                Err(_) => return -1,
+            }
+        } else if let Some(items) = config.trusted_extension_catalogs {
+            if items.is_empty() {
+                return -1;
+            }
+            let mut decoded = Vec::with_capacity(items.len());
+            for fields in items {
                 match serde_json::from_value::<CatalogConfig>(serde_json::Value::Object(fields)) {
-                    Ok(catalog) => Some(catalog),
+                    Ok(catalog) => decoded.push(catalog),
                     Err(_) => return -1,
                 }
             }
-            None => None,
+            decoded
+        } else {
+            Vec::new()
         };
         let Ok(mut runtime) = RUNTIME.lock() else {
             return -2;
@@ -127,16 +145,28 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
         if runtime.is_some() {
             return -1;
         }
-        let opened = match catalog {
-            Some(catalog) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                catalog.json.as_bytes(),
-                &catalog.sha256,
-                profile,
-            )
-            .and_then(|catalog| {
-                crate::RuntimeService::open_with_catalog(&config.wal, &config.setup, 128, catalog)
-            }),
-            None => crate::RuntimeService::open(&config.wal, &config.setup, 128),
+        let opened = if catalogs.is_empty() {
+            crate::RuntimeService::open(&config.wal, &config.setup, 128)
+        } else {
+            catalogs
+                .into_iter()
+                .map(|catalog| {
+                    crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                        catalog.json.as_bytes(),
+                        &catalog.sha256,
+                        profile,
+                    )
+                })
+                .collect::<crate::Result<Vec<_>>>()
+                .and_then(crate::TrustedExtensionCatalog::compose)
+                .and_then(|catalog| {
+                    crate::RuntimeService::open_with_catalog(
+                        &config.wal,
+                        &config.setup,
+                        128,
+                        catalog,
+                    )
+                })
         };
         let result = opened.and_then(|mut service| {
             service.supervised_now()?;
@@ -168,7 +198,6 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
 
 /// Stop only after all links close. Returns 1 while links hold the runtime.
 /// Poisoned service state is discarded, NEVER unpoisoned for continued execution.
-#[unsafe(no_mangle)]
 pub extern "C" fn coglet_runtime_stop() -> i32 {
     guarded(|| {
         // Only stop may recover the outer ownership slot: it never executes the
@@ -191,10 +220,36 @@ pub struct CogletSurfaceLink {
     clock: Instant,
     generation: u64,
     timings: timing::History,
+    #[cfg(all(test, feature = "native-engine"))]
+    before_copy: Option<Box<dyn FnOnce()>>,
+    #[cfg(all(test, feature = "native-engine"))]
+    after_copy: Option<Box<dyn FnOnce()>>,
     #[cfg(feature = "ffi-test-hooks")]
     recv_pump_hold: Option<Arc<timing::obstruction::PumpHold>>,
 }
 impl CogletSurfaceLink {
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn for_read_copy_test(
+        session: SurfaceSession,
+        before_copy: Box<dyn FnOnce()>,
+    ) -> Self {
+        Self {
+            session,
+            clock: Instant::now(),
+            generation: GENERATION.load(Ordering::SeqCst),
+            timings: timing::History::default(),
+            before_copy: Some(before_copy),
+            after_copy: None,
+            #[cfg(feature = "ffi-test-hooks")]
+            recv_pump_hold: None,
+        }
+    }
+
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn after_read_copy_test(&mut self, hook: Box<dyn FnOnce()>) {
+        self.after_copy = Some(hook);
+    }
+
     /// Native diagnostic snapshot, with the same exclusive custody as recv.
     /// Contains no private payloads. Production builds retain these timings too.
     pub fn timings(&self) -> (Vec<timing::CallTiming>, Option<timing::CallTiming>) {
@@ -240,7 +295,6 @@ impl CogletSurfaceLink {
 /// a new runtime process. This is NOT a surface wire message.
 /// # Safety
 /// `config` must reference `n` readable bytes for this call, with no concurrent mutation.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_runtime_configure(config: *const u8, n: usize) -> i32 {
     guarded(|| {
         if FENCED.load(Ordering::SeqCst) {
@@ -264,7 +318,6 @@ pub unsafe extern "C" fn coglet_runtime_configure(config: *const u8, n: usize) -
 /// Open an unnegotiated link in the already-configured runtime.
 /// # Safety
 /// `out` must be null or point to writable, aligned storage for one handle pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_surface_open(
     abi_version: u32,
     out: *mut *mut CogletSurfaceLink,
@@ -301,6 +354,10 @@ pub unsafe extern "C" fn coglet_surface_open(
             clock: Instant::now(),
             generation: GENERATION.load(Ordering::SeqCst),
             timings: timing::History::default(),
+            #[cfg(all(test, feature = "native-engine"))]
+            before_copy: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            after_copy: None,
             #[cfg(feature = "ffi-test-hooks")]
             recv_pump_hold: None,
         });
@@ -315,7 +372,6 @@ pub unsafe extern "C" fn coglet_surface_open(
 /// # Safety
 /// `link` must be a live handle, exclusively accessed for the call; `cbor` must
 /// reference `n` readable bytes without concurrent mutation. No calls after close.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_surface_send(
     link: *mut CogletSurfaceLink,
     cbor: *const u8,
@@ -352,7 +408,6 @@ pub unsafe extern "C" fn coglet_surface_send(
 /// `link` must be live and exclusively accessed. `n` points to writable usize.
 /// `out` points to `cap` writable bytes, or is null with cap=0 for size query.
 /// Output buffers must not alias the handle or each other.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_surface_recv(
     link: *mut CogletSurfaceLink,
     out: *mut u8,
@@ -400,17 +455,42 @@ pub unsafe extern "C" fn coglet_surface_recv(
                 call.output_depth = link.session.output_depth();
                 call.output_kind = timing::OutputKind::of_valid_frame(bytes);
             }
-            unsafe {
-                n.write(bytes.len());
+            // Eligibility inspection above is not publication authority. Keep
+            // coordinator custody across the actual bounded C buffer copy, so
+            // a concurrent installed/source cut cannot slip between them.
+            #[cfg(all(test, feature = "native-engine"))]
+            let before_copy = link.before_copy.take();
+            let copy = |_| {
+                #[cfg(all(test, feature = "native-engine"))]
+                if let Some(hook) = before_copy {
+                    hook();
+                }
+                unsafe { n.write(bytes.len()) };
+                if cap < bytes.len() {
+                    return 2;
+                }
+                unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+                0
+            };
+            #[cfg(feature = "native-engine")]
+            let status = match link.session.with_guest_read_publication(bytes, false, copy) {
+                Ok(Some(status)) => status,
+                Ok(None) => return 1,
+                Err(_) => {
+                    link.session.disconnect();
+                    return -2;
+                }
+            };
+            #[cfg(not(feature = "native-engine"))]
+            let status = copy(false);
+            if status == 0 {
+                #[cfg(all(test, feature = "native-engine"))]
+                if let Some(hook) = link.after_copy.take() {
+                    hook();
+                }
+                link.session.pop_published_front();
             }
-            if cap < bytes.len() {
-                return 2;
-            }
-            unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
-            }
-            link.session.pop();
-            0
+            status
         })
     })
 }
@@ -420,7 +500,6 @@ pub unsafe extern "C" fn coglet_surface_recv(
 /// # Safety
 /// Non-null `link` must be a live handle from open, with no concurrent access.
 /// The handle must never be used again, including a second close.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn coglet_surface_close(link: *mut CogletSurfaceLink) {
     guarded(|| {
         if !link.is_null() {
@@ -437,7 +516,6 @@ pub unsafe extern "C" fn coglet_surface_close(link: *mut CogletSurfaceLink) {
 /// service locks, exercising the poisoned-state path through an actual C entry.
 /// Not present in ordinary release artifacts; never exposed as guest authority.
 #[cfg(feature = "ffi-test-hooks")]
-#[unsafe(no_mangle)]
 pub extern "C" fn coglet_runtime_test_panic() -> i32 {
     guarded(|| {
         let runtime = RUNTIME.lock().unwrap();
@@ -560,3 +638,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(not(test))]
+#[path = "ffi_exports.rs"]
+mod c_exports;

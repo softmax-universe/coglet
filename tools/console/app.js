@@ -3,6 +3,11 @@ const $ = s => document.querySelector(s);
 const plane=$('#plane'), viewport=$('#viewport');
 const W=700,H=490;
 let data=null,index=new Map(),regions=[],zoom=1,pan={x:0,y:0},z=0,serial=0,epoch=0;
+let liveMode=false,selected=null,liveSession=null,seenEvents=new Set(),activity=new Map();
+let tailEnabled=false,tailBusy=false,liveLogs=new Map();
+const liveToken=new URLSearchParams(location.hash.slice(1)).get('live');
+if(liveToken){history.replaceState(null,'',location.pathname);$('#live').hidden=false;}
+function mode(live){liveMode=live;$('#mode').textContent=live?'LIVE · READ ONLY':'LOCAL DESIGN · SYNTHETIC DATA';$('#inspector small').textContent=live?'LIVE OBSERVATION':'SYNTHETIC OBSERVATION';}
 function el(tag,attrs={},text,svg=false) {
   const n=svg?document.createElementNS('http://www.w3.org/2000/svg',tag):document.createElement(tag);
   for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));
@@ -32,12 +37,31 @@ function links() {
   $('#empty').hidden=regions.length>0 || !data;
 }
 function inspect(node) {
+  selected=node.id;
   document.querySelectorAll('[data-node]').forEach(g=>g.classList.toggle('selected',g.dataset.node===node.id));
   $('#inspector').hidden=false;$('#detail-title').textContent=node.label ?? node.id;
   const fields=$('#details');fields.replaceChildren();
   const owner=data.nodes.find(n=>n.kind==='runtime' && n.children.includes(node.id));
-  const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],['Logs',node.logs ?? 'unknown'],['File fields',node]];
+  const captured=liveMode?liveLogs.get(node.id):null;
+  const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
   for(const [label,value] of sections)fields.append(el('h3',{},label),el('pre',{},typeof value==='string'?value:JSON.stringify(value,null,2)));
+  if(liveMode && tailEnabled && node.kind==='coglet'){
+    const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');button.disabled=tailBusy;
+    button.onclick=()=>readTail(node);fields.prepend(button);
+  }
+}
+async function readTail(node){
+  if(tailBusy || !liveMode)return;
+  const generation=epoch,session=liveSession,previous=liveLogs.get(node.id);tailBusy=true;inspect(node);
+  try{
+    const response=await fetch('/tail',{method:'POST',headers:{Authorization:'Bearer '+liveToken,'Content-Type':'application/json'},body:JSON.stringify({target:node.id,from_offset:previous?.offset??'0'}),signal:AbortSignal.timeout(6500)});
+    if(!response.ok)throw Error('Log tail unavailable or not disclosed');
+    const result=await response.json();if(generation!==epoch || !liveMode || session!==liveSession)return;
+    if(result.target!==node.id || result.session!==session)throw Error('Log source changed; request again');
+    const bytes=Uint8Array.from(result.hex.match(/../g)??[],b=>parseInt(b,16));
+    liveLogs.set(node.id,{text:((previous?.text??'')+new TextDecoder().decode(bytes)).slice(-2048),offset:result.next_offset});
+  }catch(error){if(generation===epoch && liveMode){liveLogs.delete(node.id);status(error.message,true);}}
+  finally{tailBusy=false;if(generation===epoch && liveMode && selected===node.id && !$('#inspector').hidden)inspect(index.get(node.id));}
 }
 function face(group,cx,cy) {
   for(const [x,y,r] of [[cx-13,cy-12,7],[cx+13,cy-12,7]]) group.append(s('circle',{cx:x,cy:y,r,class:'preview'}));
@@ -81,7 +105,7 @@ function nodeView(n) {
   } else if(n.kind==='surface') {
     g.append(s('rect',{class:'surface-panel plate',x:10,y:0,width:150,height:88,rx:2}),s('rect',{class:'surface-preview',x:20,y:26,width:130,height:45,rx:1}),s('text',{x:22,y:18},n.label.slice(0,20)),s('text',{class:'minor',x:24,y:54},(n.preview?.expression ?? 'I/O PREVIEW').slice(0,18)));
     for(const [x,direction] of [[4,'in'],[166,'out']])g.append(s('circle',{class:'io-port',cx:x,cy:45,r:5,'data-direction':direction}));
-    g.append(s('text',{class:'minor',x:22,y:83},'SYNTHETIC · I/O'));
+    g.append(s('text',{class:'minor',x:22,y:83},liveMode?'OBSERVED · I/O':'SYNTHETIC · I/O'));
   } else if(visual==='mac') {
     g.append(s('rect',{class:'plate',x:22,y:1,width:126,height:75,rx:6}),s('path',{class:'plate',d:'M22 76H148L161 84H9Z'}));face(g,85,37);
   } else if(visual==='phone') {
@@ -132,7 +156,7 @@ function draw(r) {
   const n=index.get(r.node),children=n.children.map(id=>index.get(id)),visible=new Set(n.children);
   for(const e of data.edges.filter(e=>visible.has(e.source)&&visible.has(e.target))) {
     const d=edgePath(e);
-    const path=s('path',{d,'data-link':e.id,class:`signal-line edge-${e.flow ?? 'unknown'}`});path.append(s('title',{},`${e.label ?? e.id} · ${e.flow ?? 'unknown'} (synthetic)`));container.append(path);
+    const path=s('path',{d,'data-link':e.id,class:`signal-line edge-${e.flow ?? 'unknown'}`});path.append(s('title',{},`${e.label ?? e.id} · ${e.flow ?? 'unknown'} (${liveMode?'observed':'synthetic'})`));container.append(path);
     if(e.flow==='active')container.append(s('path',{d,class:'signal','data-edge':e.id}));
   }
   children.forEach(n=>container.append(nodeView(n)));
@@ -152,10 +176,10 @@ function addRegion(r) {
   r.element=region;region.style.left=r.x+'px';region.style.top=r.y+'px';region.style.zIndex=++z;
   const title=el('div',{class:'region-title'}),n=index.get(r.node);
   const close=el('button',{'aria-label':'Close '+n.label},'×');
-  title.append(el('small',{},n.kind.toUpperCase()),el('strong',{},n.label),el('small',{},'SIMULATED'),close);
+  title.append(el('small',{},n.kind.toUpperCase()),el('strong',{},n.label),el('small',{},liveMode?'LIVE':'SIMULATED'),close);
   region.append(title,s('svg',{class:'interior',viewBox:'0 0 700 446','aria-label':n.label+' contents'}));plane.append(region);regions.push(r);draw(r);
   close.onclick=()=>{regions=regions.filter(q=>q!==r);for(const q of regions)if(q.parent===r.id)delete q.parent;region.remove();links();status('View closed. Runtime and synthetic observations unchanged.');};
-  title.ondblclick=()=>inspect(n);
+  title.ondblclick=()=>inspect(index.get(r.node));
   title.onpointerdown=e=>{
     if(e.target.closest('button'))return;e.preventDefault();region.style.zIndex=++z;
     const start={x:e.clientX,y:e.clientY,rx:r.x,ry:r.y};title.setPointerCapture(e.pointerId);
@@ -175,6 +199,7 @@ function openRegion(id,parent) {
   addRegion({id:rid,node:id,x:p?Math.min(99000,p.x+W+65):(regions.length?Math.min(99000,Math.max(...regions.map(r=>r.x+W))+65):35),y:p?Math.min(99000,p.y+90):45,...(p?{parent:p.id}:{})});fit();
 }
 function clear() {
+  liveLogs.clear();
   cancelComponentDrag?.();
   data=null;index.clear();regions.forEach(r=>r.element.remove());regions=[];$('#links').replaceChildren();$('#inspector').hidden=true;$('#details').replaceChildren();$('#detail-title').textContent='';$('#title').textContent='No topology loaded';$('#results').replaceChildren();$('#query').value='';$('#empty').hidden=true;
 }
@@ -183,6 +208,7 @@ function install(d,source) {
   d.layout.regions.forEach(r=>addRegion({...r}));links();fit();status(`${d.nodes.length} objects · ${d.edges.length} synthetic edges · click to inspect`);
 }
 async function reload() {
+  mode(false);
   const request=++epoch;clear();$('#source').textContent='Loading source…';status('Reading startup topology…');
   try { const response=await fetch('/topology',{cache:'no-store'});const raw=await response.text();if(request!==epoch)return;if(!response.ok)throw Error(JSON.parse(raw).error ?? 'Source unavailable');install(parseTopology(raw),'SOURCE FILE · reloaded'); }
   catch(e){if(request!==epoch)return;clear();$('#source').textContent='SOURCE ERROR · empty workspace';status('Not loaded: '+e.message,true);}
@@ -190,7 +216,7 @@ async function reload() {
 $('#reload').onclick=reload;
 $('#import').onclick=()=>$('#file').click();
 $('#file').onchange=async e=>{
-  const file=e.target.files[0];if(!file)return;const request=++epoch;clear();
+  const file=e.target.files[0];if(!file)return;mode(false);const request=++epoch;clear();
   try{if(file.size>MAX_BYTES)throw Error('File exceeds 1,000,000 bytes');const raw=await file.text();if(request!==epoch)return;install(parseTopology(raw),'IMPORTED · '+file.name);}
   catch(error){if(request!==epoch)return;clear();$('#source').textContent='IMPORT ERROR · empty workspace';status('Not imported: '+error.message,true);}
   e.target.value='';
@@ -234,4 +260,40 @@ viewport.onpointerdown=e=>{
 };
 viewport.addEventListener('wheel',e=>{e.preventDefault();const bounds=viewport.getBoundingClientRect();scaleAt(Math.exp(-e.deltaY*.001),e.clientX-bounds.left,e.clientY-bounds.top);},{passive:false});
 window.addEventListener('resize',fit);
-reload();
+function followLive(){
+  if(!liveToken)return;
+  mode(true);const generation=++epoch;clear();selected=null;liveSession=null;seenEvents.clear();activity.clear();
+  async function poll(){
+    if(generation!==epoch || !liveMode)return;
+    try{
+      const response=await fetch('/live',{headers:{Authorization:'Bearer '+liveToken},cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(!response.ok)throw Error('Live export unavailable, invalid or stale');
+      const snapshot=await response.json();if(generation!==epoch || !liveMode)return;
+      tailEnabled=snapshot.tail_enabled===true;
+      const d=parseTopology(JSON.stringify(snapshot.topology));
+      if(liveSession!==snapshot.session){clear();seenEvents.clear();activity.clear();liveSession=snapshot.session;}
+      const now=performance.now();
+      for(const e of snapshot.events){const key=JSON.stringify([e.source,e.target,e.seq,e.correlation_id]);if(!seenEvents.has(key)){seenEvents.add(key);activity.set(e.source+'|'+e.target,now);}}
+      while(seenEvents.size>2048)seenEvents.delete(seenEvents.values().next().value);
+      for(const [key,at] of activity)if(now-at>1800)activity.delete(key);
+      for(const e of d.edges)e.flow=now-(activity.get(e.source+'|'+e.target)??-Infinity)<1800?'active':'idle';
+      const provenance=`LIVE · router ${snapshot.hub.slice(0,12)} · published ${snapshot.published_at} · presence ${snapshot.presence_revision??'unknown'}`;
+      const same=data && data.nodes.map(n=>n.id).join('|')===d.nodes.map(n=>n.id).join('|');
+      // Do not replace canonical node objects underneath an active gesture.
+      if(cancelComponentDrag){setTimeout(poll,1000);return;}
+      if(!same)install(d,provenance);
+      else{
+        for(const n of d.nodes)n.position=index.get(n.id).position;
+        data=d;index=new Map(d.nodes.map(n=>[n.id,n]));
+        if(!cancelComponentDrag)regions.forEach(draw);
+        $('#source').textContent=provenance;
+      }
+      if(selected && index.has(selected) && !$('#inspector').hidden)inspect(index.get(selected));
+      status(`${d.nodes.length} live objects · ${snapshot.events.length} retained event observations · no runtime controls`);
+    }catch(error){if(generation!==epoch || !liveMode)return;clear();$('#source').textContent='LIVE UNAVAILABLE · observations cleared';status(error.message,true);}
+    if(generation===epoch && liveMode)setTimeout(poll,1000);
+  }
+  poll();
+}
+$('#live').onclick=followLive;
+if(liveToken)followLive();else reload();

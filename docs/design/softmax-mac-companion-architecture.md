@@ -188,6 +188,42 @@ Target locations (backed by `browser.catalog.v1.json`):
   - Wires the extension popup **Stop** button directly to adapter `Kill` and
     `browser.stopped`.
 
+#### Field lessons from Loopy (open design work)
+
+`softmax-universe/loopy` ships a working MV3 browser assistant (side panel,
+command bar, voice, on-device policy, episode learning). Running it end to end
+surfaced gaps this blueprint does not yet cover. They are not normative until
+promoted through the spec; details, rationale and acceptance criteria are in
+[docs/ideas/loopy-browser-agent-lessons.md](../ideas/loopy-browser-agent-lessons.md)
+([#346](https://github.com/softmax-universe/coglet/issues/346)).
+
+- **No silent tasks.** Every browser task ends with a typed, user-visible
+  reason, including tasks that fail before their first `browser.*` operation
+  (inference unavailable, credential rejected, budget exhausted). In Loopy a
+  revoked provider key produced zero-step `NotFulfilled` episodes with no
+  stated cause.
+- **Deep health.** Browser status reports native host, extension, origin grant
+  and inference-route credential health before a task starts, not only that
+  the process is listening.
+- **In-browser steering, no authority.** An optional side panel shows the live
+  step transcript and sends mid-task corrections as typed events. It shares
+  the toolbar's `Kill`, cannot begin a task, and cannot approve a
+  `browser.commit`; consent stays on the native card.
+- **Hosted placement.** For coglets on Softmax infrastructure, `Softmax.app`
+  relays over one outbound authenticated hub connection; the extension never
+  opens a runtime socket, and consent stays local.
+- **Episodes reference frames by handle.** Browser traces used for learning
+  carry `frame_id`/`sha256`, never inline pixels (Loopy's inline JPEG arrays
+  reach 6 to 14 MB per episode).
+
+Loopy also confirms three existing choices by counterexample, which should not
+be relaxed for setup convenience: the barrier runs in the extension executor
+(Loopy gates only in its backend, and its executor submits forms on `Enter`
+unchecked); per-origin optional host permissions without `debugger` (Loopy
+requests `<all_urls>` plus `debugger`); and Native Messaging over a `0600` UDS
+(Loopy listens on an unauthenticated loopback WebSocket that accepts any
+`localhost` origin by default).
+
 ### 2.5 Generic MCP / Composio Bridge (`mcp.bridge` / `mcp.write`)
 
 Target location: `apps/softmax-mac/MCPHost/` (bundled as

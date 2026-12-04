@@ -17,14 +17,21 @@ PREFIXES = (
 )
 FILES = {
     "crates/coglet-mock/examples/app_surface_peer.rs",
+    "crates/coglet-runtime/examples/qualify_apple_guest.rs",
     "crates/coglet-runtime/src/ffi.rs",
     "crates/coglet-runtime/src/surface.rs",
     "crates/coglet-runtime/src/lib.rs",
     "crates/coglet-runtime/Cargo.toml",
     "crates/coglet-runtime/cbindgen.toml",
+    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "docs/adr/0003-determinism-rules.md",
+    "spec/tests/reference_cddl.py",
+    "spec/tests/reference_cddl.rb",
     "scripts/build-runtime-xcframework.sh",
     "scripts/ci/softmax_mac_paths.py",
     "scripts/ci/test_softmax_mac_paths.py",
+    "scripts/ci/softmax_mac_tree_hash.py",
+    "scripts/ci/test_softmax_mac_tree_hash.py",
     ".github/workflows/softmax-mac.yml",
     "Cargo.toml",
     "Cargo.lock",
@@ -45,15 +52,22 @@ XCFRAMEWORK_FILES = {
 }
 
 
+def is_mac_path(path):
+    return bool(path) and (path in FILES or path.startswith(PREFIXES))
+
+
+def is_xcframework_path(path):
+    return bool(path) and (
+        path in XCFRAMEWORK_FILES or path.startswith(XCFRAMEWORK_PREFIXES)
+    )
+
+
 def needs_mac(paths):
-    return any(path in FILES or path.startswith(PREFIXES) for path in paths)
+    return any(is_mac_path(path) for path in paths)
 
 
 def needs_xcframework(paths):
-    return any(
-        path in XCFRAMEWORK_FILES or path.startswith(XCFRAMEWORK_PREFIXES)
-        for path in paths
-    )
+    return any(is_xcframework_path(path) for path in paths)
 
 
 if __name__ == "__main__":

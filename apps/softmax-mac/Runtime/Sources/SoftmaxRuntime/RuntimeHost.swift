@@ -8,6 +8,7 @@ import class SoftmaxAppSurface.AppSurfaceMailbox
 import class SoftmaxAppSurface.AppSurfaceConnection
 import struct SoftmaxAppSurface.AppSurfaceCapture
 import struct SoftmaxAppSurface.AppSurfaceProvisioning
+import struct SoftmaxAppSurface.FaceWorkProvisioning
 import typealias SoftmaxAppSurface.AppSurfaceEventHandler
 import class SoftmaxCore.BrowserSurfaceMailbox
 import class SoftmaxCore.BrowserTaskLifetime
@@ -22,6 +23,7 @@ public struct InstalledCoglet: Identifiable, Sendable {
 }
 public struct RuntimeAction: Sendable, Equatable {
     public let capability: String
+    public let arguments: CBORValue
     public let text: String?
     public let expression: String?
     public let stream: String?
@@ -33,9 +35,13 @@ public struct RuntimeAction: Sendable, Equatable {
     public let id: String
     public let epoch: UInt64
     public let deadline: UInt64
+    /// Captured from the SDK-staged (turn, epoch) binding, never provider input
+    /// or the current UI session at delivery time. Nil is deliberately unroutable.
+    public internal(set) var speechProviderGeneration: String?
     let ticket = UUID()
     init(action: CBORValue, epoch: UInt64) {
         capability = action["capability"]!.hostText!
+        arguments = action["args"] ?? .map([])
         text = action["args"]?["text"]?.hostText
         expression = action["args"]?["expression"]?.hostText
         stream = action["args"]?["stream"]?.hostText
@@ -45,6 +51,15 @@ public struct RuntimeAction: Sendable, Equatable {
         if case .unsigned(let value) = action["args"]?["duration_ms"] { durationMS = value } else { durationMS = nil }
         owner = action["coglet"]!.hostText!; id = action["id"]!.hostText!; self.epoch = epoch
         if case .unsigned(let value) = action["deadline"] { deadline = value } else { deadline = 0 }
+    }
+    mutating func bindSpeechProvider(_ providers: [String: (epoch: UInt64, turn: CBORValue)]) {
+        speechProviderGeneration = nil
+        guard capability == "speech.work_result" else { return }
+        let matches = providers.filter {
+            arguments["epoch"] == .unsigned($0.value.epoch) && arguments["turn"] == $0.value.turn
+        }
+        // Ambiguous provenance must never disclose a result to either session.
+        if matches.count == 1 { speechProviderGeneration = matches.first?.key }
     }
 }
 private extension CBORValue {
@@ -67,7 +82,6 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     private var source: DispatchSourceProcess?
     private var reaped = false
     private let lock = NSLock()
-    private init(pid: pid_t) { self.pid = pid }
 
     static func executable() throws -> URL {
         #if COGLET_RUNTIME_TEST_HOOKS
@@ -80,7 +94,9 @@ final class RuntimeHelperProcess: @unchecked Sendable {
 
     /// Spawn with the inherited supervision lock as fd 3 (so an orphaned helper
     /// keeps the directory fenced) and every other descriptor closed.
-    static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32,
+    static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32?,
+                      stdoutPipeWriteFD: Int32? = nil, closeFDs: [Int32] = [],
+                      terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
         var actions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil
@@ -96,9 +112,19 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         var all = sigset_t(); sigfillset(&all); posix_spawnattr_setsigdefault(&attributes, &all)
         posix_spawnattr_setpgroup(&attributes, 0)
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
-        posix_spawn_file_actions_adddup2(&actions, 1, 2)
-        posix_spawn_file_actions_adddup2(&actions, lockFD, 3)
+        if let pipeFD = stdoutPipeWriteFD {
+            posix_spawn_file_actions_adddup2(&actions, pipeFD, 1)
+            posix_spawn_file_actions_addopen(&actions, 2, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+            posix_spawn_file_actions_adddup2(&actions, 1, 2)
+        }
+        if let lockFD {
+            posix_spawn_file_actions_adddup2(&actions, lockFD, 3)
+        }
+        for fd in closeFDs {
+            posix_spawn_file_actions_addclose(&actions, fd)
+        }
         posix_spawn_file_actions_addchdir_np(&actions, root.path)
         // Clean environment: no inherited ambient secrets, proxies or loader knobs.
         let environment = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + NSHomeDirectory(),
@@ -110,12 +136,17 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         var pid: pid_t = 0
         let status = posix_spawn(&pid, executable.path, &actions, &attributes, &cArgs, &cEnv)
         guard status == 0 else { throw HostFailure("runtime helper spawn failed (\(status))") }
-        let helper = RuntimeHelperProcess(pid: pid)
+        let helper = RuntimeHelperProcess(pid: pid, terminationSignal: terminationSignal)
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global(qos: .userInitiated))
         source.setEventHandler { onExit(pid) }
         helper.source = source
         source.resume()
         return helper
+    }
+    private let terminationSignal: Int32
+    private init(pid: pid_t, terminationSignal: Int32 = SIGTERM) {
+        self.pid = pid
+        self.terminationSignal = terminationSignal
     }
     /// Non-blocking liveness; reaps a dead child exactly once.
     var isAlive: Bool {
@@ -129,12 +160,12 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if result == pid || (result < 0 && errno == ECHILD) { reaped = true; return false }
         return true
     }
-    /// SIGTERM -> bounded wait -> SIGKILL. Always reaps; never leaves an orphan.
+    /// Signal -> bounded wait -> SIGKILL. Always reaps; never leaves an orphan.
     func terminate(grace: TimeInterval = 2) {
         lock.lock(); defer { lock.unlock() }
         source?.cancel(); source = nil
         guard isAliveLocked() else { return }
-        _ = kill(pid, SIGTERM)
+        _ = kill(pid, terminationSignal)
         let deadline = Date().addingTimeInterval(grace)
         while Date() < deadline {
             if !isAliveLocked() { return }
@@ -147,19 +178,19 @@ final class RuntimeHelperProcess: @unchecked Sendable {
 }
 
 /// Process custody independent of the executor actor: AppKit's reply deadline
-/// must reap the child even if that actor is blocked in startup or socket work.
+/// must reap children even if that actor is blocked in startup or socket work.
 /// The same lock serializes spawn with the irreversible termination latch, so
 /// a late actor handoff cannot create a child after the final reap.
 private final class RuntimeHelperCustody: @unchecked Sendable {
     private let lock = NSLock()
-    private var child: RuntimeHelperProcess?
+    private var children: [RuntimeHelperProcess] = []
     private var terminating = false
     private var stopping = false
     func spawn(_ create: () throws -> RuntimeHelperProcess) throws -> RuntimeHelperProcess {
         lock.lock(); defer { lock.unlock() }
         guard !terminating else { throw HostFailure("Runtime is terminating") }
         let helper = try create()
-        child = helper; stopping = false
+        children.append(helper); stopping = false
         return helper
     }
     func requestStop() {
@@ -168,11 +199,15 @@ private final class RuntimeHelperCustody: @unchecked Sendable {
     }
     func isUnexpectedExit(_ pid: pid_t) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !terminating, !stopping, let child, child.pid == pid else { return false }
-        // NOTE_EXIT is authoritative; reap here rather than relying on a single
-        // WNOHANG check, which can race the kernel's waitable-child transition.
-        child.terminate(grace: 0)
+        guard !terminating, !stopping, children.contains(where: { $0.pid == pid }) else { return false }
+        // NOTE_EXIT is authoritative; reap all supervised children cleanly.
+        for child in children { child.terminate(grace: 0) }
+        children = []
         return true
+    }
+    func clearStopped() {
+        lock.lock(); defer { lock.unlock() }
+        children = []
     }
     func beginTermination() {
         lock.lock(); defer { lock.unlock() }
@@ -181,8 +216,8 @@ private final class RuntimeHelperCustody: @unchecked Sendable {
     func finishTermination() {
         lock.lock(); defer { lock.unlock() }
         terminating = true
-        child?.terminate(grace: 0)
-        child = nil
+        for child in children { child.terminate(grace: 0) }
+        children = []
     }
 }
 
@@ -228,6 +263,7 @@ private actor RuntimeExecutor {
     let root: URL
     private var link: RuntimeHelperLink?
     private var helper: RuntimeHelperProcess?
+    private var workHub: RuntimeHelperProcess?
     private let onHelperExit: @Sendable (pid_t) -> Void
     private let custody: RuntimeHelperCustody
     private var stopping = false
@@ -236,13 +272,24 @@ private actor RuntimeExecutor {
     private var backend: RuntimeSurfaceBackend?
     private var appConnection: AppSurfaceConnection?
     private var browserConnection: BrowserSurfaceConnection?
+    private var screenConnection: ExtensionSurfaceConnection?
+    private var overlayConnection: ExtensionSurfaceConnection?
+    private var overlayResourceGranted = false
     private var owner: String?
     private var token: NativeObservationToken?
+    private var providerWork: [String: (epoch: UInt64, turn: CBORValue)] = [:]
     private var queued: [[UInt8]] = []
     private var lockFD: Int32 = -1
     private var active = false
     private var generation: UInt64?
     #if COGLET_RUNTIME_TEST_HOOKS
+    struct TimingConfiguration: Sendable {
+        var helperReadyPollMicroseconds: useconds_t = 10_000
+        var settledMaxWait: TimeInterval = 5
+        var settledPollMicroseconds: useconds_t = 2_000
+        var healthPollInterval: Duration = .milliseconds(100)
+    }
+    private var timing = TimingConfiguration()
     private var pumpDiagnostics: [String] = []
     private func tracePump(_ value: String) {
         if pumpDiagnostics.count == 4096 { pumpDiagnostics.removeFirst() }
@@ -255,6 +302,7 @@ private actor RuntimeExecutor {
         let accepted = body?["accepted"].map { String(describing: $0) } ?? "-"
         tracePump(prefix + " " + (value["type"]?.hostText ?? "?") + " id=" + id + " accepted=" + accepted)
     }
+    func setTimingForTesting(_ timing: TimingConfiguration) { self.timing = timing }
     func diagnosticsForTesting() -> [String] { pumpDiagnostics }
     func blockForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) {
         entered.signal()
@@ -318,7 +366,8 @@ private actor RuntimeExecutor {
     }
     /// Translate the unchanged installed runtime.json into the daemon's service
     /// arguments: identical WAL, setup, native schedule, profile and catalog pin.
-    private func launchHelper(binding: URL, config: [String: Any], wal: String, profile: SurfaceContractProfile) throws {
+    private func launchHelper(binding: URL, config: [String: Any], wal: String, profile: SurfaceContractProfile,
+                              cogletID: String, faceWork: FaceWorkProvisioning?, workRouter: WorkRouterConfig?) throws {
         let fm = FileManager.default
         for directory in ["helper", "tmp"] {
             try fm.createDirectory(at: root.appendingPathComponent(directory), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -332,23 +381,37 @@ private actor RuntimeExecutor {
         if socketDirectory.path.utf8.count > 96 {
             var hash: UInt64 = 0xcbf29ce484222325
             for byte in root.standardizedFileURL.path.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
-            socketDirectory = URL(fileURLWithPath: "/tmp/cogletd-\(getuid())-\(String(hash, radix: 16))")
+            let tmpRoot = FileManager.default.fileExists(atPath: "/private/tmp") ? "/private/tmp" : "/tmp"
+            socketDirectory = URL(fileURLWithPath: "\(tmpRoot)/cogletd-\(getuid())-\(String(hash, radix: 16))")
         }
         let socket = socketDirectory.appendingPathComponent("s")
+        let routerSocket = socketDirectory.appendingPathComponent("r")
         try? fm.removeItem(at: socket) // we hold host.lock: any socket here is stale
+        try? fm.removeItem(at: routerSocket)
         guard var setup = config["setup"] as? [String: Any] else { throw HostFailure("Invalid installed runtime configuration") }
         if let schedule = config["native_schedule"] { setup["native_schedule"] = schedule }
         let setupURL = root.appendingPathComponent("helper/setup.json")
         try writePrivate(try JSONSerialization.data(withJSONObject: setup, options: [.sortedKeys]), setupURL)
         var arguments = ["--surface-service-socket", socket.path, binding.path, String(getuid()), wal, setupURL.path]
         if let selected = setup["contract_profile"] as? String { arguments += ["--contract-profile", selected] }
+        let catalogRecords: [[String: Any]]
         if let catalog = config["trusted_extension_catalog"] as? [String: Any] {
+            catalogRecords = [catalog]
+        } else if let catalogs = config["trusted_extension_catalogs"] as? [[String: Any]] {
+            catalogRecords = catalogs
+        } else {
+            catalogRecords = []
+        }
+        for (index, catalog) in catalogRecords.enumerated() {
             guard let json = catalog["json"] as? String, let pin = catalog["sha256"] as? String, catalog.count == 2 else {
                 throw HostFailure("Invalid trusted extension catalog configuration")
             }
-            let catalogURL = root.appendingPathComponent("helper/catalog.json")
+            let catalogURL = root.appendingPathComponent("helper/catalog-\(index).json")
             try writePrivate(Data(json.utf8), catalogURL)
             arguments += ["--trusted-extension-catalog", catalogURL.path, pin]
+        }
+        if let workRouter {
+            arguments += ["--additional-surface-binding", routerSocket.path, workRouter.routerBindingURL.path, String(getuid())]
         }
         stopping = false
         let child = try custody.spawn {
@@ -361,16 +424,94 @@ private actor RuntimeExecutor {
         tracePump("helper spawned pid=\(child.pid)")
         #endif
         let deadline = Date().addingTimeInterval(30)
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let pollInterval = timing.helperReadyPollMicroseconds
+        #else
+        let pollInterval: useconds_t = 10_000
+        #endif
         while true {
             guard child.isAlive else { throw HostFailure("Runtime helper exited during startup; see runtime log") }
-            if let connected = try? RuntimeHelperLink(socket: socket.path, profile: profile) { link = connected; return }
+            if let connected = try? RuntimeHelperLink(socket: socket.path, profile: profile) {
+                link = connected
+                break
+            }
             guard Date() < deadline else { throw HostFailure("Runtime helper did not become ready") }
-            usleep(10_000)
+            usleep(pollInterval)
         }
+        if let faceWork, let workRouter {
+            try launchWorkHub(config: workRouter, work: faceWork, cogletID: cogletID, routerSocket: routerSocket)
+        }
+    }
+
+    private func launchWorkHub(config: WorkRouterConfig, work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws {
+        let serveConfigURL = root.appendingPathComponent("helper/work_hub_config.json")
+        let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket)
+        try writePrivate(serveData, serveConfigURL)
+        var fds: [Int32] = [0, 0]
+        guard pipe(&fds) == 0 else { throw HostFailure("Cannot open work router readiness pipe") }
+        let readFD = fds[0], writeFD = fds[1]
+        _ = fcntl(readFD, F_SETFD, FD_CLOEXEC)
+        let hubChild: RuntimeHelperProcess
+        do {
+            hubChild = try custody.spawn {
+                try RuntimeHelperProcess.spawn(
+                    executable: config.hubExecutable,
+                    arguments: ["serve", config.hubStateDir.path, serveConfigURL.path],
+                    root: root,
+                    log: root.appendingPathComponent("logs/work-hub.log"),
+                    lockFD: nil,
+                    stdoutPipeWriteFD: writeFD,
+                    closeFDs: [readFD],
+                    terminationSignal: SIGINT,
+                    onExit: onHelperExit
+                )
+            }
+        } catch {
+            Darwin.close(readFD)
+            Darwin.close(writeFD)
+            throw error
+        }
+        Darwin.close(writeFD)
+        defer { Darwin.close(readFD) }
+        workHub = hubChild
+        var line = Data()
+        var buf = [UInt8](repeating: 0, count: 1024)
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            var pfd = pollfd(fd: readFD, events: Int16(POLLIN), revents: 0)
+            let remainingMS = Int32(max(1, min(200, deadline.timeIntervalSinceNow * 1000)))
+            let rc = poll(&pfd, 1, remainingMS)
+            if rc > 0 {
+                let n = read(readFD, &buf, buf.count)
+                if n > 0 {
+                    line.append(contentsOf: buf[..<n])
+                    if line.count > 16_384 { throw HostFailure("Work router readiness line exceeded bound") }
+                    if let nl = line.firstIndex(of: 10) {
+                        let first = line[..<nl]
+                        guard let obj = try? JSONSerialization.jsonObject(with: first) as? [String: Any],
+                              obj["hub"] as? String != nil else {
+                            throw HostFailure("Work router readiness invalid")
+                        }
+                        return
+                    }
+                } else if n == 0 {
+                    break
+                }
+            } else if rc == 0 && !hubChild.isAlive {
+                break
+            }
+        }
+        throw HostFailure("Work router did not become ready")
     }
     func start(localReset: Bool, generation: UInt64, appMailbox: AppSurfaceMailbox? = nil,
                appCapture: AppSurfaceCapture? = nil, browserMailbox: BrowserSurfaceMailbox? = nil,
-               requireFreshTaskStream: Bool = false) throws -> [InstalledCoglet] {
+               requireFreshTaskStream: Bool = false,
+               screenHandler: (any ExtensionSurfaceHandler)? = nil,
+               screenMailbox: ExtensionSurfaceMailbox? = nil,
+               screenSnapshots: [String: CBORValue] = [:],
+               overlayHandler: (any ExtensionSurfaceHandler)? = nil,
+               overlayMailbox: ExtensionSurfaceMailbox? = nil,
+               overlaySnapshots: [String: CBORValue] = [:]) throws -> [InstalledCoglet] {
         guard !active else { throw HostFailure("Runtime already running") }
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("start begin generation=\(generation) localReset=\(localReset)")
@@ -413,17 +554,37 @@ private actor RuntimeExecutor {
                 }
             }
             let provision = try RuntimeSurfaceProvision(configuration: configuration)
+            var workRouter: WorkRouterConfig? = nil
+            if let work = provision.faceWork {
+                guard work.speechSource == identity else { throw HostFailure("Face work speech source does not match the authenticated binding") }
+                guard let installedRouter = try WorkRouterConfig.loadIfInstalled(root: root, work: work, cogletID: id, speechIdentity: identity) else {
+                    throw HostFailure("Face work unavailable: this app supervisor must install a separately authenticated router service and authorized executor")
+                }
+                workRouter = installedRouter
+            }
             guard !provision.enablesApp || (appMailbox != nil && appCapture != nil) else {
                 throw HostFailure("App surface native owner not installed")
+            }
+            guard !provision.enablesScreen || (screenHandler != nil && screenMailbox != nil) else {
+                throw HostFailure("Screen surface native owner not installed")
+            }
+            guard !provision.enablesOverlay || (overlayHandler != nil && overlayMailbox != nil) else {
+                throw HostFailure("Overlay surface native owner not installed")
             }
             guard !provision.enablesBrowser || browserMailbox != nil else {
                 throw HostFailure("Browser surface native owner not installed")
             }
             let operationNames = provision.operationNames, operations = provision.operations
+            let screenBackend = (provision.enablesScreen && screenHandler != nil && screenMailbox != nil)
+                ? ExtensionSurfaceBackend(mailbox: screenMailbox!, handler: screenHandler!) : nil
+            let overlayBackend = (provision.enablesOverlay && overlayHandler != nil && overlayMailbox != nil)
+                ? ExtensionSurfaceBackend(mailbox: overlayMailbox!, handler: overlayHandler!) : nil
             let composite = RuntimeSurfaceBackend(face: sink, mailbox: provision.enablesApp ? appMailbox : nil,
-                browser: provision.enablesBrowser ? browserMailbox : nil)
+                                                  browser: provision.enablesBrowser ? browserMailbox : nil,
+                                                  screen: screenBackend, overlay: overlayBackend)
             backend = composite
-            try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal, profile: provision.profile)
+            try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal,
+                             profile: provision.profile, cogletID: id, faceWork: provision.faceWork, workRouter: workRouter)
             active = true
             let ledgerDir = root.appendingPathComponent("surface")
             // Provisioning is an explicit installer operation, never inferred from
@@ -431,9 +592,13 @@ private actor RuntimeExecutor {
             let store = try FileSurfaceLedger(directory: ledgerDir, newIdentity: false)
             let resources = provision.resources
             let clock: () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1_000 }
-            let grant = EffectiveSurfaceGrant(coglet: id, operations: operationNames, resources: resources, expires: now() + 86_400_000_000)
+            // Keep intent.* grants off the speech SurfaceSession: work_service
+            // independently grants Face intent.* only over the router socket.
+            let speechOperations = operationNames.filter { !["intent.request", "intent.cancel", "intent.report"].contains($0) }
+            let speechDefs = operations.filter { speechOperations.contains($0.name) }
+            let grant = EffectiveSurfaceGrant(coglet: id, operations: speechOperations, resources: resources, expires: now() + 86_400_000_000)
             func makeSession() throws -> SurfaceSession {
-                try SurfaceSession(identity: identity, boundCoglets: [id], operations: operations, store: store,
+                try SurfaceSession(identity: identity, boundCoglets: [id], operations: speechDefs, store: store,
                     backend: composite, contractProfile: provision.profile, trustedCatalog: provision.catalog,
                     initialGrants: [grant], clock: clock)
             }
@@ -464,18 +629,31 @@ private actor RuntimeExecutor {
             token = try surface.openNativeObservationSession(owner: id, epoch: surface.grantEpoch)
             if provision.enablesApp, let appMailbox, let appCapture {
                 appConnection = try AppSurfaceConnection(session: surface, mailbox: appMailbox, grant: grant,
-                    operations: operations, capture: appCapture)
+                    operations: speechDefs, capture: appCapture)
             }
             if provision.enablesBrowser, let browserMailbox {
                 browserConnection = try BrowserSurfaceConnection(session: surface, mailbox: browserMailbox, grant: grant,
                     operations: operations)
             }
+            if provision.enablesScreen, let screenMailbox {
+                screenConnection = try ExtensionSurfaceConnection(session: surface, mailbox: screenMailbox, grant: grant,
+                    operations: speechDefs, prefix: "screen.", snapshots: screenSnapshots)
+            }
+            if provision.enablesOverlay, let overlayMailbox {
+                overlayConnection = try ExtensionSurfaceConnection(session: surface, mailbox: overlayMailbox, grant: grant,
+                    operations: speechDefs, prefix: "overlay.", snapshots: overlaySnapshots)
+                overlayResourceGranted = resources.contains("overlay.surface")
+            } else {
+                overlayResourceGranted = false
+            }
+            try appConnection?.adoptSetupCustody(from: surface)
+            try screenConnection?.adoptSetupCustody(from: surface)
+            try overlayConnection?.adoptSetupCustody(from: surface)
             sink.output.resume()
             self.generation = generation
-            // An app-enabled guest must not see caps/grants or copied private
-            // state before MainActor attaches this exact native listener and
-            // publishes its post-attachment baseline. Legacy speech is unchanged.
-            if appConnection == nil {
+            // Any native extension or app guest must not see caps/grants or state
+            // before MainActor attaches native listeners and publishes baseline.
+            if appConnection == nil && screenConnection == nil && overlayConnection == nil {
                 #if COGLET_RUNTIME_TEST_HOOKS
                 tracePump("startup pump begin")
                 #endif
@@ -496,10 +674,16 @@ private actor RuntimeExecutor {
     func pump() throws {
         guard let surface = session, let link else { return }
         try appConnection?.validate(surface); try browserConnection?.validate(surface)
+        try screenConnection?.validate(surface)
+        try overlayConnection?.validate(surface)
         try backend?.reconcile(surface)
         try appConnection?.publishEvents(surface); try browserConnection?.publishEvents(surface)
+        try screenConnection?.publishEvents(surface)
+        try overlayConnection?.publishEvents(surface)
         for iteration in 0..<128 {
             try appConnection?.validate(surface); try browserConnection?.validate(surface)
+            try screenConnection?.validate(surface)
+            try overlayConnection?.validate(surface)
             let generated = surface.drain()
             guard queued.count + generated.count <= 128 else { throw HostFailure("Surface control queue exhausted") }
             queued += generated
@@ -517,13 +701,19 @@ private actor RuntimeExecutor {
                 queued.removeFirst()
             }
             try appConnection?.validate(surface); try browserConnection?.validate(surface)
+            try screenConnection?.validate(surface)
+            try overlayConnection?.validate(surface)
             if let raw = try link.receive() {
                 #if COGLET_RUNTIME_TEST_HOOKS
                 traceFrame("received", raw)
                 #endif
                 try appConnection?.validate(surface); try browserConnection?.validate(surface)
+                try screenConnection?.validate(surface)
+                try overlayConnection?.validate(surface)
                 try surface.receive(raw)
                 try appConnection?.validate(surface); try browserConnection?.validate(surface)
+                try screenConnection?.validate(surface)
+                try overlayConnection?.validate(surface)
             }
             else {
                 #if COGLET_RUNTIME_TEST_HOOKS
@@ -539,15 +729,33 @@ private actor RuntimeExecutor {
     }
     /// Over the helper socket guest output is asynchronous. After delivering an
     /// observation, pump until output arrives and the link goes quiet (bounded).
-    private func pumpSettled(maxWait: TimeInterval = 5) throws {
+    private func pumpSettled(maxWait: TimeInterval? = nil) throws {
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let effectiveMaxWait = maxWait ?? timing.settledMaxWait
+        let pollInterval = timing.settledPollMicroseconds
+        #else
+        let effectiveMaxWait = maxWait ?? 5
+        let pollInterval: useconds_t = 2_000
+        #endif
         let before = sink.actions.count
-        let deadline = Date().addingTimeInterval(maxWait)
+        let deadline = Date().addingTimeInterval(effectiveMaxWait)
         try pump()
         while sink.actions.count == before, Date() < deadline {
-            usleep(2_000)
+            usleep(pollInterval)
             try pump()
         }
         try pump()
+    }
+    /// Drain only after SDK admission. Preserve the provider incarnation bound to
+    /// the exact work tuple; a later connection may reuse the same native call ID.
+    private func drainFaceActions() -> [RuntimeAction] {
+        let actions = sink.actions.map { original in
+            var action = original
+            action.bindSpeechProvider(providerWork)
+            return action
+        }
+        sink.actions = []
+        return actions
     }
     func tick(generation expected: UInt64) throws -> [RuntimeAction] {
         guard generation == expected, let surface = session else { return [] }
@@ -556,12 +764,16 @@ private actor RuntimeExecutor {
             // No in-session renewal: local grants are finite. A healthy start or
             // explicit Restart issues the configured lease; neither expands policy.
             try surface.tick(); try pump()
-            let result = sink.actions; sink.actions = []; return result
+            return drainFaceActions()
         } catch { cleanup(); log("runtime fault; restart required"); throw error }
     }
     func appSource(generation expected: UInt64) -> (incarnation: UInt64, epoch: UInt64)? {
         guard generation == expected, let appConnection else { return nil }
         return (appConnection.incarnation, appConnection.epoch)
+    }
+    func extensionSources(generation expected: UInt64) -> (screen: Bool, overlay: Bool, overlayResource: Bool) {
+        guard generation == expected else { return (false, false, false) }
+        return (screenConnection != nil, overlayConnection != nil, overlayResourceGranted)
     }
     func finishAppStartup(generation expected: UInt64) throws {
         guard generation == expected else { throw HostFailure("Stale app startup") }
@@ -593,8 +805,33 @@ private actor RuntimeExecutor {
             // Its mailbox immediately refuses all later browser effects.
             guard browserLifetime?.isInputCurrent != false else { return [] }
             try pumpSettled()
-            let actions = sink.actions; sink.actions = []; return actions
+            return drainFaceActions()
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
+    }
+    func speechObservation(kind: String, payload: CBORValue, providerGeneration: String, generation expected: UInt64, outputEpoch: UInt64) throws -> (Bool, [RuntimeAction]) {
+        guard generation == expected, let session, let token else { return (false, []) }
+        try pump()
+        guard sink.output.resume(ifCurrent: outputEpoch) else { return (false, []) }
+        if kind == "speech.tool_call" {
+            guard let captured = providerWork[providerGeneration] else { return (false, []) }
+            let request = CBORValue.record([("turn", captured.turn), ("call", payload["call"]!),
+                ("epoch", .unsigned(captured.epoch)), ("name", .text("face." + (payload["name"]?.hostText ?? "invalid"))), ("arguments", payload["arguments"]!)])
+            guard try session.stageSpeechWork(token, expectedEpoch: captured.epoch, requests: [request]) else { return (false, []) }
+        } else {
+            guard try session.publishObservation(token, kind: kind, payload: payload) else { return (false, []) }
+            if kind == "speech.start" {
+                providerWork = [providerGeneration: (session.workEpoch, payload["utterance"]!)]
+            } else if kind == "speech.barge_in", let captured = providerWork[providerGeneration] {
+                providerWork[providerGeneration] = (session.workEpoch, captured.turn)
+            }
+        }
+        try pump()
+        return (true, drainFaceActions())
+    }
+    func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws {
+        guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return }
+        try session.fenceSpeechWork(token); providerWork[providerGeneration] = nil
+        try pump()
     }
     func stop() throws {
         cleanup()
@@ -604,7 +841,7 @@ private actor RuntimeExecutor {
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("cleanup begin active=\(active) generation=\(String(describing: generation)) helper=\(String(describing: helper?.pid))")
         #endif
-        backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []
+        backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []; providerWork = [:]
         // Fence native effects first, then persist settled BACK CHANNEL receipts
         // while the ADAPTER session is connected. close() cancels pending actions.
         // SDK completion failures kill the session; teardown must still finish.
@@ -614,16 +851,21 @@ private actor RuntimeExecutor {
         }
         try? session?.close(); session = nil; token = nil; owner = nil; queued = []
         link?.close(); link = nil
-        appConnection = nil; browserConnection = nil; backend = nil
-        // Graceful helper shutdown: SIGTERM -> bounded wait -> SIGKILL, reaped
-        // before the supervision lock is released (no orphaned daemon).
+        appConnection = nil; browserConnection = nil; screenConnection = nil; overlayConnection = nil; backend = nil
+        // Graceful helper shutdown: terminate both coglet-hub and cogletd before
+        // releasing the supervision lock (no orphaned daemons).
         stopping = true
         custody.requestStop()
+        if let workHub {
+            workHub.terminate()
+        }
+        workHub = nil
         if let helper {
             helper.terminate()
             try? FileManager.default.removeItem(at: root.appendingPathComponent("helper/cogletd.pid"))
         }
         helper = nil
+        custody.clearStopped()
         active = false
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("cleanup end")
@@ -684,6 +926,12 @@ private final class HelperExitRelay: @unchecked Sendable {
     private var appIncarnation: UInt64?
     private var browserAttach: (@MainActor (BrowserSurfaceMailbox) -> Void)?
     private var browserMailbox: BrowserSurfaceMailbox?
+    private var screenHandler: (any ExtensionSurfaceHandler)?
+    private var screenMailbox: ExtensionSurfaceMailbox?
+    private var overlayHandler: (any ExtensionSurfaceHandler)?
+    private var overlayMailbox: ExtensionSurfaceMailbox?
+    private var activeExtensionOwner: String?
+    private var extensionTeardownTask: Task<Void, Never>?
     /// Install before startup. Replacing the native owner retires its whole old
     /// stream, never lends an old callback the successor's observation token.
     public func installAppSurface(_ adapter: AppSurfaceAdapter, refresh: @escaping () throws -> Void,
@@ -753,9 +1001,36 @@ private final class HelperExitRelay: @unchecked Sendable {
             throw error
         }
     }
+    public func installScreenSurface(_ handler: any ExtensionSurfaceHandler) {
+        guard !isTerminating else { return }
+        detachExtensionSurfaces()
+        screenHandler = handler
+    }
+    public func installOverlaySurface(_ handler: any ExtensionSurfaceHandler) {
+        guard !isTerminating else { return }
+        detachExtensionSurfaces()
+        overlayHandler = handler
+    }
     private func detachAppSurface() {
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
         browserMailbox?.retire(); browserMailbox = nil
+        detachExtensionSurfaces()
+    }
+    private func detachExtensionSurfaces() {
+        screenMailbox?.retire(); screenMailbox = nil
+        overlayMailbox?.retire(); overlayMailbox = nil
+        let owner = activeExtensionOwner; activeExtensionOwner = nil
+        let screen = screenHandler, overlay = overlayHandler
+        let previous = extensionTeardownTask
+        extensionTeardownTask = Task { @MainActor in
+            await previous?.value
+            await screen?.attachEvents(nil)
+            await overlay?.attachEvents(nil)
+            if let owner {
+                await screen?.releaseResource(owner: owner)
+                await overlay?.releaseResource(owner: owner)
+            }
+        }
     }
     private func refreshAppSurface() throws {
         guard !isTerminating else { return }
@@ -765,6 +1040,21 @@ private final class HelperExitRelay: @unchecked Sendable {
         // actor reconciles their receipts or services another immutable read.
         try refreshApp?()
         try appMailbox.publish(appAdapter.capture(), incarnation: appIncarnation)
+    }
+    private func refreshExtensionSurfaces() async {
+        guard !isTerminating, let owner = activeExtensionOwner else { return }
+        if let screenHandler, let screenMailbox {
+            for ticket in screenMailbox.queuedTickets() { screenMailbox.execute(screenHandler, ticket: ticket) }
+            if let snaps = try? await screenHandler.captureReadSnapshot(owner: owner) {
+                screenMailbox.updateSnapshots(snaps)
+            }
+        }
+        if let overlayHandler, let overlayMailbox {
+            for ticket in overlayMailbox.queuedTickets() { overlayMailbox.execute(overlayHandler, ticket: ticket) }
+            if let snaps = try? await overlayHandler.captureReadSnapshot(owner: owner) {
+                overlayMailbox.updateSnapshots(snaps)
+            }
+        }
     }
     public init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Softmax/runtime", isDirectory: true)) {
         self.directory = directory
@@ -799,6 +1089,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         cancelOutput()
         polling?.cancel(); polling = nil
         try? await executor.stop()
+        await extensionTeardownTask?.value
         busy = false
         guard !isTerminating else { return }
         await boot(localReset: true)
@@ -807,6 +1098,8 @@ private final class HelperExitRelay: @unchecked Sendable {
         guard !busy, !isTerminating else { return }; busy = true; defer { busy = false }
         generation &+= 1
         let expected = generation
+        await extensionTeardownTask?.value
+        guard !isTerminating, generation == expected else { return }
         do {
             let mailbox = appAdapter.map { _ in AppSurfaceMailbox() }
             appMailbox = mailbox
@@ -814,17 +1107,34 @@ private final class HelperExitRelay: @unchecked Sendable {
             browserMailbox = browser
             if scheduledBrowserTask != nil { scheduledBrowserLifetime = browser?.taskLifetime }
             if let browser { browserAttach?(browser) }
+            let nextScreenMailbox = screenHandler.map { _ in ExtensionSurfaceMailbox() }
+            screenMailbox = nextScreenMailbox
+            let nextOverlayMailbox = overlayHandler.map { _ in ExtensionSurfaceMailbox() }
+            overlayMailbox = nextOverlayMailbox
             // Native capture failures do not break legacy built-in-only hosts;
-            // the control owner refuses app-required startup without a capture.
+            // the control owner refuses app/extension startup when required.
             let capture: AppSurfaceCapture?
             do { try refreshApp?(); capture = try appAdapter?.capture() } catch { capture = nil }
+            let configURL = directory.appendingPathComponent("runtime.json")
+            let ownerID: String = (try? Data(contentsOf: configURL))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                .flatMap { $0["setup"] as? [String: Any] }
+                .flatMap { $0["manifest"] as? [String: Any] }
+                .flatMap { $0["id"] as? String } ?? ""
+            let screenSnapshots = (try? await screenHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]
+            let overlaySnapshots = (try? await overlayHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
-            let installed = try await executor.start(localReset: localReset, generation: expected, appMailbox: mailbox, appCapture: capture, browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil)
+            let installed = try await executor.start(localReset: localReset, generation: expected,
+                appMailbox: mailbox, appCapture: capture,
+                browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil,
+                screenHandler: screenHandler, screenMailbox: nextScreenMailbox, screenSnapshots: screenSnapshots,
+                overlayHandler: overlayHandler, overlayMailbox: nextOverlayMailbox, overlaySnapshots: overlaySnapshots)
             await afterBootHandoff?()
             guard !isTerminating, generation == expected else { return }
             coglets = installed
             let source = await executor.appSource(generation: expected)
+            let extSources = await executor.extensionSources(generation: expected)
             guard !isTerminating, generation == expected else { return }
             if let source, let mailbox {
                 appIncarnation = source.incarnation
@@ -835,14 +1145,43 @@ private final class HelperExitRelay: @unchecked Sendable {
                     catch { mailbox.retire() }
                 })
                 try refreshAppSurface()
+            } else { appMailbox = nil }
+            if let installedID = installed.first?.id, (extSources.screen || extSources.overlay) {
+                activeExtensionOwner = installedID
+                if extSources.screen, let screenHandler, let nextScreenMailbox {
+                    try await screenHandler.acquireResource(owner: installedID)
+                    await screenHandler.attachEvents { [nextScreenMailbox] operation, payload in
+                        do { try nextScreenMailbox.observe(operation: operation, payload: payload) }
+                        catch { nextScreenMailbox.retire() }
+                    }
+                } else { screenMailbox = nil }
+                if extSources.overlay, let overlayHandler, let nextOverlayMailbox {
+                    if extSources.overlayResource {
+                        try await overlayHandler.acquireResource(owner: installedID)
+                    }
+                    await overlayHandler.attachEvents { [nextOverlayMailbox] operation, payload in
+                        do { try nextOverlayMailbox.observe(operation: operation, payload: payload) }
+                        catch { nextOverlayMailbox.retire() }
+                    }
+                } else { overlayMailbox = nil }
+                await refreshExtensionSurfaces()
+            } else {
+                screenMailbox = nil; overlayMailbox = nil
+            }
+            if source != nil || extSources.screen || extSources.overlay {
                 try await executor.finishAppStartup(generation: expected)
                 guard !isTerminating, generation == expected else { return }
-            } else { appMailbox = nil }
+            }
             state = .running; errorMessage = nil; faultHalted = false
             if automaticallyPolls {
+                #if COGLET_RUNTIME_TEST_HOOKS
+                let pollInterval = healthPollIntervalForTesting
+                #else
+                let pollInterval: Duration = .milliseconds(100)
+                #endif
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(100))
+                        try? await Task.sleep(for: pollInterval)
                         guard !Task.isCancelled, let self else { return }
                         await self.poll()
                     }
@@ -886,8 +1225,8 @@ private final class HelperExitRelay: @unchecked Sendable {
         generation &+= 1
         polling?.cancel(); polling = nil
         cancelOutput()
-        do { try await executor.stop(); state = .stopped; coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) } }
-        catch { fail(error) }
+        do { try await executor.stop(); await extensionTeardownTask?.value; state = .stopped; coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) } }
+        catch { await extensionTeardownTask?.value; fail(error) }
     }
     public func submitTranscript(_ text: String, generation expected: UInt64) async {
         guard !isTerminating, state == .running, !busy, generation == expected else { return }
@@ -902,15 +1241,36 @@ private final class HelperExitRelay: @unchecked Sendable {
         beforeTranscriptHandoff?()
         do {
             try refreshAppSurface()
+            await refreshExtensionSurfaces()
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
             if generation == expected { deliver(received) }
         } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
+    }
+    /// Uses the installed SDK operation/grant set; missing speech.session/work
+    /// support is unavailable, never permission for a direct native executor.
+    public func submitSpeechObservation(kind: String, payload: CBORValue, providerGeneration: String, generation expected: UInt64) async -> Bool {
+        guard !isTerminating, state == .running, !busy, generation == expected else { return false }
+        let epoch = output.epoch
+        do {
+            try refreshAppSurface()
+            await refreshExtensionSurfaces()
+            let (accepted, received) = try await executor.speechObservation(kind: kind, payload: payload, providerGeneration: providerGeneration,
+                generation: expected, outputEpoch: epoch)
+            guard generation == expected else { return false }
+            deliver(received); return accepted
+        } catch { return false }
+    }
+    public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
+        guard generation == expected, state == .running, !isTerminating else { return }
+        do { try await executor.fenceSpeech(providerGeneration: providerGeneration, generation: expected) }
+        catch { if generation == expected { try? await executor.stop(); fail(error) } }
     }
     public func poll() async {
         guard !isTerminating, state == .running, !busy else { return }
         let expected = generation
         do {
             try refreshAppSurface()
+            await refreshExtensionSurfaces()
             let received = try await executor.tick(generation: expected)
             if generation == expected { deliver(received) }
         } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
@@ -946,6 +1306,21 @@ private final class HelperExitRelay: @unchecked Sendable {
         polling?.cancel(); polling = nil
     }
     #if COGLET_RUNTIME_TEST_HOOKS
+    private var healthPollIntervalForTesting: Duration = .milliseconds(100)
+    func configureTimingForTesting(
+        helperReadyPollMicroseconds: useconds_t = 10_000,
+        settledMaxWait: TimeInterval = 5,
+        settledPollMicroseconds: useconds_t = 2_000,
+        healthPollInterval: Duration = .milliseconds(100)
+    ) async {
+        healthPollIntervalForTesting = healthPollInterval
+        await executor.setTimingForTesting(.init(
+            helperReadyPollMicroseconds: helperReadyPollMicroseconds,
+            settledMaxWait: settledMaxWait,
+            settledPollMicroseconds: settledPollMicroseconds,
+            healthPollInterval: healthPollInterval
+        ))
+    }
     public func diagnosticsForTesting() async -> [String] { await executor.diagnosticsForTesting() }
     func blockExecutorForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) async {
         await executor.blockForTesting(entered: entered, release: release)

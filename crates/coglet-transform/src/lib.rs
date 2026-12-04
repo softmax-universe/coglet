@@ -19,6 +19,8 @@ pub use rewrite::{DigestRecord, Pins, Rewrite, rewrite};
 
 pub const PROFILE: &str = "r3-scalar-nan-v1";
 pub const INTEGER_PROFILE: &str = "integer-WAT-v1";
+/// Transform-only opt-in. Publication still requires separate qualification.
+pub const READ_PROFILE: &str = "r3-scalar-nan-read-v1";
 pub const F32_CANON: u32 = 0x7fc0_0000;
 pub const F64_CANON: u64 = 0x7ff8_0000_0000_0000;
 
@@ -61,6 +63,8 @@ pub fn transform_source_bytes() -> &'static [u8] {
         include_str!("rewrite.rs"),
         "\0qualification.rs\0",
         include_str!("qualification.rs"),
+        "\0acquisition_retry.rs\0",
+        include_str!("acquisition_retry.rs"),
         "\0oracle.rs\0",
         include_str!("oracle.rs"),
         "\0admit.rs\0",
@@ -73,6 +77,8 @@ pub fn transform_source_bytes() -> &'static [u8] {
         include_str!("../Cargo.toml"),
         "\0Cargo.lock\0",
         include_str!("../../../Cargo.lock"),
+        "\0READ_PROFILE.md\0",
+        include_str!("../READ_PROFILE.md"),
         "\0PROFILE.md\0",
         include_str!("../PROFILE.md"),
     )

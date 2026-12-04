@@ -20,13 +20,26 @@ pub const ALPN: &[u8] = b"coglet/hub/0";
 
 fn version_name(version: u8) -> &'static str {
     match version {
+        22 => "2.2",
         21 => "2.1",
         20 => "2.0",
         _ => unreachable!("only negotiated versions are stored"),
     }
 }
 
+fn version_code(version: &str) -> Option<u8> {
+    match version {
+        "2.2" => Some(22),
+        "2.1" => Some(21),
+        "2.0" => Some(20),
+        _ => None,
+    }
+}
+
 fn version_permits(version: u8, request: &Value) -> bool {
+    if request["method"] == crate::realtime::METHOD {
+        return version == 22;
+    }
     let presence = request["method"]
         .as_str()
         .is_some_and(|m| m.starts_with("presence."))
@@ -37,7 +50,7 @@ fn version_permits(version: u8, request: &Value) -> bool {
                     .iter()
                     .any(|m| m.as_str().is_some_and(|m| m.starts_with("presence.")))
             });
-    !presence || version == 21
+    !presence || matches!(version, 21 | 22)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,9 +63,8 @@ impl Role {
     fn permits(self, method: &str) -> bool {
         match method {
             "hub.receipt" | "hub.cancel" | "presence.request" => true,
-            "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set" => {
-                self == Role::Device
-            }
+            "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set"
+            | "hub.realtime_token" => self == Role::Device,
             _ => self == Role::Hub,
         }
     }
@@ -294,12 +306,20 @@ impl ManageStream<'_> {
     }
 }
 
+/// Every offered entry names exactly the already selected version.
+fn only_selected(offers: &Value, selected: u8) -> bool {
+    let expected = version_name(selected);
+    offers
+        .as_array()
+        .is_some_and(|o| !o.is_empty() && o.iter().all(|v| v == expected))
+}
+
 #[derive(Clone)]
 pub struct Session {
     connection: Connection,
     local: EndpointId,
     role: Role,
-    // 0 = unselected; 20/21 are negotiated router versions, never hub0.
+    // 0 = unselected; 20/21/22 are negotiated router versions, never hub0.
     selected: Arc<AtomicU8>,
     enrollment: Arc<tokio::sync::Mutex<()>>,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
@@ -386,14 +406,53 @@ impl Session {
             clock,
         })
     }
+    /// Local identity supplied by the trusted endpoint owner at construction.
+    pub fn local(&self) -> EndpointId {
+        self.local
+    }
+
+    /// Public connection identifier, NOT an authorization grant or secret.
+    /// Uses TLS exporter secrets; stable across clones, fresh on reconnect.
+    /// The constructor's local ID must be the actual owning endpoint's ID.
+    /// Enrollment must have selected a version and the connection must be live.
+    pub fn channel_binding(&self) -> Result<[u8; 32], TransportError> {
+        let version = self
+            .selected_version()
+            .ok_or_else(|| error("session not enrolled"))?;
+        if self.connection.close_reason().is_some() {
+            return Err(error("session closed"));
+        }
+        let mut identities = [self.local, self.peer()];
+        identities.sort();
+        // Fixed-width identities, fixed ALPN domain and selected version. Sorting
+        // makes the context identical at both authenticated TLS endpoints.
+        let mut context = b"coglet/session-channel-binding/v1\0".to_vec();
+        context.extend_from_slice(identities[0].as_bytes());
+        context.extend_from_slice(identities[1].as_bytes());
+        context.extend_from_slice(ALPN);
+        context.push(0);
+        context.extend_from_slice(version.as_bytes());
+        let mut binding = [0; 32];
+        self.connection
+            .export_keying_material(
+                &mut binding,
+                b"EXPORTER-coglet-session-channel-binding-v1",
+                &context,
+            )
+            .map_err(|_| error("session exporter unavailable"))?;
+        if self.connection.close_reason().is_some() {
+            return Err(error("session closed"));
+        }
+        Ok(binding)
+    }
+
     pub fn peer(&self) -> EndpointId {
         self.connection.remote_id()
     }
-
+    /// Version selected by this connection's verified hub.enroll, if any.
     pub fn selected_version(&self) -> Option<&'static str> {
         match self.selected.load(Ordering::Acquire) {
-            20 => Some("2.0"),
-            21 => Some("2.1"),
+            v @ 20..=22 => Some(version_name(v)),
             _ => None,
         }
     }
@@ -421,7 +480,14 @@ impl Session {
         } else {
             None
         };
-        if !version_permits(self.selected.load(Ordering::Acquire), &request) {
+        let current = self.selected.load(Ordering::Acquire);
+        if request["method"] == "hub.enroll"
+            && current != 0
+            && !only_selected(&request["params"]["offer"]["versions"], current)
+        {
+            return Err(error("re-enrollment must offer only the selected version"));
+        }
+        if !version_permits(current, &request) {
             return Err(error("method is not in negotiated version"));
         }
         let duration = Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
@@ -704,6 +770,7 @@ impl Session {
             "presence.get" | "presence.set" => "presence-state",
             "presence.request" | "presence.changed" | "presence.check_in" => "hub-empty",
             "hub.health" => "hub-empty",
+            crate::realtime::METHOD => "hub-realtime-token-result",
             _ => "hub-mutation-receipt",
         };
         validate(rule, &reply["result"])?;
@@ -718,10 +785,15 @@ impl Session {
             {
                 return Err(error("enrollment identity mismatch"));
             }
-            if self.offered_version(request).map(version_name)
-                != reply["result"]["selection"]["version"].as_str()
-            {
+            let offers = &request["params"]["offer"]["versions"];
+            let version = &reply["result"]["selection"]["version"];
+            let chosen = version.as_str().and_then(version_code);
+            if chosen.is_none() || !offers.as_array().unwrap().contains(version) {
                 return Err(error("unoffered selection"));
+            }
+            let current = self.selected.load(Ordering::Acquire);
+            if current != 0 && (Some(current) != chosen || !only_selected(offers, current)) {
+                return Err(error("selection changed on an enrolled connection"));
             }
         }
         if request["method"] == "manage.patch" && reply["result"]["state"] == "queued" {
@@ -736,7 +808,7 @@ impl Session {
         if selected != 0 {
             return (offers.len() == 1 && offers[0] == version_name(selected)).then_some(selected);
         }
-        [21, 20]
+        [22, 21, 20]
             .into_iter()
             .find(|v| offers.contains(&json!(version_name(*v))))
     }
@@ -764,6 +836,7 @@ impl Session {
         let selected = match reply["result"]["selection"]["version"].as_str() {
             Some("2.0") => 20,
             Some("2.1") => 21,
+            Some("2.2") => 22,
             _ => return Err(error("unsupported selection")),
         };
         match self

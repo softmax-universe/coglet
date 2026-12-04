@@ -158,6 +158,14 @@ scheduler is unavailable to this interface: the frozen lifecycle enum cannot
 represent pause, so it must not be mislabeled `running`. Refusal retains no new
 observation sequence, including after WAL reopen.
 
+For a profiled device, a fresh authorized `hub.start` establishes (or reuses)
+the durable native clock mapping before committing running state and its applied
+receipt, even with no adapter traffic. `observe_health` never creates a mapping.
+Restart of an already-running profiled coglet requires the retained mapping to
+verify against the current OS epoch; missing/invalid continuity faults recovery
+with output still closed, rather than inventing a replacement epoch. Unstarted
+installations without a mapping continue to refuse health (attestation is separate).
+
 ### `enable_output_lease` result
 
 `{"lease":"enabled","generation":u64,"commit":hex64,"executable_sha256":hex64,

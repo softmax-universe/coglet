@@ -1,6 +1,109 @@
 //! Coordinator fault seams, separate from native-engine receiver qualification.
 use super::*;
 
+#[test]
+fn unread_inbox_export_preserves_wake_custody_across_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let setup = setup();
+    let mut original = service(&path, &setup, 8);
+    let append = inbox(&setup, 1, 100);
+    let id = append["correlation_id"].as_str().unwrap();
+    original.receiver_admit(&append).unwrap();
+    original.receiver_apply(id, &|| Ok(())).unwrap();
+    assert_eq!(original.queued(), 1);
+    let before_files = original.receiver_snapshot().files.clone();
+    let line = original
+        .receiver_read("/data/inbox.jsonl", 0, 65536)
+        .unwrap();
+    let trace_id = json!("5".repeat(32));
+    let trace = original.export_trace(&trace_id, 20).unwrap();
+    Runtime::import_trace(&trace).unwrap();
+    assert_eq!(
+        original.queued(),
+        1,
+        "export must not consume the unread wake"
+    );
+    assert_eq!(original.receiver_snapshot().files, before_files);
+    drop(original);
+    let mut reopened = RuntimeService::open(&path, &setup, 8)
+        .expect("exported unread inbox must retain valid wake custody");
+    assert_eq!(reopened.queued(), 1);
+    assert_eq!(
+        reopened.receiver_admit(&append).unwrap()["state"],
+        "applied"
+    );
+    assert_eq!(
+        reopened
+            .receiver_read("/data/inbox.jsonl", 0, 65536)
+            .unwrap(),
+        line
+    );
+    assert_eq!(reopened.receiver_snapshot().files, before_files);
+    assert_eq!(reopened.export_trace(&trace_id, 20).unwrap(), trace);
+    drop(reopened);
+    let again = RuntimeService::open(&path, &setup, 8).unwrap();
+    assert_eq!(again.queued(), 1);
+}
+
+#[test]
+fn staged_inbox_seal_queues_only_new_suffix_and_retains_order_fences() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let setup = setup();
+    let mut original = service(&path, &setup, 8);
+    let append = inbox(&setup, 1, 100);
+    original.receiver_admit(&append).unwrap();
+    original
+        .receiver_apply(append["correlation_id"].as_str().unwrap(), &|| Ok(()))
+        .unwrap();
+    let files = &original.receiver_snapshot().files;
+    let before = files.files()["/data/inbox.jsonl"].clone();
+    let mut raw = hex::decode(&before).unwrap();
+    let next_request = inbox(&setup, 2, 101);
+    let mut message = next_request["params"]["message"].clone();
+    message["index"] = json!(1);
+    raw.extend(serde_json::to_vec(&message).unwrap());
+    raw.push(b'\n');
+    let suffix = json!({"actor":next_request["params"]["actor"],"ticket":null,
+        "target":setup["manifest"]["id"],"audit_id":next_request["correlation_id"],
+        "method":"hub.inbox","path":"/data/inbox.jsonl","before":before,"after":hex::encode(raw)});
+    original
+        .seal_boundary(&json!("5".repeat(32)), 20, &[suffix])
+        .unwrap();
+    assert_eq!(
+        original.queued(),
+        2,
+        "one existing wake plus one new suffix wake"
+    );
+    let events: Vec<_> = original.state.router.events().cloned().collect();
+    assert_eq!(events[0]["payload"]["index"], 0);
+    assert_eq!(events[1]["payload"]["index"], 1);
+    assert_ne!(events[0]["seq"], events[1]["seq"]);
+    RuntimeService::validate_queued_wakes(&original.state).unwrap();
+    let mut invalid = original.state.clone();
+    invalid.router = crate::Router::new(8).unwrap();
+    invalid.router.enqueue(events[1].clone()).unwrap();
+    invalid.router.enqueue(events[0].clone()).unwrap();
+    assert_eq!(
+        RuntimeService::validate_queued_wakes(&invalid).unwrap_err(),
+        "recovered inbox wake binding/order mismatch"
+    );
+    invalid.router = crate::Router::new(8).unwrap();
+    invalid.router.enqueue(events[0].clone()).unwrap();
+    assert_eq!(
+        RuntimeService::validate_queued_wakes(&invalid).unwrap_err(),
+        "recovered pending inbox wake missing from router"
+    );
+    drop(original);
+    let reopened = RuntimeService::open(&path, &setup, 8).unwrap();
+    assert_eq!(reopened.queued(), 2);
+    assert_eq!(
+        reopened.state.router.events().cloned().collect::<Vec<_>>(),
+        events
+    );
+}
+
 pub(super) fn prepared(service: &mut RuntimeService, setup: &Value) -> Value {
     let pause = request(setup, "manage.pause", 50, json!({}));
     service.receiver_admit(&pause).unwrap();

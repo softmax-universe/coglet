@@ -184,6 +184,18 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
         }
         guard success else { throw lock.withLock { stopFailure.map { $0 as any Swift.Error } ?? FaceRuntimeFailure.runtime } }
     }
+    /// Test seam. Runs exactly one pump on the serial worker queue and returns
+    /// after it finishes. It is the same function the timer fires, serialized
+    /// with it, so no semantics change: it only removes dependence on the wall
+    /// clock cadence of the 5 ms timer. A closed/cleaned worker is a no-op.
+    func pumpOnce() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                if !cleaned { pump() }
+                continuation.resume()
+            }
+        }
+    }
     private func pump() {
         guard !lock.withLock({ closed }), let transport else { cleanup(); return }
         var phase = FaceRuntimeDiagnostic.Phase.send
@@ -273,4 +285,6 @@ private final class FaceRuntimeWorker: @unchecked Sendable {
     public func flush() throws -> Bool { try worker.flush() }
     public func close() { worker.close() }
     public func shutdown() async throws { try await worker.shutdown() }
+    /// Internal test seam (see `FaceRuntimeWorker.pumpOnce`).
+    func pumpOnceForTesting() async { await worker.pumpOnce() }
 }

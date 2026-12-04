@@ -14,7 +14,10 @@ pub mod delivery;
 pub mod driver;
 pub mod http;
 mod policies;
+pub mod realtime_token;
 pub mod recovery;
+#[cfg(feature = "runtime-authority")]
+pub mod runtime_authority;
 
 pub type Result<T> = std::result::Result<T, String>;
 fn db(e: rusqlite::Error) -> String {

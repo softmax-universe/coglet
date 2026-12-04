@@ -5,6 +5,22 @@
 use crate::{Result, RuntimeService};
 use serde::{Deserialize, Serialize};
 
+/// Trusted native boot identity and continuous microseconds, including suspend.
+/// This samples only the OS: it creates no RuntimeService anchor or authority.
+/// Supervisors must durably retain and recheck their own identity/high-water.
+/// Unsupported platforms fail closed; process epochs and civil time are not a
+/// substitute for a boot identity that survives supervisor restart.
+pub fn supervisor_clock_sample() -> Result<(String, u64)> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        sample()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Err("durable supervisor clock unsupported on this platform".into())
+    }
+}
+
 #[cfg(test)]
 pub(super) type TestClockSample = std::sync::Arc<dyn Fn() -> Result<(String, u64)> + Send + Sync>;
 
@@ -197,8 +213,25 @@ impl RuntimeService {
     /// Activate a durable native clock once, or recover the same epoch. Refuse
     /// to infer an epoch for already prepared dispatches from an older runtime.
     pub fn supervised_now(&mut self) -> Result<u64> {
+        self.supervised_now_for(false)
+    }
+
+    /// Only the device's fresh authorized start boundary may restore a missing
+    /// idle epoch after a durable recovery fault. Receipt replay never calls it.
+    #[cfg(feature = "device")]
+    pub(crate) fn supervised_start_now(&mut self) -> Result<u64> {
+        self.supervised_now_for(true)
+    }
+
+    fn supervised_now_for(&mut self, fresh_start: bool) -> Result<u64> {
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
+        }
+        if !fresh_start
+            && self.state.clock_anchor.is_none()
+            && self.managed_status()["state"] == "faulted"
+        {
+            return Err("unavailable: missing clock requires fresh authorized start".into());
         }
         let (boot, micros) = self.clock_sample()?;
         self.supervised_at(boot, micros)

@@ -8,6 +8,7 @@
   "expression": "generated",
   "sandbox": "generated",
   "database": "generated",
+  "guest_read12": "generated",
   "screen": "generated",
   "overlay": "generated",
   "browser": "generated",
@@ -16,5 +17,6 @@
   "policy": "draft-validated",
   "promotion": "draft-validated",
   "tickets": "draft-validated",
-  "peering": "draft-validated"
+  "peering": "draft-validated",
+  "intent": "draft-validated"
 }

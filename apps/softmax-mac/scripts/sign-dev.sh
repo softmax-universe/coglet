@@ -33,7 +33,7 @@ shopt -s nullglob
 for code in "$app_dir"/Contents/Frameworks/*.framework "$app_dir"/Contents/Frameworks/*.dylib; do
   codesign --force --sign "$identity" --timestamp=none "$code"
 done
-for helper in softmax-hub-link cogletd; do
+for helper in softmax-hub-link cogletd coglet-hub; do
   if [[ -f "$app_dir/Contents/Helpers/$helper" ]]; then
     codesign --force --sign "$identity" --timestamp=none "$app_dir/Contents/Helpers/$helper"
   fi
@@ -41,6 +41,10 @@ done
 # The browser bridge pins this exact signing identifier (BrowserTrust.hostIdentifier).
 if [[ -f "$app_dir/Contents/Helpers/SoftmaxBrowserHost" ]]; then
   codesign --force --sign "$identity" --timestamp=none -i com.softmax.browser-host "$app_dir/Contents/Helpers/SoftmaxBrowserHost"
+fi
+if [[ -f "$app_dir/Contents/Helpers/SoftmaxOverlayWorker" ]]; then
+  codesign --force --sign "$identity" --options runtime --identifier com.softmax.overlay-worker --timestamp=none \
+    --entitlements "$root/OverlayWorker/worker.entitlements" "$app_dir/Contents/Helpers/SoftmaxOverlayWorker"
 fi
 codesign --force --sign "$identity" --timestamp=none "$app_dir"
 codesign --verify --deep --strict --verbose=2 "$app_dir"

@@ -6,6 +6,8 @@ use super::*;
 use crate::{cbor, execution::ReceiptScope};
 use iroh::SecretKey;
 use std::process::Command;
+#[path = "installed_profile_tests.rs"]
+mod installed_profile_tests;
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -80,6 +82,10 @@ fn validator_path() -> PathBuf {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_profile(ContractProfile::Surface01)
+    }
+
+    fn with_profile(profile: ContractProfile) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let router = SecretKey::from_bytes(&[171; 32]);
         let device = SecretKey::from_bytes(&[172; 32]);
@@ -89,12 +95,19 @@ impl Fixture {
             device: device.public(),
             wal_root: dir.path().join("wal"),
             quarantine: dir.path().join("quarantine"),
-            catalog: json!([]),
-            grants: json!({"coglet":target,"operations":[],"resources":[]}),
+            catalog: if profile == ContractProfile::Surface02 {
+                json!([{"events":[],"reads":["softmax.app.read"],"actions":[],"exclusive":[]}])
+            } else {
+                json!([])
+            },
+            grants: json!({"coglet":target,"operations":if profile == ContractProfile::Surface02 {vec!["softmax.app.read"]} else {vec![]},"resources":[]}),
             kill_switch: None,
             targets: BTreeMap::from([(
                 target.clone(),
                 TargetPin {
+                    contract_profile: profile,
+                    trusted_extension_catalog: None,
+                    gateway_origin: None,
                     trace_archive: None,
                     manage: ManageLimits::default(),
                     grant_generation: 7,
@@ -123,10 +136,13 @@ impl Fixture {
 
     fn files(&self, generation: u64, current: bool) -> BTreeMap<String, String> {
         let wasm = wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap();
-        let manifest = json!({"version":"1.0","id":self.target,"subscriptions":[],
+        let mut manifest = json!({"version":"1.0","id":self.target,"subscriptions":[],
             "required_capabilities":[],"exclusive_outputs":[],
             "budgets":{"compute":10000,"compute_mode":"host_calls","memory_pages":2,
                 "wall_time_us":2000000,"max_events":16,"host_bytes":65536}});
+        if self.handler.pin(&self.target).unwrap().contract_profile == ContractProfile::Surface02 {
+            manifest["required_capabilities"] = json!(["softmax.app.read"]);
+        }
         let mut record = json!({"version":if current {"2.0"} else {"0.1"},
             "recipe_sha256":"11".repeat(32),"policy_sha256":"22".repeat(32),
             "transform_sha256":"33".repeat(32),"original_sha256":hex::encode(Sha256::digest(&wasm)),
@@ -197,7 +213,12 @@ impl Fixture {
             .unwrap();
         patch["signature"] = json!(hex::encode(self.router.sign(&preimage).to_bytes()));
         CodeRevision::from_patch(
-            setup_from_files(&files, &self.target).unwrap(),
+            setup_from_files(
+                &files,
+                &self.target,
+                self.handler.pin(&self.target).unwrap().contract_profile,
+            )
+            .unwrap(),
             patch,
             self.router.public().to_string(),
             format!("{n:032x}"),
@@ -227,7 +248,12 @@ impl Fixture {
             let signed = self.historical(6, root["statement"]["new"].as_str());
             // Actual artifact was independently built above; retained setup
             // projection is independently constructed from those exact files.
-            let setup = setup_from_files(&self.files(6, false), &self.target).unwrap();
+            let setup = setup_from_files(
+                &self.files(6, false),
+                &self.target,
+                self.handler.pin(&self.target).unwrap().contract_profile,
+            )
+            .unwrap();
             let revision = CodeRevision {
                 setup,
                 signed_ref: signed,

@@ -10,8 +10,23 @@ mod authority;
 #[path = "surface_reads.rs"]
 mod reads;
 
+/// Ephemeral authorization from one authenticated live connection. Never restored
+/// from WAL: reconnect must negotiate fresh grants before native execution.
+#[cfg(feature = "native-engine")]
+pub(crate) use crate::guest_read::SourcePin as ExecutionSourcePin;
+#[cfg(feature = "native-engine")]
+pub(crate) struct ExecutionSourceLease {
+    pub pin: ExecutionSourcePin,
+    pub live: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub sampled_at: u64,
+    pub until: u64,
+    pub reads: BTreeSet<String>,
+}
+
 pub const SURFACE_MAX_FRAME: usize = 1_048_576;
 pub const SURFACE_QUEUE: usize = 128;
+#[cfg(feature = "native-engine")]
+pub(crate) const OBSERVATION_BACKPRESSURE: &str = "surface observation backpressure";
 
 /// Trusted supervisor configuration, never populated from hello. Transport
 /// authentication must succeed before creating a session with this binding.
@@ -49,8 +64,12 @@ impl SurfaceBinding {
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
 pub struct SurfaceSession {
+    #[cfg(feature = "native-engine")]
+    execution_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     test_pump_hook: Option<TestPumpHook>,
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) test_socket_sends: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     phase: Option<crate::phase_evidence::Sink>,
     catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     /// Trusted local ceiling (what this runtime can validate), never peer input.
@@ -77,6 +96,8 @@ pub struct SurfaceSession {
     killed: bool,
     reads: BTreeMap<String, reads::PendingRead>,
     read_ids: BTreeSet<String>,
+    #[cfg(feature = "native-engine")]
+    guest_reads: BTreeMap<String, (String, crate::guest_read::Pending)>,
     read_results: VecDeque<(String, Value)>,
     read_result_authority: BTreeMap<String, reads::PendingRead>,
     heard_reads: BTreeSet<String>,
@@ -87,6 +108,15 @@ pub struct SurfaceSession {
     /// gate no new dispatch is even prepared while it is not enabled, and the
     /// transport re-checks it at the physical write (see `socket.rs`).
     gate: Option<std::sync::Arc<crate::output_lease::OutputGate>>,
+}
+#[cfg(feature = "native-engine")]
+impl Drop for SurfaceSession {
+    fn drop(&mut self) {
+        // Lock-free revocation also covers Rust callers that drop a session
+        // without disconnect(), including while holding the coordinator lock.
+        self.execution_live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 impl SurfaceSession {
     #[cfg(test)]
@@ -122,8 +152,12 @@ impl SurfaceSession {
     }
     pub fn new(binding: SurfaceBinding) -> Self {
         Self {
+            #[cfg(feature = "native-engine")]
+            execution_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             #[cfg(test)]
             test_pump_hook: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            test_socket_sends: None,
             phase: None,
             catalog: std::sync::Arc::new(crate::TrustedExtensionCatalog::default()),
             ceiling: crate::ContractProfile::Surface01,
@@ -147,6 +181,8 @@ impl SurfaceSession {
             killed: false,
             reads: BTreeMap::new(),
             read_ids: BTreeSet::new(),
+            #[cfg(feature = "native-engine")]
+            guest_reads: BTreeMap::new(),
             read_results: VecDeque::new(),
             read_result_authority: BTreeMap::new(),
             heard_reads: BTreeSet::new(),
@@ -199,7 +235,11 @@ impl SurfaceSession {
             result,
         )?;
         #[cfg(feature = "native-engine")]
-        crate::RuntimeService::run_native(&service, self, now)?;
+        {
+            self.prune_guest_read_output(now)?;
+            crate::RuntimeService::run_native(&service, self, now)?;
+            self.pump_guest_reads(now)?;
+        }
         // Execution and observation continue, but no new effect is prepared for
         // exposure unless the output lease is currently enabled.
         if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
@@ -257,15 +297,35 @@ impl SurfaceSession {
         )
     }
     pub fn front(&self) -> Option<&[u8]> {
-        self.output.front().map(Vec::as_slice)
+        let frame = self.output.front()?.as_slice();
+        #[cfg(feature = "native-engine")]
+        if !self.guest_read_frame_allowed(frame) {
+            return None;
+        }
+        Some(frame)
     }
     pub(crate) fn output_depth(&self) -> usize {
         self.output.len()
     }
     pub fn pop(&mut self) -> Option<Vec<u8>> {
+        #[cfg(feature = "native-engine")]
+        if self.prune_guest_read_output(self.runtime_clock).is_err() {
+            self.disconnect();
+            return None;
+        }
         self.output.pop_front()
     }
+    /// Consume exactly the front frame already published by the transport.
+    /// Exclusive session custody keeps the queue stable across publication.
+    /// Do not prune here: a later authority cut may remove that read and would
+    /// make an ordinary pop consume the next, still-unpublished frame instead.
+    pub(crate) fn pop_published_front(&mut self) {
+        self.output.pop_front();
+    }
     pub fn disconnect(&mut self) {
+        #[cfg(feature = "native-engine")]
+        self.execution_live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         crate::phase_evidence::mark(&self.phase, crate::phase_evidence::Phase::DisconnectEnter);
         if let Some(service) = &self.service
             && let Ok(mut service) = service.lock()
@@ -280,6 +340,8 @@ impl SurfaceSession {
         self.grants.clear();
         self.mapping = None;
         self.reads.clear();
+        #[cfg(feature = "native-engine")]
+        self.guest_reads.clear();
         self.read_results.clear();
         self.read_result_authority.clear();
         self.heard_reads.clear();
@@ -314,6 +376,11 @@ impl SurfaceSession {
             return;
         }
         self.runtime_clock = now;
+        #[cfg(feature = "native-engine")]
+        if self.prune_guest_read_output(now).is_err() {
+            self.disconnect();
+            return;
+        }
         self.expire_reads(now);
         if !self.negotiated {
             return;
@@ -361,7 +428,13 @@ impl SurfaceSession {
             self.disconnect();
             return -2;
         }
-        if self.receive(raw, now).is_err() {
+        if let Err(error) = self.receive(raw, now) {
+            #[cfg(feature = "native-engine")]
+            if error == OBSERVATION_BACKPRESSURE {
+                return 1;
+            }
+            #[cfg(not(feature = "native-engine"))]
+            let _ = error;
             self.disconnect();
             return -2;
         }
@@ -421,6 +494,15 @@ impl SurfaceSession {
             self.last_health = now;
             self.peer_clock = body["clock"].as_u64();
         } else {
+            #[cfg(feature = "native-engine")]
+            if matches!(kind, "capabilities" | "grants" | "kill")
+                && let Some(service) = &self.service
+            {
+                service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .revoke_execution_source(self.surface(), self.epoch);
+            }
             // Runtime->surface and repeated negotiation messages are fatal,
             // even when structurally valid in the bidirectional schema.
             match kind {
@@ -514,6 +596,19 @@ impl SurfaceSession {
         // publication sample: its post-send pump may reuse the arrival sample.
         self.runtime_clock = now;
         self.last_received = now;
+        #[cfg(feature = "native-engine")]
+        self.prune_guest_read_output(now)?;
+        #[cfg(feature = "native-engine")]
+        if kind == "health"
+            && let Some(service) = &self.service
+        {
+            // Refresh under one coordinator lock: a normal heartbeat never
+            // temporarily removes otherwise valid complementary authority.
+            service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .refresh_execution_source(self, now)?;
+        }
         Ok(())
     }
 }

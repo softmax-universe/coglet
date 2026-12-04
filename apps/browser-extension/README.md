@@ -40,8 +40,11 @@ separates observation-only waiting custody from execution: task-end releases DOM
 control and network barriers, retaining metadata-only navigation observation under
 an explicitly fresh native scope. Fresh task.begin revalidates policy and physical
 tab ownership before resume; Stop, disconnect and interrupted-worker cleanup
-revoke waiting observation. Trusted production task-completion integration remains
-outstanding; do not infer completion from idle or guest declarations.
+revoke waiting observation. The native host provides a capability-authenticated
+in-process scheduler endpoint: each task/attempt owns a fresh runtime stream and
+opaque lifetime bound to its mailbox/turn; terminal cleanup is acknowledged. This
+is not a remote Factory subscription. Do not infer completion from idle or guest
+declarations.
 Target preparation and sensitive commit stay bound to their original nav_seq,
 native begin incarnation, and observation scope across executor awaits. Consent
 is never relabeled with the current navigation after a barrier or DOM callback.
@@ -62,13 +65,16 @@ cannot release executor custody until old invocations settle under Stop.
 Raw screenshot data travels only over the private native
 port; the app replaces it with an owner-scoped expiring frame handle.
 
-Release gates still outstanding:
+Release qualification and known limitations (distinct from S4a code-merge proofs):
 
-- Publish to Chrome Web Store / Edge Add-ons, record the real signed extension
-  IDs and verified vendor Team IDs in BrowserTrust.release. No fake/dev pins.
-- Wire the browser adapter into runtime grant/operation/event routing and turn
-  begin/end; current native service alone does not advertise a working capability.
-  App now installs `BrowserSurfaceOwner` on `RuntimeHost.installBrowserSurface`
+- Store publication, genuine Chrome Web Store / Edge Add-ons extension IDs,
+  verified vendor Team IDs, and signed five-browser enrollment are release-ship
+  follow-ups, not prerequisites for merging this fail-closed implementation.
+  BrowserTrust.release remains nil; signed Native Messaging and opt-in manifest
+  installation refuse until real identities are configured and qualified. No
+  fake/dev pins, account registration, fees, or publication are authorized here.
+- Runtime grant/operation/event routing and turn begin/end are wired: the app
+  installs `BrowserSurfaceOwner` on `RuntimeHost.installBrowserSurface`
   and drains the mailbox through `BrowserBridgeAdapter` with post-consent
   `isCurrent`. Multi-catalog app+browser in one SDK session is still unsupported.
   Vendor store IDs remain nil (fail closed).
@@ -103,5 +109,8 @@ Release gates still outstanding:
   discard raced pixels before the private native route. Real-browser capture
   race/redaction qualification is still required.
 
-The draft must not be merged or described as shipping S4a until these gates,
-independent exact-head approval, green CI, and the main merge queue are complete.
+Code merge requires the named BrowserBridgeProtocolTests, independent exact-head
+approval, green required CI, and the main merge queue. Code merge does not imply
+store publication or signed five-browser release qualification; production browser
+access remains disabled with nil release identities. Unsupported operations above
+continue to fail closed, not silently succeed.

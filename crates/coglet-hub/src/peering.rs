@@ -313,6 +313,212 @@ fn parse_u64(s: &str) -> Result<u64> {
     Ok(n)
 }
 
+/// Same-Store transaction form; callers retain their writer through the effect.
+pub(crate) fn prepare_outbound_in(
+    tx: &Transaction<'_>,
+    peer_online_and_enrolled: bool,
+    mut request: Value,
+    receiver_clock_offset: Option<i64>,
+    retained_only: bool,
+) -> Result<PreparedPeerRoute> {
+    if !peer_online_and_enrolled {
+        return Err(Error::Unavailable);
+    }
+    validate_peering("peer-route", &request).map_err(|_| Error::Invalid)?;
+    let corr = request["correlation_id"]
+        .as_str()
+        .ok_or(Error::Invalid)?
+        .to_owned();
+    let household = request["household"]
+        .as_str()
+        .ok_or(Error::Invalid)?
+        .to_owned();
+    let sender = request["sender"].as_str().ok_or(Error::Invalid)?.to_owned();
+    let receiver = request["receiver"]
+        .as_str()
+        .ok_or(Error::Invalid)?
+        .to_owned();
+    let origin = request["origin"].as_str().ok_or(Error::Invalid)?.to_owned();
+    let target = request["target"].as_str().ok_or(Error::Invalid)?.to_owned();
+    let capability = request["capability"]
+        .as_str()
+        .ok_or(Error::Invalid)?
+        .to_owned();
+    let raw_deadline = request["deadline"].as_u64().ok_or(Error::Invalid)?;
+
+    validate_capability_payload(&capability, &request["payload"])?;
+
+    let intent_digest = hex::encode(Sha256::digest(
+        encode(&request).map_err(|_| Error::Invalid)?,
+    ));
+
+    let (killed, kill_gen) = kill_state_in(tx)?;
+    if killed {
+        return Err(Error::Denied);
+    }
+    let link_active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM peering_links
+             WHERE household=?1 AND local_router=?2 AND remote_router=?3 AND active=1)",
+        params![household, sender, receiver],
+        |r| r.get(0),
+    )?;
+    if !link_active {
+        return Err(Error::Unauthenticated);
+    }
+    let route_active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM peering_routes
+             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
+            params![household, sender, receiver, origin, target, capability],
+            |r| r.get(0),
+        )?;
+    if !route_active {
+        return Err(Error::Denied);
+    }
+    let sending_ok: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM peering_policy_layers
+             WHERE layer='sending_policy' AND capability=?1 AND kill_generation=?2 AND active=1)",
+        params![capability, kill_gen.to_string()],
+        |r| r.get(0),
+    )?;
+    if !sending_ok {
+        return Err(Error::Denied);
+    }
+
+    // Existing outbound entry: identical intent returns exact persisted bytes
+    // without remapping deadline; conflicting reuse fails conflict.
+    let existing: Option<(String, String, Vec<u8>)> = tx
+        .query_row(
+            "SELECT intent_digest, request_json, cbor_bytes FROM peering_outbound
+                 WHERE sender=?1 AND origin=?2 AND correlation_id=?3",
+            params![sender, origin, corr],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    if let Some((old_digest, old_req, old_cbor)) = existing {
+        return if old_digest == intent_digest {
+            Ok(PreparedPeerRoute {
+                correlation_id: corr,
+                request: serde_json::from_str(&old_req)?,
+                cbor_bytes: old_cbor,
+            })
+        } else {
+            Err(Error::Conflict(0))
+        };
+    }
+
+    if retained_only {
+        return Err(Error::Denied);
+    }
+
+    // Map deadline once to receiver runtime epoch; missing mapping refuses.
+    let offset = receiver_clock_offset.ok_or(Error::DeadlineExceeded)?;
+    let mapped_deadline = raw_deadline
+        .checked_add_signed(offset)
+        .filter(|d| *d > 0)
+        .ok_or(Error::DeadlineExceeded)?;
+    request["deadline"] = json!(mapped_deadline);
+    let cbor_bytes = encode(&request).map_err(|_| Error::Invalid)?;
+    if cbor_bytes.len() > MAX_FRAME {
+        return Err(Error::Full);
+    }
+    let (outbound_rows, outbound_bytes): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(cbor_bytes)), 0) FROM peering_outbound",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if usize::try_from(outbound_rows).unwrap_or(usize::MAX) >= DEFAULT_MAX_RECEIPT_TOMBSTONES
+        || usize::try_from(outbound_bytes)
+            .unwrap_or(usize::MAX)
+            .saturating_add(cbor_bytes.len())
+            > DEFAULT_MAX_INBOX_BYTES
+    {
+        return Err(Error::Full);
+    }
+    tx.execute(
+            "INSERT INTO peering_outbound(sender, origin, correlation_id, intent_digest, request_json, cbor_bytes)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                sender,
+                origin,
+                corr,
+                intent_digest,
+                serde_json::to_string(&request)?,
+                cbor_bytes,
+            ],
+        )?;
+    audit(
+        tx,
+        json!({
+            "method": "peer.route.prepare",
+            "correlation_id": corr,
+            "sender": sender,
+            "receiver": receiver,
+            "origin": origin,
+            "target": target,
+            "capability": capability,
+            "outcome": "retained",
+        }),
+    )?;
+    Ok(PreparedPeerRoute {
+        correlation_id: corr,
+        request,
+        cbor_bytes,
+    })
+}
+
+pub(crate) fn authorize_disclosure_in(
+    tx: &Transaction<'_>,
+    route: &PeerRoutePin,
+    actor: &str,
+    ticket: Option<&str>,
+    private_meta: Option<&Value>,
+    authority_current: bool,
+) -> Result<()> {
+    let (killed, kill_gen) = kill_state_in(tx)?;
+    if killed || !authority_current {
+        return Err(Error::Denied);
+    }
+    let link_active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM peering_links
+             WHERE household=?1 AND local_router=?2 AND remote_router=?3 AND active=1)",
+        params![route.household, route.receiver, route.sender],
+        |r| r.get(0),
+    )?;
+    let route_active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM peering_routes
+             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
+            params![
+                route.household,
+                route.sender,
+                route.receiver,
+                route.origin,
+                route.target,
+                route.capability
+            ],
+            |r| r.get(0),
+        )?;
+    let origin_active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM peering_origin_bindings
+             WHERE sender=?1 AND origin=?2 AND actor=?3 AND ticket=?4 AND active=1)",
+        params![route.sender, route.origin, actor, ticket.unwrap_or("")],
+        |r| r.get(0),
+    )?;
+    if !link_active || !route_active || !origin_active {
+        return Err(Error::Denied);
+    }
+    check_four_layer_intersection(tx, &route.capability, kill_gen)?;
+    let rkey = route_key(
+        &route.household,
+        &route.sender,
+        &route.receiver,
+        &route.origin,
+        &route.target,
+        &route.capability,
+    );
+    check_private_gate(tx, &rkey, actor, &route.target, private_meta)?;
+    Ok(())
+}
+
 fn kill_state_in(tx: &Transaction<'_>) -> Result<(bool, u64)> {
     let (killed, gen_text): (i64, String) = tx.query_row(
         "SELECT killed, generation FROM peering_kill_state WHERE id=1",
@@ -335,6 +541,11 @@ pub fn validate_capability_payload(capability: &str, payload: &Value) -> Result<
     }
     let obj = payload.as_object().ok_or(Error::Invalid)?;
     match capability {
+        // ADR-0051: peering admission is never a permissive intent profile-map.
+        // This checks shape only, not executor entry or disclosure authority.
+        name if name.starts_with("intent.") => {
+            crate::intent_contract::validate_payload(name, payload)?;
+        }
         // Owner-scoped answer export: must specify bounded text or answer_id;
         // never authorizes writing to shared memory.
         "memory.export_answer" => {
@@ -773,152 +984,21 @@ impl Store {
     pub fn peering_prepare_outbound_route(
         &mut self,
         peer_online_and_enrolled: bool,
-        mut request: Value,
+        request: Value,
         receiver_clock_offset: Option<i64>,
     ) -> Result<PreparedPeerRoute> {
-        if !peer_online_and_enrolled {
-            return Err(Error::Unavailable);
-        }
-        validate_peering("peer-route", &request).map_err(|_| Error::Invalid)?;
-        let corr = request["correlation_id"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
-        let household = request["household"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
-        let sender = request["sender"].as_str().ok_or(Error::Invalid)?.to_owned();
-        let receiver = request["receiver"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
-        let origin = request["origin"].as_str().ok_or(Error::Invalid)?.to_owned();
-        let target = request["target"].as_str().ok_or(Error::Invalid)?.to_owned();
-        let capability = request["capability"]
-            .as_str()
-            .ok_or(Error::Invalid)?
-            .to_owned();
-        let raw_deadline = request["deadline"].as_u64().ok_or(Error::Invalid)?;
-
-        validate_capability_payload(&capability, &request["payload"])?;
-
-        let intent_digest = hex::encode(Sha256::digest(
-            encode(&request).map_err(|_| Error::Invalid)?,
-        ));
-
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (killed, kill_gen) = kill_state_in(&tx)?;
-        if killed {
-            return Err(Error::Denied);
-        }
-        let link_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_links
-             WHERE household=?1 AND local_router=?2 AND remote_router=?3 AND active=1)",
-            params![household, sender, receiver],
-            |r| r.get(0),
-        )?;
-        if !link_active {
-            return Err(Error::Unauthenticated);
-        }
-        let route_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_routes
-             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
-            params![household, sender, receiver, origin, target, capability],
-            |r| r.get(0),
-        )?;
-        if !route_active {
-            return Err(Error::Denied);
-        }
-        let sending_ok: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_policy_layers
-             WHERE layer='sending_policy' AND capability=?1 AND kill_generation=?2 AND active=1)",
-            params![capability, kill_gen.to_string()],
-            |r| r.get(0),
-        )?;
-        if !sending_ok {
-            return Err(Error::Denied);
-        }
-
-        // Existing outbound entry: identical intent returns exact persisted bytes
-        // without remapping deadline; conflicting reuse fails conflict.
-        let existing: Option<(String, String, Vec<u8>)> = tx
-            .query_row(
-                "SELECT intent_digest, request_json, cbor_bytes FROM peering_outbound
-                 WHERE sender=?1 AND origin=?2 AND correlation_id=?3",
-                params![sender, origin, corr],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        if let Some((old_digest, old_req, old_cbor)) = existing {
-            return if old_digest == intent_digest {
-                Ok(PreparedPeerRoute {
-                    correlation_id: corr,
-                    request: serde_json::from_str(&old_req)?,
-                    cbor_bytes: old_cbor,
-                })
-            } else {
-                Err(Error::Conflict(0))
-            };
-        }
-
-        // Map deadline once to receiver runtime epoch; missing mapping refuses.
-        let offset = receiver_clock_offset.ok_or(Error::DeadlineExceeded)?;
-        let mapped_deadline = raw_deadline
-            .checked_add_signed(offset)
-            .filter(|d| *d > 0)
-            .ok_or(Error::DeadlineExceeded)?;
-        request["deadline"] = json!(mapped_deadline);
-        let cbor_bytes = encode(&request).map_err(|_| Error::Invalid)?;
-        if cbor_bytes.len() > MAX_FRAME {
-            return Err(Error::Full);
-        }
-        let (outbound_rows, outbound_bytes): (i64, i64) = tx.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(LENGTH(cbor_bytes)), 0) FROM peering_outbound",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if usize::try_from(outbound_rows).unwrap_or(usize::MAX) >= DEFAULT_MAX_RECEIPT_TOMBSTONES
-            || usize::try_from(outbound_bytes)
-                .unwrap_or(usize::MAX)
-                .saturating_add(cbor_bytes.len())
-                > DEFAULT_MAX_INBOX_BYTES
-        {
-            return Err(Error::Full);
-        }
-        tx.execute(
-            "INSERT INTO peering_outbound(sender, origin, correlation_id, intent_digest, request_json, cbor_bytes)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                sender,
-                origin,
-                corr,
-                intent_digest,
-                serde_json::to_string(&request)?,
-                cbor_bytes,
-            ],
-        )?;
-        audit(
+        let prepared = prepare_outbound_in(
             &tx,
-            json!({
-                "method": "peer.route.prepare",
-                "correlation_id": corr,
-                "sender": sender,
-                "receiver": receiver,
-                "origin": origin,
-                "target": target,
-                "capability": capability,
-                "outcome": "retained",
-            }),
+            peer_online_and_enrolled,
+            request,
+            receiver_clock_offset,
+            false,
         )?;
         tx.commit()?;
-        Ok(PreparedPeerRoute {
-            correlation_id: corr,
-            request,
-            cbor_bytes,
-        })
+        Ok(prepared)
     }
 
     /// Receiver-side atomic admission of one `peer.route` request.
@@ -1240,49 +1320,7 @@ impl Store {
         authority_current: bool,
     ) -> Result<()> {
         let tx = self.db.unchecked_transaction()?;
-        let (killed, kill_gen) = kill_state_in(&tx)?;
-        if killed || !authority_current {
-            return Err(Error::Denied);
-        }
-        let link_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_links
-             WHERE household=?1 AND local_router=?2 AND remote_router=?3 AND active=1)",
-            params![route.household, route.receiver, route.sender],
-            |r| r.get(0),
-        )?;
-        let route_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_routes
-             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
-            params![
-                route.household,
-                route.sender,
-                route.receiver,
-                route.origin,
-                route.target,
-                route.capability
-            ],
-            |r| r.get(0),
-        )?;
-        let origin_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_origin_bindings
-             WHERE sender=?1 AND origin=?2 AND actor=?3 AND ticket=?4 AND active=1)",
-            params![route.sender, route.origin, actor, ticket.unwrap_or("")],
-            |r| r.get(0),
-        )?;
-        if !link_active || !route_active || !origin_active {
-            return Err(Error::Denied);
-        }
-        check_four_layer_intersection(&tx, &route.capability, kill_gen)?;
-        let rkey = route_key(
-            &route.household,
-            &route.sender,
-            &route.receiver,
-            &route.origin,
-            &route.target,
-            &route.capability,
-        );
-        check_private_gate(&tx, &rkey, actor, &route.target, private_meta)?;
-        Ok(())
+        authorize_disclosure_in(&tx, route, actor, ticket, private_meta, authority_current)
     }
 
     /// Provision a capability in the local pinned risk catalog (e.g. low-risk

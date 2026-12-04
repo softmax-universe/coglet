@@ -4,8 +4,12 @@
 //! sorted keys) that a guest reads from a pinned path, so a query is a pure function of
 //! its bytes and replays exactly. Nothing here touches the network, a clock, a random
 //! source or product data: embedding products supply the corpus and the query text.
+/// Opt-in prompt/policy text caps and logical-time conversational TTL views.
+pub mod context;
 /// Versioned bounded inverted index; independent of the legacy overlap scorer.
 pub mod index;
+/// Bounded immutable-snapshot consolidation; no policy or authority mutation.
+pub mod sleep;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

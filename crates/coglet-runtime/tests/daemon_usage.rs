@@ -25,3 +25,10 @@ fn daemon_usage_advertises_current_manage_interface() {
         "manage.patch/tail_log/read/write/pause/step and hub.install/start/stop/status/receipt/inbox/cancel/actions."
     );
 }
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    feature = "native-engine"
+))]
+#[path = "support/daemon_guest_read.rs"]
+mod guest_read;

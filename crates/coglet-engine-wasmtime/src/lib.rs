@@ -40,6 +40,7 @@ mod growth_tests {
 #[derive(Default, Clone, Copy)]
 pub struct Wasmtime {
     allow_db: bool,
+    allow_read: bool,
 }
 #[derive(Clone)]
 pub struct Module {
@@ -75,11 +76,23 @@ impl Wasmtime {
     /// Explicit ABI 0.2 `coglet_v0.db` import. Frozen ABI 0.1 engines never set this.
     #[must_use]
     pub fn allow_db(self) -> Self {
-        Self { allow_db: true }
+        Self {
+            allow_db: true,
+            ..self
+        }
+    }
+    /// Explicit ABI 1.2 staged-read import; does not enable runtime dispatch.
+    #[must_use]
+    pub fn allow_read(self) -> Self {
+        Self {
+            allow_read: true,
+            ..self
+        }
     }
     pub fn admission(&self) -> Admission {
         Admission {
             allow_db: self.allow_db,
+            allow_read: self.allow_read,
         }
     }
 }

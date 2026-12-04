@@ -70,6 +70,70 @@ pages), matching `manifest.json`. This is an independent Cargo workspace.
 - The runtime must atomically publish staged emits and filesystem changes, rolling
   both back on failure. Native tests use an in-memory transactional test host.
 
+## S1 work availability and authority
+
+`manifest.json` is the local speech-control profile used by the reusable Face
+adapter and its C-ABI qualification. It deliberately does not subscribe to cloud
+`speech.tool_call` or `speech.work_*` events: a subscription requires an advertised,
+granted adapter operation, and an unsupported subscription prevents all guest
+execution. The Softmax Realtime installer (`apps/softmax-mac/tools/install_speech_echo.py
+--realtime-route ...`) explicitly provisions its session/work operations and
+subscriptions instead. Neither profile installs an application consumer. Tool
+handlers below remain fail-closed when an explicitly provisioned host delivers them.
+
+`do`, `ask` and `remember` are **unavailable**, including dotted `face.*`
+aliases. Their argument schemas are validated, but parsing and speech staging
+are not application admission. A well-formed `speech.tool_call` receives
+`speech.tool_result` with `ok = false` and common error `unavailable`; a
+`speech.work_intent` receives `speech.work_result` with the original
+`turn/call/epoch`, `status = "failed"` and the same common error. Malformed tool
+arguments instead produce `invalid_argument`. No request/note is persisted.
+The missing-installation error is nonretryable: repeating a voice request
+cannot install authority. There is no provider `started` result, unsolicited
+injected completion, fabricated answer or memory write. The adapter may deliver
+the single terminal unavailable error through its existing result path.
+
+The guest emits no `intent.request` and subscribes to no `intent.report`.
+Unsolicited reports are ignored even with a hub-shaped source and matching
+call ID. Publication mappings restored from older S1 state are discarded on
+the next committed wake; this does not claim to cancel any external effect.
+The speech adapter retains responsibility for tuple/grant validation,
+deduplication, result publication and epoch cancellation. In particular a new
+`speech.start` (as well as barge-in, including duck, close and revocation) fences
+pending work under ADR-0010; this is not work that survives further conversation.
+No application-side cancellation can be claimed without an admitted consumer.
+
+### ADR-0051 compatibility and deferred gates
+
+[ADR-0051 in PR #292](https://github.com/softmax-universe/coglet/pull/292)
+(head reviewed here: `c950dec109a7c3dbb51c220807be9452ccafa373`) proposes an
+application contract; it does not install a binding, executor or grant. S1's
+previous handoff lacked the bound source/owner/executor/request/epoch and
+retained receipt provenance needed to trust reports. Its summary-to-error
+conversion also lost report errors. Consequently that speculative routing and
+mapping are removed, not presented as an implementation of the proposed ADR.
+
+Before enabling real work, the follow-up reviewed contract must supply a pinned
+catalog, installed registered authorized consumer, durable admission/receipts,
+report provenance and a finite timeout/unknown-effect path. `ask` additionally
+needs an authorized reasoning service and disclosure custody; `remember` needs
+an actor-authorized memory contract, not ADR-0048 administrator write access.
+A configured app alias or a provider declaration is not an executor.
+
+The proposed terminal mapping must be implemented only with that contract:
+`working` is nonterminal; `succeeded` preserves the summary in a success map;
+`failed`, `cancelled` and `needs_help` carry the report's common error unchanged
+(the latter two require codes `cancelled` and `unavailable`). Unknown effects
+must stay unknown and must not be blindly retried. No `intent.report` status is
+currently accepted as evidence. Honest unavailable behavior is not an end-to-end
+`do`/`ask`/`remember` execution proof or the ADR's future receipt/cancellation proof.
+
+`tests/tools.rs` covers both unavailable speech paths and all three tools plus
+aliases, malformed arguments/envelopes, canonical errors, legacy-state migration,
+untrusted report statuses and no revival after the next turn. These tests use a
+transactional in-memory guest host; they do not exercise provider injection,
+native timing, acoustic behavior, adapter cancellation or an app consumer.
+
 ## Evidence boundary
 
 The actual Wasm imports restricted WASI file operations. The production runtime

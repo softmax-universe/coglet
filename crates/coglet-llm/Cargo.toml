@@ -4,12 +4,21 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Trusted local router embedding; never a new wire operation.
+runtime-authority = ["dep:coglet-proto"]
+
 [dependencies]
+coglet-proto = { path = "../coglet-proto", optional = true }
 coglet-types = { path = "../coglet-types" }
 rusqlite = { version = "0.38", features = ["bundled"] }
 serde_json = "1"
 sha2 = "0.10"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+# Match the hub's iroh TLS provider. Enabling reqwest's `rustls` feature
+# additionally pulls aws-lc C/assembly into every hub target (including Apple's
+# SDK-less check); ring is already required and supported by those targets.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
 coglet-runtime = { path = "../coglet-runtime" }

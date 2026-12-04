@@ -7,7 +7,7 @@ import Glibc
 
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
-public final class ProcessHubLink: HubLink {
+public final class ProcessHubLink: HubLink, RealtimeHubLink {
     private let executable: URL
     private var process: Process?
     private var input: FileHandle?
@@ -15,6 +15,12 @@ public final class ProcessHubLink: HubLink {
     private var reader: Task<Void, Never>?
     private var callback: ((HubLinkEvent) -> Void)?
     private var generation: UInt64 = 0
+    private struct TokenRequest {
+        let route: VoiceRoute
+        let continuation: CheckedContinuation<EphemeralRealtimeToken, any Error>
+        let timeout: Task<Void, Never>
+    }
+    private var tokenRequests: [String: TokenRequest] = [:]
     public init(executable: URL) { self.executable = executable }
     // Kept internal for a deterministic descriptor-lifetime test.
     nonisolated static func readerDescriptor(for handle: FileHandle) throws -> Int32 {
@@ -69,18 +75,9 @@ public final class ProcessHubLink: HubLink {
                     guard pending.count <= 16384 else { throw HubError.unavailable }
                     while let newline = pending.firstIndex(of: 10) {
                         let line = pending[..<newline]
-                        let object = try JSONSerialization.jsonObject(with: Data(line)) as? [String: String]
-                        let event: HubLinkEvent
-                        switch object?["state"] {
-                        case "ready":
-                            guard let device = object?["device"], HubPairing.isHex(device) else { throw HubError.unavailable }
-                            event = .ready(device: device)
-                        case "connected": event = .connected
-                        case "offline": event = .offline
-                        default: throw HubError.unavailable
-                        }
+                        let data = Data(line)
                         pending.removeSubrange(...newline)
-                        await self?.deliver(event, generation: current)
+                        await self?.deliverLine(data, generation: current)
                     }
                 }
             } catch { /* Input and parse errors must not disclose secrets. */ }
@@ -88,6 +85,53 @@ public final class ProcessHubLink: HubLink {
         }
         do { try send(["key": key.map { String(format: "%02x", $0) }.joined()]) }
         catch { stop(); throw HubError.unavailable }
+    }
+    private func deliverLine(_ data: Data, generation current: UInt64) {
+        guard current == generation, process != nil else { return }
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            deliver(.failed, generation: current); return
+        }
+        if let response = object["realtime_token"] as? [String: Any], let id = response["id"] as? String {
+            guard let pending = tokenRequests[id] else { return }
+            let token = try? RealtimeTokenReceipt.decode(response, route: pending.route)
+            finishToken(id: id, result: token.map(Result.success) ?? .failure(HubError.unavailable))
+            return
+        }
+        let event: HubLinkEvent
+        switch object["state"] as? String {
+        case "ready":
+            guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
+            event = .ready(device: device)
+        case "connected": event = .connected
+        case "offline": event = .offline
+        default: event = .failed
+        }
+        if case .offline = event {
+            for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
+        }
+        deliver(event, generation: current)
+    }
+    public func mintRealtimeToken(route: VoiceRoute) async throws -> EphemeralRealtimeToken {
+        guard route == .openaiRealtime || route == .geminiLive, process != nil, tokenRequests.count < 4 else { throw HubError.unavailable }
+        let id = UUID().uuidString.lowercased()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let timeout = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                    self?.finishToken(id: id, result: .failure(HubError.unavailable))
+                }
+                tokenRequests[id] = TokenRequest(route: route, continuation: continuation, timeout: timeout)
+                do { try send(["realtime_token": ["id": id, "route": route.rawValue]]) }
+                catch { finishToken(id: id, result: .failure(HubError.unavailable)) }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finishToken(id: id, result: .failure(CancellationError())) }
+        }
+    }
+    private func finishToken(id: String, result: Result<EphemeralRealtimeToken, any Error>) {
+        guard let request = tokenRequests.removeValue(forKey: id) else { return }
+        request.timeout.cancel(); request.continuation.resume(with: result)
     }
     private func deliver(_ event: HubLinkEvent, generation current: UInt64) {
         guard current == generation, process != nil else { return }
@@ -111,6 +155,7 @@ public final class ProcessHubLink: HubLink {
     public func disconnect() throws { try send([:]) }
     public func stop() {
         generation &+= 1
+        for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         callback = nil; reader?.cancel(); reader = nil
         try? input?.close(); input = nil
         if let process {

@@ -388,6 +388,9 @@ impl RuntimeService {
         context: &Value,
         step: DatabaseStep<'_, '_, E>,
     ) -> Result<Option<Value>> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("combined database and guest read profiles are unsupported".into());
+        }
         let DatabaseStep {
             engine,
             code,
@@ -508,6 +511,11 @@ impl RuntimeService {
         db: &mut Database,
         gate: Option<JournalGate<'_>>,
     ) -> Result<Recovered> {
+        Self::validate_gateway_origin(
+            &self.state,
+            self.store.records(),
+            self.gateway_origin.as_ref(),
+        )?;
         let result = {
             let mut journal = WalJournal {
                 store: &mut self.store,
@@ -525,13 +533,19 @@ impl RuntimeService {
         };
         if self.store.is_healthy() {
             let saved = self.store.state().ok_or("missing WAL state")?.clone();
-            self.state = Self::restore(
+            let restored = Self::restore(
                 &self.store,
                 &self.configured,
                 &saved,
                 &self.catalog,
                 &self.state.supervisor_reads,
             )?;
+            Self::validate_gateway_origin(
+                &restored,
+                self.store.records(),
+                self.gateway_origin.as_ref(),
+            )?;
+            self.state = restored;
         }
         if result.is_ok() {
             self.upgrade_hash_if_ready()?;
@@ -546,6 +560,9 @@ impl RuntimeService {
 
     /// Exact ABI journal bytes (u32be framing; ABI 0.2 records verbatim).
     pub fn export_journal(&self, output: impl std::io::Write) -> Result<()> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read journal is private".into());
+        }
         self.store.export_journal(output)
     }
 }

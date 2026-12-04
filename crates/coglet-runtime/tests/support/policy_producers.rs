@@ -14,6 +14,177 @@ include!("policy_producer_helpers.rs");
 include!("policy_producer_cases.rs");
 include!("policy_emergency_cases.rs");
 
+/// Clock mapping is established by authorized start, not by the first adapter
+/// handshake or by observing health. Deliberately no guest event is delivered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn idle_native_start_retains_health_clock_across_real_restart() {
+    let mut d = Daemon::with(
+        0xfa, // Unique from shadow-turn fixtures (which use 0xb1..=0xb6).
+        Opts {
+            no_adapter: true,
+            ..Opts::default()
+        },
+    )
+    .await;
+    let a = d.install(WASM_WAT).await;
+    let before = d.health(&a).await;
+    assert_eq!(
+        before["ok"], false,
+        "observation cannot create an epoch: {before}"
+    );
+    assert_eq!(before["error"]["code"], "unavailable");
+    applied(&d.env.simple("hub.start").await);
+    let first = d.health(&a).await;
+    assert_eq!(first["ok"], true, "idle start health: {first}");
+    assert_eq!(first["result"]["lifecycle"], "running");
+    assert_eq!(
+        first["result"]["counters"],
+        json!({"attempted":0,"committed":0,"failed":0,"budget_exceeded":0})
+    );
+    assert_eq!(first["result"]["attempt_fence"], "clear");
+    assert_eq!(first["result"]["output_lease_state"], "closed");
+    let next = d.health(&a).await;
+    assert_eq!(next["ok"], true, "{next}");
+    assert!(
+        next["result"]["observation_sequence"].as_u64().unwrap()
+            > first["result"]["observation_sequence"].as_u64().unwrap()
+    );
+    let anchor = first["result"]["clock"]["runtime_anchor"].clone();
+    assert_eq!(next["result"]["clock"]["runtime_anchor"], anchor);
+    d.restart_without_attempts(|_| {}).await;
+    let reopened = d.health(&a).await;
+    assert_eq!(reopened["ok"], true, "reopened idle health: {reopened}");
+    assert_eq!(reopened["result"]["lifecycle"], "running");
+    assert_eq!(reopened["result"]["clock"]["runtime_anchor"], anchor);
+    assert_eq!(
+        reopened["result"]["clock"]["supervisor_boot"],
+        first["result"]["clock"]["supervisor_boot"]
+    );
+    assert!(
+        reopened["result"]["clock"]["logical_millis"]
+            .as_u64()
+            .unwrap()
+            >= next["result"]["clock"]["logical_millis"].as_u64().unwrap()
+    );
+    assert!(
+        reopened["result"]["observation_sequence"].as_u64().unwrap()
+            > next["result"]["observation_sequence"].as_u64().unwrap()
+    );
+    assert_ne!(
+        reopened["result"]["producer_instance"],
+        first["result"]["producer_instance"]
+    );
+    assert_eq!(reopened["result"]["counters"], first["result"]["counters"]);
+    assert_eq!(reopened["result"]["output_lease_state"], "closed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn idle_running_recovery_never_infers_missing_health_clock() {
+    let mut d = Daemon::with(
+        0xfb, // Independent endpoint identities, including under parallel tests.
+        Opts {
+            // Keep the listener configured: failed recovery must not let its
+            // attachment create a replacement epoch after faulting the coglet.
+            no_adapter: false,
+            receiver: true,
+            ..Opts::default()
+        },
+    )
+    .await;
+    let a = d.install(WASM_WAT).await;
+    let start = d.env.simple("hub.start").await;
+    applied(&start);
+    assert_eq!(d.health(&a).await["ok"], true);
+    d.restart_without_attempts(|store| {
+        // Construct a legacy/incomplete epoch only after SIGKILL+reap. This
+        // exercises the actual daemon recovery admission, not a fake clock.
+        let mut state = store.state().unwrap().clone();
+        assert!(state["clock_anchor"].is_object());
+        state["clock_anchor"] = Value::Null;
+        store.commit(&state, None).unwrap();
+    })
+    .await;
+    let status = d.env.simple("hub.status").await;
+    assert_eq!(status["result"]["state"], "faulted", "{status}");
+    let health = d.health(&a).await;
+    assert_eq!(health["ok"], false, "{health}");
+    assert_eq!(health["error"]["code"], "unavailable");
+    let mut params = d.pins(&a);
+    let attested = d.local("attest_applied", params.clone()).await;
+    assert_eq!(
+        attested["ok"], true,
+        "applied bytes are not running health: {attested}"
+    );
+    params["daemon_instance"] = attested["daemon_instance"].clone();
+    assert_eq!(d.local("enable_output_lease", params).await["ok"], false);
+    // The durable recovery fault must survive another process lifetime too.
+    d.restart_without_attempts(|store| {
+        assert_eq!(store.state().unwrap()["clock_anchor"], Value::Null);
+    })
+    .await;
+    let health = d.health(&a).await;
+    assert_eq!(
+        health["ok"], false,
+        "second restart remapped clock: {health}"
+    );
+    assert_eq!(health["error"]["code"], "unavailable");
+    // Identical install returns its retained receipt, not fresh recovery
+    // authority. It must not attach a listener and manufacture a clock either.
+    let installed = d.env.install(&a.initial, &d.delegation).await;
+    applied(&installed);
+    let retry_listener = tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            if let Ok(stream) = UnixStream::connect(&d.socket).await {
+                break stream;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        retry_listener.is_err(),
+        "install retry attached faulted adapter"
+    );
+    let health = d.health(&a).await;
+    assert_eq!(
+        health["ok"], false,
+        "install retry remapped clock: {health}"
+    );
+    assert_eq!(health["error"]["code"], "unavailable");
+    // A validly authorized action rejection is not epoch-recovery authority.
+    let action = json!({"id":"a7".repeat(16),"coglet":d.env.coglet,
+        "capability":"test.move","args":{},"deadline":0,"correlation_id":"a8".repeat(16)});
+    let request = d.env.request("hub.actions", json!({"action":action}));
+    let rejected = d.env.call(request.clone()).await;
+    assert_eq!(rejected["error"]["code"], "unavailable", "{rejected}");
+    let health = d.health(&a).await;
+    assert_eq!(health["ok"], false, "action inferred clock: {health}");
+    // Only a fresh authorized operation may recover the idle epoch. The
+    // configured adapter must become reachable in this same process lifetime.
+    applied(&d.env.simple("hub.start").await);
+    let rejected = d.env.call(request).await;
+    assert_eq!(rejected["result"]["accepted"], false, "{rejected}");
+    assert_eq!(rejected["result"]["error"]["code"], "deadline_exceeded");
+    let health = d.health(&a).await;
+    assert_eq!(health["ok"], true, "fresh start health: {health}");
+    assert_eq!(health["result"]["lifecycle"], "running");
+    let adapter = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match UnixStream::connect(&d.socket).await {
+                Ok(stream) => break stream,
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .expect("fresh authorized start attaches configured adapter");
+    drop(adapter);
+    d.child.kill_and_wait();
+    let store = coglet_runtime::DurableStore::open(&d.wal()).unwrap();
+    assert!(store.records().is_empty());
+    assert!(store.state().unwrap()["clock_anchor"].is_object());
+}
+
 struct Daemon {
     env: Env,
     child: ChildGuard,
@@ -44,8 +215,43 @@ struct Opts {
     shim: bool,
     /// Valid receiver authority (hub.inbox/manage.pause grants, delegation and manage pin).
     receiver: bool,
+    /// Exercise native start with no adapter listener to initialize the epoch.
+    no_adapter: bool,
 }
 impl Daemon {
+    /// Only zero-attempt cases may use this helper; the general restart proof
+    /// continues to require actual guest records. Seed only under dead-process
+    /// exclusive WAL custody, never through a production control.
+    async fn restart_without_attempts(
+        &mut self,
+        seed: impl FnOnce(&mut coglet_runtime::DurableStore),
+    ) {
+        self.child.kill_and_wait();
+        {
+            let mut store = coglet_runtime::DurableStore::open(&self.wal()).unwrap();
+            assert!(
+                store.records().is_empty(),
+                "idle test unexpectedly ran a guest"
+            );
+            seed(&mut store);
+        }
+        if self.socket.exists() {
+            std::fs::remove_file(&self.socket).unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(50), async {
+            while self.env.hub.session(self.device).await.is_some() {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("idle killed transport retires");
+        self.config["invite"] = Value::Null;
+        let path = self.root.join("router.json");
+        std::fs::write(&path, serde_json::to_vec(&self.config).unwrap()).unwrap();
+        let log = self.root.join("idle-restart.log");
+        self.child = spawn_child(&path, &log, &self.child_env);
+        self.env.session = child_session(&self.env.hub, self.device, &mut self.child, &log).await;
+    }
     async fn new(seed: u8) -> Self {
         Self::with(seed, Opts::default()).await
     }
@@ -56,7 +262,7 @@ impl Daemon {
             options.manage = true;
             options
                 .delegation_methods
-                .extend(["hub.inbox", "manage.pause"]);
+                .extend(["hub.inbox", "manage.pause", "hub.actions"]);
         }
         let mut env = Env::new(seed, options.clone()).await.unwrap();
         let device_key = key(seed, 4);
@@ -85,6 +291,7 @@ impl Daemon {
                 .into_iter()
                 .chain(opts.receiver.then_some("hub.inbox"))
                 .chain(opts.receiver.then_some("manage.pause"))
+                .chain(opts.receiver.then_some("hub.actions"))
                 .map(|method| Grant {
                     method: method.into(),
                     // Receiver authority is valid, so only the ID can collide.
@@ -208,7 +415,7 @@ impl Daemon {
                 "manage": if opts.receiver { json!({"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]}) } else { json!({}) },
                 "native_schedule":{"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8_388_608,"stack_bytes":65_536}}},
             "kill_switch":env.root.join("kill.json"),"hub_addr":env.hub.addr().ip_addrs().next().unwrap(),"invite":invite,
-            "adapter":{"socket":socket,"binding":binding,"uid":unsafe {libc::geteuid()},"coglet":env.coglet},
+            "adapter":if opts.no_adapter { Value::Null } else { json!({"socket":socket,"binding":binding,"uid":unsafe {libc::geteuid()},"coglet":env.coglet}) },
             "profile":{"socket":producer,"principals":[{"principal":"policy","uid":unsafe {libc::geteuid()},
                 "actor":env.actor,"target":env.coglet,"ticket":OTHER_TICKET,
                 "stop":{"actor":env.actor,"ticket":TICKET,"operation_id":correlation(0xeeee),"params":{}}}]}});

@@ -22,6 +22,11 @@ server, mock hub and registry claims are not yet implemented.
   Concurrently run `session.clone().serve(Arc<dyn OperationHandler>)` to receive
   operations from the opposite endpoint, including hub-to-device operations on
   the device-opened connection. Unary operations require FIN on the request.
+- `Session::channel_binding()` returns a public 32-byte TLS exporter identifier only
+  for an enrolled, live connection. It binds sorted endpoint identities, ALPN and
+  negotiated version under a fixed domain/label; clones match and reconnects differ.
+  No raw connection accessor is added. Local identity remains trusted constructor
+  input and must be the owning endpoint's actual ID. This is not authorization.
 - `OperationHandler::handle(RequestContext, Value)` returns a boxed Send future
   producing a terminal wire frame. The context has authenticated `peer`, local
   node `local` and monotonic `deadline`. The handler must atomically commit

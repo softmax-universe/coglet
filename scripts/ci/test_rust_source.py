@@ -383,15 +383,19 @@ class WorkflowBinding(unittest.TestCase):
 
         def gated(name):
             return [s for s in steps(name) if gate in s + "\n"]
-        self.assertEqual(workflow.count("needs.source.outputs.r3-required == 'true'"), 11)
-        # The two additive failure uploads cannot relax any success-path gate.
+        self.assertEqual(workflow.count("needs.source.outputs.r3-required == 'true'"), 12)
+        # Three additive failure uploads cannot relax any success-path gate.
         diagnostic_gate = "\n        if: always() && needs.source.outputs.r3-required == 'true'\n"
         for name, arch in (("transform-publication", "x86_64"), ("transform-runtime-arm", "aarch64")):
             diagnostics = [s for s in steps(name) if diagnostic_gate in s + "\n"]
-            self.assertEqual(len(diagnostics), 1)
-            self.assertIn(f"name: r3-diagnostics-{arch}-", diagnostics[0])
-            self.assertIn("if-no-files-found: warn", diagnostics[0])
-        self.assertEqual(workflow.count(diagnostic_gate), 2)
+            self.assertEqual(len(diagnostics), 2 if name == "transform-publication" else 1)
+            [runtime] = [s for s in diagnostics if f"name: r3-diagnostics-{arch}-" in s]
+            self.assertIn("if-no-files-found: warn", runtime)
+            if name == "transform-publication":
+                [publication] = [s for s in diagnostics if "name: r3-publication-diagnostics-" in s]
+                self.assertIn("path: ${{ runner.temp }}/r3-publication/build.log", publication)
+                self.assertIn("if-no-files-found: warn", publication)
+        self.assertEqual(workflow.count(diagnostic_gate), 3)
         expected = {
             "transform-publication": ["check_r3.py --publication", "check_r3.py --runtime", "name: r3-publication-", "name: r3-runtime-x86_64-"],
             "transform-runtime-arm": ["name: r3-publication-", "check_r3.py --runtime", "name: r3-runtime-aarch64-"],
@@ -422,6 +426,69 @@ class WorkflowBinding(unittest.TestCase):
             self.assertNotIn("r3-required", jobs[name])
         for name in ("source", "transform-native", "transform-publication", "transform-runtime-arm", "r3-aggregate", "rust-core", "rust-e2e", "factory"):
             self.assertIn(f"test '${{{{ needs.{name}.result }}}}' = 'success'", jobs["rust"])
+
+
+class MemoryGeneration(GitFixture):
+    def setUp(self):
+        super().setUp()
+        for name in selector.MEMORY_INPUTS:
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic input")
+        self.boundary = self.commit("memory generation", "memory-marker", "introduced")
+
+    def required(self, selected):
+        return selector.memory_required(self.repo, selected, boundary=self.boundary)
+
+    def test_old_selected_head_not_qualified_even_when_merge_has_checker(self):
+        self.assertFalse(self.required(self.modern))
+        self.assertTrue(self.required(self.boundary))
+        self.git("switch", "-c", "old-memory-pr", self.modern)
+        head = self.commit("old head", "old-head", "change")
+        self.git("switch", "modern")
+        self.git("merge", "--no-ff", "-m", "merge old head", head)
+        selected, scope = self.choose("pull_request", self.git("rev-parse", "HEAD"), head)
+        self.assertEqual((selected, scope), (head, "exact-head"))
+        self.assertFalse(self.required(selected))
+
+    def test_new_head_push_and_merge_group_require_gate(self):
+        for event in ("push", "merge_group"):
+            selected, _ = self.choose(event, self.boundary)
+            self.assertTrue(self.required(selected))
+
+    def test_every_deleted_input_refuses_not_skips(self):
+        for name in selector.MEMORY_INPUTS:
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.boundary)
+                self.git("rm", name)
+                self.git("commit", "-qm", "delete required memory input")
+                with self.assertRaises(ValueError):
+                    self.required(self.git("rev-parse", "HEAD"))
+
+    def test_symlink_input_and_shallow_history_refuse(self):
+        path = self.repo / selector.MEMORY_INPUTS[0]
+        path.unlink()
+        path.symlink_to("../../memory-marker")
+        self.git("add", ".")
+        self.git("commit", "-qm", "symlink input")
+        with self.assertRaises(ValueError):
+            self.required(self.git("rev-parse", "HEAD"))
+        shallow = self.repo / "shallow"
+        self.git("clone", "--depth", "1", self.repo.as_uri(), str(shallow))
+        with self.assertRaises(ValueError):
+            selector.memory_required(shallow, self.git("rev-parse", "HEAD"),
+                                     boundary=self.git("rev-parse", "HEAD"))
+
+    def test_missing_boundary_refuses(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            selector.memory_required(self.repo, self.boundary, boundary="f" * 40)
+
+    def test_workflow_execution_and_upload_have_same_generation_gate(self):
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text()
+        self.assertIn("memory-required: ${{ steps.select.outputs.memory-required }}", workflow)
+        self.assertIn("name: Standalone compiled memory and sole-Store authority (synthetic, required)\n        if: needs.source.outputs.memory-required == 'true'", workflow)
+        self.assertIn("name: Retain standalone memory native evidence\n        if: always() && needs.source.outputs.memory-required == 'true'", workflow)
+        self.assertEqual(workflow.count("needs.source.outputs.memory-required == 'true'"), 2)
 
 
 if __name__ == "__main__":

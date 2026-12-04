@@ -53,8 +53,11 @@ nativeMacTargets = [
         dependencies: ["SoftmaxBrowserRuntime", "SoftmaxCore", "SoftmaxBrowser", "SoftmaxBrowserKit", "SoftmaxScreen", .product(name: "CogletTypes", package: "surface-swift")],
         path: "Tests/BrowserBridgeProtocolTests"
     ),
-    .target(name: "SoftmaxOverlay", path: "Sources/SoftmaxApp/Overlay"),
-    .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay"], path: "Tests/OverlayCoreTests")
+    .target(name: "OverlayWorkerSupport", path: "OverlayWorkerSupport"),
+    .target(name: "SoftmaxOverlay", dependencies: ["OverlayWorkerSupport"], path: "Sources/SoftmaxApp/Overlay"),
+    .executableTarget(name: "SoftmaxOverlayWorker", dependencies: ["OverlayWorkerSupport"], path: "OverlayWorker",
+        linkerSettings: [.linkedFramework("JavaScriptCore"), .linkedFramework("CoreText"), .linkedFramework("Security")]),
+    .testTarget(name: "OverlayCoreTests", dependencies: ["SoftmaxOverlay", "SoftmaxOverlayWorker"], path: "Tests/OverlayCoreTests")
 ]
 #endif
 

@@ -34,6 +34,9 @@ pub fn inbox_with_profile(files: &Snapshot, profile: crate::ContractProfile) -> 
             return Err("duplicate inbox ID".into());
         }
         match message["event"]["kind"].as_str().unwrap() {
+            crate::guest_read::REPLY => {
+                crate::guest_read::validate_reply(&message["event"]["payload"])?
+            }
             "llm.reply" => validate("llm-reply", &message["event"]["payload"])?,
             "runtime.action_rejected" => {
                 validate("action-rejection", &message["event"]["payload"])?
@@ -55,7 +58,7 @@ pub fn inbox_with_profile(files: &Snapshot, profile: crate::ContractProfile) -> 
 
 /// Input is an already authenticated applied mutation, not an authorization API.
 /// The hub link must authenticate the operation before passing it to this seam.
-pub fn apply_with_profile(
+pub(crate) fn apply_with_profile(
     files: &Snapshot,
     change: &Value,
     coglet: &Value,
@@ -87,7 +90,9 @@ pub fn apply_with_profile(
                     .ok_or("heard history cannot be removed")?,
             )?;
         }
-        "hub.inbox" | "runtime.receipt" if path == "/data/inbox.jsonl" => {
+        "hub.inbox" | "runtime.receipt" | crate::guest_read::REPLY
+            if path == "/data/inbox.jsonl" =>
+        {
             if method == "hub.inbox" {
                 if !change["actor"].as_str().unwrap().starts_with("hub:") {
                     return Err("inbox requires authenticated hub actor".into());
@@ -121,11 +126,18 @@ pub fn apply_with_profile(
         next.remove(path);
     }
     let next = Snapshot::new(next)?;
-    if matches!(method, "hub.inbox" | "runtime.receipt") {
+    if matches!(
+        method,
+        "hub.inbox" | "runtime.receipt" | crate::guest_read::REPLY
+    ) {
         let old_count = inbox_with_profile(files, profile)?.len();
         let messages = inbox_with_profile(&next, profile)?;
         if messages.len() != old_count + 1 {
             return Err("one inbox append required per boundary".into());
+        }
+        let kind = messages.last().unwrap()["event"]["kind"].as_str();
+        if (kind == Some(crate::guest_read::REPLY)) != (method == crate::guest_read::REPLY) {
+            return Err("guest read reply requires its dedicated runtime boundary".into());
         }
         let terminal = matches!(
             messages.last().unwrap()["event"]["kind"].as_str(),

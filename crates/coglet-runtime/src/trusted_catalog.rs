@@ -10,7 +10,12 @@ pub struct TrustedExtensionCatalog {
     pub(crate) echo_fixture: bool,
     pin: Option<String>,
     profile: ContractProfile,
-    artifact: Option<Artifact>,
+    units: Vec<CatalogUnit>,
+}
+#[derive(Clone)]
+struct CatalogUnit {
+    pin: String,
+    artifact: Artifact,
     ir: String,
 }
 #[derive(Clone, Deserialize)]
@@ -83,8 +88,74 @@ impl TrustedExtensionCatalog {
             echo_fixture: false,
             pin: Some(sha256.to_owned()),
             profile,
-            artifact: Some(artifact),
-            ir,
+            units: vec![CatalogUnit {
+                pin: sha256.to_owned(),
+                artifact,
+                ir,
+            }],
+        })
+    }
+    /// Compose multiple individually verified catalogs into one composite catalog
+    /// for a shared runtime WAL (ADR-0049), rejecting colliding entries,
+    /// operations, resources, schemas, or differing contract profiles. Disjoint
+    /// units may share a namespace; their rules remain artifact-local.
+    pub fn compose(catalogs: Vec<Self>) -> Result<Self> {
+        let Some(first) = catalogs.first() else {
+            return Err("trusted extension catalog set cannot be empty".into());
+        };
+        let profile = first.profile;
+        let mut units = Vec::new();
+        let mut entries = BTreeSet::new();
+        let mut resources = BTreeSet::new();
+        let mut operations = BTreeSet::new();
+        let mut schemas = BTreeSet::new();
+        for catalog in catalogs {
+            if catalog.echo_fixture || catalog.units.is_empty() {
+                return Err("cannot compose fixture or empty extension catalog".into());
+            }
+            if catalog.profile != profile {
+                return Err("extension catalog contract profiles differ".into());
+            }
+            for unit in catalog.units {
+                for (entry, entry_resources) in &unit.artifact.entries {
+                    if !entries.insert(entry.clone()) {
+                        return Err("duplicate extension catalog entry".into());
+                    }
+                    for resource in entry_resources {
+                        if !resources.insert(resource.clone()) {
+                            return Err("duplicate extension catalog resource".into());
+                        }
+                    }
+                }
+                for op in unit.artifact.operations.keys() {
+                    if !operations.insert(op.clone()) {
+                        return Err("duplicate extension catalog operation".into());
+                    }
+                }
+                for uri in unit.artifact.schemas.keys() {
+                    if !schemas.insert(uri.clone()) {
+                        return Err("duplicate extension catalog schema URI".into());
+                    }
+                }
+                units.push(unit);
+            }
+        }
+        units.sort_by(|a, b| (&a.artifact.namespace, &a.pin).cmp(&(&b.artifact.namespace, &b.pin)));
+        let pin = if units.len() == 1 {
+            units[0].pin.clone()
+        } else {
+            let joined = units
+                .iter()
+                .map(|unit| unit.pin.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
+            digest(format!("coglet-catalog-set-v1:{joined}").as_bytes())
+        };
+        Ok(Self {
+            echo_fixture: false,
+            pin: Some(pin),
+            profile,
+            units,
         })
     }
     pub(crate) fn pin(&self) -> Option<&str> {
@@ -101,18 +172,24 @@ impl TrustedExtensionCatalog {
     /// product namespace, including empty entries and resources that no
     /// operation uses. Local trusted data only; never peer-derived.
     pub(crate) fn is_extension_name(&self, name: &str) -> bool {
-        self.artifact.as_ref().is_some_and(|a| {
+        self.units.iter().any(|unit| {
+            let a = &unit.artifact;
             a.operations.contains_key(name)
                 || a.entries.contains_key(name)
                 || a.entries.values().flatten().any(|r| r == name)
                 || name.split('.').next() == Some(a.namespace.as_str())
         })
     }
+    fn extension_unit(&self, name: &str) -> Option<(&CatalogUnit, &Operation)> {
+        self.units
+            .iter()
+            .find_map(|unit| unit.artifact.operations.get(name).map(|op| (unit, op)))
+    }
     fn extension(&self, name: &str) -> Option<&Operation> {
-        self.artifact.as_ref()?.operations.get(name)
+        self.extension_unit(name).map(|(_, op)| op)
     }
     pub(crate) fn binding(&self, name: &str, direction: &str) -> Result<(String, String)> {
-        if let Some(op) = self.extension(name) {
+        if let Some((_, op)) = self.extension_unit(name) {
             if op.direction != direction {
                 return Err("operation direction mismatch".into());
             }
@@ -144,15 +221,15 @@ impl TrustedExtensionCatalog {
         output: bool,
         value: &Value,
     ) -> Result<()> {
-        if let Some(op) = self.extension(name) {
+        if let Some((unit, op)) = self.extension_unit(name) {
             self.binding(name, direction)?;
             let uri = if output {
                 op.output.as_ref().ok_or("missing output")?
             } else {
                 &op.input
             };
-            let rule = &self.artifact.as_ref().unwrap().schemas[uri];
-            coglet_types::validate_with_schema(&self.ir, rule, &profile_value(value, 0)?)
+            let rule = &unit.artifact.schemas[uri];
+            coglet_types::validate_with_schema(&unit.ir, rule, &profile_value(value, 0)?)
         } else {
             catalog::check(
                 &catalog::operation_with_echo(self.echo_fixture, name, direction)?
@@ -167,10 +244,12 @@ impl TrustedExtensionCatalog {
             .unwrap_or_else(|| catalog::resources(name).to_vec())
     }
     pub(crate) fn resource_in_entry(&self, entry: &str, resource: &str) -> bool {
-        self.artifact
-            .as_ref()
-            .and_then(|a| a.entries.get(entry))
-            .is_some_and(|rs| rs.iter().any(|r| r == resource))
+        self.units.iter().any(|unit| {
+            unit.artifact
+                .entries
+                .get(entry)
+                .is_some_and(|rs| rs.iter().any(|r| r == resource))
+        })
     }
     pub(crate) fn single_owner(&self, name: &str) -> bool {
         self.extension(name).is_some_and(|op| op.single_owner)
@@ -181,7 +260,10 @@ impl TrustedExtensionCatalog {
         name: &str,
         payload: &'a Value,
     ) -> Result<Option<&'a str>> {
-        let Some(selection) = self.extension(name).and_then(|op| op.selection.as_ref()) else {
+        let Some((unit, op)) = self.extension_unit(name) else {
+            return Ok(None);
+        };
+        let Some(selection) = op.selection.as_ref() else {
             return Ok(None);
         };
         let read = payload[&selection.operation_field]
@@ -189,6 +271,10 @@ impl TrustedExtensionCatalog {
             .ok_or("missing selected operation")?;
         if !selection.reads.iter().any(|r| r == read) {
             return Err("unsupported selected read".into());
+        }
+        let read_unit = self.extension_unit(read).ok_or("unknown selected read")?.0;
+        if read_unit.artifact.namespace != unit.artifact.namespace {
+            return Err("selected read crosses catalog namespace".into());
         }
         self.check(read, "read", false, &payload[&selection.args_field])?;
         self.check(read, "read", true, &payload[&selection.value_field])?;
@@ -309,6 +395,10 @@ impl Artifact {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "catalog_composition_tests.rs"]
+mod composition_tests;
 
 // Closed finite subset of the generated CDDL IR. Unbounded maps/rest and recursive
 // references cannot disguise an arbitrary profile-map fallback. Unknown IR is refused at load.

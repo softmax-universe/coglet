@@ -1372,3 +1372,31 @@ fn mock_replay_records_invalid_ordinary_ranges_as_invalid_argument() {
     let (engine, fx) = mock_put_then("emit-oor");
     replay_terminal_abi_failure(engine, fx);
 }
+
+#[test]
+fn real_wamr_database_runtime_is_refused_by_fixed_gateway_origin_without_wal_effect() {
+    let (engine, fx, _) = wamr();
+    let trace: String = fx.setup["inputs"]["trace_id"].as_str().unwrap().into();
+    let pin = coglet_runtime::GatewayOriginPin::from_setup(&fx.setup, trace).unwrap();
+    // Positive control: the same DB-backed runtime commits under the ordinary constructor.
+    let mut db = fx.db();
+    let mut service = fx.service();
+    service.enqueue(fx.event(0)).unwrap();
+    let result = fx
+        .step(&mut service, &mut db, &engine, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(result["journal"]["status"], "committed");
+    drop(service);
+    let before = std::fs::read(&fx.wal).unwrap();
+    // The fixed origin accepts only current ABI 1.0; it must neither adopt nor rewrite this WAL.
+    let error = RuntimeService::open_with_gateway_origin(&fx.wal, &fx.setup, 4, Some(pin.clone()))
+        .err()
+        .expect("database runtime must be refused");
+    assert!(error.contains("gateway origin"), "{error}");
+    assert_eq!(std::fs::read(&fx.wal).unwrap(), before);
+    // A fresh WAL is refused before any initial frame is written.
+    let fresh = fx.root.path().join("fresh.wal");
+    assert!(RuntimeService::open_with_gateway_origin(&fresh, &fx.setup, 4, Some(pin)).is_err());
+    assert!(std::fs::read(&fresh).map(|b| b.is_empty()).unwrap_or(true));
+}

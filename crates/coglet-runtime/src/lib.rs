@@ -1,6 +1,6 @@
 //! Product-neutral runtime. Guest code never receives native surface handles.
 mod admission;
-pub use admission::{admit_manifest, admit_module};
+pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
 mod catalog;
 mod contract_profile;
@@ -12,7 +12,10 @@ mod device;
 #[cfg(feature = "device")]
 pub use device::{
     AdapterConfig, DeviceConfig, DeviceHandler, MAX_CODE_BYTES, ManageLimits, TargetPin,
+    TrustedExtensionCatalogPin,
 };
+#[cfg(all(feature = "device", unix))]
+pub use device::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
 #[cfg(feature = "native-engine")]
@@ -21,6 +24,7 @@ mod execution;
 use execution::hash_upgrade;
 pub mod ffi;
 mod filesystem;
+mod guest_read;
 mod heard;
 mod host;
 mod journal;
@@ -41,7 +45,8 @@ mod surface;
 mod wasi;
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
-pub use execution::{Engine, EngineReport, MockEngine, Runtime, RuntimeService};
+pub use execution::supervisor_clock_sample;
+pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
 pub use filesystem::{Snapshot, digest, valid_path};
 pub use host::{EffectLedger, StepHost};
 pub use journal::DurableStore;

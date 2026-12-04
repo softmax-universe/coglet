@@ -1,7 +1,8 @@
 # Scoped-memory sole-Store production slice (ADR-0048)
 
 `coglet_hub::memory_boundary` is built normally, without a feature flag or runtime
-dependency. `Store::open` initializes its metadata in the existing `kernel.db`.
+dependency. `Store::open` initializes its custody in the existing `kernel.db`.
+Most rows are metadata; the explicit replay-capsule layer below is private storage.
 The separately documented
 [`coglets/memory/runner`](../../coglets/memory/runner/README.md) now composes this
 production API with RuntimeService for a bounded single-query trusted-local target.
@@ -81,6 +82,99 @@ connection's recursive-trigger PRAGMA. Source and record generation are distinct
 from corpus revision and grant generation. Source-generation changes require a
 new source identity and never erase historical target dependencies.
 
+## Bounded replay capsules (Store component only)
+
+[ADR-0048 Amendment B](../../docs/adr/0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)
+permits private command/preparation custody in this same Store. The normal-build
+`memory_capsule_admit` API atomically retains an original Query intent, its exact
+opaque command bytes, approved guest digest and a maximum preparation reservation.
+The trusted embedding is responsible for canonical command encoding, approving
+that guest and appending every corresponding dependency BEFORE retention. Store
+checks current full-union Query authority and command SHA-256; a capsule is not
+itself a new way to authenticate a caller or classify private data.
+
+`memory_capsule_prepare` retains a second immutable BLOB, linked to admission and
+its exact configuration digest. No serialization through a JSON integer array.
+Each BLOB is 1 byte..8 MiB; the sum of command bytes plus actual prepared bytes (or the
+full 8 MiB reservation when absent) is at most 128 MiB/target and 512 MiB/Store.
+Unfulfilled reservations never expire; no automatic deletion. Admission also
+bounds row work to 1,025 commands/target and 65,536/Store. Capacity is checked
+under the Immediate writer fence before consuming an ID, across independent
+connections. A prepared row replaces only its own reservation in accounting; it
+cannot expand beyond that reserved maximum. These are logical payload/row bounds,
+not physical SQLite file-size or parser-allocation bounds. Owner storage and
+SQLite sidecar protections remain mandatory.
+
+`memory_capsule_read` and `memory_capsule_read_prepared` require the ORIGINAL live
+intent and exact original current authority/union/grant pins BEFORE reading the
+BLOB, verify exact content/link/configuration digests, resample trusted time after
+allocation, and commit metadata-only audit before returning a local `Capsule`.
+Debug is redacted; no Serialize implementation. A returned value is no permission
+to export, await, call a provider, resume a step or adopt a WAL. Audit failure
+returns no bytes. Existing metadata-only IDs cannot acquire capsules retroactively.
+UPDATE, DELETE and REPLACE are independently fenced. No automatic legacy adoption.
+
+The capsule APIs alone have NO historical-recovery API, session head,
+compiled runner integration, runtime state transition, receiver, service or remote
+transport. In particular, a new ID cannot read an old capsule through these APIs,
+and expiry/replacement continues to deny the old ID. The approved complete-state
+successor exception requires its own distinct runner/custody integration and
+compiled recovery/replay/race/canary qualification before private use. Store tests
+are not that qualification; every existing private route remains closed.
+
+## Completed continuation metadata (integrity only)
+
+Before admitting new actor continuation writes or reserving the next epoch, the
+same Immediate transaction validates the entire started history: exactly four
+base rows, then contiguous epochs 1..=N (N <= 1,024), each with exactly sequences
+0..3. Every row has valid pin digests, one exact original admitted Query body,
+constant per-epoch configuration and unchanged reserve/install/begin pins. Every
+continuation parent equals the validated previous final pin; intent IDs cannot
+repeat. New reservations must be precisely N+1. Earlier corruption, missing
+admission, gaps, extra rows and unfinished epochs deny even when the latest final
+row is plausible. Epoch configurations may differ. The traversal retains at most
+one four-row continuation group plus bounded intent IDs; row count is bounded,
+not historical JSON body allocation or SQLite physical file size.
+
+This private transaction helper establishes metadata integrity only. It does not
+read capsules/WALs, validate guest state or write receipts, authorize a historical
+mount, or renew old authority. Current full-union authority still precedes the
+helper in the calling APIs, and existing original-ID read/publication/reopen
+expiry rules are unchanged. Existing write-receipt lookup is not a new write and
+retains its existing independent authority checks. No schema, RPC or private
+transport route is added by that helper. It alone is not atomic session admission
+or compiled recovery qualification.
+
+## Atomic actor-session metadata admission
+
+`Store::memory_actor_session_admit(witness, intent, session, bytes, writes, now)`
+binds an immutable `ActorSession` (epoch, exact parent, runtime reservation pin,
+approved guest digest) and original Query witness/body, command capsule plus
+preparation allowance, at most eight actor writes/receipts, runtime reservation
+and metadata-only audits in one Immediate transaction. It uses private transaction
+helpers, never independently committing public APIs. Epoch zero has no parent;
+continuations require complete contiguous custody and its exact previous final
+pin. The append-only session rows derive the head; no mutable head pointer exists.
+The 1,024-continuation bound and existing capsule quotas remain in force.
+
+Current full-union Query authority (including proposed write sources) and separate
+full-union Write authority are required. A new session cannot adopt an existing
+intent, write receipt or runtime. Exact retries recheck original Query/Write pins,
+deadline, descriptor, capsule and receipts without applying effects or reserving
+again; changed IDs/metadata, stale parents and corrupt/missing custody refuse.
+UPDATE, DELETE and INSERT OR REPLACE cannot mutate session rows. Any storage or
+audit failure rolls back writes, dependency additions, capsule capacity, intent,
+reservation, session and clock together, including no-write admissions.
+
+This is bounded Store component proof, not a historical capsule/WAL read or mount,
+compiled recovery, authenticated service, provider or deployment qualification.
+A new no-write command may bind completed historical metadata after old admission
+expiry, but cannot read old capsule bytes or renew/materialize the original ID.
+`tests/memory_boundary/actor_session.rs` uses real Authority and public Store APIs
+for rollback at each late boundary, independent competing/identical admissions,
+unchanged retry/reopen, grant replacement/revoke/expiry, full-union purpose checks,
+stale parents, metadata-only adoption, immutable SQL custody and corruption.
+
 ## Proof and remaining gaps
 
 `tests/memory_boundary.rs` exercises real public production Store APIs with
@@ -109,3 +203,17 @@ Neither API returns network-ready private bytes or enables an unsupported export
 There is no transport per-Poll/reset integration, deployment, vault/provider call,
 backup/restore/replay artifact qualification, or whole-Store rollback resistance.
 Do not mount private data into existing synthetic/unrestricted paths.
+## New-command completed history (trusted local)
+
+`memory_session_history`/`memory_session_check` use `SessionRequest` (new ID,
+exclusive deadline, exact completed `SessionHead`, bounded proposed additions).
+Current entire-union Query authority precedes history access; all epochs,
+including HEAD, must be complete. Returned `CompletedEpoch` has private fields,
+no Deserialize/constructor/content Debug and no continuing disclosure authority.
+It binds original command, prepared BLOB, session/configuration/guest, exact
+retained write receipts and final runtime pin. Historical Write authority is not
+renewed or required; new writes still enter the existing atomic session admission.
+These methods perform no runtime mount, execution, transport or provider call.
+Original-live capsule/runtime APIs remain unchanged. The separate compiled
+memory Session owner supplies protected WAL mounting and new-command execution;
+Store-only checks do not qualify that owner or a live deployment.

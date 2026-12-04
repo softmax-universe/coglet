@@ -1,4 +1,6 @@
-//! ADR-0048 sole-Store metadata boundary. Trusted-local library, not a hub RPC.
+//! ADR-0048 sole-Store boundary. Trusted-local library, not a hub RPC.
+//! Most custody is metadata; replay_capsules explicitly retains bounded private
+//! command/preparation bytes under Amendment B. Audit remains metadata-only.
 //! Returned observations are NOT disclosure leases. An outer runner must append
 //! dependencies before installing bytes, retain runtime custody, and re-enter
 //! publication at each actual export boundary. No runtime/provider is attached here.
@@ -9,16 +11,29 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod actor_session;
+mod actor_write;
+pub use actor_session::{ActorSession, CompletedEpoch, SessionHead, SessionRequest};
+mod epoch_custody;
+pub mod replay_capsules;
 mod runtime_custody;
 #[cfg(test)]
 mod tests;
+pub use actor_write::{ActorWrite, WriteReceipt};
+pub use epoch_custody::MAX_EPOCHS;
 pub use runtime_custody::RuntimePin;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Purpose {
     Query,
-    ProviderDisclosure { provider: String },
+    ProviderDisclosure {
+        provider: String,
+    },
+    /// Actor-authorized `memory.write` (ADR-0048 amendment). Never a read/query
+    /// purpose: only `Store::memory_actor_write_admit` accepts it, and a `Query`
+    /// grant never authorizes a write by an actor.
+    Write,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +125,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS scoped_memory_record_bindings(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_writes(target TEXT NOT NULL,key TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,key));
       CREATE TABLE IF NOT EXISTS scoped_memory_runtime(target TEXT NOT NULL,sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,sequence));
+      CREATE TABLE IF NOT EXISTS scoped_memory_epochs(target TEXT NOT NULL,epoch INTEGER NOT NULL,sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(target,epoch,sequence));
       CREATE TABLE IF NOT EXISTS scoped_memory_clock(id INTEGER PRIMARY KEY CHECK(id=1),high TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS scoped_memory_clock_i BEFORE INSERT ON scoped_memory_clock WHEN EXISTS(SELECT 1 FROM scoped_memory_clock) BEGIN SELECT RAISE(ABORT,'clock custody'); END;
       CREATE TRIGGER IF NOT EXISTS scoped_memory_clock_d BEFORE DELETE ON scoped_memory_clock BEGIN SELECT RAISE(ABORT,'clock custody'); END;
@@ -121,6 +137,10 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         (
             "scoped_memory_runtime",
             "target=NEW.target AND sequence=NEW.sequence",
+        ),
+        (
+            "scoped_memory_epochs",
+            "target=NEW.target AND epoch=NEW.epoch AND sequence=NEW.sequence",
         ),
         ("scoped_memory_sources", "key=NEW.key"),
         ("scoped_memory_fences", "key=NEW.key"),
@@ -146,6 +166,8 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         // REPLACE bypasses DELETE triggers with recursive_triggers off.
         db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_i BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE {key}) BEGIN SELECT RAISE(ABORT,'immutable memory custody'); END;"))?;
     }
+    replay_capsules::initialize(db)?;
+    actor_session::initialize(db)?;
     Ok(())
 }
 fn opaque(s: &str) -> bool {
@@ -202,7 +224,7 @@ fn encode<T: Serialize>(v: &T) -> Result<String> {
 fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
     Ok(serde_json::from_str(s)?)
 }
-fn clock(tx: &Transaction<'_>, now: Option<u64>) -> Result<u64> {
+pub(crate) fn clock(tx: &Transaction<'_>, now: Option<u64>) -> Result<u64> {
     // Fence before ANY read even when invoked with a Deferred transaction.
     tx.execute("UPDATE scoped_memory_clock SET high=high WHERE 0", [])?;
     let now = now.ok_or(Error::Denied)?;
@@ -306,6 +328,19 @@ fn dependencies(tx: &Transaction<'_>, target: &str) -> Result<Vec<SourceBinding>
         .collect()
 }
 fn observe(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    p: &Purpose,
+    now: Option<u64>,
+    additions: &[SourceBinding],
+) -> Result<Observation> {
+    // Read/query/provider paths can never be satisfied by a Write grant.
+    if *p == Purpose::Write {
+        return Err(Error::Denied);
+    }
+    observe_as(tx, w, p, now, additions)
+}
+fn observe_as(
     tx: &Transaction<'_>,
     w: &Witness,
     p: &Purpose,

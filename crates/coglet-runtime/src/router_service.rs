@@ -39,6 +39,10 @@ struct FileConfig {
     /// ADR-0033 opt-in local producer interface; absent = legacy behavior.
     #[serde(default)]
     profile: Option<ProducerProfile>,
+    /// Trusted-local live gateway-origin readiness seam (separate from the
+    /// ADR-0033 producer interface); absent = no socket.
+    #[serde(default)]
+    readiness: Option<coglet_runtime::ReadinessProfile>,
 }
 
 pub fn run(path: &str) -> Result<(), String> {
@@ -85,10 +89,18 @@ async fn run_async(path: &Path) -> Result<(), String> {
     // ADR-0043: validate and bind BOTH producer sockets before recovery can
     // expose an adapter listener; all output gates are already closed.
     let producers = handler.bind_producer_endpoint(tokio::runtime::Handle::current())?;
+    // Narrow live-readiness seam: bind before recovery (startup fails closed on
+    // a bad profile), accept only after recovery opened the target service.
+    let readiness = config
+        .readiness
+        .as_ref()
+        .map(|profile| handler.bind_readiness_endpoint(profile))
+        .transpose()?;
     handler.recover_running().await?;
     // Accept on the emergency revoke endpoint BEFORE contacting the hub: custody
     // must not depend on router connectivity.
     producers.start()?;
+    let readiness_worker = readiness.map(|endpoint| endpoint.start()).transpose()?;
     let endpoint = Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .alpns(vec![ALPN.to_vec()])
@@ -108,12 +120,17 @@ async fn run_async(path: &Path) -> Result<(), String> {
     let session =
         Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
     enroll(&session, config.invite.as_deref()).await?;
+    // Readiness is `unavailable` until this point and again once serve ends.
+    let _serving = handler.begin_serving(&session)?;
     println!(
         "{}",
         json!({"device":device.to_string(),"hub":hub.to_string()})
     );
     let serve = session.serve(Arc::new(handler));
     let result = serve.await;
+    // Serving ended: invalidate the sample BEFORE any potentially slow drain.
+    drop(_serving);
+    drop(readiness_worker);
     endpoint.close().await;
     result.map_err(|e| e.to_string())
 }

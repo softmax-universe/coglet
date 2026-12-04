@@ -1,8 +1,9 @@
 # M1b.2 slice C: composed retention selector
 
-This is a bounded synthetic component composition, not final native qualification
-of acceptance clauses 5 or 7. The original gateway-only integration test is
-unchanged. No dependency, lockfile, production API, wire, or deployment changes.
+This is a bounded synthetic composition, not final acceptance or a deployed
+service. The original gateway-only integration test is unchanged. The optional
+`coglet-llm/runtime-authority` feature supplies a normal-build trusted-local router
+embedding. No wire method, ABI grant name or runtime production dependency changes.
 
 ## Entry point and covered artifacts
 
@@ -72,7 +73,58 @@ private workspace:
 - sibling `composed-restored.log`, `gates-test.log`, `clippy.log`,
   `runtime-clippy.log`, and `runtime-lib.log`.
 
-## Remaining qualification gaps
+## Native process component
+
+`native_shadow_aws_pool_retention_success_error_timeout_restart` in
+`tests/support/shadow_aws_retention.rs` composes the actual `cogletd` child,
+reviewed compiled Baby Bear guest, fake AWS executable and real loopback HTTP
+pool in success, HTTP rejection and body-timeout modes. The fake pool verifies
+that the canary appears in the authorization header, never the request body.
+The driver uses the explicit `subscription-pool-only` fixture route. Gateway
+and SIGKILL daemon restart preserve the original binding and do not repeat the
+provider call or AWS lookup. Settled replies exercise the native trace publisher;
+its decoded blobs are scanned, imported and independently replayed with a fresh
+NativeEngine after the gateway/provider/pool are dropped. Timeout stays uncertain
+and does not manufacture a terminal trace. All retained child files (including
+SQLite sidecars while live, runtime WAL and daemon logs) and decoded committed
+output files are scanned using per-stream positive raw/hex probes. Step actions
+must remain empty. No Git repository exists in this runtime (ADR-0031).
+
+This native path now uses `coglet_llm::runtime_authority::RuntimeAuthority` over
+an independent connection to the actual daemon's Authority database, with the
+SAME local ABI operations policy and grant/delegation generation pins. Spending
+additionally requires current exact `hub.inbox` actor/ticket authority: this is
+not a new `llm.complete` proto grant. The normal-build `AuthorizedPool` permits
+only literal-loopback pool routes and rechecks after blocking AWS lookup, before
+send. `AuthorizedReceiver` rechecks before disclosure; the authenticated daemon
+still owns the final inbox authorization, durable admission and allocated line.
+No SQL or service lock is held over network waiting. A revoke after a send cannot
+cancel billing; terminal custody remains, but subsequent disclosure is denied.
+
+`native_pool_current_authority_fences_secret_wait_reply_and_restart` exercises
+positive authorization, foreign target, wrong ticket, stale grant/delegation pins,
+independent-connection revocation while secret return is explicitly blocked, and
+revocation while the pool holds a reply. The secret-wait case must make zero HTTP
+requests; the reply-wait case retains one definitive provider outcome but no inbox
+line or source-sequence allocation. A new checker and daemon process after restart
+cannot redispatch either case. Native retention also covers reflected success and
+AWS error/timeout; ambiguous cases retain reservation and produce no settled trace.
+
+This qualifies a trusted-local embedding over a receiver Authority file, NOT a
+remote router service or installed product rollout. Host provisioning must protect
+that file and pins, and supply an authenticated transport. The separate
+`native_shadow_aws_pool_rotates_secret_in_one_session` selector retains one actual
+daemon session, gateway and AuthorizedPool/AwsSecretStore for two turns. The fake
+AWS executable returns distinct A/B values; the TCP pool verifies each exact
+header, while both raw/hex canaries are scanned after each settled native turn,
+after process restart and in the four-step trace independently replayed without
+the provider. Two lookups/two HTTP calls and no resend are required. This is
+synthetic dispatch-time rotation, not real AWS staging or deployed credentials.
+The pinned product guest never emits `/logs`; that absence is asserted rather
+than fabricating native log content. Natural native `/logs` positive coverage
+remains separate from the scripted selector's log controls.
+
+## Remaining scripted-selector limitations (not the native selector above)
 
 - Engine execution is scripted, not a compiled guest or actual `cogletd` child.
 - Authorization/revocation is a host-policy fixture, not the authenticated device

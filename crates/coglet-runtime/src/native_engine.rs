@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 pub struct NativeEngine {
     code: Vec<u8>,
+    read_profile: bool,
     /// Immutable admission proof for `code`; every step still gets a fresh native instance.
     module: coglet_engine_wamr::Module,
     runtime_bytes: u32,
@@ -23,17 +24,43 @@ impl NativeEngine {
         runtime_bytes: u32,
         stack_bytes: u32,
     ) -> Result<Self> {
+        Self::with_profile(code, budgets, runtime_bytes, stack_bytes, false)
+    }
+    pub(super) fn with_profile(
+        code: Vec<u8>,
+        budgets: &Value,
+        runtime_bytes: u32,
+        stack_bytes: u32,
+        read_profile: bool,
+    ) -> Result<Self> {
+        // ABI 1.2 has one execution policy, shared with standalone replay.
+        // Native pool/stack limits affect guest success and cannot silently be
+        // changed by the offline verifier (they are not archive fields).
+        if read_profile && (runtime_bytes != 8_388_608 || stack_bytes != 65_536) {
+            return Err(
+                "guest-read-1.2 requires runtime_bytes=8388608 and stack_bytes=65536".into(),
+            );
+        }
         let limits = Self::limits_for(budgets, runtime_bytes, stack_bytes, Instant::now())?;
-        let module = Wamr::interpreter()
+        let module = Self::interpreter(read_profile)
             .load(&code, &limits)
             .map_err(|e| e.to_string())?;
         Ok(Self {
             code,
+            read_profile,
             module,
             runtime_bytes,
             stack_bytes,
             prepared: None,
         })
+    }
+    fn interpreter(read_profile: bool) -> Wamr {
+        let engine = Wamr::interpreter();
+        if read_profile {
+            engine.allow_read()
+        } else {
+            engine
+        }
     }
     fn limits(&self, budgets: &Value, started: Instant) -> Result<Limits> {
         Self::limits_for(budgets, self.runtime_bytes, self.stack_bytes, started)
@@ -88,7 +115,8 @@ impl Host for TransactionHost<'_> {
     ) -> coglet_engine::Result<u32> {
         budget.check_deadline()?;
         if module == "coglet_v0"
-            && ["emit", "timer", "llm", "log"].contains(&name)
+            && (["emit", "timer", "llm", "log"].contains(&name)
+                || (name == "read" && self.host.read_context.is_some()))
             && args.len() == 2
         {
             let ptr = u32::try_from(args[0]).map_err(|_| coglet_engine::Error::InvalidPointer)?;
@@ -132,7 +160,10 @@ impl Engine for NativeEngine {
         }
         let limits = self.limits(&inputs["budgets"], started)?;
         let memory_pages = limits.memory_pages;
-        let engine = Wamr::interpreter();
+        if self.read_profile != host.read_context.is_some() {
+            return Err("native engine execution profile mismatch".into());
+        }
+        let engine = Self::interpreter(self.read_profile);
         // Admission failures return before any guest attempt/batch consumption.
         // The engine rechecks static policy if it differs from the cached proof and
         // always checks mode/compute/deadline; the instance is fresh every step.
@@ -182,6 +213,10 @@ pub(super) fn engine_failure(error: coglet_engine::Error) -> Value {
     };
     json!({"kind":kind,"error":{"code":code,"message":error.to_string(),"retryable":false}})
 }
+
+#[cfg(test)]
+#[path = "native_expiry_tests.rs"]
+mod expiry;
 
 #[cfg(test)]
 mod tests {
@@ -353,6 +388,12 @@ impl crate::RuntimeService {
         self.native.is_some() && self.managed_running()
     }
     pub fn enable_native(&mut self, mut config: NativeSchedule) -> Result<()> {
+        self.guard_gateway_trace(&json!(config.trace_id))?;
+        Self::validate_gateway_origin(
+            &self.state,
+            self.store.records(),
+            self.gateway_origin.as_ref(),
+        )?;
         if self.detached_execution {
             return Err("runtime execution already reserved".into());
         }
@@ -383,11 +424,12 @@ impl crate::RuntimeService {
         }
         let code = hex::decode(&self.state.runtime.files.files()["/code/bin/step.wasm"])
             .map_err(|e| e.to_string())?;
-        let engine = NativeEngine::new(
+        let engine = NativeEngine::with_profile(
             code,
             &self.state.runtime.manifest["budgets"],
             config.runtime_bytes,
             config.stack_bytes,
+            crate::guest_read::selected(&self.state.runtime.manifest),
         )?;
         self.native = Some((config, engine));
         Ok(())
@@ -397,8 +439,16 @@ impl crate::RuntimeService {
         session: &crate::SurfaceSession,
         now: u64,
     ) -> Result<()> {
-        let Some((run, config, mut engine)) = ({
+        let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            // Read publication can advance the durable boundary after the
+            // socket's arrival sample and before its post-receive pump.
+            let now = if crate::guest_read::selected(&locked.state.runtime.manifest) {
+                locked.read_publication_now(now.max(locked.state.runtime.time))?
+            } else {
+                now
+            };
+            locked.refresh_execution_source(session, now)?;
             if !locked.managed_running()
                 || locked.managed_paused()
                 || locked.code_pending()
@@ -411,17 +461,68 @@ impl crate::RuntimeService {
                 None
             } else {
                 let manifest = &locked.state.runtime.manifest;
-                if let Some(grants) = session.execution_grants(manifest, now)? {
+                let authority = match locked.native_execution_grants(now)? {
+                    Some(grants) => Some(grants),
+                    None if crate::guest_read::selected(manifest)
+                        && session
+                            .check_reconciliation_binding(
+                                manifest["id"].as_str().ok_or("manifest id")?,
+                                now,
+                            )
+                            .is_ok()
+                        && locked.negative_guest_read_wake()? =>
+                    {
+                        Some((vec![], vec![]))
+                    }
+                    _ => None,
+                };
+                if let Some((grants, source_pins)) = authority {
+                    // Heartbeats may refresh live leases, never this already
+                    // prepared reservation's original absolute allowance.
+                    let authority_until = source_pins
+                        .iter()
+                        .map(|pin| locked.execution_sources[&pin.surface].until)
+                        .min();
                     let config = &locked.native.as_ref().unwrap().0;
                     let seed_bytes = cbor(&json!([config.seed, locked.state.runtime.step]))?;
                     let seed = u64::from_str_radix(&digest(&seed_bytes)[..16], 16)
                         .map_err(|e| e.to_string())?;
-                    let context = json!({"trace_id":config.trace_id,"logical_time":now,"seed":seed,
+                    let mut context = json!({"trace_id":config.trace_id,"logical_time":now,"seed":seed,
                         "budgets":manifest["budgets"],"grants":grants,"boundary":[]});
-                    locked.prepare_detached(&context)?.map(|run| {
-                        let (config, engine) = locked.native.take().unwrap();
-                        (run, config, engine)
-                    })
+                    if crate::guest_read::selected(manifest) {
+                        let sources = source_pins
+                            .iter()
+                            .map(|pin| {
+                                let lease = &locked.execution_sources[&pin.surface];
+                                (
+                                    pin.surface.clone(),
+                                    crate::guest_read::Source {
+                                        pin: pin.clone(),
+                                        expires: lease.until,
+                                        reads: lease.reads.clone(),
+                                    },
+                                )
+                            })
+                            .collect();
+                        context["read_context"] = json!(crate::guest_read::Context {
+                            profile: coglet_types::staged_read::PROFILE.into(),
+                            code_hash: digest(
+                                &hex::decode(
+                                    &locked.state.runtime.files.files()["/code/bin/step.wasm"]
+                                )
+                                .map_err(|_| "invalid step code")?
+                            ),
+                            manifest_hash: digest(&cbor(manifest)?),
+                            installed_revision: locked.guest_read_installed_revision()?,
+                            sources,
+                        });
+                    }
+                    locked
+                        .prepare_detached_batch(&context, authority_until.is_none())?
+                        .map(|run| {
+                            let (config, engine) = locked.native.take().unwrap();
+                            (run, config, engine, source_pins, authority_until)
+                        })
                 } else {
                     None
                 }
@@ -429,6 +530,19 @@ impl crate::RuntimeService {
         }) else {
             return Ok(());
         };
+        // Test-only barrier after production preparation, outside coordinator
+        // custody. It changes no inputs, grants, deadline or entry predicate.
+        #[cfg(test)]
+        {
+            let hook = service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .test_native_prepared
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         let result = Self::execute_detached(
             service,
             run,
@@ -439,10 +553,25 @@ impl crate::RuntimeService {
                     return Err("permission_denied".into());
                 }
                 let fresh = locked.supervised_now()?;
-                if session
-                    .execution_grants(&locked.state.runtime.manifest, fresh)?
-                    .is_none_or(|grants| json!(grants) != inputs["grants"])
-                {
+                let Some(authority_until) = authority_until else {
+                    session
+                        .check_reconciliation_binding(
+                            inputs["coglet"].as_str().ok_or("manifest id")?,
+                            fresh,
+                        )
+                        .map_err(|_| "permission_denied")?;
+                    return if locked.negative_guest_read_wake()? {
+                        Ok(())
+                    } else {
+                        Err("permission_denied".into())
+                    };
+                };
+                if !locked.native_execution_authorized(
+                    fresh,
+                    &inputs["grants"],
+                    &source_pins,
+                    authority_until,
+                )? {
                     return Err("permission_denied".into());
                 }
                 Ok(())
@@ -451,6 +580,17 @@ impl crate::RuntimeService {
         let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         locked.native = Some((config, engine));
         locked.detached_execution = false;
+        // A changed complementary lease before the durable entry fence is a
+        // retryable scheduling refusal, not a corrupt surface connection.
+        if result.as_ref().is_err_and(|e| {
+            matches!(
+                e.as_str(),
+                "permission_denied" | "detached attempt reservation changed"
+            )
+        }) && locked.state.runtime.unresolved_attempt.is_none()
+        {
+            return Ok(());
+        }
         result
     }
 }

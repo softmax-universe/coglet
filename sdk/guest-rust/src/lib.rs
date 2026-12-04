@@ -3,6 +3,9 @@
 #[cfg(feature = "database")]
 pub mod database;
 
+#[cfg(feature = "async-read")]
+pub use coglet_types::staged_read::Request as ReadRequest;
+
 pub use coglet_types::{Action, Event, LlmRequest, LogEntry, TimerRequest};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -29,6 +32,11 @@ pub enum Operation {
 /// Host boundary. Implementations copy the argument before reentry.
 pub trait Host {
     fn call(&mut self, operation: Operation, bytes: &[u8]) -> i32;
+    /// Hosts must explicitly implement ABI 1.2; old hosts deny without effects.
+    #[cfg(feature = "async-read")]
+    fn stage_read(&mut self, _bytes: &[u8]) -> i32 {
+        2
+    }
     /// Native engines supply a transactional overlay, never an ambient host path.
     fn read_file(&mut self, _path: &str) -> Result<Option<Vec<u8>>, HostError> {
         Err(HostError::PermissionDenied)
@@ -66,9 +74,19 @@ pub mod __private {
         fn emit(ptr: u32, len: u32) -> i32;
         fn llm(ptr: u32, len: u32) -> i32;
         fn log(ptr: u32, len: u32) -> i32;
+        #[cfg(feature = "async-read")]
+        fn read(ptr: u32, len: u32) -> i32;
     }
     pub struct Imports;
     impl Host for Imports {
+        #[cfg(feature = "async-read")]
+        fn stage_read(&mut self, bytes: &[u8]) -> i32 {
+            let Ok(len) = u32::try_from(bytes.len()) else {
+                return 1;
+            };
+            // SAFETY: synchronous staging copies bytes before returning.
+            unsafe { read(bytes.as_ptr() as u32, len) }
+        }
         fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
             match std::fs::read(path) {
                 Ok(bytes) => Ok(Some(bytes)),
@@ -201,6 +219,20 @@ impl<'a, H: Host> Context<'a, H> {
             return Err(HostError::InvalidArgument);
         }
         self.send(Operation::Llm, "abi::llm-request", request)
+    }
+    /// Stage an ABI 1.2 asynchronous read, never sample or await an adapter.
+    /// The embedding runtime must independently opt into the versioned profile.
+    #[cfg(feature = "async-read")]
+    pub fn read(&mut self, request: &ReadRequest) -> Result<(), HostError> {
+        let bytes = request.encode().map_err(HostError::Encoding)?;
+        match self.host.stage_read(&bytes) {
+            0 => Ok(()),
+            1 => Err(HostError::InvalidArgument),
+            2 => Err(HostError::PermissionDenied),
+            3 => Err(HostError::ResourceExhausted),
+            4 => Err(HostError::Conflict),
+            n => Err(HostError::Reserved(n)),
+        }
     }
     pub fn log(&mut self, entry: &LogEntry) -> Result<(), HostError> {
         self.send(Operation::Log, "abi::log-entry", entry)
