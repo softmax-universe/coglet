@@ -561,7 +561,8 @@ private actor RuntimeExecutor {
         do { try pump() }
         catch { cleanup(); throw error }
     }
-    func transcript(_ text: String, generation expected: UInt64, outputEpoch: UInt64) throws -> [RuntimeAction] {
+    func transcript(_ text: String, generation expected: UInt64, outputEpoch: UInt64,
+                    browserLifetime: BrowserTaskLifetime? = nil) throws -> [RuntimeAction] {
         guard generation == expected else { return [] }
         guard let session, let token else { throw HostFailure("Runtime not connected") }
         do {
@@ -573,8 +574,17 @@ private actor RuntimeExecutor {
             #endif
             guard resumed else { return [] }
             let utterance = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
-            guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
+            func publish() throws -> Bool {
+                guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
+                guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
+                return true
+            }
+            guard browserLifetime?.isInputCurrent != false else { return [] }
+            _ = try publish()
+            // An admitted input may race terminal after it queued frames, but
+            // this scheduled stream can NEVER acquire a successor lifetime.
+            // Its mailbox immediately refuses all later browser effects.
+            guard browserLifetime?.isInputCurrent != false else { return [] }
             try pumpSettled()
             let actions = sink.actions; sink.actions = []; return actions
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
@@ -699,14 +709,16 @@ private final class HelperExitRelay: @unchecked Sendable {
               taskID.utf8.count <= 128, attempt > 0 else { throw BrowserSurfaceMailboxError.unavailable }
         guard state == .stopped else { throw BrowserSurfaceMailboxError.unavailable }
         scheduledBrowserTask = (taskID, attempt)
-        defer { scheduledBrowserTask = nil }
+        defer { scheduledBrowserTask = nil; scheduledBrowserLifetime = nil }
         await boot(localReset: false)
         guard state == .running, let browserMailbox else { throw BrowserSurfaceMailboxError.unavailable }
-        let lifetime = browserMailbox.taskLifetime
+        guard let lifetime = scheduledBrowserLifetime, browserMailbox.taskLifetime === lifetime,
+              lifetime.schedulerTaskID == taskID, lifetime.attempt == attempt else { throw BrowserSurfaceMailboxError.unavailable }
         try browserMailbox.admitTaskInput(lifetime)
         return lifetime
     }
     private var scheduledBrowserTask: (id: String, attempt: UInt64)?
+    private var scheduledBrowserLifetime: BrowserTaskLifetime?
 
     /// Only the trusted native scheduler receives this nonserializable handle.
     /// Terminal receipt submission revokes immediately; acknowledgement remains
@@ -724,10 +736,11 @@ private final class HelperExitRelay: @unchecked Sendable {
               browserMailbox.taskLifetime === lifetime else { throw BrowserSurfaceMailboxError.unavailable }
         try browserMailbox.admitTaskInput(lifetime)
         let expected = generation, outputEpoch = output.epoch
+        beforeTranscriptHandoff?()
         do {
             try refreshAppSurface()
-            let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
-            if generation == expected { deliver(received) }
+            let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch, browserLifetime: lifetime)
+            if generation == expected, lifetime.isInputCurrent { deliver(received) }
         } catch {
             if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
             throw error
@@ -792,6 +805,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             appMailbox = mailbox
             let browser = browserAttach.map { _ in BrowserSurfaceMailbox(schedulerTaskID: scheduledBrowserTask?.id, attempt: scheduledBrowserTask?.attempt ?? 1) }
             browserMailbox = browser
+            if scheduledBrowserTask != nil { scheduledBrowserLifetime = browser?.taskLifetime }
             if let browser { browserAttach?(browser) }
             // Native capture failures do not break legacy built-in-only hosts;
             // the control owner refuses app-required startup without a capture.
@@ -871,6 +885,12 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func submitTranscript(_ text: String, generation expected: UInt64) async {
         guard !isTerminating, state == .running, !busy, generation == expected else { return }
         let outputEpoch = output.epoch
+        if browserMailbox?.schedulerBound == true {
+            // Supersede/clean the scheduled attempt, but never let delayed
+            // output from its provisioned stream borrow a local turn's token.
+            browserMailbox?.openTurn()
+            return
+        }
         browserMailbox?.openTurn()
         beforeTranscriptHandoff?()
         do {

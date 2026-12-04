@@ -20,6 +20,19 @@ private final class MailboxFenceLog: @unchecked Sendable {
 }
 
 final class BrowserSurfaceMailboxTests: XCTestCase {
+    func testScheduledStreamSupersessionCannotLendOldOutputANewTaskToken() throws {
+        let box = BrowserSurfaceMailbox(schedulerTaskID: "scheduler-task", attempt: 3)
+        try box.activate(incarnation: 1, epoch: 7,
+            grant: .init(owner: owner, operations: control, expires: UInt64.max))
+        let original = box.taskLifetime
+        box.openTurn()
+        XCTAssertTrue(box.taskLifetime === original, "scheduled streams never rotate into local successor authority")
+        XCTAssertThrowsError(try enqueue(box, "delayed-old-guest-output"))
+        XCTAssertEqual(box.terminal(original), .rejected, "next-input supersession already revoked this attempt")
+        box.openTurn()
+        XCTAssertThrowsError(try enqueue(box, "still-revoked"))
+    }
+
     func testNativeSchedulerTerminalCapabilityAndExactCleanupAcknowledgement() throws {
         let (mailbox, _, log) = try make()
         let lifetime = mailbox.taskLifetime

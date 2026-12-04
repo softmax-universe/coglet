@@ -81,6 +81,7 @@ public final class BrowserTaskLifetime: @unchecked Sendable {
     fileprivate var terminalAccepted = false
     fileprivate var terminalSubmitted = false
     fileprivate var acknowledged = false
+    public var isInputCurrent: Bool { mailbox?.isTaskInputCurrent(self) ?? false }
     fileprivate init(taskID: String = UUID().uuidString.lowercased(), schedulerTaskID: String,
                      attempt: UInt64, turn: UInt64, mailbox: BrowserSurfaceMailbox) {
         self.taskID = taskID; self.schedulerTaskID = schedulerTaskID
@@ -188,6 +189,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var sequence: UInt64 = 0
     private var taskOwners: Set<String> = []
     fileprivate var lifetime: BrowserTaskLifetime?
+    public let schedulerBound: Bool
     private var endingLifetimes: [String: BrowserTaskLifetime] = [:]
     // A task-end boundary revokes authority synchronously. No new task may
     // begin until native cleanup acknowledges this exact owner's end.
@@ -211,6 +213,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     public init(schedulerTaskID: String? = nil, attempt: UInt64 = 1,
                 clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1_000 }) {
         self.clock = clock
+        self.schedulerBound = schedulerTaskID != nil
         lifetime = BrowserTaskLifetime(schedulerTaskID: schedulerTaskID ?? ("local-turn-" + UUID().uuidString.lowercased()),
                                        attempt: attempt, turn: 0, mailbox: self)
     }
@@ -475,7 +478,12 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         // the next action skip the required fresh task.begin.
         endTasks()
         lock.lock(); defer { lock.unlock() }
-        if active {
+        if active && schedulerBound {
+            // A scheduler attempt owns the entire provisioned stream. Local
+            // next-input supersession cleans it but cannot lend delayed guest
+            // output the authority of a new local token in that same stream.
+            controlClosed = true
+        } else if active {
             lifetime = BrowserTaskLifetime(schedulerTaskID: "local-turn-" + UUID().uuidString.lowercased(),
                                            attempt: 1, turn: turn, mailbox: self)
             controlClosed = false
@@ -506,6 +514,11 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         let cleanup = endTasksLocked()
         lock.unlock()
         dispatchCleanup(cleanup)
+    }
+
+    fileprivate func isTaskInputCurrent(_ token: BrowserTaskLifetime) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return active && !controlClosed && lifetime === token && token.turn == turn && !token.terminalAccepted
     }
 
     public func admitTaskInput(_ token: BrowserTaskLifetime) throws {

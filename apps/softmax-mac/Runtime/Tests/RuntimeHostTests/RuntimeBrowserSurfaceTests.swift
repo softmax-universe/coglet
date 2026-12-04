@@ -51,6 +51,15 @@ private final class SchedulerTransport: BrowserBridgeTransport, @unchecked Senda
 /// this does not claim that a remote Factory subscription exists.
 final class RuntimeBrowserSurfaceTests: XCTestCase {
     @MainActor func testBrowserCatalogActionFlowsThroughMailboxAndKillFencesNativeOwner() async throws {
+        try await exercise()
+    }
+    @MainActor func testSchedulerStartRejectsSupersededBootLifetime() async throws {
+        try await exercise(supersedeAtStartup: true)
+    }
+    @MainActor func testScheduledInputCannotAcquireSuccessorAuthorityAcrossExecutorHandoff() async throws {
+        try await exercise(supersedeAtInput: true)
+    }
+    @MainActor private func exercise(supersedeAtStartup: Bool = false, supersedeAtInput: Bool = false) async throws {
         let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("browser-host-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("surface"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -89,6 +98,16 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
             attached = mailbox
             native.attach(mailbox: mailbox, adapter: adapter)
         }
+        if supersedeAtStartup {
+            host.afterBootHandoff = { host.openBrowserTurn() }
+            do {
+                _ = try await host.startBrowserTask(taskID: "scheduler-task", attempt: 3)
+                XCTFail("boot supersession must reject issuance, never return a local successor token")
+            } catch { /* Exact original lifetime was revoked before issuance. */ }
+            XCTAssertEqual(attached?.taskLifetime.schedulerTaskID, "scheduler-task")
+            XCTAssertThrowsError(try attached?.admitTaskInput(attached!.taskLifetime))
+            return
+        }
         let lifetime = try await host.startBrowserTask(taskID: "scheduler-task", attempt: 3)
         XCTAssertEqual(lifetime.schedulerTaskID, "scheduler-task")
         XCTAssertEqual(lifetime.attempt, 3)
@@ -108,6 +127,15 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         XCTAssertTrue(host.actions.isEmpty, "browser actions must never enter RuntimeAction speech decoding")
         for message in transport.all where message["operation"] != nil {
             XCTAssertEqual(message["context"]?["task_id"]?.stringValue, lifetime.taskID)
+        }
+        if supersedeAtInput {
+            host.beforeTranscriptHandoff = {
+                _ = host.endBrowserTasks(lifetime)
+                host.openBrowserTurn()
+            }
+            try await host.submitBrowserTaskTranscript("stale scheduler text", lifetime: lifetime)
+            XCTAssertTrue(attached?.taskLifetime === lifetime, "revoked input must not find a successor token")
+            XCTAssertThrowsError(try attached?.enqueue(owner: owner, id: "stale-output", operation: "browser.keep", args: [0xa0], taskLabel: nil, epoch: 1, deadline: UInt64.max))
         }
         XCTAssertEqual(host.endBrowserTasks(lifetime), .pending)
         XCTAssertEqual(host.endBrowserTasks(lifetime), .pending)
