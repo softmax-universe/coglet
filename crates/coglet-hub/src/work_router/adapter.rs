@@ -655,7 +655,28 @@ impl Store {
         authority_current: bool,
         now: &AdapterNow,
     ) -> Result<Value> {
-        self.work_router_assign_inner(Some(w), request, authority_current, &now.work, |tx| {
+        self.work_adapter_assign_for_sampled(pin, w, request, authority_current, || *now)
+    }
+
+    /// Installed assignment samples all host clocks inside the sole writer,
+    /// including after current peer/Authority checks. This does not authorize
+    /// the later socket write or qualify private execution/disclosure.
+    pub fn work_adapter_assign_for_sampled(
+        &mut self,
+        pin: &AdapterEpoch,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        mut clock: impl FnMut() -> AdapterNow,
+    ) -> Result<Value> {
+        let mut previous_adapter_us = None;
+        self.work_router_assign_inner(Some(w), request, authority_current, |tx| {
+            let now = clock();
+            let adapter_us = now.adapter_us.ok_or(Error::Denied)?;
+            if previous_adapter_us.is_some_and(|previous| adapter_us < previous) {
+                return Err(Error::DeadlineExceeded);
+            }
+            previous_adapter_us = Some(adapter_us);
             let surf = load_surface(tx, &pin.surface)?.ok_or(Error::Denied)?;
             let current = load_epoch(tx, &pin.surface, surf.epoch)?.ok_or(Error::Denied)?;
             if current != *pin
@@ -665,7 +686,7 @@ impl Store {
             {
                 return Err(Error::Denied);
             }
-            Ok(())
+            Ok(now.work)
         })
     }
 
