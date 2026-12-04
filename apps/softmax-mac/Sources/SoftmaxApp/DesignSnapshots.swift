@@ -21,13 +21,16 @@ import SoftmaxCore
                 // Read-only snapshot children must not inherit settings written
                 // by the mutable UI test. Never change persistent defaults here.
                 var childArguments = Array(arguments.dropFirst())
-                for key in ["-appearance", "-textScale"] {
+                for key in ["-appearance", "-textScale", "-talkToggle"] {
                     while let index = childArguments.firstIndex(of: key) {
                         childArguments.remove(at: index)
                         if index < childArguments.count { childArguments.remove(at: index) }
                     }
                 }
-                process.arguments = childArguments + ["-appearance", "System", "-textScale", "1.0", scaleFlag, scale]
+                // UI tests can persist talkToggle. Pin the read-only snapshot
+                // fixture in NSArgumentDomain; never rewrite the person's setting
+                // or bless a changed checkbox as a new reference.
+                process.arguments = childArguments + ["-appearance", "System", "-textScale", "1.0", "-talkToggle", "NO", scaleFlag, scale]
                 try process.run()
                 process.waitUntilExit()
                 guard process.terminationReason == .exit, process.terminationStatus == 0 else {
@@ -40,7 +43,7 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            guard manifest.count == 360, Set(manifest).count == 360 else { throw CocoaError(.fileReadCorruptFile) }
+            guard manifest.count == 368, Set(manifest).count == 368 else { throw CocoaError(.fileReadCorruptFile) }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
@@ -98,8 +101,8 @@ import SoftmaxCore
                 }
                 for tab in SettingsTab.allCases {
                     model.selectedTab = tab
-                    try capture("settings-\(tab.rawValue.lowercased())", NSSize(width: 760, height: 540), SettingsView(model: model))
-                    try capture("settings-\(tab.rawValue.lowercased())-large", NSSize(width: 760, height: 540), SettingsView(model: model).environment(\.softmaxTextScale, 1.6))
+                    try capture("settings-\(tab.route)", NSSize(width: 760, height: 540), SettingsView(model: model))
+                    try capture("settings-\(tab.route)-large", NSSize(width: 760, height: 540), SettingsView(model: model).environment(\.softmaxTextScale, 1.6))
                 }
                 for state in HUDPresentation.allCases {
                     try capture("hud-\(state.rawValue)", NSSize(width: 320, height: 88), TalkHUDView(state: state, level: 0.4, elapsed: 8, hotkey: "Right Option"))

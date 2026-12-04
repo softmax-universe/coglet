@@ -71,6 +71,8 @@ def sign_tree(app, identity, mode):
                 candidates.add(p)
     for p in sorted(candidates, key=lambda x: (-len(x.parts),str(x))):
         extra = ['--options', 'runtime', '--identifier', 'com.softmax.overlay-worker', '--entitlements', ROOT/'OverlayWorker/worker.entitlements'] if p.name == 'SoftmaxOverlayWorker' else []
+        if p.name == 'SoftmaxBrowserHost' and p.parent.name == 'Helpers':
+            extra += ['--identifier', 'com.softmax.browser-host']
         run('codesign','--force','--sign',identity,*options,*extra,p)
     try:
         run('codesign','--force','--sign',identity,*options,'--entitlements',entitlements,app)
@@ -80,7 +82,7 @@ def sign_tree(app, identity, mode):
     run('codesign','--verify','--deep','--strict','--verbose=2',app)
 
 
-HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker')
+HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost')
 
 
 def verify_helpers(app):

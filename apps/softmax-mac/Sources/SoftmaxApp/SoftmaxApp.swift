@@ -467,6 +467,29 @@ final class ShellModel: ObservableObject {
         overlayAdapterStorage?.shutdown()
         overlayVisible = false
     }
+    // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
+    // person opts a browser in under Settings > Connected Apps (or already had at launch).
+    private var browserServiceStorage: BrowserBridgeService?
+    var browserService: BrowserBridgeService {
+        if let existing = browserServiceStorage { return existing }
+        // Render the real controls in tests without reading/writing the person's
+        // policy or ever installing a manifest / starting a socket.
+        let service: BrowserBridgeService
+        if testing {
+            let name = "com.softmax.browser.settings-preview.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defaults.removePersistentDomain(forName: name)
+            service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), permitsConnections: false)
+        } else {
+            service = BrowserBridgeService()
+        }
+        browserServiceStorage = service
+        return service
+    }
+    func startBrowserBridgeIfEnabled() { if !testing { browserService.resumeIfEnabled() } }
+    /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
+    func killBrowserIfInitialized() { browserServiceStorage?.kill() }
+    func shutdownBrowserIfInitialized() { browserServiceStorage?.shutdown() }
     private let orbPreferences = OrbPreferences()
     private var updateSubscription: AnyCancellable?
 
@@ -555,6 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var orbSubscription: AnyCancellable?
     private let commands = CommandPaletteController()
     private var commandMonitor: Any?
+    private let browserSurfaceOwner = BrowserSurfaceOwner()
     #if DEBUG
     private var catalogProbeTask: Task<Void, Never>?
     private var catalogSignOutFixture: CatalogSignOutFixture?
@@ -563,6 +587,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installAppSurface()
+        installBrowserSurface()
+        model.startBrowserBridgeIfEnabled()
         #if DEBUG
         startCatalogProbe()
         #endif
@@ -667,13 +693,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// therefore decided by the OLD (terminating) build; requalify on a Sparkle upgrade.
     private lazy var runtimeTermination = RuntimeTerminationCoordinator(
         host: model.runtime,
-        quiesce: { [weak self] in self?.model.realtimeVoice?.close(); self?.model.ptt.shutdown() },
+        quiesce: { [weak self] in self?.model.realtimeVoice?.close(); self?.model.ptt.shutdown(); self?.model.killBrowserIfInitialized() },
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
         model.runtime.beginTermination()
+        browserSurfaceOwner.detach()
         model.runtime.finishTermination()
         #if DEBUG
         wireProof?.stop()
@@ -682,6 +709,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.realtimeVoice?.close()
         model.hubConnection?.stop()
         model.shutdownOverlayIfInitialized()
+        model.shutdownBrowserIfInitialized()
         face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {
@@ -848,7 +876,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
                 switch window {
                 case "settings":
-                    guard let tab = SettingsTab.allCases.first(where: { $0.rawValue.lowercased() == route }) else {
+                    guard let tab = SettingsTab.allCases.first(where: { $0.route == route }) else {
                         throw AppSurfaceFailure.unsupported
                     }
                     self.showSettings(tab: tab)
@@ -910,6 +938,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return OverlayAdapter() }
             return self.model.overlayAdapter
         })
+    }
+
+    /// S4a: hand each boot a fresh mailbox before the runtime starts. The owner
+    /// drains `nextRunnable` into the adapter and honours stop/end-task fences.
+    /// Skipped for the isolated SDK wire-proof process, which must not own this runtime.
+    private func installBrowserSurface() {
+        #if DEBUG
+        if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") { return }
+        #endif
+        model.runtime.installBrowserSurface { [weak self] mailbox in
+            guard let self else { return }
+            self.browserSurfaceOwner.attach(mailbox: mailbox, adapter: self.model.browserService.adapter)
+        }
     }
 
     #if DEBUG
@@ -1102,7 +1143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard let native = appWindow(window), native.isVisible, !native.isMiniaturized else { return nil }
         switch window {
-        case "settings": return model.selectedTab.rawValue.lowercased()
+        case "settings": return model.selectedTab.route
         case "onboarding":
             guard (0...2).contains(model.onboardingStep) else { return nil }
             return ["welcome", "permissions", "hub"][model.onboardingStep]

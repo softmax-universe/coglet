@@ -10,6 +10,10 @@ import struct SoftmaxAppSurface.AppSurfaceCapture
 import struct SoftmaxAppSurface.AppSurfaceProvisioning
 import struct SoftmaxAppSurface.FaceWorkProvisioning
 import typealias SoftmaxAppSurface.AppSurfaceEventHandler
+import class SoftmaxCore.BrowserSurfaceMailbox
+import class SoftmaxCore.BrowserTaskLifetime
+import enum SoftmaxCore.BrowserTaskCleanupStatus
+import enum SoftmaxCore.BrowserSurfaceMailboxError
 
 public enum RuntimeState: String, Sendable { case running, stopped, error }
 public struct InstalledCoglet: Identifiable, Sendable {
@@ -267,6 +271,7 @@ private actor RuntimeExecutor {
     private let sink: PendingFaceSink
     private var backend: RuntimeSurfaceBackend?
     private var appConnection: AppSurfaceConnection?
+    private var browserConnection: BrowserSurfaceConnection?
     private var screenConnection: ExtensionSurfaceConnection?
     private var overlayConnection: ExtensionSurfaceConnection?
     private var overlayResourceGranted = false
@@ -499,7 +504,8 @@ private actor RuntimeExecutor {
         throw HostFailure("Work router did not become ready")
     }
     func start(localReset: Bool, generation: UInt64, appMailbox: AppSurfaceMailbox? = nil,
-               appCapture: AppSurfaceCapture? = nil,
+               appCapture: AppSurfaceCapture? = nil, browserMailbox: BrowserSurfaceMailbox? = nil,
+               requireFreshTaskStream: Bool = false,
                screenHandler: (any ExtensionSurfaceHandler)? = nil,
                screenMailbox: ExtensionSurfaceMailbox? = nil,
                screenSnapshots: [String: CBORValue] = [:],
@@ -531,7 +537,23 @@ private actor RuntimeExecutor {
                   bindingValue["permitted_coglets"] as? [String] == [id] else {
                 throw HostFailure("Invalid installed runtime configuration (one pinned coglet per coordinator)")
             }
-            let provision = try AppSurfaceProvisioning(configuration: configuration)
+            // A scheduler attempt may not inherit WAL/outbox/ledger work from a
+            // preceding task. The minimal native endpoint requires a fresh
+            // provisioned install per attempt; never delete/reset user history.
+            let scheduledMarker = root.appendingPathComponent("browser-task-stream")
+            if requireFreshTaskStream {
+                guard !fm.fileExists(atPath: wal), !fm.fileExists(atPath: scheduledMarker.path),
+                      (try Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))) == Data([0xa0]) else {
+                    throw HostFailure("Scheduled browser task requires a fresh provisioned runtime stream")
+                }
+                try Data("native-scheduled-stream-v1".utf8).write(to: scheduledMarker, options: .atomic)
+                try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scheduledMarker.path)
+            } else {
+                guard !fm.fileExists(atPath: scheduledMarker.path) else {
+                    throw HostFailure("Scheduled browser stream cannot be reopened as an unbound local runtime")
+                }
+            }
+            let provision = try RuntimeSurfaceProvision(configuration: configuration)
             var workRouter: WorkRouterConfig? = nil
             if let work = provision.faceWork {
                 guard work.speechSource == identity else { throw HostFailure("Face work speech source does not match the authenticated binding") }
@@ -549,12 +571,16 @@ private actor RuntimeExecutor {
             guard !provision.enablesOverlay || (overlayHandler != nil && overlayMailbox != nil) else {
                 throw HostFailure("Overlay surface native owner not installed")
             }
+            guard !provision.enablesBrowser || browserMailbox != nil else {
+                throw HostFailure("Browser surface native owner not installed")
+            }
             let operationNames = provision.operationNames, operations = provision.operations
             let screenBackend = (provision.enablesScreen && screenHandler != nil && screenMailbox != nil)
                 ? ExtensionSurfaceBackend(mailbox: screenMailbox!, handler: screenHandler!) : nil
             let overlayBackend = (provision.enablesOverlay && overlayHandler != nil && overlayMailbox != nil)
                 ? ExtensionSurfaceBackend(mailbox: overlayMailbox!, handler: overlayHandler!) : nil
             let composite = RuntimeSurfaceBackend(face: sink, mailbox: provision.enablesApp ? appMailbox : nil,
+                                                  browser: provision.enablesBrowser ? browserMailbox : nil,
                                                   screen: screenBackend, overlay: overlayBackend)
             backend = composite
             try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal,
@@ -605,6 +631,10 @@ private actor RuntimeExecutor {
                 appConnection = try AppSurfaceConnection(session: surface, mailbox: appMailbox, grant: grant,
                     operations: speechDefs, capture: appCapture)
             }
+            if provision.enablesBrowser, let browserMailbox {
+                browserConnection = try BrowserSurfaceConnection(session: surface, mailbox: browserMailbox, grant: grant,
+                    operations: operations)
+            }
             if provision.enablesScreen, let screenMailbox {
                 screenConnection = try ExtensionSurfaceConnection(session: surface, mailbox: screenMailbox, grant: grant,
                     operations: speechDefs, prefix: "screen.", snapshots: screenSnapshots)
@@ -643,15 +673,15 @@ private actor RuntimeExecutor {
     }
     func pump() throws {
         guard let surface = session, let link else { return }
-        try appConnection?.validate(surface)
+        try appConnection?.validate(surface); try browserConnection?.validate(surface)
         try screenConnection?.validate(surface)
         try overlayConnection?.validate(surface)
         try backend?.reconcile(surface)
-        try appConnection?.publishEvents(surface)
+        try appConnection?.publishEvents(surface); try browserConnection?.publishEvents(surface)
         try screenConnection?.publishEvents(surface)
         try overlayConnection?.publishEvents(surface)
         for iteration in 0..<128 {
-            try appConnection?.validate(surface)
+            try appConnection?.validate(surface); try browserConnection?.validate(surface)
             try screenConnection?.validate(surface)
             try overlayConnection?.validate(surface)
             let generated = surface.drain()
@@ -662,6 +692,7 @@ private actor RuntimeExecutor {
                 // identical bytes, but drain inbound frames before retrying.
                 let sent: Bool
                 if let appConnection { sent = try appConnection.emit(session: surface) { try link.send(first) } }
+                else if let browserConnection { sent = try browserConnection.emit(session: surface) { try link.send(first) } }
                 else { sent = try link.send(first) }
                 guard sent else { break }
                 #if COGLET_RUNTIME_TEST_HOOKS
@@ -669,18 +700,18 @@ private actor RuntimeExecutor {
                 #endif
                 queued.removeFirst()
             }
-            try appConnection?.validate(surface)
+            try appConnection?.validate(surface); try browserConnection?.validate(surface)
             try screenConnection?.validate(surface)
             try overlayConnection?.validate(surface)
             if let raw = try link.receive() {
                 #if COGLET_RUNTIME_TEST_HOOKS
                 traceFrame("received", raw)
                 #endif
-                try appConnection?.validate(surface)
+                try appConnection?.validate(surface); try browserConnection?.validate(surface)
                 try screenConnection?.validate(surface)
                 try overlayConnection?.validate(surface)
                 try surface.receive(raw)
-                try appConnection?.validate(surface)
+                try appConnection?.validate(surface); try browserConnection?.validate(surface)
                 try screenConnection?.validate(surface)
                 try overlayConnection?.validate(surface)
             }
@@ -749,7 +780,8 @@ private actor RuntimeExecutor {
         do { try pump() }
         catch { cleanup(); throw error }
     }
-    func transcript(_ text: String, generation expected: UInt64, outputEpoch: UInt64) throws -> [RuntimeAction] {
+    func transcript(_ text: String, generation expected: UInt64, outputEpoch: UInt64,
+                    browserLifetime: BrowserTaskLifetime? = nil) throws -> [RuntimeAction] {
         guard generation == expected else { return [] }
         guard let session, let token else { throw HostFailure("Runtime not connected") }
         do {
@@ -761,8 +793,17 @@ private actor RuntimeExecutor {
             #endif
             guard resumed else { return [] }
             let utterance = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
-            guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
+            func publish() throws -> Bool {
+                guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
+                guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
+                return true
+            }
+            guard browserLifetime?.isInputCurrent != false else { return [] }
+            _ = try publish()
+            // An admitted input may race terminal after it queued frames, but
+            // this scheduled stream can NEVER acquire a successor lifetime.
+            // Its mailbox immediately refuses all later browser effects.
+            guard browserLifetime?.isInputCurrent != false else { return [] }
             try pumpSettled()
             return drainFaceActions()
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
@@ -810,7 +851,7 @@ private actor RuntimeExecutor {
         }
         try? session?.close(); session = nil; token = nil; owner = nil; queued = []
         link?.close(); link = nil
-        appConnection = nil; screenConnection = nil; overlayConnection = nil; backend = nil
+        appConnection = nil; browserConnection = nil; screenConnection = nil; overlayConnection = nil; backend = nil
         // Graceful helper shutdown: terminate both coglet-hub and cogletd before
         // releasing the supervision lock (no orphaned daemons).
         stopping = true
@@ -883,6 +924,8 @@ private final class HelperExitRelay: @unchecked Sendable {
     private var setAppEvents: ((AppSurfaceEventHandler?) -> Void)?
     private var appMailbox: AppSurfaceMailbox?
     private var appIncarnation: UInt64?
+    private var browserAttach: (@MainActor (BrowserSurfaceMailbox) -> Void)?
+    private var browserMailbox: BrowserSurfaceMailbox?
     private var screenHandler: (any ExtensionSurfaceHandler)?
     private var screenMailbox: ExtensionSurfaceMailbox?
     private var overlayHandler: (any ExtensionSurfaceHandler)?
@@ -897,6 +940,67 @@ private final class HelperExitRelay: @unchecked Sendable {
         detachAppSurface()
         appAdapter = adapter; refreshApp = refresh; setAppEvents = events
     }
+    /// S4a. Install before startup. Each boot gets a FRESH one-incarnation mailbox and
+    /// hands it to `attach` (MainActor) BEFORE the runtime starts: the native owner
+    /// installs `setHandlers`, routes adapter events to `observe`, and drains
+    /// `nextRunnable()` into `BrowserBridgeAdapter.handle`. Retiring the host (stop,
+    /// restart, fault, termination) retires the mailbox, which fences in-flight work
+    /// and asks the owner to kill/end tasks. Has effect only when the installed
+    /// configuration selects the browser catalog; otherwise the mailbox stays idle.
+    public func installBrowserSurface(attach: @escaping @MainActor (BrowserSurfaceMailbox) -> Void) {
+        guard !isTerminating else { return }
+        browserMailbox?.retire(); browserMailbox = nil
+        browserAttach = attach
+    }
+    /// Host-only: the person's Stop on the toolbar closes browser control for the
+    /// turn; a new user turn (transcript) reopens it. Exposed so the app can also call
+    /// it for a non-speech turn. Never reachable from a coglet.
+    public func openBrowserTurn() { browserMailbox?.openTurn() }
+    /// Minimal native scheduler endpoint. A task/attempt owns a fresh runtime
+    /// stream: preceding guest output cannot be relabelled with its lifetime.
+    /// This is capability-authenticated in-process, NOT a Factory network API.
+    public func startBrowserTask(taskID: String, attempt: UInt64) async throws -> BrowserTaskLifetime {
+        guard !isTerminating, !busy, browserAttach != nil, !taskID.isEmpty,
+              taskID.utf8.count <= 128, attempt > 0 else { throw BrowserSurfaceMailboxError.unavailable }
+        guard state == .stopped else { throw BrowserSurfaceMailboxError.unavailable }
+        scheduledBrowserTask = (taskID, attempt)
+        defer { scheduledBrowserLifetime = nil }
+        await boot(localReset: false)
+        guard state == .running, let browserMailbox else { throw BrowserSurfaceMailboxError.unavailable }
+        guard let lifetime = scheduledBrowserLifetime, browserMailbox.taskLifetime === lifetime,
+              lifetime.schedulerTaskID == taskID, lifetime.attempt == attempt else { throw BrowserSurfaceMailboxError.unavailable }
+        try browserMailbox.admitTaskInput(lifetime)
+        return lifetime
+    }
+    private var scheduledBrowserTask: (id: String, attempt: UInt64)?
+    private var scheduledBrowserLifetime: BrowserTaskLifetime?
+
+    /// Only the trusted native scheduler receives this nonserializable handle.
+    /// Terminal receipt submission revokes immediately; acknowledgement remains
+    /// pending until the real native adapter has acknowledged task.end. Replays
+    /// never call cleanup twice. Unknown/foreign/runtime-stale handles are refused.
+    public func endBrowserTasks(_ lifetime: BrowserTaskLifetime) -> BrowserTaskCleanupStatus {
+        guard let browserMailbox else { return .rejected }
+        return browserMailbox.terminal(lifetime)
+    }
+
+    /// Scheduled task input does not create a new local speech turn. The exact
+    /// issued lifetime must still own this stream, before and after actor awaits.
+    public func submitBrowserTaskTranscript(_ text: String, lifetime: BrowserTaskLifetime) async throws {
+        guard !isTerminating, state == .running, !busy, let browserMailbox,
+              browserMailbox.taskLifetime === lifetime else { throw BrowserSurfaceMailboxError.unavailable }
+        try browserMailbox.admitTaskInput(lifetime)
+        let expected = generation, outputEpoch = output.epoch
+        beforeTranscriptHandoff?()
+        do {
+            try refreshAppSurface()
+            let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch, browserLifetime: lifetime)
+            if generation == expected, lifetime.isInputCurrent { deliver(received) }
+        } catch {
+            if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
+            throw error
+        }
+    }
     public func installScreenSurface(_ handler: any ExtensionSurfaceHandler) {
         guard !isTerminating else { return }
         detachExtensionSurfaces()
@@ -909,6 +1013,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     }
     private func detachAppSurface() {
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
+        browserMailbox?.retire(); browserMailbox = nil
         detachExtensionSurfaces()
     }
     private func detachExtensionSurfaces() {
@@ -998,6 +1103,10 @@ private final class HelperExitRelay: @unchecked Sendable {
         do {
             let mailbox = appAdapter.map { _ in AppSurfaceMailbox() }
             appMailbox = mailbox
+            let browser = browserAttach.map { _ in BrowserSurfaceMailbox(schedulerTaskID: scheduledBrowserTask?.id, attempt: scheduledBrowserTask?.attempt ?? 1) }
+            browserMailbox = browser
+            if scheduledBrowserTask != nil { scheduledBrowserLifetime = browser?.taskLifetime }
+            if let browser { browserAttach?(browser) }
             let nextScreenMailbox = screenHandler.map { _ in ExtensionSurfaceMailbox() }
             screenMailbox = nextScreenMailbox
             let nextOverlayMailbox = overlayHandler.map { _ in ExtensionSurfaceMailbox() }
@@ -1018,6 +1127,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             guard !isTerminating, generation == expected else { return }
             let installed = try await executor.start(localReset: localReset, generation: expected,
                 appMailbox: mailbox, appCapture: capture,
+                browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil,
                 screenHandler: screenHandler, screenMailbox: nextScreenMailbox, screenSnapshots: screenSnapshots,
                 overlayHandler: overlayHandler, overlayMailbox: nextOverlayMailbox, overlaySnapshots: overlaySnapshots)
             await afterBootHandoff?()
@@ -1121,6 +1231,13 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func submitTranscript(_ text: String, generation expected: UInt64) async {
         guard !isTerminating, state == .running, !busy, generation == expected else { return }
         let outputEpoch = output.epoch
+        if browserMailbox?.schedulerBound == true {
+            // Supersede/clean the scheduled attempt, but never let delayed
+            // output from its provisioned stream borrow a local turn's token.
+            browserMailbox?.openTurn()
+            return
+        }
+        browserMailbox?.openTurn()
         beforeTranscriptHandoff?()
         do {
             try refreshAppSurface()

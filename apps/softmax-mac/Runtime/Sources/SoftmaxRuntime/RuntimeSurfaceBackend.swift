@@ -2,22 +2,29 @@ import CogletSurface
 import CogletTypes
 import class SoftmaxAppSurface.AppSurfaceBackend
 import class SoftmaxAppSurface.AppSurfaceMailbox
+import class SoftmaxCore.BrowserSurfaceMailbox
 
-/// Confined to RuntimeExecutor. Product actions NEVER enter RuntimeAction's
+/// Confined to RuntimeExecutor. Routes face, app, browser, screen and overlay.
+/// Product actions NEVER enter RuntimeAction's
 /// speech/Face decoding or its renderer queue. Both backends share SDK admission.
 final class RuntimeSurfaceBackend: SurfaceNativeBackend {
     let face: PendingFaceSink
     let app: AppSurfaceBackend?
+    let browser: BrowserSurfaceBackend?
     let screen: ExtensionSurfaceBackend?
     let overlay: ExtensionSurfaceBackend?
-    init(face: PendingFaceSink, mailbox: AppSurfaceMailbox?,
+    init(face: PendingFaceSink, mailbox: AppSurfaceMailbox?, browser browserMailbox: BrowserSurfaceMailbox? = nil,
          screen: ExtensionSurfaceBackend? = nil, overlay: ExtensionSurfaceBackend? = nil) {
         self.face = face; self.app = mailbox.map(AppSurfaceBackend.init)
+        browser = browserMailbox.map(BrowserSurfaceBackend.init)
         self.screen = screen; self.overlay = overlay
     }
     private func destination(_ operation: String) throws -> any SurfaceNativeBackend {
         if operation.hasPrefix("softmax.app.") {
             guard let app else { throw NativeSurfaceError("unavailable") }; return app
+        }
+        if operation.hasPrefix("browser.") {
+            guard let browser else { throw NativeSurfaceError("unavailable") }; return browser
         }
         if operation.hasPrefix("screen.") {
             guard let screen else { throw NativeSurfaceError("unavailable") }; return screen
@@ -42,10 +49,10 @@ final class RuntimeSurfaceBackend: SurfaceNativeBackend {
         try destination(operation).read(operation: operation, args: args, owner: owner, now: now)
     }
     func stop(owner: String?) {
-        app?.stop(owner: owner); screen?.stop(owner: owner); overlay?.stop(owner: owner); face.stop(owner: owner)
+        browser?.stop(owner: owner); app?.stop(owner: owner); screen?.stop(owner: owner); overlay?.stop(owner: owner); face.stop(owner: owner)
     }
     func reconcile(_ session: SurfaceSession) throws {
-        try face.reconcile(session); try app?.reconcile(session)
+        try face.reconcile(session); try app?.reconcile(session); try browser?.reconcile(session)
         try screen?.reconcile(session); try overlay?.reconcile(session)
     }
 }

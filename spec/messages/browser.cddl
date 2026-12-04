@@ -2,7 +2,7 @@
 ; catalog (apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
-browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-eval / browser-eval-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-navigated / browser-stopped
+browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-navigated / browser-stopped
 browser-empty = {}
 browser-tab-id = 0..18446744073709551615
 browser-nav-seq = 0..18446744073709551615
@@ -22,14 +22,14 @@ browser-extract-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, text
 browser-step = {kind: "click" / "hover" / "check", ref: browser-ref} / {kind: "type", ref: browser-ref, text: tstr .size (0..4096)} / {kind: "select", ref: browser-ref, option: tstr .size (1..256)} / {kind: "scroll", ? ref: browser-ref, dy_px: -100000..100000} / {kind: "press_key", key: tstr .size (1..64)} / {kind: "wait_for", text: tstr .size (1..256), timeout_ms: 0..10000} / {kind: "dismiss_banner"} / {kind: "click_at", x_milli: browser-milli, y_milli: browser-milli} / {kind: "drag_at", x_milli: browser-milli, y_milli: browser-milli, to_x_milli: browser-milli, to_y_milli: browser-milli}
 browser-batch = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, steps: [1*20 browser-step]}
 browser-batch-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, completed: 0..20, stop: "done" / "error" / "dialog" / "navigated", snapshot: browser-snapshot-result}
-browser-eval = {tab_id: browser-tab-id, script: tstr .size (1..8192), read_only: true}
-browser-eval-result = {tab_id: browser-tab-id, json: tstr .size (0..32768)}
+
 browser-screenshot = {tab_id: browser-tab-id, save_artifact: bool}
 browser-screenshot-result = {frame_id: tstr .regexp "^[0-9a-f]{32}$", sha256: tstr .regexp "^[0-9a-f]{64}$", mime: "image/jpeg" / "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}
 browser-keep = {tab_id: browser-tab-id, why: "result" / "waiting"}
 browser-tab = {tab_id: browser-tab-id}
 browser-sensitive-step = browser-step / {kind: "submit", ref: browser-ref} / {kind: "accept_dialog"} / {kind: "upload", ref: browser-ref, path: tstr .size (1..1024)}
-browser-commit = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, step: browser-sensitive-step, summary: tstr .size (1..256), confirm_mode: "person" / "preapproved"}
+; Every invocation requires native person consent; no guest waiver exists.
+browser-commit = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, step: browser-sensitive-step, summary: tstr .size (1..256)}
 browser-commit-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url}
 browser-navigated = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url}
 browser-stopped = {reason: "user_toolbar_stop" / "extension_disconnected" / "browser_closed"}

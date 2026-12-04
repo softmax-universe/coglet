@@ -20,7 +20,7 @@ this directory. The commands above are the explicit manual entry points. Require
 app conformance is the common native/mock scenario linked below, not these cases.
 
 Operations `navigate`, `open_window`, `close_window`, `set_focus`, against the **real pinned
-app catalog** `apps/softmax-mac/Surface/catalog.v1.json` (sha256 `3b2ad502…54f9`, checked by test):
+app catalog** `apps/softmax-mac/Surface/catalog.v1.json` (sha256 `c8f4f183…4e5f`, checked by test):
 0.2 selection; `softmax.app` entry advertisement with exclusive `softmax.app_control`; each action
 accepted with a `succeeded` outcome; closed-schema refusals (mismatched window/route, extra field,
 unknown window, missing/empty/oversize/null control) as `invalid_argument` followed by a valid

@@ -3,16 +3,13 @@ import Foundation
 
 extension GeneratedSchema {
     static func registerRules_Types_browser(into rules: inout [Swift.String: SchemaNode]) {
-        rules["browser"] = .union([.reference("browser::browser-empty"), .reference("browser::browser-tabs-result"), .reference("browser::browser-open"), .reference("browser::browser-snapshot-args"), .reference("browser::browser-snapshot-result"), .reference("browser::browser-extract-args"), .reference("browser::browser-extract-result"), .reference("browser::browser-batch"), .reference("browser::browser-batch-result"), .reference("browser::browser-eval"), .reference("browser::browser-eval-result"), .reference("browser::browser-screenshot"), .reference("browser::browser-screenshot-result"), .reference("browser::browser-keep"), .reference("browser::browser-tab"), .reference("browser::browser-commit"), .reference("browser::browser-commit-result"), .reference("browser::browser-navigated"), .reference("browser::browser-stopped")])
+        rules["browser"] = .union([.reference("browser::browser-empty"), .reference("browser::browser-tabs-result"), .reference("browser::browser-open"), .reference("browser::browser-snapshot-args"), .reference("browser::browser-snapshot-result"), .reference("browser::browser-extract-args"), .reference("browser::browser-extract-result"), .reference("browser::browser-batch"), .reference("browser::browser-batch-result"), .reference("browser::browser-screenshot"), .reference("browser::browser-screenshot-result"), .reference("browser::browser-keep"), .reference("browser::browser-tab"), .reference("browser::browser-commit"), .reference("browser::browser-commit-result"), .reference("browser::browser-navigated"), .reference("browser::browser-stopped")])
         rules["browser-batch"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "steps", optional: false, node: .boundedArray(1, 20, .reference("browser::browser-step")))])
         rules["browser-batch-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "completed", optional: false, node: .range(.unsigned(0), .unsigned(20))), .init(name: "stop", optional: false, node: .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))])), .init(name: "snapshot", optional: false, node: .reference("browser::browser-snapshot-result"))])
         rules["@BrowserBatchResultStop"] = .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))])
-        rules["browser-commit"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "step", optional: false, node: .reference("browser::browser-sensitive-step")), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "confirm_mode", optional: false, node: .union([.literal(.text("person")), .literal(.text("preapproved"))]))])
-        rules["@BrowserCommitConfirmMode"] = .union([.literal(.text("person")), .literal(.text("preapproved"))])
+        rules["browser-commit"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "step", optional: false, node: .reference("browser::browser-sensitive-step")), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)]))])
         rules["browser-commit-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url"))])
         rules["browser-empty"] = .record([])
-        rules["browser-eval"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "read_only", optional: false, node: .literal(.boolean(true)))])
-        rules["browser-eval-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "json", optional: false, node: .intersection([.text, .size(0, 32768)]))])
         rules["browser-extract-args"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "mode", optional: false, node: .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))])), .init(name: "max_bytes", optional: false, node: .range(.unsigned(1024), .unsigned(65536)))])
         rules["@BrowserExtractArgsMode"] = .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))])
         rules["browser-extract-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)])
@@ -52,16 +49,13 @@ extension GeneratedSchema {
         rules["browser-tabs-result"] = .record([.init(name: "connected", optional: false, node: .boolean), .init(name: "browser", optional: false, node: .intersection([.text, .size(0, 64)])), .init(name: "tabs", optional: false, node: .boundedArray(0, 128, .reference("browser::browser-tab-info")))])
         rules["browser-title"] = .intersection([.text, .size(0, 256)])
         rules["browser-url"] = .intersection([.text, .size(1, 2048)])
-        rules["browser::browser"] = .union([.reference("browser::browser-empty"), .reference("browser::browser-tabs-result"), .reference("browser::browser-open"), .reference("browser::browser-snapshot-args"), .reference("browser::browser-snapshot-result"), .reference("browser::browser-extract-args"), .reference("browser::browser-extract-result"), .reference("browser::browser-batch"), .reference("browser::browser-batch-result"), .reference("browser::browser-eval"), .reference("browser::browser-eval-result"), .reference("browser::browser-screenshot"), .reference("browser::browser-screenshot-result"), .reference("browser::browser-keep"), .reference("browser::browser-tab"), .reference("browser::browser-commit"), .reference("browser::browser-commit-result"), .reference("browser::browser-navigated"), .reference("browser::browser-stopped")])
+        rules["browser::browser"] = .union([.reference("browser::browser-empty"), .reference("browser::browser-tabs-result"), .reference("browser::browser-open"), .reference("browser::browser-snapshot-args"), .reference("browser::browser-snapshot-result"), .reference("browser::browser-extract-args"), .reference("browser::browser-extract-result"), .reference("browser::browser-batch"), .reference("browser::browser-batch-result"), .reference("browser::browser-screenshot"), .reference("browser::browser-screenshot-result"), .reference("browser::browser-keep"), .reference("browser::browser-tab"), .reference("browser::browser-commit"), .reference("browser::browser-commit-result"), .reference("browser::browser-navigated"), .reference("browser::browser-stopped")])
         rules["browser::browser-batch"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "steps", optional: false, node: .boundedArray(1, 20, .reference("browser::browser-step")))])
         rules["browser::browser-batch-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "completed", optional: false, node: .range(.unsigned(0), .unsigned(20))), .init(name: "stop", optional: false, node: .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))])), .init(name: "snapshot", optional: false, node: .reference("browser::browser-snapshot-result"))])
         rules["@BrowserBrowserBatchResultStop"] = .union([.literal(.text("done")), .literal(.text("error")), .literal(.text("dialog")), .literal(.text("navigated"))])
-        rules["browser::browser-commit"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "step", optional: false, node: .reference("browser::browser-sensitive-step")), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "confirm_mode", optional: false, node: .union([.literal(.text("person")), .literal(.text("preapproved"))]))])
-        rules["@BrowserBrowserCommitConfirmMode"] = .union([.literal(.text("person")), .literal(.text("preapproved"))])
+        rules["browser::browser-commit"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "step", optional: false, node: .reference("browser::browser-sensitive-step")), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)]))])
         rules["browser::browser-commit-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "url", optional: false, node: .reference("browser::browser-url"))])
         rules["browser::browser-empty"] = .record([])
-        rules["browser::browser-eval"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "read_only", optional: false, node: .literal(.boolean(true)))])
-        rules["browser::browser-eval-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "json", optional: false, node: .intersection([.text, .size(0, 32768)]))])
         rules["browser::browser-extract-args"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "mode", optional: false, node: .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))])), .init(name: "max_bytes", optional: false, node: .range(.unsigned(1024), .unsigned(65536)))])
         rules["@BrowserBrowserExtractArgsMode"] = .union([.literal(.text("article")), .literal(.text("tables")), .literal(.text("links"))])
         rules["browser::browser-extract-result"] = .record([.init(name: "tab_id", optional: false, node: .reference("browser::browser-tab-id")), .init(name: "nav_seq", optional: false, node: .reference("browser::browser-nav-seq")), .init(name: "text", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)])
@@ -111,8 +105,6 @@ extension GeneratedSchema {
         case "browser-commit": return try BrowserCommit.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser-commit-result": return try BrowserCommitResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser-empty": return try BrowserEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
-        case "browser-eval": return try BrowserEval.init(cborValue: value, depth: 0).cborValue(depth: 0)
-        case "browser-eval-result": return try BrowserEvalResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser-extract-args": return try BrowserExtractArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser-extract-result": return try BrowserExtractResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser-keep": return try BrowserKeep.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -141,8 +133,6 @@ extension GeneratedSchema {
         case "browser::browser-commit": return try BrowserBrowserCommit.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser::browser-commit-result": return try BrowserBrowserCommitResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser::browser-empty": return try BrowserBrowserEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
-        case "browser::browser-eval": return try BrowserBrowserEval.init(cborValue: value, depth: 0).cborValue(depth: 0)
-        case "browser::browser-eval-result": return try BrowserBrowserEvalResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser::browser-extract-args": return try BrowserBrowserExtractArgs.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser::browser-extract-result": return try BrowserBrowserExtractResult.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "browser::browser-keep": return try BrowserBrowserKeep.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -181,16 +171,14 @@ public indirect enum Browser: CBORMessage, Sendable {
     case variant7(BrowserBrowserExtractResult)
     case variant8(BrowserBrowserBatch)
     case variant9(BrowserBrowserBatchResult)
-    case variant10(BrowserBrowserEval)
-    case variant11(BrowserBrowserEvalResult)
-    case variant12(BrowserBrowserScreenshot)
-    case variant13(BrowserBrowserScreenshotResult)
-    case variant14(BrowserBrowserKeep)
-    case variant15(BrowserBrowserTab)
-    case variant16(BrowserBrowserCommit)
-    case variant17(BrowserBrowserCommitResult)
-    case variant18(BrowserBrowserNavigated)
-    case variant19(BrowserBrowserStopped)
+    case variant10(BrowserBrowserScreenshot)
+    case variant11(BrowserBrowserScreenshotResult)
+    case variant12(BrowserBrowserKeep)
+    case variant13(BrowserBrowserTab)
+    case variant14(BrowserBrowserCommit)
+    case variant15(BrowserBrowserCommitResult)
+    case variant16(BrowserBrowserNavigated)
+    case variant17(BrowserBrowserStopped)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.reference("browser::browser-empty"), cborValue)) != nil {
@@ -229,44 +217,36 @@ public indirect enum Browser: CBORMessage, Sendable {
             self = .variant9(try BrowserBrowserBatchResult.init(cborValue: cborValue, depth: depth))
             return
         }
-        if (try? CBORCodec.validateNode(.reference("browser::browser-eval"), cborValue)) != nil {
-            self = .variant10(try BrowserBrowserEval.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        if (try? CBORCodec.validateNode(.reference("browser::browser-eval-result"), cborValue)) != nil {
-            self = .variant11(try BrowserBrowserEvalResult.init(cborValue: cborValue, depth: depth))
-            return
-        }
         if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot"), cborValue)) != nil {
-            self = .variant12(try BrowserBrowserScreenshot.init(cborValue: cborValue, depth: depth))
+            self = .variant10(try BrowserBrowserScreenshot.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), cborValue)) != nil {
-            self = .variant13(try BrowserBrowserScreenshotResult.init(cborValue: cborValue, depth: depth))
+            self = .variant11(try BrowserBrowserScreenshotResult.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-keep"), cborValue)) != nil {
-            self = .variant14(try BrowserBrowserKeep.init(cborValue: cborValue, depth: depth))
+            self = .variant12(try BrowserBrowserKeep.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-tab"), cborValue)) != nil {
-            self = .variant15(try BrowserBrowserTab.init(cborValue: cborValue, depth: depth))
+            self = .variant13(try BrowserBrowserTab.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-commit"), cborValue)) != nil {
-            self = .variant16(try BrowserBrowserCommit.init(cborValue: cborValue, depth: depth))
+            self = .variant14(try BrowserBrowserCommit.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-commit-result"), cborValue)) != nil {
-            self = .variant17(try BrowserBrowserCommitResult.init(cborValue: cborValue, depth: depth))
+            self = .variant15(try BrowserBrowserCommitResult.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-navigated"), cborValue)) != nil {
-            self = .variant18(try BrowserBrowserNavigated.init(cborValue: cborValue, depth: depth))
+            self = .variant16(try BrowserBrowserNavigated.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-stopped"), cborValue)) != nil {
-            self = .variant19(try BrowserBrowserStopped.init(cborValue: cborValue, depth: depth))
+            self = .variant17(try BrowserBrowserStopped.init(cborValue: cborValue, depth: depth))
             return
         }
         throw CBORFailure.invalid("no union branch matched")
@@ -304,32 +284,26 @@ public indirect enum Browser: CBORMessage, Sendable {
             try CBORCodec.validateNode(.reference("browser::browser-batch-result"), value)
         case .variant10(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-eval"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot"), value)
         case .variant11(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-eval-result"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), value)
         case .variant12(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-screenshot"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-keep"), value)
         case .variant13(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-tab"), value)
         case .variant14(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-keep"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-commit"), value)
         case .variant15(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-tab"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-commit-result"), value)
         case .variant16(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-commit"), value)
-        case .variant17(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-commit-result"), value)
-        case .variant18(let v):
-            value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("browser::browser-navigated"), value)
-        case .variant19(let v):
+        case .variant17(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("browser::browser-stopped"), value)
         }
@@ -460,13 +434,11 @@ public struct BrowserCommit: CBORMessage, Sendable {
     public var `nav_seq`: BrowserBrowserNavSeq
     public var `step`: BrowserBrowserSensitiveStep
     public var `summary`: CBORValue
-    public var `confirm_mode`: BrowserCommitConfirmMode
-    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `step`: BrowserBrowserSensitiveStep, `summary`: CBORValue, `confirm_mode`: BrowserCommitConfirmMode) {
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `step`: BrowserBrowserSensitiveStep, `summary`: CBORValue) {
         self.`tab_id` = `tab_id`
         self.`nav_seq` = `nav_seq`
         self.`step` = `step`
         self.`summary` = `summary`
-        self.`confirm_mode` = `confirm_mode`
     }
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
@@ -476,7 +448,6 @@ public struct BrowserCommit: CBORMessage, Sendable {
         self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
         self.`step` = try BrowserBrowserSensitiveStep.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "step")), depth: depth + 1)
         self.`summary` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "summary")), depth: depth + 1)
-        self.`confirm_mode` = try BrowserCommitConfirmMode.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "confirm_mode")), depth: depth + 1)
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
         try CBORCodec.checkDepth(depth)
@@ -485,40 +456,7 @@ public struct BrowserCommit: CBORMessage, Sendable {
         entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
         entries.append(.init("step", try self.`step`.cborValue(depth: depth + 1)))
         entries.append(.init("summary", try self.`summary`.cborValue(depth: depth + 1)))
-        entries.append(.init("confirm_mode", try self.`confirm_mode`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
-        try CBORCodec.validate(Self.schemaRule, value)
-        return value
-    }
-}
-
-public indirect enum BrowserCommitConfirmMode: CBORMessage, Sendable {
-    public static let schemaRule = "@BrowserCommitConfirmMode"
-    case variant1(Swift.String)
-    case variant2(Swift.String)
-    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
-        try CBORCodec.checkDepth(depth)
-        if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
-            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        if (try? CBORCodec.validateNode(.literal(.text("preapproved")), cborValue)) != nil {
-            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        throw CBORFailure.invalid("no union branch matched")
-    }
-    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
-        try CBORCodec.checkDepth(depth)
-        let value: CBORValue
-        switch self {
-        case .variant1(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.literal(.text("person")), value)
-        case .variant2(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.literal(.text("preapproved")), value)
-        }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
     }
@@ -566,62 +504,6 @@ public struct BrowserEmpty: CBORMessage, Sendable {
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
         try CBORCodec.checkDepth(depth)
         let entries: [CBORMapEntry] = []
-        let value = CBORValue.map(entries)
-        try CBORCodec.validate(Self.schemaRule, value)
-        return value
-    }
-}
-
-public struct BrowserEval: CBORMessage, Sendable {
-    public static let schemaRule = "browser-eval"
-    public var `tab_id`: BrowserBrowserTabId
-    public var `script`: CBORValue
-    public var `read_only`: Swift.Bool
-    public init(`tab_id`: BrowserBrowserTabId, `script`: CBORValue, `read_only`: Swift.Bool) {
-        self.`tab_id` = `tab_id`
-        self.`script` = `script`
-        self.`read_only` = `read_only`
-    }
-    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
-        try CBORCodec.checkDepth(depth)
-        try CBORCodec.validate(Self.schemaRule, cborValue)
-        let entries = try cborValue.requireMap()
-        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
-        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
-        self.`read_only` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "read_only")), depth: depth + 1)
-    }
-    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
-        try CBORCodec.checkDepth(depth)
-        var entries: [CBORMapEntry] = []
-        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
-        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
-        entries.append(.init("read_only", try self.`read_only`.cborValue(depth: depth + 1)))
-        let value = CBORValue.map(entries)
-        try CBORCodec.validate(Self.schemaRule, value)
-        return value
-    }
-}
-
-public struct BrowserEvalResult: CBORMessage, Sendable {
-    public static let schemaRule = "browser-eval-result"
-    public var `tab_id`: BrowserBrowserTabId
-    public var `json`: CBORValue
-    public init(`tab_id`: BrowserBrowserTabId, `json`: CBORValue) {
-        self.`tab_id` = `tab_id`
-        self.`json` = `json`
-    }
-    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
-        try CBORCodec.checkDepth(depth)
-        try CBORCodec.validate(Self.schemaRule, cborValue)
-        let entries = try cborValue.requireMap()
-        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
-        self.`json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "json")), depth: depth + 1)
-    }
-    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
-        try CBORCodec.checkDepth(depth)
-        var entries: [CBORMapEntry] = []
-        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
-        entries.append(.init("json", try self.`json`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -1759,16 +1641,14 @@ public indirect enum BrowserBrowser: CBORMessage, Sendable {
     case variant7(BrowserBrowserExtractResult)
     case variant8(BrowserBrowserBatch)
     case variant9(BrowserBrowserBatchResult)
-    case variant10(BrowserBrowserEval)
-    case variant11(BrowserBrowserEvalResult)
-    case variant12(BrowserBrowserScreenshot)
-    case variant13(BrowserBrowserScreenshotResult)
-    case variant14(BrowserBrowserKeep)
-    case variant15(BrowserBrowserTab)
-    case variant16(BrowserBrowserCommit)
-    case variant17(BrowserBrowserCommitResult)
-    case variant18(BrowserBrowserNavigated)
-    case variant19(BrowserBrowserStopped)
+    case variant10(BrowserBrowserScreenshot)
+    case variant11(BrowserBrowserScreenshotResult)
+    case variant12(BrowserBrowserKeep)
+    case variant13(BrowserBrowserTab)
+    case variant14(BrowserBrowserCommit)
+    case variant15(BrowserBrowserCommitResult)
+    case variant16(BrowserBrowserNavigated)
+    case variant17(BrowserBrowserStopped)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.reference("browser::browser-empty"), cborValue)) != nil {
@@ -1807,44 +1687,36 @@ public indirect enum BrowserBrowser: CBORMessage, Sendable {
             self = .variant9(try BrowserBrowserBatchResult.init(cborValue: cborValue, depth: depth))
             return
         }
-        if (try? CBORCodec.validateNode(.reference("browser::browser-eval"), cborValue)) != nil {
-            self = .variant10(try BrowserBrowserEval.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        if (try? CBORCodec.validateNode(.reference("browser::browser-eval-result"), cborValue)) != nil {
-            self = .variant11(try BrowserBrowserEvalResult.init(cborValue: cborValue, depth: depth))
-            return
-        }
         if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot"), cborValue)) != nil {
-            self = .variant12(try BrowserBrowserScreenshot.init(cborValue: cborValue, depth: depth))
+            self = .variant10(try BrowserBrowserScreenshot.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), cborValue)) != nil {
-            self = .variant13(try BrowserBrowserScreenshotResult.init(cborValue: cborValue, depth: depth))
+            self = .variant11(try BrowserBrowserScreenshotResult.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-keep"), cborValue)) != nil {
-            self = .variant14(try BrowserBrowserKeep.init(cborValue: cborValue, depth: depth))
+            self = .variant12(try BrowserBrowserKeep.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-tab"), cborValue)) != nil {
-            self = .variant15(try BrowserBrowserTab.init(cborValue: cborValue, depth: depth))
+            self = .variant13(try BrowserBrowserTab.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-commit"), cborValue)) != nil {
-            self = .variant16(try BrowserBrowserCommit.init(cborValue: cborValue, depth: depth))
+            self = .variant14(try BrowserBrowserCommit.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-commit-result"), cborValue)) != nil {
-            self = .variant17(try BrowserBrowserCommitResult.init(cborValue: cborValue, depth: depth))
+            self = .variant15(try BrowserBrowserCommitResult.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-navigated"), cborValue)) != nil {
-            self = .variant18(try BrowserBrowserNavigated.init(cborValue: cborValue, depth: depth))
+            self = .variant16(try BrowserBrowserNavigated.init(cborValue: cborValue, depth: depth))
             return
         }
         if (try? CBORCodec.validateNode(.reference("browser::browser-stopped"), cborValue)) != nil {
-            self = .variant19(try BrowserBrowserStopped.init(cborValue: cborValue, depth: depth))
+            self = .variant17(try BrowserBrowserStopped.init(cborValue: cborValue, depth: depth))
             return
         }
         throw CBORFailure.invalid("no union branch matched")
@@ -1882,32 +1754,26 @@ public indirect enum BrowserBrowser: CBORMessage, Sendable {
             try CBORCodec.validateNode(.reference("browser::browser-batch-result"), value)
         case .variant10(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-eval"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot"), value)
         case .variant11(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-eval-result"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), value)
         case .variant12(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-screenshot"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-keep"), value)
         case .variant13(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-screenshot-result"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-tab"), value)
         case .variant14(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-keep"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-commit"), value)
         case .variant15(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-tab"), value)
+            try CBORCodec.validateNode(.reference("browser::browser-commit-result"), value)
         case .variant16(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-commit"), value)
-        case .variant17(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.reference("browser::browser-commit-result"), value)
-        case .variant18(let v):
-            value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("browser::browser-navigated"), value)
-        case .variant19(let v):
+        case .variant17(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.reference("browser::browser-stopped"), value)
         }
@@ -2038,13 +1904,11 @@ public struct BrowserBrowserCommit: CBORMessage, Sendable {
     public var `nav_seq`: BrowserBrowserNavSeq
     public var `step`: BrowserBrowserSensitiveStep
     public var `summary`: CBORValue
-    public var `confirm_mode`: BrowserBrowserCommitConfirmMode
-    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `step`: BrowserBrowserSensitiveStep, `summary`: CBORValue, `confirm_mode`: BrowserBrowserCommitConfirmMode) {
+    public init(`tab_id`: BrowserBrowserTabId, `nav_seq`: BrowserBrowserNavSeq, `step`: BrowserBrowserSensitiveStep, `summary`: CBORValue) {
         self.`tab_id` = `tab_id`
         self.`nav_seq` = `nav_seq`
         self.`step` = `step`
         self.`summary` = `summary`
-        self.`confirm_mode` = `confirm_mode`
     }
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
@@ -2054,7 +1918,6 @@ public struct BrowserBrowserCommit: CBORMessage, Sendable {
         self.`nav_seq` = try BrowserBrowserNavSeq.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "nav_seq")), depth: depth + 1)
         self.`step` = try BrowserBrowserSensitiveStep.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "step")), depth: depth + 1)
         self.`summary` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "summary")), depth: depth + 1)
-        self.`confirm_mode` = try BrowserBrowserCommitConfirmMode.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "confirm_mode")), depth: depth + 1)
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
         try CBORCodec.checkDepth(depth)
@@ -2063,40 +1926,7 @@ public struct BrowserBrowserCommit: CBORMessage, Sendable {
         entries.append(.init("nav_seq", try self.`nav_seq`.cborValue(depth: depth + 1)))
         entries.append(.init("step", try self.`step`.cborValue(depth: depth + 1)))
         entries.append(.init("summary", try self.`summary`.cborValue(depth: depth + 1)))
-        entries.append(.init("confirm_mode", try self.`confirm_mode`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
-        try CBORCodec.validate(Self.schemaRule, value)
-        return value
-    }
-}
-
-public indirect enum BrowserBrowserCommitConfirmMode: CBORMessage, Sendable {
-    public static let schemaRule = "@BrowserBrowserCommitConfirmMode"
-    case variant1(Swift.String)
-    case variant2(Swift.String)
-    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
-        try CBORCodec.checkDepth(depth)
-        if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
-            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        if (try? CBORCodec.validateNode(.literal(.text("preapproved")), cborValue)) != nil {
-            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        throw CBORFailure.invalid("no union branch matched")
-    }
-    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
-        try CBORCodec.checkDepth(depth)
-        let value: CBORValue
-        switch self {
-        case .variant1(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.literal(.text("person")), value)
-        case .variant2(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.literal(.text("preapproved")), value)
-        }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
     }
@@ -2144,62 +1974,6 @@ public struct BrowserBrowserEmpty: CBORMessage, Sendable {
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
         try CBORCodec.checkDepth(depth)
         let entries: [CBORMapEntry] = []
-        let value = CBORValue.map(entries)
-        try CBORCodec.validate(Self.schemaRule, value)
-        return value
-    }
-}
-
-public struct BrowserBrowserEval: CBORMessage, Sendable {
-    public static let schemaRule = "browser::browser-eval"
-    public var `tab_id`: BrowserBrowserTabId
-    public var `script`: CBORValue
-    public var `read_only`: Swift.Bool
-    public init(`tab_id`: BrowserBrowserTabId, `script`: CBORValue, `read_only`: Swift.Bool) {
-        self.`tab_id` = `tab_id`
-        self.`script` = `script`
-        self.`read_only` = `read_only`
-    }
-    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
-        try CBORCodec.checkDepth(depth)
-        try CBORCodec.validate(Self.schemaRule, cborValue)
-        let entries = try cborValue.requireMap()
-        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
-        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
-        self.`read_only` = try Swift.Bool.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "read_only")), depth: depth + 1)
-    }
-    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
-        try CBORCodec.checkDepth(depth)
-        var entries: [CBORMapEntry] = []
-        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
-        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
-        entries.append(.init("read_only", try self.`read_only`.cborValue(depth: depth + 1)))
-        let value = CBORValue.map(entries)
-        try CBORCodec.validate(Self.schemaRule, value)
-        return value
-    }
-}
-
-public struct BrowserBrowserEvalResult: CBORMessage, Sendable {
-    public static let schemaRule = "browser::browser-eval-result"
-    public var `tab_id`: BrowserBrowserTabId
-    public var `json`: CBORValue
-    public init(`tab_id`: BrowserBrowserTabId, `json`: CBORValue) {
-        self.`tab_id` = `tab_id`
-        self.`json` = `json`
-    }
-    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
-        try CBORCodec.checkDepth(depth)
-        try CBORCodec.validate(Self.schemaRule, cborValue)
-        let entries = try cborValue.requireMap()
-        self.`tab_id` = try BrowserBrowserTabId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "tab_id")), depth: depth + 1)
-        self.`json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "json")), depth: depth + 1)
-    }
-    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
-        try CBORCodec.checkDepth(depth)
-        var entries: [CBORMapEntry] = []
-        entries.append(.init("tab_id", try self.`tab_id`.cborValue(depth: depth + 1)))
-        entries.append(.init("json", try self.`json`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value

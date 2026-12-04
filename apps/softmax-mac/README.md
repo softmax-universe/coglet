@@ -331,3 +331,27 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
   future code/shortcut labels). No bundled font files or new font license payload.
   This delta retains native symbol/material placeholders; `Design/` assets and
   `docs/design/softmax-app.md` are the design of record and win over these placeholders.
+
+## Browser bridge (S4a native half)
+
+`BrowserHost/Sources/SoftmaxBrowserKit` (framing, trust, private socket, host relay) is compiled into the
+app and into `Contents/Helpers/SoftmaxBrowserHost`, the native messaging helper Chromium spawns.
+`Sources/SoftmaxApp/Browser` holds the adapter (`BrowserBridgeAdapter`), unconditional native consent
+(`NativeBrowserConsentPresenter`), the opt-in manifest installer and the Settings > Connected Apps tab.
+The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
+
+- Transport: 0600 Unix socket plus 0600 per-session token in the 0700
+  `~/Library/Application Support/Softmax/run/`. No TCP. The app listens only while a browser is opted in.
+  The helper verifies the app's code signature (same Team ID, identifier `com.softmax.app`) before sending
+  the token; the app verifies the peer UID and the helper's running code signature (identifier
+  `com.softmax.browser-host`, same Team ID, audit token). The helper verifies its Chromium parent and
+  `argv[1]` against `BrowserTrust.release`.
+- Fail closed: every `BrowserTrust.release` entry has `teamID: nil, extensionID: nil` until real values
+  exist, so no manifest is installed and no connection is accepted. Fill them only from a real store
+  listing and `codesign -dv` of the real browser; never guess.
+- No `browser.eval`, no `confirm_mode`, no guest-visible authorization field. `browser.commit` is two-phase:
+  private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
+  `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
+  card, purges screenshot frames, tells the extension and emits `browser.stopped`.
+- `BrowserBridgeProtocolTests` covers the above with injected code-signing verifiers. Real
+  Security.framework validation needs a signed build and is a release gate.

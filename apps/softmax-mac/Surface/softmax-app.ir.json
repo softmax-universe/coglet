@@ -1603,6 +1603,10 @@
       {
         "op": "literal",
         "value": "privacy"
+      },
+      {
+        "op": "literal",
+        "value": "connectedapps"
       }
     ],
     "op": "union"

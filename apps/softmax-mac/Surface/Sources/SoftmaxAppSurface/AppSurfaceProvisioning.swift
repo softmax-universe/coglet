@@ -5,7 +5,7 @@ import CogletSurface
 /// guest request here. The embedded runtime receives these SAME original bytes.
 /// Selecting a catalog/profile does not add manifest operations or resource leases.
 public struct AppSurfaceProvisioning {
-    public static let catalogPin = "3b2ad502dd3d111b9f6fcf832a51fccff2b8582348de8f9e354e75f2019354f9"
+    public static let catalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     public static let overlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
     public let faceWork: FaceWorkProvisioning?

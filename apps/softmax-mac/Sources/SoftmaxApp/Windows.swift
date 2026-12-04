@@ -5,8 +5,10 @@ import SoftmaxAppSurface
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general = "General", hotkey = "Hotkey", audio = "Audio", hub = "Hub"
-    case coglets = "Coglets", updates = "Updates", privacy = "Privacy"
+    case coglets = "Coglets", updates = "Updates", privacy = "Privacy", connectedApps = "Connected Apps"
     var id: Self { self }
+    /// Stable lowercase route token (no spaces) used for control ids, wire routes and palette/navigation matching.
+    var route: String { rawValue.lowercased().replacingOccurrences(of: " ", with: "") }
     var keywords: String {
         switch self {
         case .general: "login startup appearance theme dock orb face"
@@ -16,6 +18,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .coglets: "runtime grants capabilities"
         case .updates: "version download install release"
         case .privacy: "permissions security diagnostics"
+        case .connectedApps: "connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites consent mcp"
         }
     }
 }
@@ -29,6 +32,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.softmaxHighContrast) private var forceContrast
+    @Environment(\.softmaxTextScale) private var layoutTextScale
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var tabs: [SettingsTab] {
         SettingsTab.allCases.filter { query.isEmpty || ($0.rawValue + " " + $0.keywords).localizedCaseInsensitiveContains(query) }
@@ -39,11 +43,13 @@ struct SettingsView: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
+            // Reclaim inter-row spacing at enlarged text sizes so the wrapped
+            // eighth route does not push the search or footer outside the window.
+            VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[layoutTextScale > 1 ? 1 : 2]) {
                 TextField("Filter settings  /", text: $query).focused($searchFocused)
                     .modifier(SoftmaxSearchFieldFrame())
                     .coglet(id: "settings.search", registry: model.appControls, window: "settings",
-                        route: model.selectedTab.rawValue.lowercased(), role: "text_field", label: "Search settings",
+                        route: model.selectedTab.route, role: "text_field", label: "Search settings",
                         verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(query))])
                         }, focus: { searchFocused = true; return true }, focused: { searchFocused },
@@ -80,7 +86,11 @@ struct SettingsView: View {
                 ForEach(tabs) { tab in
                     let select = { model.selectedTab = tab }
                     Button(action: select) {
-                        highlightedMatch(tab.rawValue, query: query).frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                        highlightedMatch(tab.rawValue, query: query)
+                            // Largest text must show the full Connected Apps label,
+                            // not silently truncate it to “Connected…”.
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(6)
                             .background(model.selectedTab == tab ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl))
                             .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl)
                                 .strokeBorder(model.selectedTab == tab && (contrast == .increased || forceContrast) ? accent : .clear, lineWidth: 2))
@@ -88,15 +98,15 @@ struct SettingsView: View {
                         .fontWeight(model.selectedTab == tab ? .semibold : .regular)
                         .accessibilityAddTraits(model.selectedTab == tab ? .isSelected : [])
                         // The sidebar is visible on every route, so it registers under the actual open route.
-                        .coglet(id: "settings.tab.\(tab.rawValue.lowercased())", registry: model.appControls,
-                            window: "settings", route: model.selectedTab.rawValue.lowercased(), role: "tab",
+                        .coglet(id: "settings.tab.\(tab.route)", registry: model.appControls,
+                            window: "settings", route: model.selectedTab.route, role: "tab",
                             label: tab.rawValue, verbs: ["press"], value: { .map([.init("kind", .text("none"))]) },
                             failure: model.appControlFailure, invoke: { _ in select() })
                 }
                 if tabs.isEmpty { Text("No matching settings") }
                 Spacer()
                 CogletButton("Keyboard shortcuts  ?", id: "settings.shortcuts.open", registry: model.appControls,
-                    window: "settings", route: model.selectedTab.rawValue.lowercased(),
+                    window: "settings", route: model.selectedTab.route,
                     failure: model.appControlFailure) {
                         #if DEBUG
                         model.wireProofShortcutPresses += 1
@@ -236,6 +246,10 @@ struct SettingsView: View {
                             CogletButton("Refresh Permissions", id: "settings.privacy.refresh_permissions",
                                 registry: model.appControls, window: "settings", route: "privacy",
                                 failure: model.appControlFailure) { model.refreshPermissions() }
+                        case .connectedApps:
+                            Text("Choose which apps Softmax may connect to. Nothing is connected until you turn it on here, and every submit, purchase, upload or similar action still asks you first.")
+                            Divider()
+                            BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
                         }
                     }
                     if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }

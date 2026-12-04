@@ -69,7 +69,7 @@ BINDINGS = {
             'browser.snapshot': ('browser.control', 'action', 'browser-snapshot-args', 'browser-snapshot-result', []),
             'browser.extract': ('browser.control', 'action', 'browser-extract-args', 'browser-extract-result', []),
             'browser.batch': ('browser.control', 'action', 'browser-batch', 'browser-batch-result', []),
-            'browser.eval': ('browser.control', 'action', 'browser-eval', 'browser-eval-result', []),
+
             'browser.screenshot': ('browser.control', 'action', 'browser-screenshot', 'browser-screenshot-result', []),
             'browser.keep': ('browser.control', 'action', 'browser-keep', 'browser-empty', []),
             'browser.close': ('browser.control', 'action', 'browser-tab', 'browser-empty', []),
@@ -303,9 +303,8 @@ def fixtures(family, rules):
         over('browser-batch', setp(['steps'], [{'kind': 'click', 'ref': 'e1', 'x': 3}]), 'step-unknown-field')
         ok('browser-commit', setp(['step'], {'kind': 'submit', 'ref': 'e1'}), 'commit-submit')
         ok('browser-commit', setp(['step'], {'kind': 'accept_dialog'}), 'commit-accept-dialog')
-        over('browser-commit', setp(['confirm_mode'], 'none'), 'commit-unconfirmed')
-        over('browser-eval', setp(['read_only'], False), 'eval-not-read-only')
-        over('browser-eval', setp(['script'], 'x' * 8193), 'eval-script-over')
+        over('browser-commit', setp(['confirm_mode'], 'preapproved'), 'commit-no-guest-waiver')
+        over('browser-commit', setp(['confirm_mode'], 'person'), 'commit-no-confirm-mode')
         over('browser-open', setp(['url'], 'x' * 2049), 'open-url-over')
         over('browser-open', setp(['url'], ''), 'open-url-empty')
         over('browser-snapshot-args', setp(['max_nodes'], 513), 'snapshot-nodes-over')

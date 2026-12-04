@@ -93,55 +93,13 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         .popUpButton, .comboBox, .textField, .secureTextField, .textView, .slider, .stepper, .link,
         .disclosureTriangle, .menuButton]
 
-    // Only independent descendants of a native scrollbar can supply candidates.
-    // No geometry-only inference, identifier blanket filter, or registry subtraction.
-    private struct CensusNode {
-        let type: XCUIElement.ElementType
-        let rawID: String?
-        let enabled: Bool?
-        let hittable: Bool?
-        let frame: [Double]
-        var label: String? = ""
-
-        var isKnownScrollbarButton: Bool {
-            type == .button && rawID == "" && label == "" && enabled == false && hittable == false
-                && frame.count == 4 && frame.allSatisfy { $0.isFinite }
-                && frame[2] > 0 && frame[3] >= 0
-        }
-
-        func sameKey(as other: CensusNode) -> Bool { type == other.type && frame == other.frame }
+    private typealias CensusNode = NativeScrollbarCensus.CensusNode
+    private typealias ScrollbarPart = NativeScrollbarCensus.ScrollbarPart
+    private func accountedScrollbarParts(_ census: [CensusNode], parts: [ScrollbarPart], truncated: Bool) -> [Int: Int] {
+        NativeScrollbarCensus.accountedScrollbarParts(census, parts: parts, truncated: truncated)
     }
-
-    private struct ScrollbarPart {
-        let parentIndex: Int
-        let descendantIndex: Int
-        let node: CensusNode
-    }
-
-    /// A conservative one-to-one multiset join. Ambiguous keys on EITHER side
-    /// retain every census record, including an unrelated overlapping button.
-    /// Any incomplete parent query disables all exclusions for this checkpoint.
-    private func accountedScrollbarParts(_ census: [CensusNode], parts: [ScrollbarPart],
-        truncated: Bool) -> [Int: Int] {
-        guard !truncated else { return [:] }
-        var matches: [Int: Int] = [:]
-        for (index, node) in census.enumerated() where node.isKnownScrollbarButton {
-            let candidates = parts.indices.filter { parts[$0].node.sameKey(as: node) }
-            guard candidates.count == 1, let candidate = candidates.first,
-                  parts[candidate].node.isKnownScrollbarButton,
-                  census.filter({ $0.sameKey(as: node) }).count == 1 else { continue }
-            matches[index] = candidate
-        }
-        return matches
-    }
-
-    @MainActor
-    private func censusNode(_ element: XCUIElement) -> CensusNode {
-        let frame = element.frame
-        return CensusNode(type: element.elementType, rawID: element.identifier,
-            enabled: element.isEnabled, hittable: element.isHittable,
-            frame: [Double(frame.origin.x), Double(frame.origin.y), Double(frame.width), Double(frame.height)],
-            label: element.label)
+    @MainActor private func censusNode(_ element: XCUIElement) -> CensusNode {
+        NativeScrollbarCensus.censusNode(element)
     }
 
     private var probeDirectory: URL?
@@ -241,60 +199,15 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
                     "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
             }
         }
-        // Finite evidence bounds; a truncated/changing query never authorizes a
-        // partial exclusion. The complete original census above is NOT capped.
-        let parentLimit = 8, descendantLimit = 32
-        let parents = scope.descendants(matching: .scrollBar)
-        let parentCount = parents.count
-        var accountingTruncated = parentCount > parentLimit
-        var parts: [ScrollbarPart] = []
-        var parentEvidence: [[String: Any]] = []
-        for parentIndex in 0..<min(parentCount, parentLimit) {
-            let parent = parents.element(boundBy: parentIndex)
-            let descendants = parent.descendants(matching: .any)
-            let count = descendants.count
-            accountingTruncated = accountingTruncated || count > descendantLimit
-            for descendantIndex in 0..<min(count, descendantLimit) {
-                parts.append(ScrollbarPart(parentIndex: parentIndex, descendantIndex: descendantIndex,
-                    node: censusNode(descendants.element(boundBy: descendantIndex))))
-            }
-            accountingTruncated = accountingTruncated || descendants.count != count
-            let frame = parent.frame
-            parentEvidence.append(["scrollbar_index": parentIndex, "raw_id": parent.identifier,
-                "frame": [frame.origin.x, frame.origin.y, frame.width, frame.height],
-                "descendant_count": count, "descendants_truncated": count > descendantLimit])
-        }
-        accountingTruncated = accountingTruncated || parents.count != parentCount
-        let accounted = accountedScrollbarParts(census, parts: parts, truncated: accountingTruncated)
-        var excluded: [[String: Any]] = []
-        for index in records.indices where accounted[index] != nil {
-            guard let partIndex = accounted[index] else { continue }
-            let part = parts[partIndex]
-            var record = records[index]
-            record["classification"] = "excluded_scrollbar_part"
-            record["census_index"] = index
-            record["parent_scrollbar_index"] = part.parentIndex
-            record["descendant_index"] = part.descendantIndex
-            excluded.append(record)
-        }
-        actual = actual.enumerated().filter { accounted[$0.offset] == nil }.map(\.element)
-        records = records.enumerated().filter { accounted[$0.offset] == nil }.map(\.element)
+        let accounting = NativeScrollbarCensus.account(scope: scope, census: census, actual: actual, records: records)
+        actual = accounting.actual; records = accounting.records
         let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
         var visible = Set(entries.filter(\.visible).map(\.id))
         if let restrict = restrictRegisteredTo { visible = visible.intersection(restrict) }
         let failures = catalogMembershipFailures(actual: actual, registered: visible)
         var evidence: [String: Any] = ["checkpoint": checkpoint, "request": fresh.nonce, "ax": records,
             "membership_failures": failures, "anchors": anchors, "absent": absent]
-        evidence["excluded_scrollbar_parts"] = excluded
-        evidence["scrollbar_accounting_truncated"] = accountingTruncated
-        evidence["scrollbar_accounting_parent_count"] = parentCount
-        evidence["scrollbar_accounting_parents"] = parentEvidence
-        evidence["scrollbar_accounting_descendants"] = parts.map { part -> [String: Any] in
-            ["parent_scrollbar_index": part.parentIndex, "descendant_index": part.descendantIndex,
-             "type": String(describing: part.node.type), "raw_id": part.node.rawID ?? "",
-             "label": part.node.label ?? "", "enabled": part.node.enabled ?? false,
-             "hittable": part.node.hittable ?? false, "frame": part.node.frame]
-        }
+        evidence.merge(accounting.evidence) { _, new in new }
         // Removable run49 measurement only: never feeds actual/visible or the comparator.
         // Scope-local snapshots use untouched UI-test defaults; omit field values.
         if ["command_palette", "hub_pairing", "chat"].contains(owner) {
@@ -635,7 +548,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let search = palette.textFields["Search commands and settings"]
         let command = { (id: String) in "command_palette.command." + id }
         let rows = ["settings-General", "settings-Hotkey", "settings-Audio", "settings-Hub", "settings-Coglets",
-                    "settings-Updates", "settings-Privacy", "face", "chat", "voice", "about"]
+                    "settings-Updates", "settings-Privacy", "settings-ConnectedApps", "face", "chat", "voice", "about"]
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "default",
             sentinel: search, anchors: ["command_palette.search"] + rows.map(command),
             expecting: ["command_palette.search": (role: "text_field", verbs: ["type_text"], sensitive: false),

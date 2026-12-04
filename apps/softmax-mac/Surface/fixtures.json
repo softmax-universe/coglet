@@ -254,6 +254,13 @@
     "value": "privacy"
   },
   {
+    "cbor_hex": "6d636f6e6e656374656461707073",
+    "name": "app-settings-route-branch-7",
+    "rule": "app-settings-route",
+    "valid": true,
+    "value": "connectedapps"
+  },
+  {
     "cbor_hex": "6777656c636f6d65",
     "name": "app-onboarding-route-positive",
     "rule": "app-onboarding-route",
@@ -6683,6 +6690,36 @@
       "after": null,
       "limit": 1,
       "revision": 3,
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f7574656d636f6e6e6563746564617070736677696e646f776873657474696e6773",
+    "name": "connected-apps-location",
+    "rule": "app-location",
+    "valid": true,
+    "value": {
+      "route": "connectedapps",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f7574656d636f6e6e6563746564617070736677696e646f776561626f7574",
+    "name": "connected-apps-wrong-window",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "connectedapps",
+      "window": "about"
+    }
+  },
+  {
+    "cbor_hex": "a265726f7574656762726f777365726677696e646f776873657474696e6773",
+    "name": "unknown-settings-route",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "browser",
       "window": "settings"
     }
   },
