@@ -1,29 +1,25 @@
 # OPTIMIZE.md — Making `coglet` Continuously Optimizable
 
-This file defines the standard contract for autonomous workers, reviewers, and humans running a per-repo improvement loop on `softmax-universe/coglet`. It is harness-agnostic (works with Hermes/Aurora Kanban, AutoSpec, Codex, Claude Code, or Antigravity) and follows [`softmax-universe/repoptimizer`](https://github.com/softmax-universe/repoptimizer).
+This file defines the Repoptimizer v2 contract for autonomous workers, reviewers, shepherds, and humans running a continuous per-repo improvement loop on `softmax-universe/coglet`. It is harness-agnostic (works with Hermes/Aurora Kanban, AutoSpec, Codex, Claude Code, or Antigravity) and follows [`softmax-universe/repoptimizer`](https://github.com/softmax-universe/repoptimizer).
 
 ## 1. Fast Orientation
 
-- **Architecture spine:** Start with [README.md](README.md), [docs/cogent-design/README.md](docs/cogent-design/README.md), and [docs/plan.md](docs/plan.md), plus operational memory in [`.repopt/notes/project.md`](.repopt/notes/project.md).
-- **Loop manifest & specs:** Machine-readable subsystem boundaries, concurrency caps, bounded campaigns, and self-assessment probes live in [`.repopt/repo-loop.yaml`](.repopt/repo-loop.yaml). Unbuilt 1-page improvement candidates live in [`docs/ideas/`](docs/ideas/README.md) paired with GitHub Issues labeled `idea` (`gh issue list -R softmax-universe/coglet --label idea`). Multi-slice executable specs live in `docs/specs/{proposed,active,implemented}/` (see [`.repopt/SPEC_GUIDE.md`](.repopt/SPEC_GUIDE.md)).
-- **Telemetry & burndown:** Run `repopt doctor` to validate loop hygiene and `repopt viz --serve` (or `--out tracker.html`) to view live burnup/burndown, critical-path DAG, idea funnel, and self-assessment probe trends.
-- **Landing path:** Open a PR against `main`, wait for required CI checks (`rust`, `python`, `conformance`, `docs`, `go`, `swift-codegen`, `apple-check`, `softmax-mac-gate`) and an independent blind-first review, and enqueue into the `main` merge queue via `gh pr merge <n>` (no merge-method flag; do not rebase merely to catch up).
+- **Architecture spine:** Start with [README.md](README.md), [docs/cogent-design/README.md](docs/cogent-design/README.md), and [docs/plan.md](docs/plan.md), plus operational memory in [`.repopt/notes/project.md`](.repopt/notes/project.md) and recurring operational rubrics in [`.repopt/pop-quiz.jsonl`](.repopt/pop-quiz.jsonl).
+- **Loop manifest & selective funnel:** Machine-readable subsystem boundaries, role separation (`scout -> critic -> promoter -> builder -> judge` + `shepherd`), scanner cadences, selective auto-approval caps, and self-assessment probes live in [`.repopt/repo-loop.yaml`](.repopt/repo-loop.yaml). Unbuilt 1-page improvement candidates live in [`docs/ideas/`](docs/ideas/README.md) paired with GitHub Issues labeled `idea` (`gh issue list -R softmax-universe/coglet --label idea`). Multi-slice executable specs live in `docs/specs/{proposed,active,implemented}/` (see [`.repopt/SPEC_GUIDE.md`](.repopt/SPEC_GUIDE.md)).
+- **Telemetry & burndown:** Run `repopt doctor . --run-probes --quiz` to validate loop hygiene, quiz coverage, and self-assessment probes; run `repopt loops --view coglet --unified` and `repopt viz . --serve` (or `--out tracker.html`) to inspect burndown, transitive `rootBlockers`, critical-path DAG, `Roles & ROI` calibration, and probe trends.
+- **Landing path (`merge_queue`):** Open a PR against `main`, wait for all 8 required CI checks (`rust`, `python`, `conformance`, `docs`, `go`, `swift-codegen`, `apple-check`, `softmax-mac-gate`) and an unsteered blind-first 3-axis Judge review (`repopt review-bundle`), then enqueue into the `main` merge queue via `gh pr merge -R softmax-universe/coglet <pr> --merge` (or `--auto --merge`). **Never pass `--delete-branch`** when merge queue is enabled, and do not rebase merely to "catch up" with `main`.
 
-## 2. How Agents Record New Ideas
+## 2. Selective Proposal Funnel (`scout -> critic -> promoter`)
 
-Whenever an agent discovers a worthwhile improvement, architectural gap, or out-of-scope follow-up during a task, **do not yak-shave it into the active PR and do not leave it only in chat prose**. Record it as a paired **1-page spec + GitHub Issue** (`repopt idea new "<title>" --create-issue` or manually):
+Whenever an agent discovers a worthwhile improvement, architectural gap, or out-of-scope follow-up during a task, **do not yak-shave it into the active PR and do not leave it only in chat prose**. Discovery spend is capped at `<= 20%` (`approvals.max_discovery_overhead_pct`):
 
-1. **Create a GitHub Issue** labeled `idea`:
-   ```sh
-   gh issue create -R softmax-universe/coglet \
-     --label idea \
-     --title "idea: <concise imperative summary>" \
-     --body "Design doc: \`docs/ideas/<slug>.md\`\n\n<2-4 sentence summary + source inspiration>"
-   ```
-2. **Write `docs/ideas/<slug>.md`** (<= 1 page, self-contained, falsifiable) with required YAML frontmatter:
+1. **Scaffold via `repopt propose new` or `repopt idea new`:**
+   - Read-only Scouts ([`.repopt/roles/scout.md`](.repopt/roles/scout.md)) run scheduled lenses ([`repo-cleanup`](.repopt/lenses/repo-cleanup.md), [`session-gotchas`](.repopt/lenses/session-gotchas.md), [`architecture-reflect`](.repopt/lenses/architecture-reflect.md)) and scaffold candidates via `repopt propose new "<title>" --kind idea|spec --origin scout:<lens> --subsystems <subs>`.
+   - Workers spotting out-of-scope wins mid-task record a paired 1-page `docs/ideas/<slug>.md` + GitHub Issue labeled `idea` (`repopt idea new "<title>" --create-issue`) and add a row to [`docs/ideas/README.md`](docs/ideas/README.md).
+2. **Required YAML frontmatter (`docs/ideas/<slug>.md`):**
    ```yaml
    ---
-   status: idea        # idea | ready | in-progress | weak-evidence | rejected | shipped
+   status: idea        # idea | proposed | ready | in-progress | passed | weak-evidence | rejected | shipped
    priority: medium    # high | medium | low
    issue: 123          # GitHub issue number
    source: <repo/pr/incident that inspired this>
@@ -31,16 +27,25 @@ Whenever an agent discovers a worthwhile improvement, architectural gap, or out-
    ---
    ```
    Include: **Problem / Motivation**, **Proposed Design**, **What Not to Take / Non-Goals**, and concrete **Acceptance Criteria**.
-3. **Add a row** to the index table in [`docs/ideas/README.md`](docs/ideas/README.md).
-4. **Keep idea docs off unrelated feature branches** when possible — land them via a small docs PR through `gh pr merge <n>` so workers on `main` see them immediately.
+3. **Cold Critic calibration & deterministic routing:**
+   - Critic ([`.repopt/roles/critic.md`](.repopt/roles/critic.md)) anchors `estimate:` via `repopt base-rates` and stamps `critic_verdict: pass | reject | approve` plus `requires_human_choice`.
+   - Promoter runs `repopt propose route <file> --cp-url $HERMES_AURORA_CP_URL --post-ask`: unambiguous wins within `approvals.auto_approve_limits` (`<= $15` p90, `<= 2` slices, `<= 90m` p90, `<= 2` subsystems, zero `protected_paths`) auto-approve; changes touching `protected_paths` (`AGENTS.md`, `OPTIMIZE.md`, `.repopt/repo-loop.yaml`, `.github/workflows/`, `spec/`), exceeding limits, or requiring a human fork escalate to `aurora_asks` with a 4-part Offer Brief.
 
-## 3. Worker Improvement Loop Protocol
+## 3. Worker, Judge & Shepherd Loop Protocol
 
-1. **Claim via GitHub Issues or Kanban (not git status edits):** Pick an open `idea` issue (or active Kanban card), comment/assign to claim it, and read its linked `docs/ideas/<slug>.md` or `docs/specs/active/<slug>.md`.
-2. **Protect the hard part:** Name in one sentence what makes the problem hard before editing code. Do not simplify away the core mechanism just to make tests pass.
-3. **Stay inside one subsystem when possible:** Check [`.repopt/repo-loop.yaml`](.repopt/repo-loop.yaml) `subsystems` and respect Ground Rule 7 (shared root files) so orthogonal cards can merge in parallel without unnecessary cross-tree conflicts.
-4. **Blind-first verification:** When a second agent reviews or judges a PR, run the black-box conformance/acceptance checks and inspect boundary/refusal behavior **before** reading the author's summary or test prose.
-5. **Close the loop cleanly:**
-   - **Shipped:** Promote finalized architecture notes into `docs/design/` (or mark `status: shipped` / delete the retired `docs/ideas/<slug>.md`), update [`docs/ideas/README.md`](docs/ideas/README.md), and include `Closes #<issue>` in the PR body.
-   - **Failed / inconclusive:** **Never delete the record.** Set `status: weak-evidence` (underpowered/inconclusive) or `status: rejected` (provably wrong or incompatible) and append an `## Evidence & Outcome` section with the exact metrics and commit SHA so future workers never repeat dead ends.
-6. **Write the work, not more meta-rules:** Keep `.repopt/notes/{project,worker,judge}.md` concise (`<= 4,000` tokens each) and update this file only when a loop convention genuinely changes.
+1. **Claim via GitHub Issues or Aurora Kanban:** Pick an open `idea` issue or dispatched `builder` card (`one_card_per_pr: true`), read its linked `docs/ideas/<slug>.md` or `docs/specs/active/<slug>.md`, and name in one sentence what makes the problem hard before editing code.
+2. **Stay inside one subsystem & respect `lychee --offline`:** Check [`.repopt/repo-loop.yaml`](.repopt/repo-loop.yaml) `subsystems` and Ground Rule 7 so orthogonal cards merge in parallel without cross-tree conflicts. Every relative Markdown link and `#heading` anchor must resolve offline (`docs.yml` runs `python3 scripts/check_structure.py`, `bash scripts/check-assets.sh`, and `lychee --offline --include-fragments './**/*.md'`).
+3. **Unsteered Blind-First 3-Axis Judge:** Judges ([`.repopt/notes/judge.md`](.repopt/notes/judge.md)) generate an unsteered Step 0 bundle (`repopt review-bundle . --spec <spec> --base origin/main --head HEAD`), execute black-box conformance and boundary/refusal checks **before** reading author PR prose, and score `AXIS_1_FAITHFUL`, `AXIS_2_IMPACT`, and `AXIS_3_REPO`.
+4. **Close out actuals & preserve every dead end:**
+   - **Shipped:** Stamp `actuals:` via `repopt propose closeout <file> --status shipped --cp-url $HERMES_AURORA_CP_URL`, update [`docs/ideas/README.md`](docs/ideas/README.md) (or move completed specs to `docs/specs/implemented/`), and include `Closes #<issue>` in the PR body.
+   - **Passed / inconclusive / rejected:** **Never delete the record.** Keep `status: passed` (critic skipped low ROI), `status: weak-evidence` (underpowered/inconclusive), or `status: rejected` (provably wrong or incompatible) in `docs/ideas/` with an `## Evidence & Outcome` or `## Decision & Outcome` section citing exact metrics and commit SHA so future Scouts and workers never repeat dead ends.
+
+## 4. DAG, Shepherd & Queue Operational Invariants
+
+1. **Two-tier DAG dependency split:** Implementation/PR cards depend **only** on frozen contract/spec cards or `git_ancestor` on `main` — **never** on live daemon deployments (`coglet-hub.service`, `cogletd.service`, `cogletd-work.service`) or macOS `Softmax.app` DMG release publication. Rollup/cutover cards hold runtime/release deploy edges.
+2. **Tiered `max_runs` & atomic shepherd unblock:**
+   - Single-PR leaf cards: `max_runs = 6–10`.
+   - Multi-PR milestone cards: `max_runs = 16–20`.
+   - Watcher/shepherd cards: set `metadata.role: "shepherd"` (`failure_only_cb: true` so routine wake/poll cycles never trip the circuit breaker). Whenever a shepherd posts an engineering ruling on a child card, clear its `owning_session` hold atomically in the same step.
+3. **CI/release-unblocker priority:** Promote red-baseline or release-unblocker PRs with downstream `fan-out >= 3` (`rootBlockers`) to `main-fix` / urgent queue priority; keep routine autonomous worker PRs on the `normal` lane.
+4. **Compounding memory budget:** Keep [`.repopt/notes/project.md`](.repopt/notes/project.md), [`.repopt/notes/worker.md`](.repopt/notes/worker.md), and [`.repopt/notes/judge.md`](.repopt/notes/judge.md) concise (`<= 4,000` tokens each) and append recurring session traps to [`.repopt/pop-quiz.jsonl`](.repopt/pop-quiz.jsonl) without deduplicating repeat misses.

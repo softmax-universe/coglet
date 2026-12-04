@@ -1,13 +1,13 @@
 # Ideas & Improvement Candidates (`docs/ideas/`)
 
-This directory holds **1-page improvement candidates and experiment records** for `softmax-universe/coglet`. Each candidate is paired with a GitHub Issue labeled `idea` so parallel workers and humans can claim, test, ship, or record negative results without status merge conflicts. See [OPTIMIZE.md](../../OPTIMIZE.md) for the full repo optimization contract.
+This directory holds **1-page improvement candidates and experiment records** for `softmax-universe/coglet`. Each candidate is paired with a GitHub Issue labeled `idea` (or routed through the Repoptimizer v2 `scout -> critic -> promoter` funnel) so parallel workers and humans can claim, test, ship, or record negative/passed results without status merge conflicts. See [OPTIMIZE.md](../../OPTIMIZE.md) for the full Repoptimizer v2 contract.
 
 ## Worker Improvement Loop Protocol
 
-1. **Pick work from GitHub Issues** labeled `idea` (not `docs/ideas/` directly) to avoid two workers claiming the same item.
+1. **Pick work from GitHub Issues or Aurora Kanban** (`idea` label or dispatched `builder` card) to avoid two workers claiming the same item.
 2. **Read the linked spec** in `docs/ideas/<slug>.md` for full architectural context, reference implementations, non-goals, and acceptance criteria.
 3. **Claim** the issue (comment or assign) before starting implementation.
-4. **Ship via the merge queue** (`gh pr merge <n>`): in the PR that implements the idea, promote the finalized doc into `docs/design/` (or mark `status: shipped` / delete the retired idea file), update this index, and include `Closes #<issue>` in the PR description. If an experiment is inconclusive or fails, preserve the file with `status: weak-evidence` or `status: rejected` and an `## Evidence & Outcome` section.
+4. **Ship via the merge queue** (`gh pr merge -R softmax-universe/coglet <n> --merge` — **never** pass `--delete-branch`): in the PR that implements the idea, close out empirical `actuals:` via `repopt propose closeout`, promote finalized architecture notes into `docs/design/` (or mark `status: shipped`), update this index, and include `Closes #<issue>` in the PR description. **Never delete dead ends:** if Critic skips a candidate (`status: passed`) or an experiment is inconclusive/wrong (`status: weak-evidence` or `status: rejected`), preserve the file in `docs/ideas/` with an `## Evidence & Outcome` or `## Decision & Outcome` section so future Scouts and workers never repeat dead ends.
 
 ## Frontmatter Schema
 
@@ -15,7 +15,7 @@ Every idea doc starts with YAML frontmatter:
 
 ```yaml
 ---
-status: idea        # idea | ready | in-progress | weak-evidence | rejected | shipped
+status: idea        # idea | proposed | ready | in-progress | passed | weak-evidence | rejected | shipped
 priority: high      # high | medium | low
 issue: 327          # GitHub issue number in softmax-universe/coglet
 source: softmax-universe/aide-sdk
