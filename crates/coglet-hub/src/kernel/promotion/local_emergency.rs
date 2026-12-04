@@ -139,6 +139,10 @@ fn reserved(socket: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 impl EmergencyClient {
+    pub(super) fn binding(&self) -> &EmergencyBinding {
+        &self.binding
+    }
+
     pub fn new(binding: EmergencyBinding) -> Result<Self, EmergencyError> {
         if !absolute_socket(&binding.socket)
             || !name(&binding.principal)
@@ -159,6 +163,12 @@ impl EmergencyClient {
     /// Send ONLY to the reserved sibling. Absence/saturation/timeout is uncertain
     /// failure, never ordinary-socket fallback or a synthesized acknowledgement.
     pub async fn revoke(&self) -> Result<Revocation, EmergencyError> {
+        self.revoke_with_evidence().await.map(|(ack, _)| ack)
+    }
+
+    pub(super) async fn revoke_with_evidence(
+        &self,
+    ) -> Result<(Revocation, Vec<u8>), EmergencyError> {
         let permit = Arc::new(
             self.revoke_capacity
                 .clone()
@@ -166,7 +176,7 @@ impl EmergencyClient {
                 .map_err(|_| EmergencyError::Capacity)?,
         );
         let nonce = super::admission::id();
-        let reply = self
+        let (reply, line) = self
             .exchange::<RevokeResult>(
                 "revoke_output_lease",
                 &nonce,
@@ -174,7 +184,7 @@ impl EmergencyClient {
                 permit,
             )
             .await?;
-        accept_revoke(reply)
+        Ok((accept_revoke(reply)?, line))
     }
 
     /// Ordinary endpoint, with separate client capacity. A positive stopped
@@ -196,7 +206,7 @@ impl EmergencyClient {
                 permit,
             )
             .await?;
-        accept_reconcile(reply, &self.binding.stop_operation_id)
+        accept_reconcile(reply.0, &self.binding.stop_operation_id)
     }
 
     async fn exchange<T: serde::de::DeserializeOwned>(
@@ -205,13 +215,13 @@ impl EmergencyClient {
         nonce: &str,
         path: &Path,
         permit: Arc<OwnedSemaphorePermit>,
-    ) -> Result<Success<T>, EmergencyError> {
+    ) -> Result<(Success<T>, Vec<u8>), EmergencyError> {
         let binding = &self.binding;
         let frame = json!({"version":1,"method":method,"nonce":nonce,
             "principal":binding.principal,"actor":binding.actor,"target":binding.target,
             "ticket":binding.ticket,"params":{}});
         let line = exchange_frame(path, binding.producer_uid, permit, frame).await?;
-        decode(&line, binding, method, nonce)
+        Ok((decode(&line, binding, method, nonce)?, line))
     }
 }
 

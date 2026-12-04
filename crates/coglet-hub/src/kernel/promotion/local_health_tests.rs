@@ -17,7 +17,7 @@ fn archive() -> Value {
     .unwrap()
 }
 
-fn archived_good() -> Vec<Value> {
+pub(in crate::kernel::promotion) fn archived_good() -> Vec<Value> {
     archive()["vectors"]
         .as_array()
         .unwrap()

@@ -212,8 +212,50 @@ activation. The first accepted sample fixes the producer and clock domain. Each
 client retains sequence, cumulative counters and clock high-water marks in
 memory and refuses changes of domain. The explicit native operator saga checks
 two idle samples for applied code identity, activation and ordering. It exercises
-zero-attempt cumulative accounting. Durable sole-Store probation and lifecycle
-decisions remain separate.
+zero-attempt cumulative accounting.
+
+`kernel::promotion::durable_probation::ProbationSupervisor` binds one operation
+and device to matching operator-pinned ordinary and reserved Unix clients.
+`Kernel::begin_promotion_probation` requires the original outbox, receipts and
+current dispatch eligibility. The independently authenticated code attestation
+must match the exact signed patch, original scope, and retained terminal applied
+dispatch receipt. The Store retains the original policy and applied evidence.
+The decision window starts at the hub's first qualifying observation. The
+operator drives subsequent `check_promotion_probation` calls at the pinned
+policy's health interval.
+
+Before reading a producer or sampling time, each check commits a per-operation
+pending token. Each check fetches fresh authenticated health, then samples the
+native boot identity and continuous clock inside its final IMMEDIATE writer.
+Sequence advances strictly, and cumulative counters and the producer clock
+high-water marks cannot regress across reopen. Healthy samples require running
+code, a clear attempt fence, an enabled output lease, and no pending code.
+The enabled-only rule applies to all policies in this slice. Expiry requires a
+fresh healthy sample within the pinned timeout.
+
+Failure synchronously requests a closed gate on the reserved socket before
+retaining `rollback_required` and the exact acknowledgement. A refused request
+or failed audit leaves the pending token. If another caller finds a pending token,
+it poisons that check, requests the reserved fence, and returns unavailable.
+The poisoned token stays pending even when the Store retains a rollback-required
+decision. The original owner cannot stabilize after the poison commits. Dropping
+a caller's waiter leaves its bounded driver running through the socket deadlines.
+An initial claim infrastructure failure (including a busy Store, failed poison
+write, or unavailable blocking-work capacity) requests the reserved fence without
+requiring another Store operation. It returns the original error after an
+acknowledgement, or unavailable if revocation is refused; neither result fabricates
+a retained decision or clears an old guard. Semantic pre-admission refusals do
+not invoke containment. Admission to the bounded supervisor driver itself can
+return resource exhaustion before a check begins; operators must retain their
+independent emergency client and schedule supervision within that capacity.
+
+These are decision-only records in the existing Store. Full M3 activation,
+live/staged publication, last-known-good restore, lease authority, and stop
+reconciliation remain separate. As elsewhere in this slice, the existing 64 KiB
+local frame cap applies to signed attestation evidence. The supervisor's
+`durable_probation` tests exercise UID-authenticated sockets, independent Store
+writers and a deterministic clock with scripted producer frames. They establish
+component behavior. The native operator saga remains a separate proof.
 
 Named `promotion_admission` proofs cover:
 - `proposal_receipt_is_exact_and_survives_restart_without_new_audit`,
