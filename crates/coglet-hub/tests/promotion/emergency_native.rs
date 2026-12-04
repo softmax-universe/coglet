@@ -8,7 +8,7 @@ use coglet_proto::transport::Session;
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
 };
 
@@ -31,6 +31,19 @@ pub fn binding(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyB
         stop_operation_id: stop_id(),
     }
 }
+fn complete_reply(line: &str) -> bool {
+    // Match the producer write path: body <65536, then one newline.
+    line.ends_with('\n') && line.len() <= 65536
+}
+
+#[test]
+fn native_reply_frame_bound_includes_newline() {
+    assert!(complete_reply(&("x".repeat(65535) + "\n")));
+    assert!(!complete_reply(&("x".repeat(65536) + "\n")));
+    assert!(!complete_reply(&"x".repeat(65536)));
+    assert!(!complete_reply(""));
+}
+
 async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Value) -> Value {
     let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
         "principal":"m3-consumer","actor":actor,"target":target,"ticket":null,"params":params});
@@ -41,11 +54,21 @@ async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Val
     let mut line = String::new();
     tokio::time::timeout(
         Duration::from_secs(8),
-        BufReader::new(s).read_line(&mut line),
+        BufReader::new(s.take(65538)).read_line(&mut line),
     )
     .await
     .unwrap()
     .unwrap();
+    assert!(
+        complete_reply(&line),
+        "native {method} reply exceeds frozen frame bound or is incomplete"
+    );
+    if method == "attest_applied" {
+        eprintln!(
+            "native attest_applied frame bytes (excluding newline): {}",
+            line.len().saturating_sub(1)
+        );
+    }
     serde_json::from_str(&line)
         .unwrap_or_else(|error| panic!("native {method} reply invalid: {error}; raw: {line:?}"))
 }
@@ -65,6 +88,8 @@ pub async fn fence_running(
     wasm: &str,
     session: &Session,
     daemon_pid: u32,
+    expected_patch: &Value,
+    children: &Value,
 ) {
     let c = EmergencyClient::new(binding.clone()).unwrap();
     let (socket, actor, target) = (
@@ -78,9 +103,45 @@ pub async fn fence_running(
         "no armed obligation is not a stopped claim"
     );
     let pins = json!({"generation":1,"commit":commit,"executable_sha256":wasm});
+    // Real builder-produced admission, not a synthetic small patch. The frozen
+    // reply bound still applies to BOTH copies of the original signed admission.
+    let attested = raw(socket, actor, target, "attest_applied", pins.clone()).await;
+    assert_eq!(attested["ok"], true, "native applied attestation refused");
+    let applied = &attested["result"];
+    assert_eq!(applied["generation"], pins["generation"]);
+    assert_eq!(applied["commit"], pins["commit"]);
+    assert_eq!(applied["executable_sha256"], pins["executable_sha256"]);
+    assert_eq!(applied["code"]["patch"], *expected_patch);
+    assert_eq!(applied["initial"]["code"], applied["code"]);
+    for (scope, child) in [
+        (&applied["code"]["scope"], &children[1]),
+        (&applied["initial"]["install"]["scope"], &children[2]),
+    ] {
+        let mut expected = json!({"actor":child["context"]["actor"], "method":child["method"]});
+        if let Some(ticket) = child["context"].get("ticket") {
+            expected["ticket"] = ticket.clone();
+        }
+        assert_eq!(
+            *scope, expected,
+            "exact original receipt scope, including ticket absence"
+        );
+    }
+    assert_eq!(
+        applied["code"]["operation_id"],
+        children[1]["correlation_id"]
+    );
+    assert_eq!(
+        applied["initial"]["install"]["operation_id"],
+        children[2]["correlation_id"]
+    );
+    assert_eq!(applied["boundary"]["kind"], "install");
+    assert_eq!(applied["receipt"]["state"], "applied");
+    assert_eq!(
+        applied["receipt"]["operation_id"],
+        children[2]["correlation_id"]
+    );
     // An idle native start must establish its durable clock before any adapter
-    // traffic. This probe does not consume the oversized applied-attestation
-    // frame or qualify a promotion/probation supervisor.
+    // traffic. Neither probe qualifies a promotion/probation supervisor.
     let health = raw(socket, actor, target, "observe_health", pins.clone()).await;
     assert_eq!(health["ok"], true, "idle native health: {health}");
     let sample = &health["result"];
@@ -111,8 +172,8 @@ pub async fn fence_running(
         sample["clock"]["runtime_anchor"]
     );
     // Any prior authenticated reply supplies this per-process identity. This
-    // proof intentionally does not qualify the potentially large attestation
-    // frame; exact applied-generation consumption belongs to M3 reconciliation.
+    // lease control remains separate from exact applied-generation consumption
+    // and durable promotion/probation reconciliation.
     let identity = raw(socket, actor, target, "reconcile_emergency_stop", json!({})).await;
     assert_eq!(identity["ok"], true, "{identity}");
     assert_eq!(identity["result"], json!({"state":"none"}));
