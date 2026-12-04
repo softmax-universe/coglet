@@ -240,7 +240,10 @@ fn installed_basis_holds_sql_writer_across_observation() {
     let result = f.store.with_installed_basis(
         BasisReader { peer: f.pins().hub, target: &f.coglet, scope: &scope },
         &f.pins(), || Some(10), |high, gate, _verify| {
-            let refusal = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).err().expect("independent writer must wait");
+            let refusal = match other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
+                Err(error) => error,
+                Ok(_) => panic!("independent writer must wait"),
+            };
             assert!(matches!(refusal, rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy));
             gate()?;
             Ok(high)
