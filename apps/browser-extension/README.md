@@ -49,6 +49,13 @@ Fresh begin stops existing executors, drains outstanding target preparation and
 commit invocations, reinstalls network barriers, then resumes. A delayed final
 script dispatch cannot execute under a published successor incarnation; resume
 also invalidates isolated-world prepared consent independently of navigation.
+The isolated executor additionally pins the browser-owned Navigation API entry ID
+and a local currententrychange revision to each snapshot. It rejects old refs and
+prepared effects across same-URL push/replace, URL ABA, and traversal back to the
+original entry, even before the worker receives webNavigation. A snapshot with
+an old native nav_seq cannot reset that fence. Effect dispatch fails closed if
+Navigation API entry identity is unavailable; the jsdom tests model this API,
+while the optional Chromium suite exercises actual history and isolated worlds.
 Raw screenshot data travels only over the private native
 port; the app replaces it with an owner-scoped expiring frame handle.
 

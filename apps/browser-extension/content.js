@@ -4,6 +4,20 @@
   if (globalThis.SoftmaxDOM) return;
   let refs = new Map(), reverse = new WeakMap(), seq = null, count = 0, stopped = false, generation = 0;
   const prepared = new Map();
+  // webNavigation receipts can arrive after an already-dispatched injection.
+  // Sample the browser-owned Navigation entry inside the isolated executor too.
+  // URL equality misses same-URL push/replace and URL ABA; entry ID alone misses
+  // traversal back to an old entry, so keep a local committed-event revision.
+  let navigationRevision = 0, navigationFence = null;
+  globalThis.navigation?.addEventListener('currententrychange', () => { navigationRevision++; });
+  function currentNavigation() {
+    const id = globalThis.navigation?.currentEntry?.id;
+    return typeof id === 'string' && id.length ? `${id}:${navigationRevision}` : null;
+  }
+  function navigationCurrent(expected) {
+    if (!expected || !currentNavigation()) fail('permission_denied');
+    if (expected !== currentNavigation()) fail('conflict');
+  }
   // Fence the capture interval, including an ABA mutation (credential inserted
   // then removed) and a different Document at the same URL. No pixels leave the
   // worker unless both checks return the same isolated-world token.
@@ -52,7 +66,10 @@
   }
   function resolve(r) { const el = refs.get(r); if (!el?.isConnected) fail('conflict'); return el; }
   function reset(n) {
-    if (seq !== n) { seq = n; refs = new Map(); reverse = new WeakMap(); count = 0; document.documentElement.removeAttribute('data-softmax-dialog'); }
+    if (seq !== n) { seq = n; navigationFence = currentNavigation(); refs = new Map(); reverse = new WeakMap(); count = 0; document.documentElement.removeAttribute('data-softmax-dialog'); }
+    // A snapshot with the old native sequence must not re-authorize an entry
+    // that changed before the worker received its navigation event.
+    else if (navigationFence && currentNavigation() !== navigationFence) fail('conflict');
   }
   function bounded(text, bytes) {
     const enc = new TextEncoder(), buffer = enc.encode(text);
@@ -123,11 +140,13 @@
         ['iframe','object','embed'].includes(e.localName) || e.localName.includes('-') ||
         chrome.dom.openOrClosedShadowRoot(e))) fail();
       if (visualObserver.takeRecords().length) visualRevision++;
-      const token = `${documentToken}:${visualRevision}:${innerWidth}:${innerHeight}:${scrollX}:${scrollY}`;
+      const token = `${documentToken}:${currentNavigation()}:${visualRevision}:${innerWidth}:${innerHeight}:${scrollX}:${scrollY}`;
       if (m.token !== undefined && m.token !== token) fail('conflict');
       return {token};
     }
     if (seq !== m.nav_seq) fail('conflict');
+    const admittedNavigation = navigationFence;
+    navigationCurrent(admittedNavigation);
     const step = m.step;
     if (!step || typeof step.kind !== 'string') fail('invalid_argument');
     const commit = m.op === 'commit' || m.op === 'prepare';
@@ -213,6 +232,7 @@
           const deadline = Date.now() + step.timeout_ms;
           while (!safeText(document.body).textContent.includes(step.text)) {
             if (stopped || admittedGeneration !== generation) fail('cancelled');
+            navigationCurrent(admittedNavigation);
             if (Date.now() >= deadline) fail('deadline_exceeded');
             await new Promise(r => setTimeout(r, 25));
           }
@@ -242,6 +262,10 @@
       }
       await new Promise(r => setTimeout(r, 0));
       if (stopped || admittedGeneration !== generation) fail('cancelled');
+      // A freshly authorized click may itself navigate. Its receipt is not a
+      // second dispatch; reject stale entry identity BEFORE effects, not after
+      // an authorized commit already caused the navigation.
+      if (!commit) navigationCurrent(admittedNavigation);
       if (submitted) fail();
       if (document.documentElement.getAttribute('data-softmax-dialog')) fail('dialog');
       return {};

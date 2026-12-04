@@ -219,6 +219,52 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       }
       await new Promise(r=>setTimeout(r,100));assert.equal(posts,beforePosts,'no stale approved action reaches the real HTTP server');
     });
+    for(const navigation of ['same-url','replace','ABA','traverse-return']) await t.test(`final consent invocation rejects real ${navigation} history and fresh consent still works`,async()=>{
+      const beforePosts=posts;
+      const result=await worker.evaluate(async({ctx,navigation})=>{
+        const {bridge,ready}=__testProduction;await ready;
+        await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/final-history'},ctx,bridge.epoch);
+        const args={tab_id:tab.tab_id,nav_seq:tab.nav_seq,step:{kind:'click',ref:tab.nodes.find(n=>n.name==='Continue').ref}};
+        args.authorization_nonce=(await bridge.dispatch('browser.prepare_commit',args,ctx,bridge.epoch)).nonce;
+        let release,entered,held=false;
+        const gate=new Promise(r=>release=r),atHold=new Promise(r=>entered=r);
+        const execute=chrome.scripting.executeScript;
+        chrome.scripting.executeScript=async a=>{
+          if(!held && a.args?.[0]?.op==='commit'){held=true;entered();await gate;}
+          return execute(a);
+        };
+        try {
+          const pending=bridge.dispatch('browser.commit',args,ctx,bridge.epoch).then(result=>({result}),e=>({error:e.code}));
+          await atHold;
+          await execute({target:{tabId:tab.tab_id},world:'MAIN',func:async scenario=>{
+            if(scenario==='replace')history.replaceState({},'',location.href);
+            else history.pushState({},'',scenario==='same-url'?location.href:'/away');
+            if(scenario==='ABA')history.replaceState({},'','/final-history');
+            if(scenario==='traverse-return')await new Promise(resolve=>{
+              addEventListener('popstate',()=>resolve(),{once:true});history.back();
+            });
+          },args:[navigation]});
+          for(let i=0;i<100 && bridge.tabs.get(tab.tab_id).nav===tab.nav_seq;i++)await new Promise(r=>setTimeout(r,10));
+          if(bridge.tabs.get(tab.tab_id).nav===tab.nav_seq)throw new Error('missing real history event');
+          release();const outcome=await pending;
+          const nonces=bridge.nonces.size;
+          const rules=await chrome.declarativeNetRequest.getSessionRules();
+          const fresh=await bridge.dispatch('browser.snapshot',{tab_id:tab.tab_id,max_nodes:32},ctx,bridge.epoch);
+          const next={tab_id:tab.tab_id,nav_seq:fresh.nav_seq,step:{kind:'click',ref:fresh.nodes.find(n=>n.name==='Continue').ref}};
+          next.authorization_nonce=(await bridge.dispatch('browser.prepare_commit',next,ctx,bridge.epoch)).nonce;
+          const committed=await bridge.dispatch('browser.commit',next,ctx,bridge.epoch);
+          return {outcome,nonces,barrier:rules.some(r=>r.condition.tabIds.includes(tab.tab_id)),committed};
+        } finally {
+          release();chrome.scripting.executeScript=execute;
+          await bridge.dispatch('task.end',{},ctx,bridge.epoch);
+        }
+      },{ctx:{...ctx,task_id:'final-history-'+navigation,observation_scope:'a'.repeat(32)},navigation});
+      assert.equal(result.outcome.error,'conflict',JSON.stringify(result));
+      assert.equal(result.nonces,0);assert.equal(result.barrier,true);assert.ok(result.committed);
+      for(let i=0;i<100 && posts!==beforePosts+1;i++)await new Promise(r=>setTimeout(r,10));
+      assert.equal(posts,beforePosts+1,'only fresh authorized click reaches the real HTTP server');
+    });
     await t.test('fresh native begin drains final consent dispatch before publishing successor control',async()=>{
       const beforePosts=posts;
       for(const operation of ['browser.prepare_commit','browser.commit']) {

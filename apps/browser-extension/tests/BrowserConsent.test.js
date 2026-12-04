@@ -2,10 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
+import {installNavigation} from './fixtures/navigation.js';
 const content=await readFile(new URL('../content.js',import.meta.url),'utf8');
 const intercept=await readFile(new URL('../intercept.js',import.meta.url),'utf8');
 function fixture(){
   const d=new JSDOM('<input aria-label="Draft"><button type="button" aria-label="Send">Send</button>',{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  installNavigation(d.window);
   d.window.TextEncoder=TextEncoder;d.window.TextDecoder=TextDecoder;let sent=0;
   d.window.fetch=async()=>{sent++;return {};};d.window.eval(intercept);d.window.eval(content);
   d.window.document.querySelector('button').addEventListener('click',()=>{void d.window.fetch('/send',{method:'POST'}).catch(()=>{});});

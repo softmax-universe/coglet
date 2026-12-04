@@ -431,6 +431,7 @@ test('BrowserBridgeProtocolTests: toolbar Kill cancels pending action immediatel
 const content=await readFile(new URL('../content.js',import.meta.url),'utf8');
 async function documentFixture(html) {
   const d=new JSDOM(html,{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  const {installNavigation}=await import('./fixtures/navigation.js');installNavigation(d.window);
   d.window.TextEncoder=TextEncoder; d.window.TextDecoder=TextDecoder;
   d.window.eval(content);
   const run=m=>d.window.SoftmaxDOM(m);
@@ -549,6 +550,7 @@ test('BrowserBridgeProtocolTests: batch dialog stop is a closed result not a thr
 const interceptSrc=await readFile(new URL('../intercept.js',import.meta.url),'utf8');
 async function documentFixtureWithIntercept(html) {
   const d=new JSDOM(html,{url:'https://example.com',runScripts:'outside-only',pretendToBeVisual:true});
+  const {installNavigation}=await import('./fixtures/navigation.js');installNavigation(d.window);
   d.window.TextEncoder=TextEncoder; d.window.TextDecoder=TextDecoder;
   d.window.eval(interceptSrc); d.window.eval(content);
   const run=m=>d.window.SoftmaxDOM(m);
