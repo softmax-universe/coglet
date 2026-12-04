@@ -10,8 +10,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+mod basis;
 mod cancellation;
 mod custody;
+pub use basis::BasisReader;
 
 pub(super) fn initialize(db: &mut Connection) -> Result<()> {
     custody::initialize(db)
@@ -361,11 +363,7 @@ impl PatchStore {
         let tx = state
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut pending: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_patch_operations WHERE peer=?1 AND target=?2 AND json_extract(receipt,'$.state')='queued')",params![peer.to_string(),target],|r|r.get(0))?;
-        let old: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='proto_git_operations')",[],|r|r.get(0))?;
-        if old {
-            pending |= tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_git_operations WHERE peer=?1 AND target=?2 AND json_extract(receipt,'$.state')='queued')",params![peer.to_string(),target],|r|r.get::<_,bool>(0))?;
-        }
+        let pending = basis::pending(&tx, peer, target)?;
         sync(pending).map_err(|_| StoreError::Storage)?;
         tx.commit()?;
         Ok(())
@@ -651,32 +649,19 @@ fn authorize_method(
     method: &str,
     clock: &impl Fn() -> Option<u64>,
 ) -> Result<u64> {
-    let deny = || StoreError::Authority(AuthorityError::PermissionDenied);
-    let now = clock().ok_or_else(deny)?;
-    if op.peer != pins.hub {
-        return Err(deny());
-    }
-    let row: Option<(String,String,String,String)> = db.query_row("SELECT g.expires,g.generation,s.expires,s.generation FROM proto_scopes s JOIN proto_grants g ON g.peer=s.peer AND g.method=s.method AND g.target=s.target JOIN proto_peers p ON p.peer=s.peer WHERE s.peer=?1 AND s.actor=?2 AND s.ticket=?3 AND s.method=?5 AND s.target=?4 AND NOT EXISTS(SELECT 1 FROM proto_ended_tickets e WHERE e.actor=s.actor AND e.ticket=s.ticket)",params![op.peer.to_string(),op.scope.actor,op.scope.ticket.as_deref().unwrap_or_default(),op.target,method],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
-    if !row.is_some_and(|(ge, gg, se, sg)| {
-        ge.parse::<u64>().is_ok_and(|e| now < e)
-            && se.parse::<u64>().is_ok_and(|e| now < e)
-            && gg.parse::<u64>() == Ok(pins.grant_generation)
-            && sg.parse::<u64>() == Ok(pins.grant_generation)
-    }) {
-        return Err(deny());
-    }
-    let signed: Option<String> = db.query_row("SELECT signed FROM proto_delegations WHERE hub=?1 AND coglet=?2 AND device=?3 AND purpose='delegation' AND active=1",params![pins.hub.to_string(),op.target,pins.device.to_string()],|r|r.get(0)).optional()?;
-    let signed = parse(&signed.ok_or_else(deny)?)?;
-    if delegation::verified(pins.hub, pins.device, &op.target, &signed, || Some(now))?
-        != pins.delegation_generation
-        || !signed["statement"]["methods"]
-            .as_array()
-            .is_some_and(|m| m.iter().any(|m| m == method))
-    {
-        return Err(deny());
-    }
-    Ok(now)
+    basis::authorize_reader(
+        db,
+        BasisReader {
+            peer: op.peer,
+            target: &op.target,
+            scope: &op.scope,
+        },
+        pins,
+        method,
+        clock,
+    )
 }
+
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS proto_patch_cancellations(
  peer TEXT NOT NULL,operation_id TEXT NOT NULL,target TEXT NOT NULL,digest TEXT NOT NULL,

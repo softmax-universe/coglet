@@ -13,6 +13,8 @@
 //! guest through the handler's shared RuntimeService (not an adapter socket).
 #![cfg(target_os = "linux")]
 
+#[path = "support/installed_basis.rs"]
+mod installed_basis;
 #[path = "support/patch_receipt_custody.rs"]
 mod patch_receipt_custody;
 #[path = "support/device_receiver.rs"]
