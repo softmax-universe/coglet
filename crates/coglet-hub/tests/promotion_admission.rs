@@ -1,4 +1,6 @@
 //! Fixture authorities prove local storage admission, never native qualification.
+#[path = "promotion/baseline.rs"]
+mod baseline;
 #[path = "promotion/dispatch_check.rs"]
 mod dispatch_check;
 #[path = "promotion/fixture.rs"]

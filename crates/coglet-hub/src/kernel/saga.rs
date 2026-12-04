@@ -38,7 +38,7 @@ struct Progress {
     tree: String,
     generation: u64,
 }
-fn child(uid: u32, id: &str, method: &str) -> String {
+pub(super) fn child(uid: u32, id: &str, method: &str) -> String {
     let bytes = Sha256::digest(format!("local-1/saga/{uid}/{id}/{method}"));
     hex::encode(&bytes[..16])
 }

@@ -384,7 +384,7 @@ pub(super) fn probation_code(
     encode_base(candidate.files())
 }
 
-fn prepare_code(
+pub(super) fn prepare_code(
     patch: &Patch,
     hub: &str,
     target: &str,

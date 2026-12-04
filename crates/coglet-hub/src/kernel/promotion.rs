@@ -10,6 +10,8 @@ mod dispatch;
 mod dispatch_check;
 #[cfg(unix)]
 pub mod durable_probation;
+#[cfg(unix)]
+mod initial_install;
 mod installation;
 #[cfg(unix)]
 pub mod local_applied;
@@ -31,6 +33,8 @@ pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     supervisor_clock::initialize(db)?;
     admission::initialize(db)?;
     dispatch::initialize(db)?;
+    #[cfg(unix)]
+    initial_install::initialize(db)?;
     #[cfg(unix)]
     durable_probation::initialize(db)?;
     Ok(())
