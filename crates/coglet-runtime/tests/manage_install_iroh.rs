@@ -689,11 +689,12 @@ async fn patch_install_status_successor_reopen_and_start(
         let fourth = fourth.expect("post-native-step DeviceHandler");
         fourth.recover_running().await.unwrap();
         let recovered = fourth.share_service(&coglet).unwrap();
-        let locked = recovered.lock().unwrap();
-        assert_eq!(locked.gateway_origin(), origin.as_ref());
-        assert_eq!(locked.contract_profile(), profile);
-        assert_eq!(locked.records().last(), Some(&journal));
-        drop(locked);
+        {
+            let locked = recovered.lock().unwrap();
+            assert_eq!(locked.gateway_origin(), origin.as_ref());
+            assert_eq!(locked.contract_profile(), profile);
+            assert_eq!(locked.records().last(), Some(&journal));
+        }
         hub.close().await;
         device.close().await;
         return;
