@@ -29,6 +29,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS scoped_memory_actor_sessions_v1_u BEFORE UPDATE ON scoped_memory_actor_sessions_v1 BEGIN SELECT RAISE(ABORT,'immutable actor session'); END;
         CREATE TRIGGER IF NOT EXISTS scoped_memory_actor_sessions_v1_d BEFORE DELETE ON scoped_memory_actor_sessions_v1 BEGIN SELECT RAISE(ABORT,'immutable actor session'); END;
         CREATE TRIGGER IF NOT EXISTS scoped_memory_actor_sessions_v1_i BEFORE INSERT ON scoped_memory_actor_sessions_v1 WHEN EXISTS(SELECT 1 FROM scoped_memory_actor_sessions_v1 WHERE target=NEW.target AND (epoch=NEW.epoch OR key=NEW.key)) BEGIN SELECT RAISE(ABORT,'immutable actor session'); END;")?;
+    fence_rowid(db, "scoped_memory_actor_sessions_v1")?;
     Ok(())
 }
 
@@ -189,10 +190,10 @@ impl Store {
         let old_dependencies = super::dependencies(&tx, &w.target)?;
         for source in &observation.dependencies {
             if !old_dependencies.contains(source) {
-                tx.execute(
+                require_one(tx.execute(
                     "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
                     params![w.target, source.source, encode(source)?],
-                )?;
+                )?)?;
             }
         }
         let mut receipts = Vec::new();
@@ -245,10 +246,10 @@ impl Store {
                 writes: writes.to_vec(),
                 receipts: receipts.clone(),
             };
-            tx.execute(
+            require_one(tx.execute(
                 "INSERT INTO scoped_memory_actor_sessions_v1 VALUES(?1,?2,?3,?4)",
                 params![w.target, session.epoch as i64, i.id, encode(&e)?],
-            )?;
+            )?)?;
         }
         audit(
             &tx,
