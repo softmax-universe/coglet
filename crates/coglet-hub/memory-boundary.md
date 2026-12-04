@@ -203,3 +203,17 @@ Neither API returns network-ready private bytes or enables an unsupported export
 There is no transport per-Poll/reset integration, deployment, vault/provider call,
 backup/restore/replay artifact qualification, or whole-Store rollback resistance.
 Do not mount private data into existing synthetic/unrestricted paths.
+## New-command completed history (trusted local)
+
+`memory_session_history`/`memory_session_check` use `SessionRequest` (new ID,
+exclusive deadline, exact completed `SessionHead`, bounded proposed additions).
+Current entire-union Query authority precedes history access; all epochs,
+including HEAD, must be complete. Returned `CompletedEpoch` has private fields,
+no Deserialize/constructor/content Debug and no continuing disclosure authority.
+It binds original command, prepared BLOB, session/configuration/guest, exact
+retained write receipts and final runtime pin. Historical Write authority is not
+renewed or required; new writes still enter the existing atomic session admission.
+These methods perform no runtime mount, execution, transport or provider call.
+Original-live capsule/runtime APIs remain unchanged. The separate compiled
+memory Session owner supplies protected WAL mounting and new-command execution;
+Store-only checks do not qualify that owner or a live deployment.

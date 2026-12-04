@@ -537,11 +537,54 @@ impl RuntimeService {
         gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            install,
+            gateway_origin,
+            gate,
+            None,
+        )
+    }
+    /// Existing-only read-only recovery for completed historical inspection.
+    /// No creation, tail repair, migration, guest execution or normalization write.
+    pub fn open_completed(path: &Path, setup: &Value, queue_capacity: usize) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        let store = DurableStore::open_completed(path)?;
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            None,
+            &|| Ok(0),
+            Some(store),
+        )
+    }
+    #[allow(clippy::too_many_arguments)] // Retains the existing constructor policy and a pre-opened read-only WAL.
+    fn open_configured_store(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        install: Option<(&Value, &str, Option<&ReceiptScope>)>,
+        gateway_origin: Option<GatewayOriginPin>,
+        gate: &dyn Fn() -> Result<u64>,
+        existing: Option<DurableStore>,
+    ) -> Result<Self> {
         let catalog = std::sync::Arc::new(catalog);
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
             return Err("setup and catalog contract profiles differ".into());
         }
-        let store = DurableStore::open(path)?;
+        let store = match existing {
+            Some(store) => store,
+            None => DurableStore::open(path)?,
+        };
         let fresh = store.state().is_none();
         let configured = Runtime::from_fixture(setup)?;
         let configured_reads = Self::configured_reads(setup, &catalog)?;

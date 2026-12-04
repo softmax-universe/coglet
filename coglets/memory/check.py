@@ -17,6 +17,11 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "session_history::compiled_session_fresh_process_executes_own_query_after_expired_history_and_replays",
+    "session_history::compiled_session_union_authorizes_before_historical_bytes_and_never_burns_new_id",
+    "session_history::compiled_session_corrupt_or_uncertain_history_refuses_without_new_effects",
+    "session_history::compiled_session_protected_owner_and_expiry_during_history_refuse",
+
     "atomic_entry::compiled_actor_atomic_entry_rolls_back_batch_and_preserves_live_reopen_replay",
     "preparation::compiled_actor_preparation_roundtrip_preserves_live_gates_and_replay",
     "compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse",

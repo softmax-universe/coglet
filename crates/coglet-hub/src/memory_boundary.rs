@@ -13,7 +13,7 @@ use serde_json::json;
 
 mod actor_session;
 mod actor_write;
-pub use actor_session::ActorSession;
+pub use actor_session::{ActorSession, CompletedEpoch, SessionHead, SessionRequest};
 mod epoch_custody;
 pub mod replay_capsules;
 mod runtime_custody;
