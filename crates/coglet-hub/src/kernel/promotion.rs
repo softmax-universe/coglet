@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod admission;
 mod installation;
+#[cfg(unix)]
+pub mod local_emergency;
 mod reservation;
 mod supervisor_clock;
 pub use admission::{
