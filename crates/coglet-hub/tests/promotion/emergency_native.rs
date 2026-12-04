@@ -1,8 +1,12 @@
 //! Real cogletd emergency consumer seam. Called only by the explicit native
 //! operator-saga proof. This qualifies socket consumption and original-stop
 //! custody, not a promotion supervisor, failed-guest rollback or output effects.
+use coglet_hub::kernel::promotion::local_applied::AppliedAttestation;
 use coglet_hub::kernel::promotion::local_emergency::{
     EmergencyBinding, EmergencyClient, RevokeDurability, RevokedLease, StopReconciliation,
+};
+use coglet_hub::kernel::promotion::local_health::{
+    ActivationKind, AttemptFence, HealthClient, HealthCounters, Lifecycle, OutputLeaseState,
 };
 use coglet_proto::transport::Session;
 use serde_json::{Value, json};
@@ -78,8 +82,7 @@ fn ordinary_workers(pid: u32) -> usize {
 
 pub async fn fence_running(
     binding: EmergencyBinding,
-    commit: &Value,
-    wasm: &str,
+    attestation: &AppliedAttestation,
     session: &Session,
     daemon_pid: u32,
 ) {
@@ -94,46 +97,51 @@ pub async fn fence_running(
         StopReconciliation::None,
         "no armed obligation is not a stopped claim"
     );
-    let pins = json!({"generation":1,"commit":commit,"executable_sha256":wasm});
-    // An idle native start must establish its durable clock before any adapter
-    // traffic. Neither probe qualifies a promotion/probation supervisor.
-    let health = raw(socket, actor, target, "observe_health", pins.clone()).await;
-    assert_eq!(health["ok"], true, "idle native health: {health}");
-    let sample = &health["result"];
-    assert_eq!(sample["generation"], pins["generation"]);
-    assert_eq!(sample["commit"], pins["commit"]);
-    assert_eq!(sample["executable_sha256"], pins["executable_sha256"]);
-    assert_eq!(sample["lifecycle"], "running");
-    assert_eq!(
-        sample["counters"],
-        json!({"attempted":0,"committed":0,"failed":0,"budget_exceeded":0})
-    );
-    assert_eq!(sample["attempt_fence"], "clear");
-    assert_eq!(sample["output_lease_state"], "closed");
-    assert!(sample["clock"]["continuous_millis"].as_u64().is_some());
-    assert!(sample["clock"]["logical_millis"].as_u64().is_some());
-    assert_eq!(
-        sample["clock"]["runtime_anchor"].as_str().unwrap().len(),
-        64
-    );
-    let next = raw(socket, actor, target, "observe_health", pins.clone()).await;
-    assert_eq!(next["ok"], true, "second idle native health: {next}");
-    assert!(
-        next["result"]["observation_sequence"].as_u64().unwrap()
-            > sample["observation_sequence"].as_u64().unwrap()
-    );
-    assert_eq!(
-        next["result"]["clock"]["runtime_anchor"],
-        sample["clock"]["runtime_anchor"]
-    );
-    // Any prior authenticated reply supplies this per-process identity. This
-    // lease control remains separate from exact applied-generation consumption
-    // and durable promotion/probation reconciliation.
-    let identity = raw(socket, actor, target, "reconcile_emergency_stop", json!({})).await;
-    assert_eq!(identity["ok"], true, "{identity}");
-    assert_eq!(identity["result"], json!({"state":"none"}));
-    let mut enable = pins.clone();
-    enable["daemon_instance"] = identity["daemon_instance"].clone();
+    // Idle native start establishes a durable clock before adapter traffic.
+    let mut health = HealthClient::new(attestation);
+    let first = health.observe().await.unwrap();
+    let next = health.observe().await.unwrap();
+    let applied = attestation.result();
+    let idle = HealthCounters {
+        attempted: 0,
+        committed: 0,
+        failed: 0,
+        budget_exceeded: 0,
+    };
+    for observation in [&first, &next] {
+        assert_eq!(observation.daemon_instance(), attestation.daemon_instance());
+        let sample = observation.result();
+        assert_eq!(sample.generation, applied["generation"].as_u64().unwrap());
+        assert_eq!(sample.commit, applied["commit"].as_str().unwrap());
+        assert_eq!(
+            sample.executable_sha256,
+            applied["executable_sha256"].as_str().unwrap()
+        );
+        assert_eq!(
+            sample.applied_operation_id,
+            applied["code"]["operation_id"].as_str().unwrap()
+        );
+        assert_eq!(sample.activation().kind, ActivationKind::Install);
+        assert_eq!(
+            sample.activation().operation_id,
+            applied["boundary"]["operation_id"].as_str().unwrap()
+        );
+        assert_eq!(sample.activation().step, Some(0));
+        assert_eq!(sample.activation().trace_id, None);
+        assert_eq!(sample.lifecycle, Lifecycle::Running);
+        assert_eq!(*sample.counters(), idle);
+        assert_eq!(sample.attempt_fence, AttemptFence::Clear);
+        assert_eq!(sample.output_lease_state, OutputLeaseState::Closed);
+    }
+    let oldest = first.result();
+    let newest = next.result();
+    assert!(newest.observation_sequence > oldest.observation_sequence);
+    assert_eq!(newest.producer_instance, oldest.producer_instance);
+    assert_eq!(newest.clock().runtime_anchor, oldest.clock().runtime_anchor);
+    assert!(newest.clock().continuous_millis >= oldest.clock().continuous_millis);
+    assert!(newest.clock().logical_millis >= oldest.clock().logical_millis);
+    let enable = json!({"generation":newest.generation,"commit":newest.commit,
+        "executable_sha256":newest.executable_sha256,"daemon_instance":next.daemon_instance()});
     let enabled = raw(socket, actor, target, "enable_output_lease", enable).await;
     assert_eq!(enabled["ok"], true, "{enabled}");
     assert_eq!(enabled["result"]["lease"], "enabled");
@@ -169,10 +177,7 @@ pub async fn fence_running(
     assert_eq!(fenced.lease(), RevokedLease::Revoked);
     assert!(fenced.in_flight_drained());
     assert_eq!(fenced.durability(), RevokeDurability::Recorded);
-    assert_eq!(
-        fenced.daemon_instance(),
-        identity["daemon_instance"].as_str().unwrap()
-    );
+    assert_eq!(fenced.daemon_instance(), next.daemon_instance());
     #[cfg(target_os = "linux")]
     {
         drop(held);

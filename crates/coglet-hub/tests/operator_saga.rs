@@ -683,7 +683,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             ticket: binding.ticket.clone(),
             generation: expected_patch["generation"].as_u64().unwrap(),
             commit: running["result"]["live_tree"].as_str().unwrap().into(),
-            executable_sha256: executable.clone(),
+            executable_sha256: executable,
             router: router.id().to_string(),
         })
         .unwrap();
@@ -718,8 +718,7 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
         );
         emergency_native::fence_running(
             binding,
-            &running["result"]["live_tree"],
-            &executable,
+            &attestation,
             &session,
             child.as_ref().unwrap().0.id(),
         )

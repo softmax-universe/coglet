@@ -2,7 +2,7 @@
 //! Historical signed ref admissions are recognized but unsupported.
 use super::local_emergency::{
     EmergencyError, Object, absolute_socket, decode_reply, exchange_frame, hex, name,
-    required_nullable,
+    required_nullable, string_enum,
 };
 use coglet_proto::manage_patch::Patch;
 use serde::{Deserialize, Serialize};
@@ -44,9 +44,16 @@ pub struct AppliedAttestation {
     daemon_instance: String,
     result: Value,
     raw_reply: Vec<u8>,
+    binding: AppliedBinding,
+    activation: Activation,
+    code_operation: String,
 }
 
 impl AppliedAttestation {
+    pub(super) fn health_pins(&self) -> (&AppliedBinding, &Activation, &str) {
+        (&self.binding, &self.activation, &self.code_operation)
+    }
+
     pub fn daemon_instance(&self) -> &str {
         &self.daemon_instance
     }
@@ -122,6 +129,9 @@ impl AppliedClient {
             daemon_instance: verified.daemon_instance,
             result: verified.result,
             raw_reply: line,
+            binding: binding.clone(),
+            activation: verified.activation,
+            code_operation: verified.code_operation,
         })
     }
 }
@@ -148,7 +158,7 @@ struct Applied {
     code: Object<Admission>,
     initial: Object<Initial>,
     receipt: Object<Receipt>,
-    boundary: Object<Boundary>,
+    boundary: Object<Activation>,
     record_offset: u64,
 }
 
@@ -262,15 +272,24 @@ struct Receipt {
     _error: (),
 }
 
-#[derive(Deserialize)]
+/// The retained install or code activation boundary.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Boundary {
-    kind: String,
-    operation_id: String,
+pub struct Activation {
+    #[serde(deserialize_with = "string_enum")]
+    pub kind: ActivationKind,
+    pub operation_id: String,
     #[serde(default, deserialize_with = "present")]
-    step: Option<u64>,
+    pub step: Option<u64>,
     #[serde(default, deserialize_with = "present")]
-    trace_id: Option<String>,
+    pub trace_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationKind {
+    Install,
+    Code,
 }
 
 struct AdmittedCode<'a> {
@@ -374,17 +393,13 @@ impl Applied {
             return Err(invalid());
         }
 
-        match (
-            boundary.kind.as_str(),
-            boundary.step,
-            boundary.trace_id.as_deref(),
-        ) {
-            ("install", Some(0), None)
+        match (boundary.kind, boundary.step, boundary.trace_id.as_deref()) {
+            (ActivationKind::Install, Some(0), None)
                 if self.code == initial.code
                     && receipt.operation_id == install.operation_id
                     && receipt.step == 0
                     && self.record_offset == 0 => {}
-            ("code", None, Some(trace))
+            (ActivationKind::Code, None, Some(trace))
                 if hex(trace, 32)
                     && receipt.operation_id == self.code.0.operation_id
                     && self.code.0.operation_id != initial.code.0.operation_id
@@ -407,6 +422,8 @@ impl Applied {
 struct VerifiedReply {
     daemon_instance: String,
     result: Value,
+    activation: Activation,
+    code_operation: String,
 }
 
 fn verify_reply(
@@ -429,9 +446,11 @@ fn verify_reply(
     Ok(VerifiedReply {
         daemon_instance: reply.daemon_instance,
         result: frame["result"].take(),
+        activation: reply.result.boundary.0,
+        code_operation: reply.result.code.0.operation_id,
     })
 }
 
 #[cfg(test)]
 #[path = "local_applied_tests.rs"]
-mod tests;
+pub(super) mod tests;
