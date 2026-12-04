@@ -31,6 +31,19 @@ pub fn binding(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyB
         stop_operation_id: stop_id(),
     }
 }
+fn complete_reply(line: &str) -> bool {
+    // Match the producer write path: body <65536, then one newline.
+    line.ends_with('\n') && line.len() <= 65536
+}
+
+#[test]
+fn native_reply_frame_bound_includes_newline() {
+    assert!(complete_reply(&("x".repeat(65535) + "\n")));
+    assert!(!complete_reply(&("x".repeat(65536) + "\n")));
+    assert!(!complete_reply(&"x".repeat(65536)));
+    assert!(!complete_reply(""));
+}
+
 async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Value) -> Value {
     let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
         "principal":"m3-consumer","actor":actor,"target":target,"ticket":null,"params":params});
@@ -47,7 +60,7 @@ async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Val
     .unwrap()
     .unwrap();
     assert!(
-        line.ends_with('\n') && line.len() <= 65537,
+        complete_reply(&line),
         "native {method} reply exceeds frozen frame bound or is incomplete"
     );
     if method == "attest_applied" {
@@ -114,7 +127,6 @@ pub async fn fence_running(
         applied["receipt"]["operation_id"],
         children[2]["correlation_id"]
     );
-    assert!(serde_json::to_vec(&attested).unwrap().len() <= 65536);
     // An idle native start must establish its durable clock before any adapter
     // traffic. Neither probe qualifies a promotion/probation supervisor.
     let health = raw(socket, actor, target, "observe_health", pins.clone()).await;
