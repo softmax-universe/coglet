@@ -22,6 +22,9 @@ struct EpochEntry {
 /// Hard bound on continuation epochs per target (also bounds the chain walk).
 pub const MAX_EPOCHS: u64 = 1024;
 
+#[path = "completed_history.rs"]
+mod completed_history;
+
 fn epoch_rows(tx: &Transaction<'_>, target: &str, epoch: u64) -> Result<Vec<(i64, String)>> {
     let mut q = tx.prepare(
         "SELECT sequence,body FROM scoped_memory_epochs WHERE target=?1 AND epoch=?2 ORDER BY sequence LIMIT 5",
@@ -34,54 +37,18 @@ fn epoch_rows(tx: &Transaction<'_>, target: &str, epoch: u64) -> Result<Vec<(i64
     Ok(rows)
 }
 
-/// True when the target has epoch-0 custody and every started epoch is complete.
-/// A pending/begun epoch blocks new writes and new epochs (no reset API).
+/// True only when the ENTIRE target history is valid and complete. This is
+/// metadata integrity, not authority to read/replay a historical runtime.
 pub(super) fn custody_idle(tx: &Transaction<'_>, target: &str) -> Result<bool> {
-    let base: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM scoped_memory_runtime WHERE target=?1",
-        [target],
-        |r| r.get(0),
-    )?;
-    if base != 4 {
-        return Ok(false);
-    }
-    let latest: Option<i64> = tx.query_row(
-        "SELECT MAX(epoch) FROM scoped_memory_epochs WHERE target=?1",
-        [target],
-        |r| r.get(0),
-    )?;
-    match latest {
-        None => Ok(true),
-        Some(e) => Ok(epoch_rows(tx, target, e as u64)?.len() == 4),
-    }
+    completed_history::completed_history(tx, target).map(|_| true)
 }
 
 fn final_pin_of_previous(tx: &Transaction<'_>, target: &str, epoch: u64) -> Result<RuntimePin> {
-    if epoch == 1 {
-        let rows: Vec<(i64, String)> = {
-            let mut q = tx.prepare(
-                "SELECT sequence,body FROM scoped_memory_runtime WHERE target=?1 ORDER BY sequence LIMIT 5",
-            )?;
-            q.query_map([target], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<std::result::Result<Vec<_>, _>>()?
-        };
-        if rows.len() != 4 {
-            return Err(Error::Denied);
-        }
-        #[derive(Deserialize)]
-        struct Base {
-            pin: RuntimePin,
-        }
-        let b: Base = serde_json::from_str(&rows[3].1)?;
-        Ok(b.pin)
-    } else {
-        let rows = epoch_rows(tx, target, epoch - 1)?;
-        if rows.len() != 4 {
-            return Err(Error::Denied);
-        }
-        let e: EpochEntry = decode(&rows[3].1)?;
-        Ok(e.pin)
+    let (last, pin) = completed_history::completed_history(tx, target)?;
+    if epoch > MAX_EPOCHS || last.checked_add(1) != Some(epoch) {
+        return Err(Error::Denied);
     }
+    Ok(pin)
 }
 
 impl Store {

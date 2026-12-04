@@ -122,6 +122,30 @@ successor exception requires its own distinct runner/custody integration and
 compiled recovery/replay/race/canary qualification before private use. Store tests
 are not that qualification; every existing private route remains closed.
 
+## Completed continuation metadata (integrity only)
+
+Before admitting new actor continuation writes or reserving the next epoch, the
+same Immediate transaction validates the entire started history: exactly four
+base rows, then contiguous epochs 1..=N (N <= 1,024), each with exactly sequences
+0..3. Every row has valid pin digests, one exact original admitted Query body,
+constant per-epoch configuration and unchanged reserve/install/begin pins. Every
+continuation parent equals the validated previous final pin; intent IDs cannot
+repeat. New reservations must be precisely N+1. Earlier corruption, missing
+admission, gaps, extra rows and unfinished epochs deny even when the latest final
+row is plausible. Epoch configurations may differ. The traversal retains at most
+one four-row continuation group plus bounded intent IDs; row count is bounded,
+not historical JSON body allocation or SQLite physical file size.
+
+This private transaction helper establishes metadata integrity only. It does not
+read capsules/WALs, validate guest state or write receipts, authorize a historical
+mount, or renew old authority. Current full-union authority still precedes the
+helper in the calling APIs, and existing original-ID read/publication/reopen
+expiry rules are unchanged. Existing write-receipt lookup is not a new write and
+retains its existing independent authority checks. No schema, RPC or private
+transport route is added. The separate future actor-session admission must bind
+its head, command, capsule, writes and runtime reservation atomically; this helper
+alone is not that integration or compiled recovery qualification.
+
 ## Proof and remaining gaps
 
 `tests/memory_boundary.rs` exercises real public production Store APIs with

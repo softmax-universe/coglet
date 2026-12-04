@@ -10,6 +10,8 @@ use iroh::SecretKey;
 use serde_json::json;
 use std::time::Duration;
 
+#[path = "memory_boundary/completed_history.rs"]
+mod completed_history;
 #[path = "memory_boundary/replay_capsules.rs"]
 mod replay_capsules;
 
