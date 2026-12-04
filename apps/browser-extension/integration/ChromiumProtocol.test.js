@@ -302,6 +302,51 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       }
       await new Promise(r=>setTimeout(r,100));assert.equal(posts,beforePosts,'late approved work never POSTs in a successor incarnation');
     });
+    for(const boundary of ['begin','Stop/begin','task.end']) await t.test(`real ${boundary} drains delayed final ref-free batch dispatch`,async()=>{
+      const result=await worker.evaluate(async({ctx,boundary})=>{
+        const {bridge,ready}=__testProduction;await ready;
+        await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/batch-incarnation'},ctx,bridge.epoch);
+        await bridge.dispatch('browser.keep',{tab_id:tab.tab_id,why:'result'},ctx,bridge.epoch);
+        const execute=chrome.scripting.executeScript,send=bridge.send,sent=[];bridge.send=m=>sent.push(m);
+        let entered,release,held=false,completed=false,receipt=false;
+        const gate=new Promise(r=>release=r),atDispatch=new Promise(r=>entered=r);
+        const scroll=async()=> (await execute({target:{tabId:tab.tab_id},world:'MAIN',func:()=>scrollY}))[0].result;
+        await execute({target:{tabId:tab.tab_id},world:'MAIN',func:()=>{document.body.style.height='10000px';scrollTo(0,0);}});
+        chrome.scripting.executeScript=async a=>{
+          if(!held && a.args?.[0]?.op==='step'){held=true;entered();await gate;}
+          return execute(a);
+        };
+        try {
+          const args={tab_id:tab.tab_id,nav_seq:tab.nav_seq,steps:[{kind:'scroll',dy_px:100}]};
+          const pending=boundary==='Stop/begin'
+            ? bridge.run({id:'held-batch',operation:'browser.batch',args,context:ctx}).then(()=>{receipt=true;})
+            : bridge.dispatch('browser.batch',args,ctx,bridge.epoch).then(result=>({result}),e=>({error:e.code}));
+          await atDispatch;
+          if(boundary==='Stop/begin')await bridge.stop();
+          const next=bridge.dispatch(boundary==='task.end'?'task.end':'task.begin',{},ctx,bridge.epoch).then(()=>{completed=true;});
+          await new Promise(r=>setTimeout(r,30));
+          const premature=completed,immediate=receipt,killed=sent.some(m=>m.type==='kill'),stopped=sent.some(m=>m.operation==='browser.stopped');
+          release();const outcome=await pending;await next;
+          const staleScroll=await scroll();
+          let fresh;
+          if(boundary!=='task.end') {
+            const snap=await bridge.dispatch('browser.snapshot',{tab_id:tab.tab_id,max_nodes:32},ctx,bridge.epoch);
+            fresh=await bridge.dispatch('browser.batch',{...args,nav_seq:snap.nav_seq},ctx,bridge.epoch);
+          }
+          return {premature,immediate,killed,stopped,outcome,staleScroll,fresh,freshScroll:await scroll(),pending:bridge.commits.size,
+            error:sent.find(m=>m.id==='held-batch')?.error?.code};
+        } finally {
+          release();chrome.scripting.executeScript=execute;bridge.send=send;
+          await bridge.dispatch('task.end',{},ctx,bridge.epoch);await chrome.tabs.remove(tab.tab_id);
+        }
+      },{ctx:{...ctx,task_id:'final-batch-'+boundary,observation_scope:'a'.repeat(32)},boundary});
+      assert.equal(result.premature,false);assert.equal(result.staleScroll,0);assert.equal(result.pending,0);
+      if(boundary==='Stop/begin') {
+        assert.equal(result.immediate,true);assert.equal(result.killed,true);assert.equal(result.stopped,true);assert.equal(result.error,'cancelled');
+      } else assert.equal(result.outcome.error,'cancelled');
+      if(boundary!=='task.end'){assert.equal(result.fresh.completed,1);assert.equal(result.fresh.stop,'done');assert.ok(result.freshScroll>0);}
+    });
     await t.test('production waiting observer survives task end without DOM authority and resumes only through fresh begin',async()=>{
       const result=await worker.evaluate(async ctx=>{
         const {bridge,ready}=__testProduction;await ready;

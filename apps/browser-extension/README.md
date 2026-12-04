@@ -45,8 +45,8 @@ outstanding; do not infer completion from idle or guest declarations.
 Target preparation and sensitive commit stay bound to their original nav_seq,
 native begin incarnation, and observation scope across executor awaits. Consent
 is never relabeled with the current navigation after a barrier or DOM callback.
-Fresh begin stops existing executors, drains outstanding target preparation and
-commit invocations, reinstalls network barriers, then resumes. A delayed final
+Fresh begin stops existing executors, drains outstanding batch, target preparation
+and commit invocations, reinstalls network barriers, then resumes. A delayed final
 script dispatch cannot execute under a published successor incarnation; resume
 also invalidates isolated-world prepared consent independently of navigation.
 The isolated executor additionally pins the browser-owned Navigation API entry ID
@@ -56,6 +56,9 @@ original entry, even before the worker receives webNavigation. A snapshot with
 an old native nav_seq cannot reset that fence. Effect dispatch fails closed if
 Navigation API entry identity is unavailable; the jsdom tests model this API,
 while the optional Chromium suite exercises actual history and isolated worlds.
+The same physical-effect drain covers ref-free batch steps such as scroll/keys:
+Stop revokes and acknowledges immediately, but a successor begin or final cleanup
+cannot release executor custody until old invocations settle under Stop.
 Raw screenshot data travels only over the private native
 port; the app replaces it with an owner-scoped expiring frame handle.
 

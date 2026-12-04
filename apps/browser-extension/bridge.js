@@ -149,9 +149,10 @@ export class BrowserBridge {
   liveTask(task, epoch) {
     this.live(epoch); assert(this.tasks.get(task.id) === task && !task.ended && !task.suspended, 'cancelled', 'task ended');
   }
-  async consentEffect(task, effect) {
-    // Include target preparation: its final isolated-world invocation can still
-    // change private prepared state after an earlier callback was cancelled.
+  async executionEffect(task, effect) {
+    // Track physical DOM effects, not just their logical receipts. A delayed
+    // batch step (including ref-free scroll/keys) or target preparation must
+    // settle under Stop before begin/cleanup can publish successor custody.
     let complete;
     const pending = new Promise(resolve => { complete = resolve; });
     if (!this.commits.has(task)) this.commits.set(task, new Set());
@@ -316,7 +317,8 @@ export class BrowserBridge {
     await this.persist();
     await Promise.allSettled([...this.tabs].filter(([, s]) => s.task === task.id)
       .map(([id]) => this.dom(id, {op: 'stop'})));
-    // A late commit must restore its network fence before final cleanup releases it.
+    // Late DOM effects must settle under Stop before cleanup releases custody;
+    // a commit must also restore its network fence before cleanup removes it.
     await Promise.allSettled([...(this.commits.get(task) || [])]);
     // Resume can still have a DNR installation or DOM injection in flight after
     // Stop has revoked the epoch. Drain it before releasing cleanup custody;
@@ -410,8 +412,8 @@ export class BrowserBridge {
         current();
         // Revoke isolated-world prepared tokens BEFORE draining delayed final
         // invocations. A generation check cannot retract executeScript already
-        // dispatched. Never publish successor control while a previous consent
-        // effect can still execute or restore/remove its network barrier.
+        // dispatched. Never publish successor control while a previous batch or
+        // consent effect can still execute or restore/remove its network barrier.
         await Promise.all(states.map(([id]) => this.dom(id, {op: 'stop'}))); current();
         await Promise.allSettled([...(this.commits.get(task) || [])]); current();
         const reclaimed = [];
@@ -543,7 +545,7 @@ export class BrowserBridge {
       const r = await this.dom(tab.id, {op: 'extract', ...a, nav_seq: seq});
       assert(seq === state.nav, 'conflict'); return {tab_id: tab.id, nav_seq: seq, ...r};
     }
-    if (op === 'browser.batch') {
+    if (op === 'browser.batch') return this.executionEffect(task, async () => {
       assert(Array.isArray(a.steps) && a.steps.length >= 1 && a.steps.length <= 20);
       assert(a.nav_seq === state.nav, 'conflict', 'stale nav_seq');
       let completed = 0, stop = 'done';
@@ -561,8 +563,8 @@ export class BrowserBridge {
       }
       const snapshot = await this.snapshot(tab.id, ctx, {max_nodes: 128});
       return {tab_id: tab.id, nav_seq: state.nav, completed, stop, snapshot};
-    }
-    if (op === 'browser.prepare_commit') return this.consentEffect(task, async () => {
+    });
+    if (op === 'browser.prepare_commit') return this.executionEffect(task, async () => {
       assert(a.nav_seq === state.nav, 'conflict');
       const seq = a.nav_seq;
       const authorized = () => this.consentCurrent(task, state, tab.id, ctx, epoch, taskGeneration, seq);
