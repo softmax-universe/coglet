@@ -190,6 +190,7 @@ impl StepHost {
                     raw: raw.clone(),
                     source: source.unwrap().clone(),
                     code_hash: context.code_hash.clone(),
+                    installed_revision: context.installed_revision.clone(),
                     manifest_hash: context.manifest_hash.clone(),
                 },
             );

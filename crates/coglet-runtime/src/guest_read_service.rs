@@ -49,6 +49,8 @@ impl RuntimeService {
             || self.state.runtime.manifest["id"] != pin.coglet
             || !self.managed_running()
             || self.code_pending()
+            || self.guest_read_installed_revision().ok().as_deref()
+                != Some(pending.installed_revision.as_str())
             || digest(&cbor(&self.state.runtime.manifest)?) != pending.manifest_hash
             || self
                 .state

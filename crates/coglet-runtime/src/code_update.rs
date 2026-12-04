@@ -178,9 +178,22 @@ fn relative_code(runtime: &Runtime) -> BTreeMap<String, String> {
 
 #[cfg(any(feature = "device", test))]
 impl RuntimeService {
+    pub(super) fn managed_code_generation(&self) -> Result<u64> {
+        let managed = self.state.managed.as_ref().ok_or("not installed")?;
+        self.state
+            .completed_segments
+            .iter()
+            .rev()
+            .find_map(|s| s.code_revision.as_ref())
+            .map_or_else(
+                || Ok(super::identity_generation(&managed.identity)),
+                CodeRevision::generation,
+            )
+    }
+
     /// Exact live boundary basis, never the detached executable's admission snapshot.
     pub(crate) fn managed_patch_basis(&self) -> Result<(BTreeMap<String, String>, String, u64)> {
-        let managed = self.state.managed.as_ref().ok_or("not installed")?;
+        let generation = self.managed_code_generation()?;
         if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
             return Err("unavailable: unresolved runtime custody prevents code change".into());
         }
@@ -190,16 +203,6 @@ impl RuntimeService {
         }
         let files = relative_code(&self.state.runtime);
         let tree = coglet_proto::manage_patch::code_tree_hash(&files).map_err(|e| e.to_string())?;
-        let generation = self
-            .state
-            .completed_segments
-            .iter()
-            .rev()
-            .find_map(|s| s.code_revision.as_ref())
-            .map(|r| r.generation())
-            .transpose()?
-            .or_else(|| Some(super::identity_generation(&managed.identity)))
-            .unwrap_or(0);
         Ok((files, tree, generation))
     }
     /// Reconciliation never invokes a guest. Confirmed WAL receipts win over

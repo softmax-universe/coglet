@@ -718,6 +718,7 @@ fn guest_read_original_source_fields_are_checked_individually() {
         "/source/expires",
         "/code_hash",
         "/manifest_hash",
+        "/installed_revision",
     ] {
         let mut changed = json!(original);
         let field = changed.pointer_mut(pointer).unwrap();
@@ -818,6 +819,10 @@ fn guest_read_private_archive_crosses_segment_and_replays_without_wal() {
             json!(1001),
         ),
         (format!("/final_read_attempts/{id}/sent_at"), json!(1)),
+        (
+            format!("/final_reads/pending/{id}/installed_revision"),
+            json!("f".repeat(64)),
+        ),
         ("/final_reads".to_owned(), json!({"ids":[],"pending":{}})),
     ] {
         let mut mutation = next.clone();
@@ -895,18 +900,75 @@ fn guest_read_exact_inbox_bytes_drive_followup_and_independent_replay() {
 #[cfg(feature = "device")]
 #[test]
 fn guest_read_signed_code_revision_retains_exposure_and_denies_old_reply() {
+    signed_code_cut_denies_old_reply(CodeCut::Wasm);
+}
+
+#[cfg(feature = "device")]
+#[test]
+fn guest_read_signed_auxiliary_code_cut_denies_old_reply() {
+    signed_code_cut_denies_old_reply(CodeCut::Auxiliary);
+}
+
+#[cfg(feature = "device")]
+#[test]
+fn guest_read_signed_same_code_generation_denies_old_reply() {
+    signed_code_cut_denies_old_reply(CodeCut::GenerationOnly);
+}
+
+#[cfg(feature = "device")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CodeCut {
+    Wasm,
+    Auxiliary,
+    GenerationOnly,
+}
+
+#[cfg(feature = "device")]
+fn signed_code_cut_denies_old_reply(cut: CodeCut) {
     let dir = tempfile::tempdir().unwrap();
     let (mut setup, _, catalog) = fixture(false);
+    setup["initial_files"]["/code/aux.txt"] = json!("00");
     setup["initial_files"]
         .as_object_mut()
         .unwrap()
         .remove("/data/count");
     let path = dir.path().join("wal");
     let original = service(&path, &setup, catalog.clone());
+    let key = iroh::SecretKey::from_bytes(&[37; 32]);
+    let router = key.public().to_string();
+    let sign = |mut patch: Value| {
+        let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+            .unwrap()
+            .preimage(&router, OWNER)
+            .unwrap();
+        patch["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+        patch
+    };
+    let initial_code: BTreeMap<String, String> = setup["initial_files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter_map(|(path, bytes)| {
+            Some((
+                path.strip_prefix("/code/")?.to_owned(),
+                bytes.as_str().unwrap().to_owned(),
+            ))
+        })
+        .collect();
+    let initial_tree = coglet_proto::manage_patch::code_tree_hash(&initial_code).unwrap();
+    let root_patch = sign(json!({
+        "revision":initial_tree,"generation":1,"signature":"0".repeat(128),
+        "files":initial_code.iter().map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
+            .collect::<Vec<_>>(),
+    }));
     {
         let mut locked = original.lock().unwrap();
         locked
-            .managed_install(&json!({"live_commit":"0".repeat(40)}), &"0".repeat(32))
+            .managed_install(
+                &json!({"live_commit":initial_tree,"initial":initial_tree,
+                    "target":OWNER,"router":router,"patch":root_patch}),
+                &"0".repeat(32),
+            )
             .unwrap();
         locked.managed_start().unwrap();
     }
@@ -914,7 +976,16 @@ fn guest_read_signed_code_revision_retains_exposure_and_denies_old_reply() {
     adapter.pump_dispatch(0).unwrap();
     adapter.pop().unwrap();
 
-    let (replacement, _, _) = fixture(true);
+    let mut replacement = if cut == CodeCut::Wasm {
+        fixture(true).0
+    } else {
+        setup.clone()
+    };
+    replacement["initial_files"]["/code/aux.txt"] = json!(if cut == CodeCut::Auxiliary {
+        "01"
+    } else {
+        "00"
+    });
     let new_code: serde_json::Map<String, Value> = replacement["initial_files"]
         .as_object()
         .unwrap()
@@ -931,28 +1002,33 @@ fn guest_read_signed_code_revision_retains_exposure_and_denies_old_reply() {
             )
         })
         .collect();
-    let key = iroh::SecretKey::from_bytes(&[37; 32]);
-    let router = key.public().to_string();
     let (second, attempt) = {
         let mut locked = original.lock().unwrap();
-        let (_, base, _) = locked.managed_patch_basis().unwrap();
+        let (_, base, generation) = locked.managed_patch_basis().unwrap();
+        assert_eq!(base, initial_tree);
+        assert_eq!(generation, 1);
+        let original_pin = locked.guest_read_installed_revision().unwrap();
         let changes = new_code
             .iter()
+            .filter(|(path, _)| match cut {
+                CodeCut::Wasm => true,
+                CodeCut::Auxiliary => *path == "/code/aux.txt",
+                // A signed patch must have at least one entry. Reapply the
+                // identical bytes to advance only the installed generation.
+                CodeCut::GenerationOnly => *path == "/code/bin/step.wasm",
+            })
             .map(|(path, value)| json!({"path":path.strip_prefix("/code/").unwrap(),"bytes":value}))
             .collect::<Vec<_>>();
-        let mut patch = json!({"base":base,
-            "revision":coglet_proto::manage_patch::code_tree_hash(&relative_code).unwrap(),
-            "generation":1,"files":changes,"signature":"0".repeat(128)});
-        let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
-            .unwrap()
-            .preimage(&router, OWNER)
-            .unwrap();
-        patch["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+        let tree = coglet_proto::manage_patch::code_tree_hash(&relative_code).unwrap();
+        assert_eq!(base == tree, cut == CodeCut::GenerationOnly);
+        let patch = sign(json!({"base":base,
+            "revision":tree,
+            "generation":2,"files":changes,"signature":"0".repeat(128)}));
         let revision = CodeRevision::from_patch(
             json!({"contract_profile":setup["contract_profile"],
                 "manifest":replacement["manifest"],"initial_files":new_code}),
             patch,
-            router,
+            router.clone(),
             "1".repeat(32),
             "2".repeat(64),
             ReceiptScope {
@@ -978,8 +1054,19 @@ fn guest_read_signed_code_revision_retains_exposure_and_denies_old_reply() {
                 .unwrap()
         };
         let (before, after) = (decode(&before), decode(&after));
-        assert_ne!(before["code_hash"], after["code_hash"]);
+        assert_eq!(
+            before["code_hash"] != after["code_hash"],
+            cut == CodeCut::Wasm
+        );
+        assert_eq!(before["manifest_hash"], after["manifest_hash"]);
         assert_eq!(before["final_reads"], after["initial_reads"]);
+        assert_eq!(
+            before["records"][0]["read_context"]["installed_revision"],
+            json!(original_pin)
+        );
+        let pin = &after["initial_reads"]["pending"]["a".repeat(32)]["installed_revision"];
+        assert_eq!(pin, &json!(original_pin));
+        assert_ne!(pin, &json!(locked.guest_read_installed_revision().unwrap()));
         assert_eq!(
             before["final_read_attempts"],
             after["initial_read_attempts"]

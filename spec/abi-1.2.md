@@ -41,8 +41,9 @@ The runtime prepares the terminal inbox and wake as a private candidate. It
 first fsyncs the validated reply under the original attempt ID in the existing
 runtime WAL. A preparation changes neither the guest filesystem nor the queue.
 The coordinator then encodes the terminal WAL frame in full and checks the
-original authority against the current source, code, manifest, grant, owner,
-operation, resources, epoch and kill state.
+original authority against the current source, installed code revision and
+generation, Wasm, manifest, grant, owner, operation, resources, epoch and kill
+state.
 
 The output lease's atomic state observation is the release decision point. The
 coordinator holds exclusive runtime and session custody and samples the
@@ -61,7 +62,13 @@ The ABI 1.2 trace extends the frozen header with `contract_profile`,
 `initial_reads`, `final_reads`, `initial_read_attempts` and
 `final_read_attempts`. All five fields are required. Replay uses the
 authenticated contract profile. Each ledger contains the lifetime `ids` and a
-map of `pending` requests and their original pins. Each attempt map is keyed by the
+map of `pending` requests and their original pins. The native preparation records
+the required `installed_revision` pin in `read_context`, and staging copies it
+verbatim into the pending request. For a managed device it is the SHA-256 of the
+deterministic CBOR array `[live_code_revision, generation]`. Unmanaged fixtures
+use the SHA-256 of the UTF-8 bytes `unmanaged`. A managed runtime without access
+to the installed revision and generation fails closed. Replay uses the recorded
+pin without accessing live installed state. Each attempt map is keyed by the
 read ID and contains the exact lowercase hexadecimal native frame,
 `sent_at`, `surface_at` and `wire_profile`. The mapped frame deadline is
 `surface_at + (min(request.deadline, original_source_expiry) - sent_at)`,
@@ -86,16 +93,19 @@ guest request contingent on the exact terminal inbox bytes.
 
 The remaining integration is indivisible for production admission:
 
-- Pin the ORIGINAL `ExecutionSourcePin` at preparation, including owner,
-  operation, resources, code/manifest revision and surface epoch. Versioned guest
-  inputs must record deterministic source context so independent replay can
+- Pin the original `ExecutionSourcePin` at preparation, including owner,
+  operation, resources and surface epoch, alongside the installed code revision
+  and generation and the Wasm and manifest digests. Versioned guest inputs
+  must record deterministic source context so independent replay can
   recompute permission and staging returns, without inspecting live authority.
 - Atomically retain successful-step reads and lifetime IDs with the journal,
   files, batch consumption and pending effects in the existing runtime WAL.
   Guest abort retains diagnostics but stages no request. No second authority DB.
 - Persist the native `SurfaceSession::request_read` binding before exposure;
-  recheck original/current source, grant, owner, operation, resources, epoch,
-  expiry and kill state before dispatch and before disclosure. Never reconstruct
+  recheck original/current source, installed revision and generation, grant,
+  owner, operation, resources, epoch, expiry and kill state before dispatch and
+  before disclosure. A cut invalidates pending authority even if it changes only
+  another `/code` file or only the installed generation. Never reconstruct
   original authority from whichever source is current when dispatch resumes.
 - Consume pending reads, deduplicate, append exact canonical inbox bytes and
   enqueue exactly one `runtime.inbox` wake atomically. The enclosed event kind

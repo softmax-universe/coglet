@@ -34,6 +34,7 @@ pub(crate) struct Context {
     pub profile: String,
     pub code_hash: String,
     pub manifest_hash: String,
+    pub installed_revision: String,
     pub sources: BTreeMap<String, Source>,
 }
 
@@ -47,7 +48,11 @@ impl Context {
         {
             return Err("invalid guest read profile or sources".into());
         }
-        for pin in [&context.code_hash, &context.manifest_hash] {
+        for pin in [
+            &context.code_hash,
+            &context.manifest_hash,
+            &context.installed_revision,
+        ] {
             validate("hash", &json!(pin))?;
         }
         for (surface, source) in &context.sources {
@@ -76,6 +81,7 @@ pub(crate) struct Pending {
     pub source: Source,
     pub code_hash: String,
     pub manifest_hash: String,
+    pub installed_revision: String,
 }
 
 impl Pending {
@@ -111,6 +117,7 @@ impl Ledger {
             let request = pending.request()?;
             validate("hash", &json!(pending.code_hash))?;
             validate("hash", &json!(pending.manifest_hash))?;
+            validate("hash", &json!(pending.installed_revision))?;
             if &request.id != id
                 || !self.ids.contains(id)
                 || pending.source.pin.surface != request.surface

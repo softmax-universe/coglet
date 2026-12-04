@@ -484,6 +484,7 @@ impl crate::RuntimeService {
                                 .map_err(|_| "invalid step code")?
                             ),
                             manifest_hash: digest(&cbor(manifest)?),
+                            installed_revision: locked.guest_read_installed_revision()?,
                             sources,
                         });
                     }
