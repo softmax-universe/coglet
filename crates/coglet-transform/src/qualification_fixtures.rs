@@ -147,6 +147,11 @@ mod tests {
         }
     }
     #[cfg(unix)]
+    mod retry_controls {
+        include!("qualification_retry_tests.rs");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn failed_live_client_is_diagnosed_without_secrets_or_retry() {
         use std::os::unix::fs::PermissionsExt;
@@ -154,6 +159,7 @@ mod tests {
         const NAME: &str = "qualification::test_fixtures::tests::failed_live_client_is_diagnosed_without_secrets_or_retry";
         const OPERATIONS: [&str; 4] = ["run", "jobs", "artifacts", "archive"];
         if std::env::var_os(CHILD).is_none() {
+            retry_controls::archive_retry_controls();
             for operation in OPERATIONS.into_iter().chain(["success"]) {
                 let dir = PrivateDir::new(operation);
                 let stdout = dir.0.join("stdout");
@@ -189,9 +195,9 @@ mod tests {
                       ("http-503", "present"), ("unexpected-eof", "present"),
                       ("tls-handshake-timeout", "present") ]
                     .iter().map(|(class, state)| {
-                        let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state}\n");
+                        let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state} request_attempt=1\n");
                         if operation == "archive" {
-                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2 request_attempt=1\n");
+                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2\n");
                         }
                         labels
                     }).collect()
@@ -285,6 +291,7 @@ elif [ "$op" = '{operation}' ]; then
   printf 'PRIVATE_CLIENT_SENTINEL_STDOUT'
   exit 1
 fi
+if [ "$op" = archive ]; then printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\n'; fi
 cat "$file"
 "#
                 ),

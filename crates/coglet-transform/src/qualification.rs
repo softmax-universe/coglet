@@ -197,7 +197,7 @@ impl RawCiEvidence {
                 // numeric archive and historical run; never log names or URLs.
                 let _ = writeln!(
                     std::io::stderr().lock(),
-                    "r3-ci archive-failure artifact_id={id} run_id={run_id} run_attempt={run_attempt} request_attempt=1"
+                    "r3-ci archive-failure artifact_id={id} run_id={run_id} run_attempt={run_attempt}"
                 );
             })?;
             blobs.insert(format!("artifact/{name}.zip"), bytes);
@@ -292,7 +292,7 @@ fn stderr_labels(capture: &ClientStderr) -> (&'static str, &'static str) {
     (class.unwrap_or("unknown"), capture.state)
 }
 
-// Diagnostic labels only: these strings never affect admission or retry policy.
+// Fixed diagnostic labels; only the explicit archive transport allowlist retries.
 // gh api emits either `gh: <message> (HTTP NNN)` for JSON errors or
 // `gh: HTTP NNN` for non-JSON errors. Transport errors come from Go's client.
 // Never interpolate any client text: URLs can contain signed artifact credentials.
@@ -367,9 +367,48 @@ fn collect_stderr(
         })
 }
 fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u8>> {
-    let mut child = Command::new(&trust.github_client)
+    github_with_wait(trust, path, operation, &mut std::thread::sleep)
+}
+#[path = "acquisition_retry.rs"]
+mod acquisition_retry;
+use acquisition_retry::archive_response;
+
+fn github_with_wait(
+    trust: &TrustRoot,
+    path: &str,
+    operation: Acquisition,
+    wait: &mut impl FnMut(std::time::Duration),
+) -> Result<Vec<u8>> {
+    // Only archive transport is retried, never authentication, verification,
+    // digest/pin checks, Identity failures, or the mandatory test itself.
+    for attempt in 1..=3 {
+        let mut retry_after = None;
+        let result = github_once(trust, path, operation, attempt, &mut retry_after);
+        if result.is_ok() || attempt == 3 || retry_after.is_none() {
+            return result;
+        }
+        wait(
+            retry_after
+                .unwrap()
+                .max(std::time::Duration::from_secs(1 << (attempt - 1))),
+        );
+    }
+    unreachable!("bounded attempt loop always returns")
+}
+fn github_once(
+    trust: &TrustRoot,
+    path: &str,
+    operation: Acquisition,
+    attempt: u32,
+    retry_after: &mut Option<std::time::Duration>,
+) -> Result<Vec<u8>> {
+    let mut command = Command::new(&trust.github_client);
+    command.arg("api");
+    if matches!(operation, Acquisition::Archive) {
+        command.arg("--include");
+    }
+    let mut child = command
         .args([
-            "api",
             "--hostname",
             "github.com",
             "--method",
@@ -437,9 +476,40 @@ fn github(trust: &TrustRoot, path: &str, operation: Acquisition) -> Result<Vec<u
         let (class, stderr) = stderr_labels(&capture);
         let _ = writeln!(
             std::io::stderr().lock(),
-            "r3-ci client-failure class={class} stderr={stderr}"
+            "r3-ci client-failure class={class} stderr={stderr} request_attempt={attempt}"
         );
+        if matches!(operation, Acquisition::Archive)
+            && matches!(
+                class,
+                "http-502"
+                    | "http-503"
+                    | "http-504"
+                    | "http-429"
+                    | "connection-reset"
+                    | "tls-handshake-timeout"
+                    | "response-header-timeout"
+            )
+        {
+            // A transport reset may have no response headers. Otherwise require
+            // bounded, valid framing; malformed Retry-After refuses, never retries early.
+            let delay = if bytes.is_empty() {
+                Ok(None)
+            } else {
+                archive_response(&bytes)
+                    .map(|(_, delay)| delay)
+                    .unwrap_or(Err(()))
+            };
+            if let Ok(delay) = delay {
+                *retry_after = Some(delay.unwrap_or(std::time::Duration::ZERO));
+            }
+        }
         return Err(QualificationError::Transport);
+    }
+    if matches!(operation, Acquisition::Archive) {
+        let (body, _) = archive_response(&bytes)?;
+        let header_len = bytes.len() - body.len();
+        bytes.drain(..header_len);
+        return Ok(bytes);
     }
     Ok(bytes)
 }
