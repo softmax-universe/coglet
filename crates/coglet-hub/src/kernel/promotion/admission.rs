@@ -331,6 +331,16 @@ impl Kernel {
                 return if old==bytes && old_context==context { Ok(reply) }
                     else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
             }
+            // A signing reservation owns this dedupe scope even when a later
+            // conflicting request is malformed or switches operation kind. Do
+            // not let such a request allocate a replacement rejection receipt.
+            let reserved: Option<(Vec<u8>,String)> = tx.query_row(
+                "SELECT input,context FROM promotion_signing_reservations WHERE actor=?1 AND target=?2 AND request_id=?3",
+                params![caller.actor,target,text(&v,"correlation_id")?],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+            if let Some((old,old_context)) = reserved {
+                return if old==bytes && old_context==context { Err(Error::Full) }
+                    else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
+            }
             // Signing is an external effect even though the adapter is local.
             // Burn its generation in a separate committed transaction BEFORE
             // invoking prepare. Savepoint/audit/receipt failure below must never

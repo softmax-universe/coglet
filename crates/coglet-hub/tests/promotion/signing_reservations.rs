@@ -370,6 +370,42 @@ async fn process_death_after_signing_never_reuses_escaped_generation() {
         Err(coglet_hub::Error::Full)
     ));
     assert!(signer.generations.lock().unwrap().is_empty());
+    // A different Kernel must reject every conflicting shape before retaining
+    // any receipt in the scope owned by this interrupted reservation.
+    let other = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+    let mut malformed = wire::decode(&input).unwrap();
+    malformed["version"] = json!("invalid");
+    let mut cross_kind = propose(&target, "2");
+    cross_kind["candidate"] = json!("c".repeat(64));
+    let before = other.audit().await.unwrap();
+    let (a, b) = tokio::join!(
+        k.promotion_request(
+            caller(),
+            wire::encode(&malformed).unwrap(),
+            Arc::new(FixtureAuthority),
+            Some(signer.clone())
+        ),
+        other.promotion_request(
+            caller(),
+            wire::encode(&cross_kind).unwrap(),
+            Arc::new(FixtureAuthority),
+            Some(signer.clone())
+        )
+    );
+    for reply in [a.unwrap(), b.unwrap()] {
+        assert_eq!(wire::decode(&reply).unwrap()["error"]["code"], "conflict");
+    }
+    assert_eq!(other.audit().await.unwrap(), before);
+    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM promotion_receipts WHERE id=?1",
+            ["2".repeat(32)],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
     let mut changed = wire::decode(&input).unwrap();
     changed["expected_generation"] = json!(1);
     let reply = k
