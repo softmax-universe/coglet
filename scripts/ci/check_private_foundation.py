@@ -52,6 +52,10 @@ REQUIRED = {
         "device::private_publication_tests::fin_await_authorized_survives_revalidation",
     },
     "coglet-hub": {
+        "kernel::private_ownership_tests::saga::ownership_joined_commit_audit_failure_keeps_real_participants_fenced",
+        "kernel::private_ownership_tests::saga::ownership_joined_saga_requires_each_real_runtime_ack_after_drain",
+        "kernel::private_ownership_tests::saga::ownership_joined_same_runtime_reverse_transfer_keeps_old_epochs_dead",
+        "kernel::private_ownership_tests::saga::ownership_joined_saga_reopen_preserves_each_incomplete_phase",
         "kernel::private_ownership_tests::ownership_upgrade_withholds_unclassified_legacy_private_payloads",
         "kernel::private_ownership_tests::ownership_pending_transfer_blocks_participant_and_source_registration",
     },

@@ -12,9 +12,9 @@ test-controls = ["coglet-proto/test-controls"]
 r3-qualification = []
 # Synthetic Store + compiled memory runner qualification; no production endpoint.
 scoped-memory-fixture = []
-# ADR-0038 router-side durable ownership foundation. Default OFF: not wired to the
-# runtime manage transport, so no transfer may be enabled or advertised.
-private-ownership-foundation = []
+# ADR-0038 default-OFF router/runtime foundation. Joined local saga tests do not
+# qualify the complete authenticated manage paths or authorize enablement.
+private-ownership-foundation = ["coglet-runtime/private-ownership-foundation"]
 
 [dependencies]
 coglet-proto = { path = "../coglet-proto" }

@@ -1,5 +1,6 @@
 //! Foundation tests for the default-off ADR-0038 router ownership store.
-//! These are PARTIAL component tests: no runtime/manage transport is involved,
+//! These are PARTIAL component tests: the saga child uses real runtime local
+//! APIs, but no authenticated manage transport is involved,
 //! so they do not satisfy (and deliberately do not use) the ADR's seven
 //! acceptance test names, and they do not qualify H-private.
 use super::private_ownership::TransferRequest;
@@ -9,6 +10,9 @@ use iroh::SecretKey;
 use rusqlite::Connection;
 
 const SECRET: &str = "secret-utterance-payload";
+
+#[path = "private_saga_tests.rs"]
+mod saga;
 
 fn observation_request(n: u64, target: &SecretKey, device: &SecretKey) -> crate::operator::Request {
     crate::operator::Request::parse(
