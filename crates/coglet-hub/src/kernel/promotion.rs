@@ -6,6 +6,7 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod admission;
+mod dispatch;
 mod dispatch_check;
 mod installation;
 #[cfg(unix)]
@@ -26,7 +27,8 @@ pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     installation::initialize(db)?;
     reservation::initialize(db)?;
     supervisor_clock::initialize(db)?;
-    admission::initialize(db)
+    admission::initialize(db)?;
+    dispatch::initialize(db)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
