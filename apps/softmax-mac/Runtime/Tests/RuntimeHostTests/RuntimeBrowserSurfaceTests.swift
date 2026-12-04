@@ -171,5 +171,12 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         } catch { /* Explicit fresh provisioning is required; no automatic destructive reset. */ }
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor")), ledgerBefore)
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("state.wal")), walBefore)
+        let replacement = RuntimeHost(directory: root)
+        replacement.automaticallyPolls = false
+        replacement.installBrowserSurface { _ in }
+        await replacement.start()
+        XCTAssertEqual(replacement.state, .error, "app reconstruction must not reinterpret a scheduled WAL as a local turn")
+        await replacement.stop()
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("state.wal")), walBefore)
     }
 }

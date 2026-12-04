@@ -399,10 +399,17 @@ private actor RuntimeExecutor {
             // A scheduler attempt may not inherit WAL/outbox/ledger work from a
             // preceding task. The minimal native endpoint requires a fresh
             // provisioned install per attempt; never delete/reset user history.
+            let scheduledMarker = root.appendingPathComponent("browser-task-stream")
             if requireFreshTaskStream {
-                guard !fm.fileExists(atPath: wal),
+                guard !fm.fileExists(atPath: wal), !fm.fileExists(atPath: scheduledMarker.path),
                       (try Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))) == Data([0xa0]) else {
                     throw HostFailure("Scheduled browser task requires a fresh provisioned runtime stream")
+                }
+                try Data("native-scheduled-stream-v1".utf8).write(to: scheduledMarker, options: .atomic)
+                try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scheduledMarker.path)
+            } else {
+                guard !fm.fileExists(atPath: scheduledMarker.path) else {
+                    throw HostFailure("Scheduled browser stream cannot be reopened as an unbound local runtime")
                 }
             }
             let provision = try RuntimeSurfaceProvision(configuration: configuration)
@@ -709,7 +716,7 @@ private final class HelperExitRelay: @unchecked Sendable {
               taskID.utf8.count <= 128, attempt > 0 else { throw BrowserSurfaceMailboxError.unavailable }
         guard state == .stopped else { throw BrowserSurfaceMailboxError.unavailable }
         scheduledBrowserTask = (taskID, attempt)
-        defer { scheduledBrowserTask = nil; scheduledBrowserLifetime = nil }
+        defer { scheduledBrowserLifetime = nil }
         await boot(localReset: false)
         guard state == .running, let browserMailbox else { throw BrowserSurfaceMailboxError.unavailable }
         guard let lifetime = scheduledBrowserLifetime, browserMailbox.taskLifetime === lifetime,
