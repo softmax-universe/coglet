@@ -92,6 +92,19 @@ custody, provider authorization, worker lifetime and retention remain separate
 host obligations. No RPC, frozen schema, historical step lookup or provider
 adapter is changed by this policy.
 
+The opt-in `gateway_origin_daemon` controls
+`configured_host::configured_host_native_success_restart_exact_inbox` and
+`configured_host::configured_host_surface02_native_success_restart_exact_inbox`
+require an explicitly built `COGLET_GATEWAY_HOST_BIN` and `--ignored` selection.
+They compose the actual `coglet-hub serve` and `cogletd --router-service`
+subprocesses with a synthetic WAT guest and loopback provider. The Surface02
+control pins both installed target and origin profiles, negotiates 0.2 through
+`DeviceConfig.adapter` before and after process restart, and checks exact durable
+inbox confirmation with one provider call. Fresh fixture socket paths preserve
+stale socket entries instead of pretending the daemon recovers them. This is
+public synthetic listener/gateway composition, not compiled product, app
+operation, private disclosure, whole-suite, or deployed service qualification.
+
 ## Verification
 
 See [daemon-restart.md](daemon-restart.md) for ADR-0027 boot revalidation,
