@@ -302,7 +302,7 @@ pub(super) fn epoch_transition_tx(
         if entries.len() != action || previous.as_ref().is_some_and(|e| Some(&e.pin) != expected) {
             return Err(Error::Denied);
         }
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_epochs VALUES(?1,?2,?3,?4)",
             params![
                 w.target,
@@ -314,7 +314,7 @@ pub(super) fn epoch_transition_tx(
                     pin: pin.clone()
                 })?
             ],
-        )?;
+        )?)?;
     }
     audit(
         tx,

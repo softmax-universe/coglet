@@ -78,7 +78,18 @@ fails instead of recreating a zero floor. uint64 values are
 retained losslessly as canonical decimal TEXT columns or serialized decimal JSON
 within TEXT bodies; no SQLite signed-integer conversion/u32 truncation is used.
 Immutable tables fence UPDATE, DELETE and INSERT OR REPLACE independently of the
-connection's recursive-trigger PRAGMA. Source and record generation are distinct
+connection's recursive-trigger PRAGMA, including explicit rowid collisions
+whose named keys all differ. Additive rowid INSERT triggers are installed on reopen
+without rewriting retained rows. Required scoped-memory custody writes check exactly
+one affected row; a trigger-suppressed write is unavailable and rolls back its whole
+transaction, including audit and clock advance. Unchanged retries first establish
+matching retained evidence and do not require a new mutation. The Store component
+controls `session_suppressed_custody_insert_rolls_back_and_exact_retry_recovers`,
+`session_suppressed_preparation_and_lifecycle_keep_original_retry`, and
+`session_custody_rejects_rowid_replace_without_named_key_collision` exercise these
+faults, original-ID repair through independent reopen, and byte-preserving upgrades.
+They are not compiled execution, WorkRouter admission or private export qualification.
+Source and record generation are distinct
 from corpus revision and grant generation. Source-generation changes require a
 new source identity and never erase historical target dependencies.
 
