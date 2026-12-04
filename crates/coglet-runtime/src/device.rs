@@ -373,20 +373,28 @@ impl DeviceHandler {
                     .managed_identity()
                     .ok_or("missing installed identity")?;
                 handler.verify_install_identity(&target, identity)?;
-                let running = locked.managed_status()["state"] == "running";
+                let status = locked.managed_status();
+                let running = status["state"] == "running";
+                let faulted = status["state"] == "faulted";
                 drop(locked);
-                Ok(Some((service, running)))
+                Ok(Some((service, running, faulted)))
             })
             .await
             .map_err(|_| "recovery task failed")??;
-            let Some((service, running)) = opened else {
+            let Some((service, running, faulted)) = opened else {
                 continue;
             };
+            // A previous refusal remains fenced on every subsequent restart.
+            // Adapter construction samples/retains time; it is not recovery
+            // authority and must not replace a lost epoch for a faulted WAL.
+            if faulted {
+                continue;
+            }
             if running {
                 let verified = self.recover_setup(coglet).await;
                 let handler = self.clone();
                 let target = coglet.clone();
-                tokio::task::spawn_blocking(move || -> Result<()> {
+                let admitted = tokio::task::spawn_blocking(move || -> Result<bool> {
                     let admission = (|| -> Result<()> {
                         let (_, setup, _) = verified?.ok_or("missing installed artifact")?;
                         let recovery = service
@@ -424,6 +432,12 @@ impl DeviceHandler {
                                 locked.managed_recovery()?;
                                 handler.require_kill_clear()?;
                                 recheck()?;
+                                // Restart may only reuse a retained epoch. Never
+                                // infer time for an already-running legacy WAL,
+                                // even if no adapter dispatch was prepared.
+                                if handler.inner.config.profile.is_some() {
+                                    locked.policy_clock_mapping()?;
+                                }
                                 handler.enable_native(&target, &mut locked)?;
                                 handler.require_kill_clear()?;
                                 recheck()?;
@@ -438,11 +452,17 @@ impl DeviceHandler {
                             .lock()
                             .map_err(|_| "unavailable")?
                             .managed_recovery_fault()?;
+                        return Ok(false);
                     }
-                    Ok(())
+                    Ok(true)
                 })
                 .await
                 .map_err(|_| "recovery task failed")??;
+                if !admitted {
+                    // In particular, an adapter listener must not manufacture
+                    // a new epoch after running recovery refused continuity.
+                    continue;
+                }
             }
             self.start_adapter(coglet);
         }
@@ -793,6 +813,17 @@ impl DeviceHandler {
         }
         locked.managed_verify_code(setup)?;
         self.enable_native(coglet, &mut locked)?;
+        // Engine initialization can outlive both windows. Clock retention is a
+        // durable administrative write too, not an authority-free observation.
+        self.require_kill_clear()?;
+        gate()?;
+        if self.inner.config.profile.is_some() {
+            // Authorized fresh start, before running state/receipt or output
+            // eligibility: retain the native epoch even for an idle coglet.
+            // Health observation itself must remain lookup-only. Existing
+            // mappings are reused; prepared legacy dispatches still refuse.
+            locked.supervised_start_now()?;
+        }
         // enable_native can be expensive and the kill switch may latch while
         // waiting: re-read both immediately before the effect.
         self.require_kill_clear()?;
@@ -807,6 +838,10 @@ impl DeviceHandler {
             delegation: proof.clone(),
         })?;
         validate("hub-mutation-receipt", &receipt)?;
+        // Fresh authorized recovery may be the first permitted listener launch
+        // in this daemon. Never construct it while holding the service mutex.
+        drop(locked);
+        self.start_adapter(coglet);
         Ok(receipt)
     }
 
@@ -1042,6 +1077,17 @@ impl DeviceHandler {
                 self.inner.adapter_started.store(false, Ordering::SeqCst);
                 return;
             };
+            // Every launch path (including identical install receipt replay)
+            // obeys the durable recovery fence. Listener construction can
+            // retain a missing clock, but cannot authorize fault recovery.
+            if service
+                .lock()
+                .map(|locked| locked.managed_status()["state"] == "faulted")
+                .unwrap_or(true)
+            {
+                self.inner.adapter_started.store(false, Ordering::SeqCst);
+                return;
+            }
             let adapter = adapter.clone();
             let _ = std::thread::Builder::new()
                 .name("cogletd-adapter".into())
