@@ -69,6 +69,7 @@ impl NativeModule {
 pub struct MockEngine {
     modules: BTreeMap<Vec<u8>, NativeModule>,
     allow_db: bool,
+    allow_read: bool,
 }
 impl MockEngine {
     pub fn register(&mut self, identity: Vec<u8>, module: NativeModule) -> Result<()> {
@@ -77,6 +78,11 @@ impl MockEngine {
         }
         self.modules.insert(identity, module);
         Ok(())
+    }
+    /// Explicit ABI 1.2 staged-read import; no adapter I/O.
+    pub fn allow_read(&mut self) -> &mut Self {
+        self.allow_read = true;
+        self
     }
     /// Explicit ABI 0.2 `coglet_v0.db` import. Frozen ABI 0.1 engines never set this.
     pub fn allow_db(&mut self) -> &mut Self {
@@ -125,15 +131,22 @@ impl Engine for MockEngine {
     fn load(&self, bytes: &[u8], limits: &Limits) -> Result<NativeModule> {
         validate(limits)?;
         let m = self.modules.get(bytes).ok_or(Error::UnqualifiedModule)?;
+        if self.allow_db && self.allow_read {
+            return Err(Error::UnqualifiedModule);
+        }
         admit(m, limits)?;
         Ok(m.clone())
     }
     fn instantiate(&self, module: &NativeModule, limits: Limits) -> Result<NativeInstance> {
+        if self.allow_db && self.allow_read {
+            return Err(Error::UnqualifiedModule);
+        }
         admit(module, &limits)?;
         Ok(NativeInstance {
             module: module.clone(),
             limits,
             allow_db: self.allow_db,
+            allow_read: self.allow_read,
         })
     }
 }
@@ -141,6 +154,7 @@ pub struct NativeInstance {
     module: NativeModule,
     limits: Limits,
     allow_db: bool,
+    allow_read: bool,
 }
 pub struct Memory {
     bytes: Vec<u8>,
@@ -261,6 +275,7 @@ pub struct Context<'a> {
     stack_limit: u32,
     failure: Option<Error>,
     allow_db: bool,
+    allow_read: bool,
 }
 impl Context<'_> {
     fn checked<T>(&mut self, result: Result<T>) -> Result<T> {
@@ -329,7 +344,10 @@ impl Context<'_> {
                 let out_len = args[3] as u32;
                 self.memory.range(in_ptr, in_len as usize)?;
                 self.memory.range(out_ptr, out_len as usize)?;
-            } else if !matches!(name, "timer" | "emit" | "llm" | "log") || args.len() != 2 {
+            } else if !(matches!(name, "timer" | "emit" | "llm" | "log")
+                || (name == "read" && self.allow_read))
+                || args.len() != 2
+            {
                 return Err(Error::UnqualifiedModule);
             } else {
                 let ptr = u32::try_from(args[0]).map_err(|_| Error::InvalidPointer)?;
@@ -381,6 +399,7 @@ impl Instance for NativeInstance {
                 stack_limit: self.limits.stack_bytes,
                 failure: None,
                 allow_db: self.allow_db,
+                allow_read: self.allow_read,
             };
             cx.boundary()?;
             guest.initialize(&mut cx)?;

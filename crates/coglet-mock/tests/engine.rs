@@ -415,3 +415,26 @@ fn db_import_requires_opt_in_and_forwards_four_args() {
     );
     assert!(host.calls.is_empty());
 }
+#[test]
+fn staged_read_requires_opt_in_and_preserves_copied_bytes() {
+    let mut e = engine(|| {
+        closure(|_, _, cx| {
+            cx.memory.write(100, b"abc")?;
+            cx.call("coglet_v0", "read", &[100, 3])
+        })
+    });
+    let mut host = TestHost::default();
+    assert_eq!(
+        run(&e, limits(), &mut host).result,
+        Err(Error::UnqualifiedModule)
+    );
+    assert!(host.calls.is_empty());
+    e.allow_read();
+    assert_eq!(run(&e, limits(), &mut host).result, Ok(()));
+    assert_eq!(host.calls, vec![("read".into(), b"abc".to_vec())]);
+    e.allow_db();
+    assert!(matches!(
+        e.load(b"native-test", &limits()),
+        Err(Error::UnqualifiedModule)
+    ));
+}

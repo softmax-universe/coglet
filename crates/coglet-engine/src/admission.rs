@@ -9,11 +9,23 @@ use wasmparser::{
 pub struct Admission {
     /// When true, admit exactly `coglet_v0.db: (i32,i32,i32,i32)->i32`.
     pub allow_db: bool,
+    /// ABI 1.2 staged reads; never implied by the DB profile.
+    pub allow_read: bool,
 }
 
 impl Admission {
-    pub const ABI_0_1: Self = Self { allow_db: false };
-    pub const ABI_0_2_DB: Self = Self { allow_db: true };
+    pub const ABI_0_1: Self = Self {
+        allow_db: false,
+        allow_read: false,
+    };
+    pub const ABI_0_2_DB: Self = Self {
+        allow_db: true,
+        allow_read: false,
+    };
+    pub const ABI_1_2_READ: Self = Self {
+        allow_db: false,
+        allow_read: true,
+    };
 }
 
 /// 4-byte unsigned big-endian length prefix plus at most 65,536 reply bytes.
@@ -33,6 +45,11 @@ pub fn admit(bytes: &[u8], limits: &Limits) -> Result<()> {
 }
 /// Explicit ABI 0.2 DB opt-in. Callers that pass [`Admission::ABI_0_1`] match [`admit`].
 pub fn admit_with(bytes: &[u8], limits: &Limits, admission: Admission) -> Result<()> {
+    // No combined DB/read contract is qualified. Fail closed even for modules
+    // that do not happen to exercise both imports.
+    if admission.allow_db && admission.allow_read {
+        return Err(Error::UnqualifiedModule);
+    }
     if bytes.len() > limits.runtime_bytes as usize / 4 {
         return Err(Error::MemoryExhausted);
     }
@@ -149,6 +166,9 @@ pub fn admit_with(bytes: &[u8], limits: &Limits, admission: Admission) -> Result
 fn allowed_import(module: &str, name: &str, ty: &FuncType, admission: Admission) -> bool {
     use ValType::{I32, I64};
     if module == "coglet_v0" {
+        if name == "read" {
+            return admission.allow_read && signature(&[I32, I32], &[I32], ty);
+        }
         if name == "db" {
             return admission.allow_db && signature(&[I32, I32, I32, I32], &[I32], ty);
         }
