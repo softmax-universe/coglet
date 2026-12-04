@@ -328,8 +328,7 @@ cat "$file"
         }
     }
 
-    #[test]
-    fn client_stderr_classifier_exposes_bare_http_and_transport_causes_without_client_text() {
+    fn check_bare_http_and_transport_causes_without_client_text() {
         // gh api uses the bare status form for non-JSON error bodies (e.g. an
         // artifact redirect returning HTML). No URL or response text is safe to log.
         for (message, class) in [
@@ -384,6 +383,9 @@ cat "$file"
 
     #[test]
     fn client_stderr_classifier_accepts_only_unambiguous_gh_http_suffix() {
+        // Extend the existing protected inventory case; historical native
+        // artifacts and their exact-name verifier remain unchanged.
+        check_bare_http_and_transport_causes_without_client_text();
         for (number, class) in [
             (401, "http-401"),
             (403, "http-403"),
