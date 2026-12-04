@@ -35,7 +35,12 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 // Validate the complete bounded reservation prefix without reading runtime bytes
 // or interpreting expired historical authority as permission. Original-live retry
 // is allowed even while installed/begun/complete; it performs no transition.
-fn reservation(tx: &Transaction<'_>, target: &str, e: &Entry) -> Result<RuntimePin> {
+fn reservation(
+    tx: &Transaction<'_>,
+    target: &str,
+    e: &Entry,
+    require_complete: bool,
+) -> Result<RuntimePin> {
     let sql = if e.session.epoch == 0 {
         "SELECT sequence,body FROM scoped_memory_runtime WHERE target=?1 AND ?2=0 ORDER BY sequence LIMIT 5"
     } else {
@@ -47,7 +52,7 @@ fn reservation(tx: &Transaction<'_>, target: &str, e: &Entry) -> Result<RuntimeP
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    if rows.is_empty() || rows.len() > 4 {
+    if rows.is_empty() || rows.len() > 4 || (require_complete && rows.len() != 4) {
         return Err(Error::Denied);
     }
     let mut last = e.session.runtime.clone();
@@ -181,7 +186,9 @@ impl Store {
                     return Err(Error::Denied);
                 }
             }
-            previous = Some(reservation(&tx, &w.target, &e)?);
+            // Only the current head may be a pending reservation prefix.
+            // Equal final/reservation pins must not hide a missing completion.
+            previous = Some(reservation(&tx, &w.target, &e, index + 1 < entries.len())?);
             if key == &i.id {
                 retained = Some(e);
             }

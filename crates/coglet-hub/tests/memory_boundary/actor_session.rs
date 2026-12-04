@@ -398,6 +398,48 @@ fn session_requires_query_and_write_full_union_and_exact_authority() {
     }
 }
 #[test]
+fn session_retry_refuses_incomplete_ancestor_without_advancing_audit_or_clock() {
+    let (mut f, i, s, writes) = setup();
+    f.store
+        .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+        .unwrap();
+    complete(&mut f, &i, &s);
+    let mut j = i.clone();
+    j.id = "ac".repeat(16);
+    let mut next = s.clone();
+    next.epoch = 1;
+    next.parent = Some(s.runtime.clone());
+    f.store
+        .memory_actor_session_admit(&f.witness, &j, &next, COMMAND, &[], Some(12))
+        .unwrap();
+    // Corruption control: final pin deliberately equals reservation, so removing
+    // completion cannot be detected merely by comparing successor parent pins.
+    let d = db(&f);
+    d.execute_batch(
+        "DROP TRIGGER scoped_memory_runtime_d; DELETE FROM scoped_memory_runtime WHERE sequence=3",
+    )
+    .unwrap();
+    let before = counts(&f);
+    let audit = f.store.audit().unwrap();
+    let high: String = d
+        .query_row("SELECT high FROM scoped_memory_clock", [], |r| r.get(0))
+        .unwrap();
+    assert!(
+        f.second()
+            .memory_actor_session_admit(&f.witness, &j, &next, COMMAND, &[], Some(13))
+            .is_err(),
+        "an unchanged head retry must refuse incomplete ancestor custody"
+    );
+    assert_eq!(before, counts(&f));
+    assert_eq!(audit, f.store.audit().unwrap());
+    assert_eq!(
+        high,
+        d.query_row("SELECT high FROM scoped_memory_clock", [], |r| r
+            .get::<_, String>(0))
+            .unwrap()
+    );
+}
+#[test]
 fn session_continuation_failure_rolls_back_new_revision_and_capsule() {
     let (mut f, i, s, mut writes) = setup();
     f.store
