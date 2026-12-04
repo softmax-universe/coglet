@@ -131,6 +131,44 @@ triggers; independent `Runtime::replay` of every epoch WAL),
 `compiled_actor_continuation_changed_request_or_foreign_audience_refuses_reopen`.
 Mutation-checked: removing the parent-final-pin check fails the first refusal test.
 
+## Prepared-plan integrity codec (not session recovery)
+
+`preparation::Preparation` is a normal-build, integrity-only prerequisite for a
+future session owner. It encodes every `QueryPlan` field, exact retained actor
+write receipts, and a target/epoch-derived WAL **basename** in a version-1
+canonical JSON envelope. Binary fields use lowercase hex, not JSON integer
+arrays. The entire encoded payload is bounded to 8 MiB. Decode requires an
+opaque `PreparationPin` issued only by encoding an already valid actor plan;
+its private fields and lack of Deserialize prevent caller-supplied hashes from
+becoming an unchecked QueryPlan constructor. Read-only accessors expose its
+payload/configuration/guest/target/epoch/parent/slot values. There is deliberately
+no serialized-pin restoration API yet. A future sole-Store loader must establish
+trusted pin custody before adding one. Decode rejects altered bytes and checks
+canonical encoding, runtime setup/index and write receipt digests/bindings.
+Debug is redacted. It performs no Store observations, filesystem access, native
+guest execution, admission, or publication. The pin is integrity metadata, never
+authority, and the codec does not establish that receipts are retained in Store
+or that any guest step completed.
+
+The embedding must authorize the current entire dependency union **before loading
+private bytes**; decoding is not that fence. A future session owner must retain
+this prepared payload linked to the exact atomic `memory_actor_session_admit`
+command/session reservation and recheck current authority after observations.
+This codec does not yet supply that integration, a canonical admission-command
+codec, historical capsule reads, protected runtime-directory ownership, completed
+history recovery, or command B after A expiry. In particular it adds no
+`ignore_expiry` mode: restored plans still encounter every existing finite
+Runner original-live Query/Write check. Never use the derived basename to adopt
+an occupied WAL or infer permission to open one.
+
+`preparation::compiled_actor_preparation_roundtrip_preserves_live_gates_and_replay`
+uses the real qualified guest: canonical round-trip, original receipt preservation,
+unchanged completed-WAL retry/reopen, independent native replay, altered payload
+and host-mirror refusal, payload bounds, bad/missing receipts, administrator-plan
+refusal, and expired-original-ID denial with unchanged WAL. Compile-fail API
+controls reject deserializing a pin or changing a cloned pin's digest.
+This is codec/finite-runner proof, not historical session recovery qualification.
+
 ## Durable custody ordering
 
 1. Check actual Authority + exact private grants for **all** mounted seed records

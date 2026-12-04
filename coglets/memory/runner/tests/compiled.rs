@@ -17,6 +17,8 @@ use std::{path::PathBuf, time::Duration};
 mod actor;
 #[path = "support/actor_persist.rs"]
 mod actor_persist;
+#[path = "support/preparation.rs"]
+mod preparation;
 
 #[test]
 fn compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse() {
