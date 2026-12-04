@@ -61,9 +61,15 @@ async fn private_action_error_unclassified_custody_refuses_owner_and_foreign() {
 }
 async fn archive_receiver_trace(private_error: bool) {
     let root = tempfile::tempdir().unwrap();
+    // Libtest runs both archive traces concurrently. The transport scheduler
+    // is process-wide by (local, peer); unrelated fixtures must not share IDs.
+    static NEXT_FIXTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let fixture = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let key = |role: &str| {
         use sha2::{Digest, Sha256};
-        SecretKey::from_bytes(&Sha256::digest(format!("private-read-slice:{role}")).into())
+        SecretKey::from_bytes(
+            &Sha256::digest(format!("private-read-slice:{fixture}:{role}")).into(),
+        )
     };
     let (hub_key, device_key) = (key("hub"), key("device"));
     let coglet_key = SecretKey::from_bytes(&[10; 32]);

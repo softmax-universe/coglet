@@ -73,6 +73,10 @@ name = "manage_preinstall_peer"
 required-features = ["device"]
 
 [[example]]
+name = "private_observation_peer"
+required-features = ["private-ownership-foundation"]
+
+[[example]]
 name = "runtime_receiver_peer"
 required-features = ["native-engine"]
 

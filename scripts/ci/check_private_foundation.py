@@ -142,6 +142,11 @@ def main():
         # Never use quarantine/filter helpers for this foundation inventory.
         validate_run(run(package + ".test", base + ["--", "--test-threads=4"]), names)
         counts[package] = len(names)
+    # Same declarative, language-neutral observation traces on the actual
+    # encrypted receiver and independent finite mock. No filters or skip path.
+    run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
+                       "--features", "private-ownership-foundation", "--example", "private_observation_peer"])
+    run("wire", ["python3", "scripts/ci/check_private_wire.py", "--evidence", str(evidence / "wire")])
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True))
     if os.environ.get("GITHUB_ACTIONS") == "true" and dirty:

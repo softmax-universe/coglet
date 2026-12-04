@@ -1,0 +1,996 @@
+{
+  "version": 1,
+  "scope": "Applicable read/status observation cases only. No mock engine, acoustic, adapter lease migration, local router CAS or crash qualification.",
+  "cases": [
+    {
+      "name": "private-read-owner-and-unbound-populations",
+      "steps": [
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$foreign_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$second_unbound_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$third_unbound_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$ungranted_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/missing",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "debug.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor",
+              "ticket": "77777777777777777777777777777777"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000002",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        }
+      ]
+    },
+    {
+      "name": "private-status-cannot-launder-observation",
+      "steps": [
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "hub.status",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {},
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "hub.status",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {},
+            "context": {
+              "actor": "$foreign_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "hub.status",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {},
+            "context": {
+              "actor": "$second_unbound_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "revoke": "$owner_actor"
+          },
+          "expect": {
+            "revoked": true
+          }
+        },
+        {
+          "request": {
+            "method": "hub.status",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {},
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "hub.status",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {},
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        }
+      ]
+    },
+    {
+      "name": "private-revoke-correlation-and-reopen",
+      "steps": [
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000014",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000014",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$foreign_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "revoke": "$owner_actor"
+          },
+          "expect": {
+            "revoked": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "reopen": true
+          },
+          "expect": {
+            "reopened": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        }
+      ]
+    },
+    {
+      "name": "private-transfer-old-history-fenced-new-owner",
+      "steps": [
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "control": {
+            "prepare": true
+          },
+          "expect": {
+            "prepared": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "reopen": true
+          },
+          "expect": {
+            "reopened": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "commit": true
+          },
+          "expect": {
+            "committed": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$b",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": false
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$b",
+              "actor": "$owner_actor",
+              "epoch": 2
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$foreign_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "reopen": true
+          },
+          "expect": {
+            "reopened": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        }
+      ]
+    },
+    {
+      "name": "private-reverse-transfer-no-history-inheritance",
+      "steps": [
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "control": {
+            "prepare": true
+          },
+          "expect": {
+            "prepared": true
+          }
+        },
+        {
+          "control": {
+            "commit": true
+          },
+          "expect": {
+            "committed": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$b",
+              "actor": "$owner_actor",
+              "epoch": 2
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "control": {
+            "prepare": true
+          },
+          "expect": {
+            "prepared": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "commit": true
+          },
+          "expect": {
+            "committed": true
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 1
+            }
+          },
+          "expect": {
+            "bound": false
+          }
+        },
+        {
+          "control": {
+            "bind": {
+              "target": "$a",
+              "actor": "$owner_actor",
+              "epoch": 3
+            }
+          },
+          "expect": {
+            "bound": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "append": true
+          },
+          "expect": {
+            "appended": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$foreign_actor"
+            }
+          },
+          "expect": "denied"
+        },
+        {
+          "control": {
+            "reopen": true
+          },
+          "expect": {
+            "reopened": true
+          }
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$a",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "owner"
+        },
+        {
+          "request": {
+            "method": "manage.read",
+            "target": "$b",
+            "correlation_id": "00000000000000000000000000000001",
+            "timeout_ms": 10000,
+            "params": {
+              "path": "/data/private-derived",
+              "offset": 0,
+              "limit": 4096
+            },
+            "context": {
+              "actor": "$owner_actor"
+            }
+          },
+          "expect": "denied"
+        }
+      ]
+    }
+  ]
+}
