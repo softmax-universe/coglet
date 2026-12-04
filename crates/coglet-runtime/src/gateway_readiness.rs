@@ -40,8 +40,9 @@ const MAX_REPLY: usize = 8192;
 const MAX_CONNECTIONS: usize = 4;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
 const WRITE_DEADLINE: Duration = Duration::from_secs(2);
-/// Bounded wait for the service mutex: a long guest call must not wedge a
-/// worker; contention is `unavailable`, never a stale answer.
+/// One shared acquisition budget for registry and service mutexes: transient
+/// registry contention must not cause an immediate refusal, while a long guest
+/// call must not wedge a worker. Exhaustion is `unavailable`, never a stale answer.
 const LOCK_WAIT: Duration = Duration::from_millis(500);
 
 /// Runtime-local diagnostics only. Never add these reasons (or sampled state)
@@ -71,10 +72,26 @@ impl SampleFailure {
         }
     }
 }
-fn map_lock_failure<T>(error: std::sync::TryLockError<T>) -> SampleFailure {
-    match error {
-        std::sync::TryLockError::WouldBlock => SampleFailure::MapBusy,
-        std::sync::TryLockError::Poisoned(_) => SampleFailure::MapPoisoned,
+/// `attempt` must be one nonblocking try-lock, never an authorization callback.
+/// The caller supplies the SAME deadline for each lock in the sample. Nothing
+/// read before acquiring a lock is reused as a readiness or disclosure lease.
+fn wait_for_lock<T>(
+    mut attempt: impl FnMut() -> std::result::Result<T, std::sync::TryLockError<T>>,
+    deadline: Instant,
+    busy: SampleFailure,
+    poisoned: SampleFailure,
+) -> std::result::Result<T, SampleFailure> {
+    loop {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return Err(busy);
+        };
+        match attempt() {
+            Ok(locked) => return Ok(locked),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(remaining.min(Duration::from_millis(10)));
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(poisoned),
+        }
     }
 }
 
@@ -346,27 +363,24 @@ impl DeviceHandler {
     /// One serialized sample under the existing service mutex. Never opens or
     /// creates a service and never reads offline WAL bytes or echoes config.
     fn gateway_readiness(&self, target: &str) -> std::result::Result<Value, SampleFailure> {
-        let service = self
-            .inner
-            .services
-            .try_lock()
-            .map_err(map_lock_failure)?
-            .get(target)
-            .cloned()
-            .ok_or(SampleFailure::TargetAbsent)?;
         let deadline = Instant::now() + LOCK_WAIT;
-        let locked = loop {
-            match service.try_lock() {
-                Ok(locked) => break locked,
-                Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(std::sync::TryLockError::WouldBlock) => return Err(SampleFailure::ServiceBusy),
-                Err(std::sync::TryLockError::Poisoned(_)) => {
-                    return Err(SampleFailure::ServicePoisoned);
-                }
-            }
-        };
+        let service = wait_for_lock(
+            || self.inner.services.try_lock(),
+            deadline,
+            SampleFailure::MapBusy,
+            SampleFailure::MapPoisoned,
+        )?
+        .get(target)
+        .cloned()
+        .ok_or(SampleFailure::TargetAbsent)?;
+        // The registry guard above is gone before waiting on the target. Both
+        // acquisitions consume the original sample's single bounded window.
+        let locked = wait_for_lock(
+            || service.try_lock(),
+            deadline,
+            SampleFailure::ServiceBusy,
+            SampleFailure::ServicePoisoned,
+        )?;
         // The live service's adopted policy must be present AND equal the
         // configured pin; absent or different policy fails closed.
         let adopted = locked.gateway_origin().ok_or(SampleFailure::OriginAbsent)?;
@@ -788,10 +802,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let handler = empty_handler(dir.path());
         let held = handler.inner.services.lock().unwrap();
+        let started = Instant::now();
         assert_eq!(
             handler.gateway_readiness("private-target"),
             Err(SampleFailure::MapBusy)
         );
+        assert!(
+            started.elapsed() >= LOCK_WAIT,
+            "a transient registry collision must receive the bounded acquisition window"
+        );
+        assert!(started.elapsed() < LOCK_WAIT + Duration::from_secs(2));
         drop(held);
         assert_eq!(
             handler.gateway_readiness("private-target"),
@@ -817,6 +837,82 @@ mod tests {
             handler.readiness_reply("private-target", &request),
             failure("unavailable")
         );
+    }
+
+    #[test]
+    fn readiness_lock_wait_observes_real_contention_then_reads_current_value() {
+        use std::sync::{Mutex, mpsc};
+        let lock = Arc::new(Mutex::new(7));
+        let mut held = lock.lock().unwrap();
+        let (observed_tx, observed_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let other = lock.clone();
+        let worker = std::thread::spawn(move || {
+            let mut first = true;
+            let result = wait_for_lock(
+                || {
+                    let result = other.try_lock();
+                    if first && matches!(&result, Err(std::sync::TryLockError::WouldBlock)) {
+                        first = false;
+                        observed_tx.send(()).unwrap();
+                    }
+                    result
+                },
+                Instant::now() + Duration::from_secs(2),
+                SampleFailure::MapBusy,
+                SampleFailure::MapPoisoned,
+            )
+            .map(|value| *value);
+            done_tx.send(result).unwrap();
+        });
+        // Actual failed try_lock, not a sleep or a "thread started" signal.
+        observed_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(matches!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        *held = 9;
+        drop(held);
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(9));
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn readiness_lock_wait_does_not_renew_exhausted_budget_or_hide_poison() {
+        use std::sync::Mutex;
+        let lock = Mutex::new(7);
+        let mut attempted = false;
+        let expired = Instant::now() - Duration::from_millis(1);
+        let result = wait_for_lock(
+            || {
+                attempted = true;
+                lock.try_lock()
+            },
+            expired,
+            SampleFailure::ServiceBusy,
+            SampleFailure::ServicePoisoned,
+        );
+        assert!(matches!(result, Err(SampleFailure::ServiceBusy)));
+        assert!(
+            !attempted,
+            "the second lock cannot renew an exhausted budget"
+        );
+        let poisoned = Arc::new(Mutex::new(0));
+        let other = poisoned.clone();
+        assert!(
+            std::thread::spawn(move || {
+                let _held = other.lock().unwrap();
+                panic!("intentional synthetic mutex poisoning");
+            })
+            .join()
+            .is_err()
+        );
+        assert!(matches!(
+            wait_for_lock(
+                || poisoned.try_lock(),
+                Instant::now() + LOCK_WAIT,
+                SampleFailure::ServiceBusy,
+                SampleFailure::ServicePoisoned,
+            ),
+            Err(SampleFailure::ServicePoisoned)
+        ));
     }
 
     #[test]

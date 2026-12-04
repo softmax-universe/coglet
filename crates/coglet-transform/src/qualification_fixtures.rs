@@ -186,7 +186,13 @@ mod tests {
                       ("unknown", "empty"), ("unknown", "present"), ("unknown", "truncated"),
                       ("unknown", "present"), ("unknown", "present"), ("unknown", "present"),
                       ("unknown", "present"), ("unknown", "truncated") ]
-                    .iter().map(|(class, state)| format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state}\n")).collect()
+                    .iter().map(|(class, state)| {
+                        let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state}\n");
+                        if operation == "archive" {
+                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2 request_attempt=1\n");
+                        }
+                        labels
+                    }).collect()
                 };
                 assert_eq!(actual, expected, "fixed-label output only");
                 let out = std::fs::read(&stdout).unwrap();
