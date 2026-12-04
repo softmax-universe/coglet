@@ -137,7 +137,7 @@ impl DeviceHandler {
             .await
             .map_err(|_| "code policy task failed")??;
         }
-        Ok(setup)
+        Ok(self.pin(target)?.provision_setup(setup))
     }
 }
 

@@ -120,14 +120,26 @@ pub struct TargetPin {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustedExtensionCatalogPin {
+    #[serde(default)]
+    pub contract_profile: crate::ContractProfile,
     pub json: String,
     pub sha256: String,
 }
 
 impl TargetPin {
+    fn provision_setup(&self, mut setup: Value) -> Value {
+        if let Some(pin) = &self.trusted_extension_catalog {
+            setup["contract_profile"] = serde_json::to_value(pin.contract_profile).unwrap();
+        }
+        setup
+    }
+
     fn extension_catalog(&self, setup: &Value) -> Result<crate::TrustedExtensionCatalog> {
         let profile = crate::ContractProfile::from_setup(setup)?;
         match &self.trusted_extension_catalog {
+            Some(pin) if pin.contract_profile != profile => {
+                Err("trusted local contract profile mismatch".into())
+            }
             Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
                 pin.json.as_bytes(),
                 &pin.sha256,
@@ -212,23 +224,15 @@ impl DeviceHandler {
         if !config.catalog.is_array() || !config.grants.is_object() {
             return Err("catalog must be an array and grants an object".into());
         }
-        // No setup exists yet for uninstalled targets. Validate local artifacts
-        // against the supported profiles before any directory, recovery task or
-        // listener effect; opening a target still selects ONLY its setup profile.
+        // Validate the operator-selected profile/catalog before any directory,
+        // recovery task or listener effect; remote code cannot choose this pin.
         for target in config.targets.values() {
             if let Some(pin) = &target.trusted_extension_catalog {
                 crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
                     pin.json.as_bytes(),
                     &pin.sha256,
-                    crate::ContractProfile::Surface01,
-                )
-                .or_else(|_| {
-                    crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                        pin.json.as_bytes(),
-                        &pin.sha256,
-                        crate::ContractProfile::Surface02,
-                    )
-                })?;
+                    pin.contract_profile,
+                )?;
             }
         }
         create_private_dir(&config.wal_root)?;
@@ -535,7 +539,9 @@ impl DeviceHandler {
             .validate(&Validator::new(&self.inner.validator), Limits::default())
             .await
             .map_err(validation_text)?;
-        setup_from_contents(bundle.contents(), coglet)
+        Ok(self
+            .pin(coglet)?
+            .provision_setup(setup_from_contents(bundle.contents(), coglet)?))
     }
 
     fn peek_identity(&self, coglet: &str) -> Result<Value> {
@@ -1186,7 +1192,7 @@ impl DeviceHandler {
                     handler
                         .verify_patch_code(&coglet, &patch.files)
                         .map_err(|e| e.code().to_owned())?;
-                    let setup = setup_from_files(&patch.files, &coglet)?;
+                    let setup = pin.provision_setup(setup_from_files(&patch.files, &coglet)?);
                     handler.apply_install(&coglet, &request, &setup, proof, patch, &gate)
                 },
             )

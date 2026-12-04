@@ -29,8 +29,13 @@ cogletd --surface-service-socket SOCKET BINDING_JSON UID WAL SETUP_JSON \
 
 Managed router daemon (`--router-service`): each local `targets[COGLET_ID]`
 record can optionally include
-`"trusted_extension_catalog":{"json":"<exact reviewed catalog JSON text>","sha256":"<64 lowercase hex SHA-256>"}`.
-The record is closed (no extra fields). This is distinct from the top-level
+`"trusted_extension_catalog":{"json":"<exact reviewed catalog JSON text>","sha256":"<64 lowercase hex SHA-256>","contract_profile":"surface-0.2"}`.
+The record is closed (no extra fields). Its optional local `contract_profile`
+defaults to `surface-0.1`; unknown selectors refuse startup. The selector is not
+part of the catalog artifact or remote install data. The operator-selected
+profile is inserted into setups constructed from signed patches and re-applied
+during code-history authentication; the retained WAL must agree on reopen.
+This is distinct from the top-level
 `catalog`, which only advertises capabilities and never supplies trusted schemas.
 Invalid local artifacts fail before daemon recovery tasks or listeners. Install
 and recovery both load the exact pinned bytes using the installed setup's

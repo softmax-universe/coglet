@@ -34,7 +34,11 @@ fn managed_catalog_valid_install_recovery_parity_and_default_denial() {
             .as_object_mut()
             .unwrap()
             .retain(|path, _| !path.starts_with("/data/"));
-        let pin = pin(Some(RAW));
+        let mut pin = pin(Some(RAW));
+        pin.trusted_extension_catalog
+            .as_mut()
+            .unwrap()
+            .contract_profile = profile;
         let dir = tempfile::tempdir().unwrap();
         let wal = dir.path().join("state.wal");
         let scope = ReceiptScope {
@@ -81,7 +85,15 @@ fn managed_catalog_valid_install_recovery_parity_and_default_denial() {
                 &wal,
                 &setup,
                 8,
-                pin_catalog(&changed, &setup),
+                {
+                    let mut changed_pin = self::pin(Some(&changed));
+                    changed_pin
+                        .trusted_extension_catalog
+                        .as_mut()
+                        .unwrap()
+                        .contract_profile = profile;
+                    changed_pin.extension_catalog(&setup).unwrap()
+                },
                 None,
             )
             .is_err()

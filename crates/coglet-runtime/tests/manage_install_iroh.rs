@@ -161,6 +161,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, with_cat
                 .get_mut(coglet)
                 .unwrap()
                 .trusted_extension_catalog = Some(coglet_runtime::TrustedExtensionCatalogPin {
+                contract_profile: coglet_runtime::ContractProfile::Surface02,
                 json: raw.into(),
                 sha256: hash(raw.as_bytes()),
             });
@@ -398,6 +399,17 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, with_cat
         );
     }
     let installed = hub_session.request(install.clone()).await.unwrap();
+    if with_catalog {
+        assert_eq!(
+            first
+                .share_service(&coglet)
+                .unwrap()
+                .lock()
+                .unwrap()
+                .contract_profile(),
+            coglet_runtime::ContractProfile::Surface02
+        );
+    }
     assert_eq!(installed["result"]["state"], "applied", "{installed}");
     assert_eq!(
         first
@@ -504,6 +516,17 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, with_cat
     }
     let second = second.expect("reopened DeviceHandler");
     second.recover_running().await.unwrap();
+    if with_catalog {
+        assert_eq!(
+            second
+                .share_service(&coglet)
+                .unwrap()
+                .lock()
+                .unwrap()
+                .contract_profile(),
+            coglet_runtime::ContractProfile::Surface02
+        );
+    }
     let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
     let serving_device = tokio::spawn(device_session.clone().serve(second.clone()));
     let status = hub_session
