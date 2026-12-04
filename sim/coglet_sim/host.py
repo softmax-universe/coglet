@@ -135,12 +135,12 @@ class MarkerSurface(Surface):
         if self.revoked:
             self.revoked()
 
-    def _emit(self, kind, body):
+    def _emit(self, kind, body, **kwargs):
         if kind == 'capabilities':
             body = dict(body, entries=[
                 dict(entry, exclusive=entry['exclusive'] if entry['name'] in self.OWNERS else [])
                 for entry in body['entries']])
-        super()._emit(kind, body)
+        super()._emit(kind, body, **kwargs)
 
     def _capabilities(self):
         if not self.marker:

@@ -349,6 +349,48 @@ def test_authority_is_sampled_after_wire_encoding(tmp_path, result, cut, code):
         surface.close()
 
 
+def test_full_pending_expiry_keeps_health_and_all_replies_across_ticks(tmp_path):
+    surface, contexts, _, clock, _ = setup(tmp_path)
+    try:
+        for i in range(128):
+            assert read(surface, f'{i:032x}') == []
+        clock[0] = 1_000_000
+        surface.tick()
+        first = frames(surface)
+        assert surface.state == 'ready'
+        assert len(first) == 128
+        assert first[0]['type'] == 'health'
+        assert len(surface.pending_reads) == 1
+        surface.tick()
+        second = frames(surface)
+        replies = [m['body'] for m in first + second if m['type'] == 'read_reply']
+        assert len(replies) == 128 and len({m['correlation_id'] for m in replies}) == 128
+        assert all(not m['ok'] and m['error']['code'] == 'deadline_exceeded' for m in replies)
+        assert not surface.pending_reads and len(contexts) == 128
+        assert surface.state == 'ready'
+    finally:
+        surface.close()
+
+
+def test_tick_with_full_output_defers_expiry_and_health_without_dropping(tmp_path):
+    surface, contexts, _, clock, _ = setup(tmp_path)
+    try:
+        assert read(surface) == []
+        for _ in range(128):
+            surface.health()
+        clock[0] = 1_000_000
+        surface.tick()
+        assert surface.state == 'ready' and len(surface.pending_reads) == 1
+        assert len(frames(surface)) == 128
+        surface.tick()
+        replies = [m for m in frames(surface) if m['type'] == 'read_reply']
+        assert len(replies) == 1
+        assert replies[0]['body']['error']['code'] == 'deadline_exceeded'
+        assert not surface.complete_read(contexts[0], value=VALUE)
+    finally:
+        surface.close()
+
+
 def test_snapshot_commit_delay_cannot_publish_after_deadline(tmp_path):
     surface, contexts, _, clock, _ = setup(tmp_path)
     try:

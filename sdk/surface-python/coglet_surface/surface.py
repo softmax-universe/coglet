@@ -601,16 +601,22 @@ class Surface:
             raise ProtocolError('peer heartbeat timeout')
         if any(g['expires'] <= now for g in self.grants):
             self.grant([g for g in self.grants if g['expires'] > now])
-        for request, _, context in list(self.pending_reads.values()):
-            if request['deadline'] <= now:
-                self.complete_read(context, error=Rejection('deadline_exceeded').error)
         for coglet, aid, raw in self._pending():
             if self._decode_saved(raw)['body']['action']['deadline'] <= now:
                 self.stop()
                 self.complete(coglet, aid, status='expired', error=Rejection('deadline_exceeded').error)
-        if self.state == 'ready' and now - self.last_health >= 1_000_000:
+        if (self.state == 'ready' and now - self.last_health >= 1_000_000
+                and len(self.queue) < 128):
             self.health()
             self.last_health = now
+        # Internal expiry must not manufacture a control-queue overflow. Control
+        # frames go first; retain remaining expired reads for the next tick after
+        # drain, without executing their callbacks again.
+        for request, _, context in list(self.pending_reads.values()):
+            if len(self.queue) >= 128:
+                break
+            if request['deadline'] <= now:
+                self.complete_read(context, error=Rejection('deadline_exceeded').error)
 
     def kill(self, reason):
         self.stop()  # Reflex first, never wait on a queue or peer.
