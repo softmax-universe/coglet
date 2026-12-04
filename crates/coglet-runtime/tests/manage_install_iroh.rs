@@ -12,7 +12,7 @@ use coglet_proto::{
     transport::{ALPN, OperationHandler, RequestContext, Role, Session},
     wire,
 };
-use coglet_runtime::{ContractProfile, DeviceConfig, DeviceHandler, TargetPin};
+use coglet_runtime::{ContractProfile, DeviceConfig, DeviceHandler, GatewayOriginPin, TargetPin};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -151,23 +151,35 @@ fn handler(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_status_successor_reopen_and_start() {
-    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface01).await;
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface01, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_original_signed_aliases_and_canonical_grants_reopen() {
-    patch_install_status_successor_reopen_and_start(true, ContractProfile::Surface01).await;
+    patch_install_status_successor_reopen_and_start(true, ContractProfile::Surface01, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_surface02_patch_install_successor_reopen_and_native_step() {
-    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02).await;
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02, false).await;
 }
 
-async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile: ContractProfile) {
+// Public synthetic prerequisite only: no private input, provider or daemon proof.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_surface02_gateway_origin_patch_install_reopen_and_native_step() {
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02, true).await;
+}
+
+async fn patch_install_status_successor_reopen_and_start(
+    aliases: bool,
+    profile: ContractProfile,
+    gateway_origin: bool,
+) {
     let root = tempfile::tempdir().unwrap();
     // Distinct fixture endpoint identities keep the process-wide scheduler isolated.
-    let identity = if profile == ContractProfile::Surface02 {
+    let identity = if gateway_origin {
+        32
+    } else if profile == ContractProfile::Surface02 {
         22
     } else if aliases {
         12
@@ -259,12 +271,49 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         .accept_delegation(hub.id(), device.id(), &coglet, &delegation, || Some(10))
         .unwrap();
 
-    let first = handler(
-        config(root.path(), &hub, &device, &coglet, profile),
-        &authority,
-        root.path(),
-    )
-    .unwrap();
+    let root_files = files(&coglet, profile);
+    // Mirror the installed setup from the exact signed bytes, including every
+    // auxiliary /code file. Derive real pins via the public API, not constants.
+    let origin = gateway_origin.then(|| {
+        assert_eq!(profile, ContractProfile::Surface02);
+        let initial_files: BTreeMap<_, _> = root_files
+            .iter()
+            .map(|(path, bytes)| (format!("/code/{path}"), bytes.clone()))
+            .collect();
+        let manifest: Value =
+            serde_json::from_slice(&hex::decode(&root_files["manifest.json"]).unwrap()).unwrap();
+        let setup = json!({
+            "contract_profile":profile,
+            "manifest":manifest,
+            "initial_files":initial_files,
+            "initial_effect_ids":{"actions":[],"timers":[],"llm_requests":[]},
+            "initial_llm_requests":[],"initial_inbox_wakes":[],
+            "initial_timers":[],"initial_actions":[]
+        });
+        let pin = GatewayOriginPin::from_setup(&setup, "11".repeat(16)).unwrap();
+        assert_eq!(pin.contract_profile, ContractProfile::Surface02);
+        pin
+    });
+    let configured = || {
+        let mut configured = config(root.path(), &hub, &device, &coglet, profile);
+        configured.targets.get_mut(&coglet).unwrap().gateway_origin = origin.clone();
+        configured
+    };
+    let first = handler(configured(), &authority, root.path());
+    if gateway_origin && !cfg!(feature = "native-engine") {
+        assert_eq!(
+            first.err().expect("native-free origin must refuse"),
+            "gateway origin requires native-engine support"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.path().join("wal")).unwrap().count(),
+            0
+        );
+        hub.close().await;
+        device.close().await;
+        return;
+    }
+    let first = first.unwrap();
     let mut serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
     let serving_device = tokio::spawn(device_session.clone().serve(first.clone()));
     let enroll = json!({"correlation_id":"01".repeat(16),"method":"hub.enroll","target":null,"params":{"invite":null,"offer":{"versions":["2.0"]}},"timeout_ms":10000});
@@ -274,7 +323,6 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
     );
 
     // Preinstall: stage a complete root tree at generation 5. No WAL exists.
-    let root_files = files(&coglet, profile);
     let tree = code_tree_hash(&root_files).unwrap();
     let all: BTreeMap<_, _> = root_files.clone();
     let bytes = signed_patch(&hub_key, &coglet, None, &all, &tree, 5);
@@ -396,6 +444,12 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
     }
     let installed = hub_session.request(install.clone()).await.unwrap();
     assert_eq!(installed["result"]["state"], "applied", "{installed}");
+    {
+        let service = first.share_service(&coglet).unwrap();
+        let locked = service.lock().unwrap();
+        assert_eq!(locked.gateway_origin(), origin.as_ref());
+        assert_eq!(locked.contract_profile(), profile);
+    }
     assert_eq!(
         first
             .share_service(&coglet)
@@ -454,7 +508,8 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         installed["result"]
     );
 
-    // Installed successor patch: signed from the live tree, replayed on reopen.
+    // Installed successor patch: unrestricted targets apply it and replay it
+    // on reopen; the fixed-origin target must refuse even an auxiliary change.
     let live = coglet.clone();
     let mut changed = root_files.clone();
     changed.insert("payload".into(), hex::encode(vec![9; 4096]));
@@ -468,13 +523,21 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         )
         .await
         .unwrap();
-    assert_eq!(applied["result"]["state"], "applied", "{applied}");
+    let (expected_tree, expected_generation) = if gateway_origin {
+        // fence_new_code refuses the immutable origin before patch admission;
+        // PatchStore::admit maps this pre-credit fence refusal to conflict.
+        assert_eq!(applied["error"]["code"], "conflict", "{applied}");
+        (tree.clone(), 5)
+    } else {
+        assert_eq!(applied["result"]["state"], "applied", "{applied}");
+        (next_tree, 6)
+    };
     let status = hub_session
         .request(lifecycle(&hub_key, &coglet, 0x27, "hub.status", json!({})))
         .await
         .unwrap();
-    assert_eq!(status["result"]["live_tree"], next_tree, "{status}");
-    assert_eq!(status["result"]["generation"], 6);
+    assert_eq!(status["result"]["live_tree"], expected_tree, "{status}");
+    assert_eq!(status["result"]["generation"], expected_generation);
 
     // Restart: no live handler/service. Same SQL authority and private WAL.
     serving_hub.abort();
@@ -484,11 +547,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
     drop(first);
     let mut second = None;
     for _ in 0..100 {
-        match handler(
-            config(root.path(), &hub, &device, &coglet, profile),
-            &authority,
-            root.path(),
-        ) {
+        match handler(configured(), &authority, root.path()) {
             Ok(h) => {
                 second = Some(h);
                 break;
@@ -507,15 +566,16 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         .request(lifecycle(&hub_key, &coglet, 0x28, "hub.status", json!({})))
         .await
         .unwrap();
-    assert_eq!(status["result"]["live_tree"], next_tree, "{status}");
-    assert_eq!(status["result"]["generation"], 6);
+    assert_eq!(status["result"]["live_tree"], expected_tree, "{status}");
+    assert_eq!(status["result"]["generation"], expected_generation);
     // Same original receipt after reopen; a retry does not run a second cut.
     assert_eq!(
         hub_session.request(install.clone()).await.unwrap()["result"],
         installed["result"]
     );
-    // Start replays root + successor patch (no Git validator exists), then needs
-    // the native schedule. Default build: refused. Native: running at gen 6.
+    // Start replays the root plus any permitted successor (no Git validator),
+    // then needs the native schedule. Unrestricted default builds refuse start;
+    // native runs at gen 6, or the immutable origin's unchanged gen 5.
     // Staged retention is untouched by installed activity.
     let store = PatchStore::new(authority.clone()).unwrap();
     assert_eq!(
@@ -533,8 +593,8 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
             .await
             .unwrap();
         assert_eq!(status["result"]["state"], "running", "{status}");
-        assert_eq!(status["result"]["live_tree"], next_tree);
-        // Running restart admission replays root+successor patches again (no
+        assert_eq!(status["result"]["live_tree"], expected_tree);
+        // Running restart admission replays the installed patch history (no
         // Git validator), re-verifies local policy and keeps the coglet running.
         serving_hub.abort();
         serving_device.abort();
@@ -543,11 +603,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         drop(second);
         let mut third = None;
         for _ in 0..100 {
-            match handler(
-                config(root.path(), &hub, &device, &coglet, profile),
-                &authority,
-                root.path(),
-            ) {
+            match handler(configured(), &authority, root.path()) {
                 Ok(h) => {
                     third = Some(h);
                     break;
@@ -567,8 +623,8 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
             .await
             .unwrap();
         assert_eq!(status["result"]["state"], "running", "{status}");
-        assert_eq!(status["result"]["live_tree"], next_tree);
-        assert_eq!(status["result"]["generation"], 6);
+        assert_eq!(status["result"]["live_tree"], expected_tree);
+        assert_eq!(status["result"]["generation"], expected_generation);
         // `running` alone proves admission, not a handle invocation. Drive an
         // actual synthetic manage-step AFTER running recovery and read back its
         // committed native journal, code pin and measured compute.
@@ -592,7 +648,15 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         let journal = {
             let locked = service.lock().unwrap();
             let record = locked.records().last().expect("native step journal");
+            assert_eq!(locked.gateway_origin(), origin.as_ref());
+            assert_eq!(locked.contract_profile(), profile);
             assert_eq!(record["status"], "committed", "{record}");
+            if let Some(pin) = &origin {
+                assert_eq!(record["trace_id"], pin.trace_id);
+                assert_eq!(record["coglet"], pin.coglet);
+                assert_eq!(record["manifest_hash"], pin.manifest_hash);
+                assert_eq!(record["code_hash"], pin.code_hash);
+            }
             assert_eq!(record["engine"]["policy"], compute_mode());
             assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
             assert_eq!(
@@ -611,11 +675,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         drop(third);
         let mut fourth = None;
         for _ in 0..100 {
-            match handler(
-                config(root.path(), &hub, &device, &coglet, profile),
-                &authority,
-                root.path(),
-            ) {
+            match handler(configured(), &authority, root.path()) {
                 Ok(h) => {
                     fourth = Some(h);
                     break;
@@ -629,7 +689,11 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile:
         let fourth = fourth.expect("post-native-step DeviceHandler");
         fourth.recover_running().await.unwrap();
         let recovered = fourth.share_service(&coglet).unwrap();
-        assert_eq!(recovered.lock().unwrap().records().last(), Some(&journal));
+        let locked = recovered.lock().unwrap();
+        assert_eq!(locked.gateway_origin(), origin.as_ref());
+        assert_eq!(locked.contract_profile(), profile);
+        assert_eq!(locked.records().last(), Some(&journal));
+        drop(locked);
         hub.close().await;
         device.close().await;
         return;
