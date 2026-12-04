@@ -83,7 +83,9 @@ async fn idle_running_recovery_never_infers_missing_health_clock() {
     let mut d = Daemon::with(
         0xfb, // Independent endpoint identities, including under parallel tests.
         Opts {
-            no_adapter: true,
+            // Keep the listener configured: failed recovery must not let its
+            // attachment create a replacement epoch after faulting the coglet.
+            no_adapter: false,
             ..Opts::default()
         },
     )

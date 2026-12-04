@@ -355,7 +355,7 @@ impl DeviceHandler {
                 let verified = self.recover_setup(coglet).await;
                 let handler = self.clone();
                 let target = coglet.clone();
-                tokio::task::spawn_blocking(move || -> Result<()> {
+                let admitted = tokio::task::spawn_blocking(move || -> Result<bool> {
                     let admission = (|| -> Result<()> {
                         let (_, setup, _) = verified?.ok_or("missing installed artifact")?;
                         let recovery = service
@@ -413,11 +413,17 @@ impl DeviceHandler {
                             .lock()
                             .map_err(|_| "unavailable")?
                             .managed_recovery_fault()?;
+                        return Ok(false);
                     }
-                    Ok(())
+                    Ok(true)
                 })
                 .await
                 .map_err(|_| "recovery task failed")??;
+                if !admitted {
+                    // In particular, an adapter listener must not manufacture
+                    // a new epoch after running recovery refused continuity.
+                    continue;
+                }
             }
             self.start_adapter(coglet);
         }
@@ -766,6 +772,10 @@ impl DeviceHandler {
         }
         locked.managed_verify_code(setup)?;
         self.enable_native(coglet, &mut locked)?;
+        // Engine initialization can outlive both windows. Clock retention is a
+        // durable administrative write too, not an authority-free observation.
+        self.require_kill_clear()?;
+        gate()?;
         if self.inner.config.profile.is_some() {
             // Authorized fresh start, before running state/receipt or output
             // eligibility: retain the native epoch even for an idle coglet.
