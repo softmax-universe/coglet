@@ -3,7 +3,7 @@ use super::admission::{check_artifacts, response, text, validate};
 use super::{BuiltCandidate, Policy, PromotionAuthority, PromotionCaller, registration};
 use crate::{Error, Kernel, Result};
 use coglet_proto::{
-    manage_patch::{MAX_PATCH, Patch, PatchError},
+    manage_patch::{Candidate, MAX_PATCH, Patch, PatchError},
     wire,
 };
 use iroh::EndpointId;
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 
-const MAX_BASE_JSON: usize = 64 * 1024 * 1024;
+pub(super) const MAX_BASE_JSON: usize = 64 * 1024 * 1024;
 const MAX_POLICY_CBOR: i64 = 65_536;
 pub(super) const MAX_INTENT: usize = wire::MAX_FRAME;
 // Each text byte in the retained CBOR context can use up to six bytes after
@@ -286,20 +286,27 @@ pub(super) fn validate_ids(target: &str, operation_id: &str) -> Result<()> {
 }
 
 #[cfg(unix)]
+pub(super) struct ProbationIdentity {
+    pub(super) proposal: String,
+    pub(super) base: Option<String>,
+}
+
+#[cfg(unix)]
 pub(super) fn probation_binding(
     tx: &Transaction<'_>,
     operation: &str,
     binding: &super::local_applied::AppliedBinding,
     device: EndpointId,
-) -> Result<()> {
-    let (bytes, generation): (Vec<u8>, String) = tx
+) -> Result<ProbationIdentity> {
+    let (bytes, generation, proposal): (Vec<u8>, String, String) = tx
         .query_row(
-            "SELECT o.intent,o.generation FROM promotion_outbox o
+            "SELECT o.intent,o.generation,o.proposal FROM promotion_outbox o
          JOIN promotion_outbox_commitments c USING(operation_id)
          WHERE o.operation_id=?1 AND o.target=?2 AND o.actor=?3
-           AND length(o.intent) BETWEEN 1 AND ?4 AND length(o.generation) BETWEEN 1 AND 20",
+           AND length(o.intent) BETWEEN 1 AND ?4 AND length(o.generation) BETWEEN 1 AND 20
+           AND length(o.proposal)=32",
             params![operation, binding.target, binding.actor, MAX_INTENT as i64],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?
         .ok_or(Error::Denied)?;
@@ -314,6 +321,7 @@ pub(super) fn probation_binding(
     .optional()?
     .ok_or(Error::Denied)?;
     if intent["operation_id"] != operation
+        || intent["promote_request"]["proposal_id"] != proposal
         || intent["device"] != device.to_string()
         || intent["binding"]["coglet"] != binding.target
         || intent["binding"]["candidate"] != binding.commit
@@ -324,7 +332,67 @@ pub(super) fn probation_binding(
     {
         return Err(Error::Denied);
     }
-    Ok(())
+    let base = serde_json::from_value::<Option<String>>(intent["binding"]["base"].clone())?;
+    Ok(ProbationIdentity { proposal, base })
+}
+
+/// Rebuild code for historical custody from the exact immutable command and
+/// base authenticated at begin. This grants no fresh dispatch eligibility.
+#[cfg(unix)]
+pub(super) fn probation_code(
+    tx: &Transaction<'_>,
+    operation: &str,
+    binding: &super::local_applied::AppliedBinding,
+) -> Result<Vec<u8>> {
+    let row = Retained::load(tx, &binding.target, operation)?;
+    let intent = wire::decode(&row.intent).map_err(|_| Error::Invalid)?;
+    let prior = intent["promote_request"]["expected_generation"]
+        .as_u64()
+        .ok_or(Error::Invalid)?;
+    let patch = Patch::decode(&row.bundle).map_err(|_| Error::Invalid)?;
+    if patch.value()["revision"] != binding.commit
+        || patch.value()["generation"].as_u64() != Some(binding.generation)
+    {
+        return Err(Error::Denied);
+    }
+    let base = intent["binding"]["base"].as_str();
+    let candidate = prepare_code(
+        &patch,
+        &binding.router,
+        &binding.target,
+        &row.base,
+        base,
+        prior,
+        &binding.executable_sha256,
+    )?;
+    encode_base(candidate.files())
+}
+
+fn prepare_code(
+    patch: &Patch,
+    hub: &str,
+    target: &str,
+    encoded_base: &[u8],
+    live: Option<&str>,
+    prior: u64,
+    wasm_sha256: &str,
+) -> Result<Candidate> {
+    let base_files = decode_base(encoded_base)?;
+    if live.is_none() && !base_files.is_empty() {
+        return Err(Error::Denied);
+    }
+    patch
+        .prepare(hub, target, &base_files, live, prior, |files| {
+            let wasm = files
+                .get("bin/step.wasm")
+                .and_then(|v| hex::decode(v).ok())
+                .ok_or(PatchError::Invalid("executable"))?;
+            if hex::encode(Sha256::digest(&wasm)) != wasm_sha256 {
+                return Err(PatchError::Invalid("executable"));
+            }
+            Ok(())
+        })
+        .map_err(|_| Error::Denied)
 }
 
 pub(super) struct CheckedCommand {
@@ -497,31 +565,17 @@ pub(super) fn check(
     {
         return Err(Error::Denied);
     }
-    let base_files = decode_base(&row.base)?;
-    if live.is_none() && !base_files.is_empty() {
-        return Err(Error::Denied);
-    }
-    // The signed command advances from the pre-admission generation. The
-    // current admission state and allocator watermark are independent checks.
-    let candidate = patch
-        .prepare(
-            &hub.to_string(),
-            target,
-            &base_files,
-            live.as_deref(),
-            prior,
-            |files| {
-                let wasm = files
-                    .get("bin/step.wasm")
-                    .and_then(|v| hex::decode(v).ok())
-                    .ok_or(PatchError::Invalid("executable"))?;
-                if hex::encode(Sha256::digest(&wasm)) != built.wasm_sha256 {
-                    return Err(PatchError::Invalid("executable"));
-                }
-                Ok(())
-            },
-        )
-        .map_err(|_| Error::Denied)?;
+    // Signed commands advance from the pre-admission generation. Current
+    // admission state and the allocator watermark are checked independently.
+    let candidate = prepare_code(
+        &patch,
+        &hub.to_string(),
+        target,
+        &row.base,
+        live.as_deref(),
+        prior,
+        &built.wasm_sha256,
+    )?;
     authority.executable_policy(&binding, &built, candidate.files())?;
 
     let (_, fresh_build) = check_artifacts(&policy, proposal, &proposer, &repo, authority)?;
