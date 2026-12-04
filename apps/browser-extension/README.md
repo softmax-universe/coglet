@@ -36,7 +36,15 @@ admission rejects copied old-turn callbacks under the same lock that advances th
 turn, and clears queued old-turn navigation. Old-mailbox navigation is dropped
 rather than forwarded into a successor. Scope metadata never enters guest CBOR and
 cannot grant control or consent. Toolbar Stop remains global and unscoped. This
-is not yet waiting-tab observation/resume: task-end still releases kept-tab tracking.
+separates observation-only waiting custody from execution: task-end releases DOM
+control and network barriers, retaining metadata-only navigation observation under
+an explicitly fresh native scope. Fresh task.begin revalidates policy and physical
+tab ownership before resume; Stop, disconnect and interrupted-worker cleanup
+revoke waiting observation. Trusted production task-completion integration remains
+outstanding; do not infer completion from idle or guest declarations.
+Target preparation and sensitive commit stay bound to their original nav_seq,
+native begin incarnation, and observation scope across executor awaits. Consent
+is never relabeled with the current navigation after a barrier or DOM callback.
 Raw screenshot data travels only over the private native
 port; the app replaces it with an owner-scoped expiring frame handle.
 

@@ -142,6 +142,60 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.equal(result.fresh.length,1);assert.equal(result.fresh[0].observation_scope,'b'.repeat(32));
       assert.equal(result.fresh[0].payload.url,origin+'/fresh-admission');
     });
+    await t.test('real history navigation fences consent at target resolution, DNR release and executor awaits',async()=>{
+      const beforePosts=posts;
+      for(const boundary of ['prepare result','barrier release','frame lookup','MAIN injection','ISOLATED injection']) {
+        const result=await worker.evaluate(async({ctx,boundary})=>{
+          const {bridge,ready}=__testProduction;await ready;
+          const scoped={...ctx,observation_scope:'a'.repeat(32)};
+          await bridge.dispatch('task.begin',{},scoped,bridge.epoch);
+          const opened=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/consent'},scoped,bridge.epoch);
+          const button=opened.nodes.find(n=>n.name==='Continue');
+          if(!button)throw new Error('missing real fixture action');
+          const args={tab_id:opened.tab_id,nav_seq:opened.nav_seq,step:{kind:'click',ref:button.ref}};
+          let entered,release,armed=false,held=false,commits=0;
+          const atHold=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+          const hold=async point=>{if(armed && !held && boundary===point){held=true;entered();await gate;}};
+          const dom=bridge.dom,update=chrome.declarativeNetRequest.updateSessionRules;
+          const getFrame=chrome.webNavigation.getFrame,execute=chrome.scripting.executeScript;
+          bridge.dom=async(...a)=>{const value=await dom(...a);if(a[1].op==='prepare')await hold('prepare result');return value;};
+          chrome.declarativeNetRequest.updateSessionRules=async a=>{if(!a.addRules.length)await hold('barrier release');return update(a);};
+          chrome.webNavigation.getFrame=async a=>{const value=await getFrame(a);await hold('frame lookup');return value;};
+          chrome.scripting.executeScript=async a=>{
+            if(a.args?.[0]?.op==='commit')commits++;
+            const value=await execute(a);
+            if(a.files)await hold(`${a.world} injection`);
+            return value;
+          };
+          try {
+            let op='browser.prepare_commit';
+            if(boundary!=='prepare result'){
+              args.authorization_nonce=(await bridge.dispatch(op,args,scoped,bridge.epoch)).nonce;
+              op='browser.commit';
+            }
+            armed=true;
+            const outcome=bridge.dispatch(op,args,scoped,bridge.epoch).then(result=>({result}),error=>({error:error.code}));
+            await atHold;
+            const oldNav=bridge.tabs.get(opened.tab_id).nav;
+            // Actual Chromium history listener, not a direct bridge.navigated call.
+            await execute({target:{tabId:opened.tab_id},world:'MAIN',func:()=>history.pushState({},'','/consent-new')});
+            for(let i=0;i<100 && bridge.tabs.get(opened.tab_id).nav===oldNav;i++)await new Promise(r=>setTimeout(r,10));
+            if(bridge.tabs.get(opened.tab_id).nav===oldNav)throw new Error('missing actual navigation admission');
+            release();
+            const settled=await outcome;
+            const rules=await chrome.declarativeNetRequest.getSessionRules();
+            return {settled,commits,nonces:bridge.nonces.size,barrier:rules.some(r=>r.condition.tabIds.includes(opened.tab_id))};
+          } finally {
+            release();bridge.dom=dom;chrome.declarativeNetRequest.updateSessionRules=update;
+            chrome.webNavigation.getFrame=getFrame;chrome.scripting.executeScript=execute;
+            await bridge.dispatch('task.end',{},scoped,bridge.epoch);
+          }
+        },{ctx:{...ctx,task_id:'consent-'+boundary},boundary});
+        assert.equal(result.settled.error,boundary==='prepare result' || boundary==='barrier release'?'conflict':'cancelled',boundary);
+        assert.equal(result.commits,0,boundary);assert.equal(result.nonces,0,boundary);assert.equal(result.barrier,true,boundary);
+      }
+      await new Promise(r=>setTimeout(r,100));assert.equal(posts,beforePosts,'no stale approved action reaches the real HTTP server');
+    });
     await t.test('production waiting observer survives task end without DOM authority and resumes only through fresh begin',async()=>{
       const result=await worker.evaluate(async ctx=>{
         const {bridge,ready}=__testProduction;await ready;

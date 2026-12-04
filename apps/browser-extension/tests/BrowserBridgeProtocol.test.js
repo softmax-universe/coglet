@@ -21,6 +21,49 @@ function fake() {
   return {bridge:new BrowserBridge(api,m=>sent.push(m),dom),tabs,removed,groups,sent};
 }
 async function open(f) { if(!f.bridge.tasks.has(context.task_id))await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);return f.bridge.dispatch('browser.open',{url:'https://example.com/task'},context,f.bridge.epoch); }
+test('BrowserBridgeProtocolTests: prepare cannot mint consent for a navigation that raced target resolution', async () => {
+  const f=fake(),t=await open(f),dom=f.bridge.dom;
+  let entered,release;
+  const atPrepare=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+  f.bridge.dom=async(id,m)=>{const result=await dom(id,m);if(m.op==='prepare'){entered();await gate;}return result;};
+  const preparing=f.bridge.dispatch('browser.prepare_commit',{tab_id:t.tab_id,nav_seq:t.nav_seq,step:{kind:'click',ref:'e1'}},context,0)
+    .then(result=>({result}),error=>({error:error.code}));
+  await atPrepare;
+  await f.bridge.navigated(t.tab_id,'https://example.com/new','doc-new');
+  release();
+  assert.deepEqual(await preparing,{error:'conflict'});
+  assert.equal(f.bridge.nonces.size,0,'never relabel an old resolved target with a newer nav_seq');
+});
+test('BrowserBridgeProtocolTests: navigation during commit barrier release cannot dispatch an old consent', async () => {
+  const f=fake(),t=await open(f),step={kind:'click',ref:'e1'};
+  const prepared=await f.bridge.dispatch('browser.prepare_commit',{tab_id:t.tab_id,nav_seq:t.nav_seq,step},context,0);
+  let entered,release,commits=0;
+  const atRelease=new Promise(r=>entered=r),gate=new Promise(r=>release=r),dom=f.bridge.dom;
+  f.bridge.api.declarativeNetRequest.updateSessionRules=async({addRules})=>{if(!addRules.length){entered();await gate;}};
+  f.bridge.dom=async(id,m)=>{if(m.op==='commit')commits++;return dom(id,m);};
+  const committing=f.bridge.dispatch('browser.commit',{tab_id:t.tab_id,nav_seq:t.nav_seq,step,authorization_nonce:prepared.nonce},context,0)
+    .then(result=>({result}),error=>({error:error.code}));
+  await atRelease;
+  await f.bridge.navigated(t.tab_id,'https://example.com/new','doc-new');
+  release();
+  assert.deepEqual(await committing,{error:'conflict'});
+  assert.equal(commits,0,'no sensitive DOM dispatch after navigation invalidates approval');
+  assert.equal(f.bridge.nonces.size,0);
+});
+test('BrowserBridgeProtocolTests: a prepared nonce cannot cross a native begin or private scope',async()=>{
+  for(const fence of ['begin','scope']){
+    const f=fake(),t=await open(f),step={kind:'click',ref:'e1'};
+    const args={tab_id:t.tab_id,nav_seq:t.nav_seq,step};
+    const prepared=await f.bridge.dispatch('browser.prepare_commit',args,context,0);
+    let next=context;
+    if(fence==='begin')await f.bridge.dispatch('task.begin',{},context,0);
+    else next={...context,observation_scope:'b'.repeat(32)};
+    let released=0;
+    f.bridge.api.declarativeNetRequest.updateSessionRules=async()=>{released++;};
+    await assert.rejects(f.bridge.dispatch('browser.commit',{...args,authorization_nonce:prepared.nonce},next,0),{code:'permission_denied'});
+    assert.equal(released,0,'reject before removing any network barrier');
+  }
+});
 test('BrowserBridgeProtocolTests: navigation scope stays private and Stop stays global', async () => {
   const f=fake(), t=await open(f);
   await f.bridge.navigated(t.tab_id,'https://example.com/next?secret=discarded#fragment','doc');

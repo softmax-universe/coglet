@@ -149,6 +149,12 @@ export class BrowserBridge {
   liveTask(task, epoch) {
     this.live(epoch); assert(this.tasks.get(task.id) === task && !task.ended && !task.suspended, 'cancelled', 'task ended');
   }
+  consentCurrent(task, state, id, ctx, epoch, generation, seq) {
+    return epoch === this.epoch && !this.stopped && !this.storageFailed &&
+      this.tasks.get(task.id) === task && !task.ended && !task.suspended &&
+      task.generation === generation && this.tabs.get(id) === state &&
+      !state.suspended && state.nav === seq && state.policy?.observation_scope === ctx.observation_scope;
+  }
   pruneTask(task) {
     if (task.ended && this.tasks.get(task.id) === task &&
         ![...this.tabs.values(), ...this.intents.values()].some(s => s.task === task.id)) this.tasks.delete(task.id);
@@ -374,6 +380,7 @@ export class BrowserBridge {
       let complete;
       const beginning = new Promise(r => { complete = r; });
       this.begins.set(task, beginning);
+      task.generation = (task.generation || 0) + 1;
       // Begin is atomic per task: another task's begin cannot publish a partial
       // resume after a later tab fails validation or content-script injection.
       task.suspended = true;
@@ -493,7 +500,9 @@ export class BrowserBridge {
         complete();
       }
     }
+    const taskGeneration = task.generation;
     const tab = await this.tab(a.tab_id, task, ctx); this.liveTask(task, epoch);
+    assert(task.generation === taskGeneration, 'cancelled', 'native begin replaced command');
     const state = this.tabs.get(tab.id);
     state.policy = ctx;
     if (op === 'browser.keep') {
@@ -535,16 +544,24 @@ export class BrowserBridge {
     }
     if (op === 'browser.prepare_commit') {
       assert(a.nav_seq === state.nav, 'conflict');
-      const resolved = await this.dom(tab.id, {op: 'prepare', step: a.step, nav_seq: a.nav_seq});
+      const seq = a.nav_seq;
+      const authorized = () => this.consentCurrent(task, state, tab.id, ctx, epoch, taskGeneration, seq);
+      const resolved = await this.dom(tab.id, {op: 'prepare', step: a.step, nav_seq: seq}, undefined, authorized);
       this.liveTask(task, epoch);
+      assert(task.generation === taskGeneration && this.tabs.get(tab.id) === state, 'cancelled');
+      assert(state.nav === seq, 'conflict');
+      assert(authorized(), 'cancelled');
       const nonce = crypto.randomUUID();
-      this.nonces.set(nonce, {tab: tab.id, nav: state.nav, epoch, task: task.id, step: JSON.stringify(a.step), resolved, expires: Date.now() + 60000});
-      return {origin: originOf(tab.url), target: resolved.target, action: a.step.kind, nonce, nav_seq: state.nav};
+      this.nonces.set(nonce, {tab: tab.id, nav: seq, epoch, generation: taskGeneration,
+        scope: ctx.observation_scope, task: task.id, step: JSON.stringify(a.step), resolved, expires: Date.now() + 60000});
+      return {origin: originOf(tab.url), target: resolved.target, action: a.step.kind, nonce, nav_seq: seq};
     }
     if (op === 'browser.commit') {
       const n = this.nonces.get(a.authorization_nonce); this.nonces.delete(a.authorization_nonce);
       assert(n && n.task === task.id && n.tab === tab.id && n.nav === state.nav && n.nav === a.nav_seq &&
-        n.epoch === epoch && n.expires > Date.now() && n.step === JSON.stringify(a.step), 'permission_denied', 'native consent required');
+        n.epoch === epoch && n.generation === taskGeneration && n.scope === ctx.observation_scope &&
+        n.expires > Date.now() && n.step === JSON.stringify(a.step), 'permission_denied', 'native consent required');
+      const authorized = () => this.consentCurrent(task, state, tab.id, ctx, epoch, taskGeneration, n.nav);
       let complete;
       const committing = new Promise(resolve => { complete = resolve; });
       if (!this.commits.has(task)) this.commits.set(task, new Set());
@@ -552,7 +569,12 @@ export class BrowserBridge {
       try {
         await this.fenceMutating(tab.id, true);
         this.liveTask(task, epoch);
-        await this.dom(tab.id, {op: 'commit', step: a.step, nav_seq: state.nav, resolved: n.resolved});
+        assert(task.generation === taskGeneration && this.tabs.get(tab.id) === state, 'cancelled');
+        assert(state.nav === n.nav, 'conflict');
+        assert(authorized(), 'cancelled');
+        // Never substitute the current navigation for the one the person approved.
+        // The executor rechecks this fence across frame lookup and file injection.
+        await this.dom(tab.id, {op: 'commit', step: a.step, nav_seq: n.nav, resolved: n.resolved}, undefined, authorized);
       } finally {
         try { await this.fenceMutating(tab.id, false); }
         finally {
