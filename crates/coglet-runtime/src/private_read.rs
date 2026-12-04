@@ -123,6 +123,21 @@ impl RuntimeService {
         result
     }
 
+    /// A stream admitted as public may NEVER acquire private authority later.
+    /// Its samples, cursor and errors retain public semantics for that invocation.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn private_tail_sample_gate(
+        &self,
+        actor: &str,
+        private_stream: bool,
+    ) -> Result<Vec<PrivateStamp>> {
+        if private_stream {
+            self.private_tail_gate(actor)
+        } else {
+            self.private_unclassified_export_gate().map(|()| Vec::new())
+        }
+    }
+
     /// Classify the retained ordered append stream, not the current log files.
     /// Kept separate from transport authorization: callers still need a guarded
     /// streaming publication, method/path scope and current Authority.

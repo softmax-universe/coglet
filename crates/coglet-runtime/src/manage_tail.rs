@@ -19,7 +19,7 @@ impl DeviceHandler {
             .pin(target)
             .map_err(|_| ManageError::Rejected("permission_denied"))?;
         #[cfg(feature = "private-ownership-foundation")]
-        {
+        let private_stream = {
             let handler = self.clone();
             let (ctx, req) = (context.clone(), request.clone());
             let publication = match tokio::task::spawn_blocking(move || {
@@ -30,8 +30,13 @@ impl DeviceHandler {
                 Ok(Ok(publication)) => publication,
                 _ => return Ok(fail(&request, "permission_denied")),
             };
-            stream.guard_tail(publication)?;
-        }
+            if let Some(publication) = publication {
+                stream.guard_tail(publication)?;
+                true
+            } else {
+                false
+            }
+        };
         let scope = Self::scope(&request);
         let grant = Self::grant("manage.tail_log", target, pin.grant_generation);
         // Never carry SQL/service guards across await. Each sample owns the SQL
@@ -75,7 +80,7 @@ impl DeviceHandler {
                         // classification. Transport separately rechecks this
                         // under the actual write/FIN poll and while idle.
                         #[cfg(feature = "private-ownership-foundation")]
-                        locked.private_tail_gate(&scope.actor)?;
+                        locked.private_tail_sample_gate(&scope.actor, private_stream)?;
                         let high = locked.log_highwater();
                         if offset > high {
                             return Err("invalid_argument".into());

@@ -350,15 +350,18 @@ impl DeviceHandler {
         &self,
         context: &RequestContext,
         request: &Value,
-    ) -> Result<Arc<dyn ReplyPublication>> {
+    ) -> Result<Option<Arc<dyn ReplyPublication>>> {
         let target = request["target"].as_str().ok_or("permission_denied")?;
         let scope = Self::scope(request);
         let setup = self.original_setup(target)?.ok_or("permission_denied")?;
         let service = self.open_service(target, &setup)?;
-        let stamps = service
-            .lock()
-            .map_err(|_| "unavailable")?
-            .private_tail_gate(&scope.actor)?;
+        let (stamps, private) = {
+            let locked = service.lock().map_err(|_| "unavailable")?;
+            (
+                locked.private_tail_gate(&scope.actor)?,
+                locked.private_unclassified_export_gate().is_err(),
+            )
+        };
         let binding = Arc::new(ReadBinding {
             selector: PrivateSelector::Tail,
             invocation: context.invocation.clone(),
@@ -375,6 +378,12 @@ impl DeviceHandler {
             deadline: context.deadline + Duration::from_secs(1),
         });
         self.private_read_enter(&binding, &mut || Ok(()))?;
+        if !private {
+            // Preserve public tail's existing typed refusal on revocation. Its
+            // sampler MUST remain public-only for this entire invocation; it
+            // can never upgrade itself to an owner-positive private stream.
+            return Ok(None);
+        }
         let registry = self
             .inner
             .private_publications
@@ -382,7 +391,7 @@ impl DeviceHandler {
             .ok_or("permission_denied")?
             .clone();
         registry.active.fetch_add(1, Ordering::SeqCst);
-        Ok(Arc::new(ReadPublication {
+        Ok(Some(Arc::new(ReadPublication {
             handler: self.clone(),
             binding: Some(binding),
             seen: registry.cancel.subscribe(),
@@ -390,7 +399,7 @@ impl DeviceHandler {
             revalidating: Arc::new(AtomicBool::new(false)),
             refused: watch::channel(false).0,
             registry,
-        }))
+        })))
     }
 
     /// Called from the authority/State section after `private_read_gate`.

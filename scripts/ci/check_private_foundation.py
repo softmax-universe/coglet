@@ -19,6 +19,8 @@ REQUIRED = {
         "authority::runtime_boundary::receipt_tests::receipt_joint_grants_hold_independent_writer_through_poll_callback",
     },
     "coglet-runtime": {
+        "device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation",
+        "execution::private_admission_tests::private_tail_initial_public_stream_never_upgrades_to_private_owner_authority",
         "execution::private_admission_tests::private_tail_classifies_ordered_wal_appends_owner_only_and_reopen",
         "execution::private_admission_tests::private_tail_rejects_old_append_provenance_even_when_latest_step_is_classified",
         "device::private_publication_tests::tail::private_tail_owner_bytes_cursor_and_uniform_foreign_denials",
