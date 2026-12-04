@@ -1,6 +1,9 @@
 //! Fixture authorities prove local storage admission, never native qualification.
 #[path = "promotion/dispatch_check.rs"]
 mod dispatch_check;
+#[path = "promotion/fixture.rs"]
+mod fixture;
+use fixture::*;
 #[path = "promotion/signing_reservations.rs"]
 mod signing_reservations;
 use coglet_hub::kernel::promotion::BoundaryIntent;
@@ -22,20 +25,6 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::{sync::Arc, time::Duration};
 
-fn fixture_files() -> BTreeMap<String, String> {
-    BTreeMap::from([(
-        "bin/step.wasm".into(),
-        hex::encode(wat::parse_str("(module)").unwrap()),
-    )])
-}
-fn fixture_revision() -> String {
-    code_tree_hash(&fixture_files()).unwrap()
-}
-fn fixture_wasm_hash() -> String {
-    hex::encode(Sha256::digest(
-        hex::decode(&fixture_files()["bin/step.wasm"]).unwrap(),
-    ))
-}
 fn fixture_intent(b: &GateBinding, g: u64) -> BoundaryIntent {
     let key = SecretKey::from_bytes(&[42; 32]);
     let mut value = json!({"revision":b.candidate,"generation":g,
@@ -348,27 +337,241 @@ fn incompatible_unreleased_outbox_schema_fails_closed_on_open() {
 }
 
 #[tokio::test]
-async fn shared_authority_storage_fault_does_not_consume_request_id() {
+async fn admission_rejects_a_different_valid_delegation_at_the_same_generation() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = SecretKey::generate();
+    let (k, hub, target) = setup_with_coglet_key(dir.path(), &key).await;
+    let path = dir.path().join("kernel.db");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let original: String = db
+        .query_row("SELECT signed FROM proto_delegations", [], |r| r.get(0))
+        .unwrap();
+    let mut signed: Value = serde_json::from_str(&original).unwrap();
+    let device = signed["statement"]["device"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    signed["statement"]["expires"] = json!(999);
+    let signature = key.sign(&signing::preimage("delegation", &signed["statement"]).unwrap());
+    signed["signature"] = json!(hex::encode(signature.to_bytes()));
+    // Deliberately bypass the operator replacement rules to simulate row drift.
+    assert_eq!(
+        db.execute(
+            "UPDATE proto_delegations SET signed=?1",
+            [signed.to_string()]
+        )
+        .unwrap(),
+        1
+    );
+    coglet_proto::authority::Authority::open(path)
+        .unwrap()
+        .authorize_delegation(hub, device, &target, "manage.patch", || Some(1), 9)
+        .unwrap();
+    let input = propose(&target, "1");
+    let reply = request(&k, caller(), &input).await;
+    assert_eq!(reply["error"]["code"], "permission_denied", "{reply}");
+    db.execute("UPDATE proto_delegations SET signed=?1", [original])
+        .unwrap();
+    assert_eq!(request(&k, caller(), &input).await, reply);
+    assert_eq!(
+        request(&k, caller(), &propose(&target, "2")).await["result"]["state"],
+        "proposed"
+    );
+}
+
+#[tokio::test]
+async fn admission_checks_canonical_authority_counters_without_narrowing_u64() {
     let dir = tempfile::tempdir().unwrap();
     let (k, _, target) = setup(dir.path()).await;
     let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
-    db.execute_batch("ALTER TABLE proto_grants RENAME TO saved_grants")
+    for (request_id, fault, repair) in [
+        (
+            "1",
+            "UPDATE proto_grants SET expires='+1000'",
+            "UPDATE proto_grants SET expires='1000'",
+        ),
+        (
+            "2",
+            "UPDATE proto_grants SET generation='03'",
+            "UPDATE proto_grants SET generation='3'",
+        ),
+        (
+            "3",
+            "UPDATE proto_delegations SET generation='09'",
+            "UPDATE proto_delegations SET generation='9'",
+        ),
+    ] {
+        db.execute_batch(fault).unwrap();
+        let reply = request(&k, caller(), &propose(&target, request_id)).await;
+        assert_eq!(
+            reply["error"]["code"], "permission_denied",
+            "{fault}: {reply}"
+        );
+        db.execute_batch(repair).unwrap();
+    }
+
+    let config: String = db
+        .query_row("SELECT config FROM registry", [], |row| row.get(0))
         .unwrap();
-    let input = wire::encode(&propose(&target, "1")).unwrap();
-    let before = k.audit().await.unwrap();
-    assert!(
-        k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority), None)
-            .await
-            .is_err()
+    let mut registration: Registration = serde_json::from_str(&config).unwrap();
+    registration.grant_generation = u64::MAX;
+    db.execute(
+        "UPDATE registry SET config=?1",
+        [serde_json::to_string(&registration).unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE proto_grants SET generation=?1,expires=?1",
+        [u64::MAX.to_string()],
+    )
+    .unwrap();
+    assert_eq!(
+        request(&k, caller(), &propose(&target, "4")).await["result"]["state"],
+        "proposed"
     );
-    assert_eq!(k.audit().await.unwrap(), before);
-    db.execute_batch("ALTER TABLE saved_grants RENAME TO proto_grants")
+}
+
+#[tokio::test]
+async fn admission_requires_fresh_nondecreasing_unix_time() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for (initial, final_sample, allowed) in [
+        (Some(2), Some(999), true),
+        (Some(2), Some(1), false),
+        (Some(2), Some(1000), false),
+        (Some(2), None, false),
+        (None, None, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (k, hub, target) = setup(dir.path()).await;
+        drop(k);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let samples = reads.clone();
+        let k = Kernel::open(
+            dir.path(),
+            hub,
+            Arc::new(move || match samples.fetch_add(1, Ordering::Relaxed) {
+                0 => initial,
+                1 => final_sample,
+                _ => panic!("unexpected Unix clock read"),
+            }),
+        )
         .unwrap();
+        let input = propose(&target, "1");
+        let reply = request(&k, caller(), &input).await;
+        assert_eq!(
+            reply["ok"], allowed,
+            "{initial:?}, {final_sample:?}: {reply}"
+        );
+        if !allowed {
+            assert_eq!(reply["error"]["code"], "permission_denied");
+        }
+        let expected_reads = if initial.is_some() { 2 } else { 1 };
+        assert_eq!(reads.load(Ordering::Relaxed), expected_reads);
+        assert_eq!(request(&k, caller(), &input).await, reply);
+        assert_eq!(reads.load(Ordering::Relaxed), expected_reads);
+    }
+}
+
+#[tokio::test]
+async fn promote_rechecks_expiry_after_preparation_and_keeps_burned_generation() {
+    use coglet_hub::kernel::promotion::PromotionBoundary;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct AdvanceClock(Arc<AtomicU64>);
+    impl PromotionBoundary for AdvanceClock {
+        fn prepare(&self, b: &GateBinding, g: u64) -> coglet_hub::Result<BoundaryIntent> {
+            self.0.store(1000, Ordering::Relaxed);
+            Ok(fixture_intent(b, g))
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (k, hub, target) = setup(dir.path()).await;
+    drop(k);
+    let now = Arc::new(AtomicU64::new(1));
+    let sample = now.clone();
+    let k = Kernel::open(
+        dir.path(),
+        hub,
+        Arc::new(move || Some(sample.load(Ordering::Relaxed))),
+    )
+    .unwrap();
+    let proposed = request(&k, caller(), &propose(&target, "1")).await;
+    let input = json!({"version":"0.1","op":"promote","correlation_id":"2".repeat(32),"coglet":target,
+        "proposal_id":proposed["result"]["proposal_id"],"expected_generation":0});
     let reply = k
-        .promotion_request(caller(), input, Arc::new(FixtureAuthority), None)
+        .promotion_request(
+            caller(),
+            wire::encode(&input).unwrap(),
+            Arc::new(FixtureAuthority),
+            Some(Arc::new(AdvanceClock(now))),
+        )
         .await
         .unwrap();
-    assert_eq!(wire::decode(&reply).unwrap()["result"]["state"], "proposed");
+    let reply = wire::decode(&reply).unwrap();
+    assert_eq!(reply["error"]["code"], "permission_denied", "{reply}");
+    assert_eq!(request(&k, caller(), &input).await, reply);
+    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    let (state, generation, watermark, outbox): (String, String, String, i64) = db
+        .query_row(
+            "SELECT s.state,s.generation,w.generation,(SELECT count(*) FROM promotion_outbox)
+             FROM promotion_state s JOIN promotion_signing_watermarks w USING(target)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            state.as_str(),
+            generation.as_str(),
+            watermark.as_str(),
+            outbox
+        ),
+        ("proposed", "0", "1", 0)
+    );
+}
+
+#[tokio::test]
+async fn shared_authority_storage_fault_does_not_consume_request_id() {
+    for (fault, repair) in [
+        (
+            "ALTER TABLE proto_grants RENAME TO saved_grants",
+            "ALTER TABLE saved_grants RENAME TO proto_grants",
+        ),
+        (
+            "CREATE TABLE saved_delegations AS SELECT signed FROM proto_delegations;
+             UPDATE proto_delegations SET signed='{'",
+            "UPDATE proto_delegations SET signed=(SELECT signed FROM saved_delegations);
+             DROP TABLE saved_delegations",
+        ),
+        (
+            "CREATE TRIGGER fault_signed AFTER INSERT ON promotion_proposals BEGIN
+                 UPDATE proto_delegations SET signed='{';
+             END",
+            "DROP TRIGGER fault_signed",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (k, _, target) = setup(dir.path()).await;
+        let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+        db.execute_batch(fault).unwrap();
+        let input = wire::encode(&propose(&target, "1")).unwrap();
+        let before = k.audit().await.unwrap();
+        assert!(
+            k.promotion_request(caller(), input.clone(), Arc::new(FixtureAuthority), None)
+                .await
+                .is_err(),
+            "{fault}"
+        );
+        assert_eq!(k.audit().await.unwrap(), before);
+        db.execute_batch(repair).unwrap();
+        let reply = k
+            .promotion_request(caller(), input, Arc::new(FixtureAuthority), None)
+            .await
+            .unwrap();
+        assert_eq!(wire::decode(&reply).unwrap()["result"]["state"], "proposed");
+    }
 }
 
 struct ChangingAuthority(std::sync::atomic::AtomicUsize);
@@ -1089,149 +1292,6 @@ async fn signed_matching_tree_still_requires_built_digest_and_executable_policy(
     }
 }
 
-struct FixtureAuthority;
-impl GateAuthority for FixtureAuthority {
-    fn verify(&self, _: &GateReport, _: &GateBinding) -> coglet_hub::Result<()> {
-        Ok(())
-    }
-}
-impl PromotionAuthority for FixtureAuthority {
-    fn executable_policy(
-        &self,
-        _: &GateBinding,
-        _: &BuiltCandidate,
-        files: &BTreeMap<String, String>,
-    ) -> coglet_hub::Result<()> {
-        // Exact fixture allowlist only: this is not a production ABI policy.
-        if files == &fixture_files() {
-            Ok(())
-        } else {
-            Err(coglet_hub::Error::Invalid)
-        }
-    }
-    fn now_ms(&self) -> coglet_hub::Result<u64> {
-        Ok(10)
-    }
-    fn authorize(&self, _: &PromotionCaller, _: &str, _: &str) -> coglet_hub::Result<String> {
-        Ok("grant-v1".into())
-    }
-    fn built_candidate(&self, _: &GateBinding) -> coglet_hub::Result<BuiltCandidate> {
-        Ok(BuiltCandidate {
-            wasm_sha256: fixture_wasm_hash(),
-            signature_ref: "artifact:build".into(),
-        })
-    }
-    fn approval(
-        &self,
-        _: &PromotionCaller,
-        _: &GateBinding,
-        _: &str,
-        _: &str,
-    ) -> coglet_hub::Result<()> {
-        Err(coglet_hub::Error::Denied)
-    }
-    fn compatibility(&self, _: &GateBinding, _: &BuiltCandidate) -> coglet_hub::Result<()> {
-        Ok(())
-    }
-    fn ticket(
-        &self,
-        _: &PromotionCaller,
-        _: &GateBinding,
-        _: &TicketLink,
-        _: &Value,
-        _: &BuiltCandidate,
-    ) -> coglet_hub::Result<coglet_hub::kernel::promotion::TicketRules> {
-        Ok(coglet_hub::kernel::promotion::TicketRules {
-            required: vec![],
-            human_approval: false,
-        })
-    }
-}
-async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
-    setup_with_coglet_key(root, &SecretKey::generate()).await
-}
-
-async fn setup_with_coglet_key(
-    root: &std::path::Path,
-    key: &SecretKey,
-) -> (Kernel, EndpointId, String) {
-    let hub = SecretKey::from_bytes(&[42; 32]).public();
-    let device = SecretKey::generate().public();
-    let target = format!("coglet:{}", key.public());
-    let k = Kernel::open(root, hub, Arc::new(|| Some(1))).unwrap();
-    k.open_window(Duration::from_secs(60)).await.unwrap();
-    let invite = k
-        .invite(
-            device,
-            Duration::from_secs(60),
-            vec![Grant {
-                method: "manage.patch".into(),
-                target: Some(target.clone()),
-                expires: 1000,
-                generation: 3,
-            }],
-        )
-        .await
-        .unwrap();
-    let context = RequestContext {
-        peer: device,
-        local: hub,
-        deadline: tokio::time::Instant::now() + Duration::from_secs(5),
-    };
-    let reply = k
-        .handle(
-            context,
-            json!({"method":"hub.enroll","target":null,"timeout_ms":1000,
-        "correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}}),
-        )
-        .await;
-    assert_eq!(reply["type"], "reply");
-    let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),
-        "generation":9,"expires":1000,"methods":["manage.patch"]});
-    let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
-    k.register(Registration { coglet:target.clone(), device:device.to_string(), grant_generation:3,
-        delegation:json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())}),
-        events:vec![], actions:vec![] }).await.unwrap();
-    k.bind_policy_registry(&target, "application", "repo:game")
-        .await
-        .unwrap();
-    k.install_policy(wire::encode(&policy(&target, "a")).unwrap(), None)
-        .await
-        .unwrap();
-    (k, hub, target)
-}
-fn policy(target: &str, revision: &str) -> Value {
-    json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision.repeat(32),
-        "control_role":"application","human_approval":false,
-        "gates":[{"kind":"journal_replay","suite":"replay-v1","max_age_ms":100}],
-        "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
-            "max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}})
-}
-fn caller() -> PromotionCaller {
-    PromotionCaller {
-        actor: format!("coglet:{}", "1".repeat(64)),
-        ticket: None,
-    }
-}
-fn propose(target: &str, id: &str) -> Value {
-    json!({"version":"0.1","correlation_id":id.repeat(32),"op":"propose","coglet":target,
-        "candidate":fixture_revision(),"base":null,"expected_generation":0,"policy_revision":"a".repeat(32),
-        "gates":[{"kind":"journal_replay","suite":"replay-v1","candidate":fixture_revision(),"base":null,
-            "policy_revision":"a".repeat(32),"checked_at_ms":1,"status":"passed","evidence_ref":"artifact:replay"}]})
-}
-async fn request(k: &Kernel, c: PromotionCaller, v: &Value) -> Value {
-    wire::decode(
-        &k.promotion_request(
-            c,
-            wire::encode(v).unwrap(),
-            Arc::new(FixtureAuthority),
-            None,
-        )
-        .await
-        .unwrap(),
-    )
-    .unwrap()
-}
 #[tokio::test]
 async fn proposal_receipt_is_exact_and_survives_restart_without_new_audit() {
     let dir = tempfile::tempdir().unwrap();

@@ -110,10 +110,13 @@ under `(actor, coglet, correlation_id)`; identical retries return the exact old
 receipt without new effects or audit. Conflicting bytes/context cannot replace it.
 
 Admission holds the State → boundary fence and an IMMEDIATE SQL transaction,
-serializing registry/current-policy/generation reads through commit. Actor authority
-uses a revision CAS witness. Shared enrollment/delegation Authority uses a separate
-connection to `kernel.db` and is freshly rechecked before commit. Those existing
-cross-connection checks are **not** a single transaction-bound authority lease.
+serializing registry, current policy, generation, enrollment and exact signed
+delegation reads through commit. It uses the Store transaction for
+`manage.patch` eligibility before and after callbacks. The final trusted Unix
+clock sample must be available and at least as recent as the first. Actor
+authority uses a revision CAS witness. Callbacks under this writer, including
+`PromotionBoundary::prepare` and the configured Unix clock, must avoid shared
+Authority locks, Store writes and Kernel reentry.
 Build/signature, required policy+ticket gate union, original-propose approval and
 capability/state compatibility are rechecked at promote, including after adapter
 preparation. Even optional approval references must authenticate before audit.
@@ -204,6 +207,11 @@ Named `promotion_admission` proofs cover:
   `distinct_kernel_connections_never_sign_the_same_reserved_generation`,
   `process_death_after_signing_never_reuses_escaped_generation`,
   `allocator_exhaustion_never_enters_signer`;
+- `admission_rejects_a_different_valid_delegation_at_the_same_generation`,
+  `admission_checks_canonical_authority_counters_without_narrowing_u64`,
+  `admission_requires_fresh_nondecreasing_unix_time`,
+  `promote_rechecks_expiry_after_preparation_and_keeps_burned_generation`,
+  `shared_authority_storage_fault_does_not_consume_request_id`;
 - `authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_audit`,
   `policy_replacement_invalidates_unactivated_proposal_and_audit_failure_is_atomic`,
   `proposal_rejects_wrong_base_generation_policy_and_ended_ticket`;
@@ -214,6 +222,12 @@ Named `promotion_admission` proofs cover:
 - `absent_boundary_and_generation_overflow_leave_proposal_unactivated`,
   `invalid_boundary_bindings_or_bundle_hash_never_enter_outbox`,
   `incompatible_unreleased_outbox_schema_fails_closed_on_open`.
+The hub unit test
+`promotion_admission_commits_while_authority_mutex_held_by_pending_revoke`
+uses the same admission fixture, a separate SQLite connection and the real
+Authority guard. It observes SQLite writer contention, verifies admission
+commits while revocation waits, and checks the original receipt and a fresh
+request after revocation.
 These fixture authorities prove local storage behavior, not production artifact
 verification or native activation qualification.
 

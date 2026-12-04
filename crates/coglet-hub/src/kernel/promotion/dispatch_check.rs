@@ -1,9 +1,8 @@
 //! Observational revalidation of an already admitted manage.patch command.
 use super::admission::{check_artifacts, response, text, validate};
-use super::{BuiltCandidate, Policy, PromotionAuthority, PromotionCaller};
-use crate::{Error, Kernel, Registration, Result};
+use super::{BuiltCandidate, Policy, PromotionAuthority, PromotionCaller, registration};
+use crate::{Error, Kernel, Result};
 use coglet_proto::{
-    authority::Authority,
     manage_patch::{MAX_PATCH, Patch, PatchError},
     wire,
 };
@@ -22,9 +21,6 @@ pub(super) const MAX_INTENT: usize = wire::MAX_FRAME;
 const MAX_CONTEXT_JSON: usize = 6 * MAX_INTENT;
 
 const MAX_BASE_FILES: usize = 4096;
-// Registry JSON includes delegation, event and action lists. Allow JSON
-// escaping overhead relative to a full wire frame before loading it into Rust.
-const MAX_REGISTRY_JSON: i64 = 6 * wire::MAX_FRAME as i64;
 
 fn valid_base_entry(path: &str, bytes: &str) -> bool {
     path.len() < 32 * 129
@@ -407,62 +403,15 @@ fn check(
         return Err(Error::Denied);
     }
 
-    let config: String = tx
-        .query_row(
-            "SELECT config FROM registry WHERE target=?1 AND length(CAST(config AS BLOB))<=?2",
-            params![target, MAX_REGISTRY_JSON],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or(Error::Denied)?;
-    let registration: Registration = serde_json::from_str(&config)?;
-    if registration.coglet != target
-        || registration.device != expected_device.to_string()
-        || intent["device"] != registration.device
+    let registration = registration::load(tx, target)?;
+    if registration.device != expected_device.to_string() || intent["device"] != registration.device
     {
         return Err(Error::Denied);
     }
-    let device = expected_device.to_string();
-    let recheck_device = |now| -> Result<()> {
-        // Mirror the fixed manage.patch enrollment intersection using the
-        // existing writer snapshot, without entering the shared Authority.
-        let expiry: String = tx
-            .query_row(
-                "SELECT g.expires FROM proto_grants g JOIN proto_peers p ON p.peer=g.peer
-                 WHERE g.peer=?1 AND g.method='manage.patch' AND g.target=?2
-                 AND g.generation=?3 AND length(CAST(g.expires AS BLOB)) BETWEEN 1 AND 20",
-                params![device, target, registration.grant_generation.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Error::Denied)?;
-        if now >= canonical_u64(&expiry)? {
-            return Err(Error::Denied);
-        }
-        // Bound the signed text before the proto helper loads it.
-        tx.query_row(
-            "SELECT 1 FROM proto_delegations WHERE hub=?1 AND coglet=?2
-             AND purpose='delegation' AND device=?3 AND active=1
-             AND length(CAST(signed AS BLOB))<=?4",
-            params![hub.to_string(), target, device, MAX_REGISTRY_JSON],
-            |_| Ok(()),
-        )
-        .optional()?
-        .ok_or(Error::Denied)?;
-        Authority::authorize_publication_in(
-            tx,
-            hub,
-            expected_device,
-            target,
-            &registration.delegation,
-            || Some(now),
-        )?;
-        Ok(())
-    };
     unended(tx, &proposer)?;
     unended(tx, &promoter)?;
     let initial_now = clock().ok_or(Error::Denied)?;
-    recheck_device(initial_now)?;
+    registration::check(tx, hub, &registration, initial_now)?;
     let propose_revision = authority.authorize(&proposer, target, "propose")?;
     let promote_revision = authority.authorize(&promoter, target, "promote")?;
     if propose_revision.is_empty() || promote_revision.is_empty() {
@@ -526,7 +475,7 @@ fn check(
     let final_now = clock()
         .filter(|now| *now >= initial_now)
         .ok_or(Error::Denied)?;
-    recheck_device(final_now)
+    registration::check(tx, hub, &registration, final_now)
 }
 
 #[cfg(test)]
