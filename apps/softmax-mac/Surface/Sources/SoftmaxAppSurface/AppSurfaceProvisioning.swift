@@ -7,7 +7,7 @@ import CogletSurface
 public struct AppSurfaceProvisioning {
     public static let catalogPin = "3b2ad502dd3d111b9f6fcf832a51fccff2b8582348de8f9e354e75f2019354f9"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
-    public static let overlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"
+    public static let overlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
     public let faceWork: FaceWorkProvisioning?
     public let profile: SurfaceContractProfile
     public let catalog: TrustedExtensionCatalog?
