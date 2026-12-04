@@ -230,12 +230,17 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent(), requestTimeoutNs: 50_000_000)
         let transport = LaneTransport()
         let generation = await adapter.attach(transport)
-        transport.connect { data in Task { await adapter.receive(data, generation: generation) } }
+        transport.connect { data in Task.detached { await adapter.receive(data, generation: generation) } }
+        // Exercise cleanup deadlines, not a race between a 50 ms begin
+        // deadline and XCTest/MainActor polling during other native UI tests.
+        // Finish the first action before replacing its mailbox; held task.end
+        // replies below still run through the real adapter timeout path.
+        transport.allowInitialBegin()
         let native = BrowserSurfaceOwner(), old = try mailbox(), successor = try mailbox()
         native.attach(mailbox: old, adapter: adapter)
         defer { transport.releaseEnd(); native.detach() }
         try enqueue(old, "old")
-        await eventually("old begin dispatched") { transport.operations.contains("task.begin") }
+        await eventually("old action completed before replacement") { !old.drainReceipts().isEmpty }
         native.attach(mailbox: successor, adapter: adapter)
         successor.openTurn()
         await eventually("bounded cleanup reached second attempt") { transport.operations.filter { $0 == "task.end" }.count == 2 }
