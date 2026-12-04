@@ -105,6 +105,24 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         return (adapter, transport)
     }
 
+    func testRepeatedNativeBeginsKeepActionsOnFreshOpaqueTaskIdentity() async throws {
+        let (adapter, transport) = await fixture()
+        transport.allowInitialBegin(); transport.releaseEnd()
+        let args: BrowserJSON = .object(["tab_id": .int(1), "max_nodes": .int(32)])
+        try await adapter.beginTask(cogletID: "owner", label: nil)
+        _ = try await adapter.perform("browser.snapshot", args: args, cogletID: "owner")
+        try await adapter.beginTask(cogletID: "owner", label: nil)
+        _ = try await adapter.perform("browser.snapshot", args: args, cogletID: "owner")
+        let begins = transport.all.filter { $0["operation"]?.stringValue == "task.begin" }
+        let actions = transport.all.filter { $0["operation"]?.stringValue == "browser.snapshot" }
+        XCTAssertEqual(begins.count, 2); XCTAssertEqual(actions.count, 2)
+        let first = try XCTUnwrap(begins.first?["context"]?["task_id"]?.stringValue)
+        let last = try XCTUnwrap(begins.last?["context"]?["task_id"]?.stringValue)
+        XCTAssertNotEqual(first, "owner"); XCTAssertNotEqual(first, last)
+        XCTAssertEqual(actions.first?["context"]?["task_id"]?.stringValue, first)
+        XCTAssertEqual(actions.last?["context"]?["task_id"]?.stringValue, last)
+    }
+
     func testEndCancelsBeginAndWaitsForRetriedCleanupBeforeSuccessorBegin() async throws {
         let (adapter, transport) = await fixture()
         transport.configure(failEnd: true)

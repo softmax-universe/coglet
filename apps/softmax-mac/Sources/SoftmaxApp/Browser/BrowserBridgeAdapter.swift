@@ -183,7 +183,7 @@ public actor BrowserBridgeAdapter {
     // MARK: Task lifecycle (host-only operations)
 
     public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil) async throws {
-        let token = context(cogletID, label, taskID: taskID).taskID
+        let token = taskID ?? UUID().uuidString.lowercased()
         let generation = killGeneration
         // Tokens differ across attempts/incarnations. Failed predecessor cleanup
         // must still block a fresh token (including after a grant owner change).
@@ -193,6 +193,7 @@ public actor BrowserBridgeAdapter {
             }
         }
         guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        if taskID == nil { localTaskIDs[cogletID] = token }
         activeTasks[token] = cogletID
         _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
     }
