@@ -195,7 +195,9 @@ func run() throws {
         servers += (authorizedDeployment?.managedServers ?? []).map { ComposioMCPBackend(id: $0.id, allowedHosts: Set($0.allowedHosts), provider: provider, transport: BoundedMCPHTTP(), scrubber: scrubber) }
     }
     let confirmation = MCPNativeConfirmation()
-    let backend = try MCPAdapterBackend(policy: policy, servers: servers) { try confirmation.request($0, timeout: $1, token: $2) }
+    let origin = DispatchTime.now().uptimeNanoseconds
+    let clock: @Sendable () -> UInt64 = { (DispatchTime.now().uptimeNanoseconds - origin) / 1000 }
+    let backend = try MCPAdapterBackend(policy: policy, servers: servers, clock: clock) { try confirmation.request($0, timeout: $1, token: $2) }
 
     let catalogURL = resources.appendingPathComponent("mcp.catalog.v1.json")
     let pinURL = resources.appendingPathComponent("mcp.catalog.v1.sha256")
@@ -216,8 +218,6 @@ func run() throws {
         // supplies descriptor-checked installed history and never newIdentity.
         ledger = try FileSurfaceLedger(directory: URL(fileURLWithPath: config.ledgerDirectory), newIdentity: config.newIdentity)
     }
-    let origin = DispatchTime.now().uptimeNanoseconds
-    let clock: () -> UInt64 = { (DispatchTime.now().uptimeNanoseconds - origin) / 1000 }
     let session = try SurfaceSession(identity: config.identity, boundCoglets: [config.owner], operations: catalog.operations,
         store: ledger, backend: backend, contractProfile: .surface02, trustedCatalog: catalog,
         initialGrants: [.init(coglet: config.owner, operations: Set(config.grants.operations), resources: [], expires: config.grants.expires)], clock: clock)

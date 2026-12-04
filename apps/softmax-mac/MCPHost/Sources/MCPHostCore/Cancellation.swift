@@ -25,7 +25,8 @@ public final class MCPCancellationToken: @unchecked Sendable {
     private var revoked = false
     private var nextID: UInt64 = 0
     private var hooks: [UInt64: @Sendable () -> Void] = [:]
-    private let admissionCheck: @Sendable () throws -> Void
+    // Immutable, bounded time checks only: no token locks, IO or re-entry.
+    let admissionCheck: @Sendable () throws -> Void
 
     public init(admissionCheck: @escaping @Sendable () throws -> Void = {}) { self.admissionCheck = admissionCheck }
     /// A token that is never revoked, for callers with no owning generation.

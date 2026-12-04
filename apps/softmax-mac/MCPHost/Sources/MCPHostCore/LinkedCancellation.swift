@@ -8,7 +8,10 @@ final class MCPLinkedCancellation {
     private var registrations: [MCPCancellationToken.Registration] = []
     init(_ parents: [MCPCancellationToken]) throws {
         // Preserve expiry at concrete admission through every backend-linked scope.
-        token = MCPCancellationToken { for parent in parents { try parent.check() } }
+        // Flatten immutable time checks, never acquire parent token locks while
+        // holding a child lock. Refresh may revoke another parent under admission.
+        let checks = parents.map(\.admissionCheck)
+        token = MCPCancellationToken { for check in checks { try check() } }
         do {
             for parent in parents {
                 let child = token

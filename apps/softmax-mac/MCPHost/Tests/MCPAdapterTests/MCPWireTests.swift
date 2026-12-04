@@ -152,7 +152,9 @@ final class MCPAdapterWireTests: MCPHostTestCase {
         }
         let policy = try MCPPolicy(pins: pins, scrubber: scrubber)
         _ = try policy.refresh(server: "test", tools: server.discovered.value)
-        let backend = try MCPAdapterBackend(policy: policy, servers: [native ?? server], uptime: { testUptime?.value ?? ProcessInfo.processInfo.systemUptime }, confirm: consent)
+        let origin = ProcessInfo.processInfo.systemUptime
+        let backend = try MCPAdapterBackend(policy: policy, servers: [native ?? server],
+            clock: { 10 + UInt64((testUptime?.value ?? (ProcessInfo.processInfo.systemUptime - origin)) * 1_000_000) }, confirm: consent)
         let store = try FileSurfaceLedger(directory: directory, newIdentity: new)
         let allowed: Set<String> = writes ? Set(catalog.operations.map(\.name)) : ["mcp.catalog", "mcp.accounts", "mcp.call", "mcp.catalog_changed"]
         let session = try SurfaceSession(identity: "surface:" + String(repeating: "a", count: 64), boundCoglets: [owner], operations: catalog.operations,
@@ -161,6 +163,49 @@ final class MCPAdapterWireTests: MCPHostTestCase {
         let link = try Link(sendBuffer: sendBuffer); try link.negotiate(session)
         return Rig(session: session, backend: backend, server: server, link: link)
     }
+    func testGrantExpiryBetweenSessionSampleAndBackendEntryCannotExtendCutoff() throws {
+        let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let time = Latch<TimeInterval>(1), prompted = Latch(false)
+        let rig = try makeRig(directory: directory, writes: true, grantExpires: 1_000_010,
+            testUptime: time, consent: { _, _, _ in prompted.value = true; return true })
+        // Session's last sample remains 10, but the shared-origin clock at
+        // backend entry is already the exclusive expiry. No translated window.
+        try rig.link.incoming(rig.session, action(rig, operation: "mcp.write_call", tool: "send"))
+        let frames = try rig.link.outgoing(rig.session)
+        XCTAssertTrue(frames.contains { $0["body"]?["payload"]?["status"] == .text("expired") })
+        XCTAssertFalse(prompted.value); XCTAssertEqual(rig.server.calls.value, 0)
+    }
+
+    func testLinkedTimeChecksDoNotInvertRefreshAndChildAdmissionLocks() throws {
+        let captured = MCPCancellationToken(), pin = MCPCancellationToken()
+        let armed = Latch(false)
+        let checking = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let refreshing = DispatchSemaphore(value: 0), refreshed = DispatchSemaphore(value: 0), called = DispatchSemaphore(value: 0)
+        let time = MCPCancellationToken {
+            if armed.value { checking.signal(); _ = release.wait(timeout: .now() + 5) }
+        }
+        let scope = try MCPLinkedCancellation([time, captured, pin])
+        let child = scope.token
+        armed.value = true
+        DispatchQueue.global().async {
+            if let result = try? child.admit({ ((), {}) }) { result.registration.release() }
+            called.signal()
+        }
+        XCTAssertEqual(checking.wait(timeout: .now() + 5), .success)
+        DispatchQueue.global().async {
+            // Same lock order as captured.admit -> policy.refresh -> pin.revoke.
+            if let result = try? captured.admit({ refreshing.signal(); pin.revoke(); return ((), {}) }) { result.registration.release() }
+            refreshed.signal()
+        }
+        XCTAssertEqual(refreshing.wait(timeout: .now() + 5), .success)
+        release.signal()
+        XCTAssertEqual(called.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(refreshed.wait(timeout: .now() + 5), .success)
+        armed.value = false
+        XCTAssertTrue(child.isRevoked)
+        scope.close()
+    }
+
     func testConsentCannotOutliveGrantWithoutControlTick() throws {
         let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
         let time = Latch<TimeInterval>(0)

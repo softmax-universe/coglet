@@ -12,6 +12,7 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
     private let servers: [String: any MCPServerBackend]
     private let confirm: Confirm
     private let uptime: @Sendable () -> TimeInterval
+    private let authorityClock: (@Sendable () -> UInt64)?
     private var completions: [Completion] = []
     private var changes: [MCPCatalogChange] = []
     // Owned exclusively by reconcile's serialized SurfaceSession control queue.
@@ -24,11 +25,17 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
     private var pending = 0
     private var refreshing = false
     public convenience init(policy: MCPPolicy, servers: [any MCPServerBackend], confirm: @escaping Confirm) throws {
-        try self.init(policy: policy, servers: servers, uptime: { ProcessInfo.processInfo.systemUptime }, confirm: confirm)
+        try self.init(policy: policy, servers: servers, uptime: { ProcessInfo.processInfo.systemUptime }, authorityClock: nil, confirm: confirm)
     }
-    public init(policy: MCPPolicy, servers: [any MCPServerBackend], uptime: @escaping @Sendable () -> TimeInterval, confirm: @escaping Confirm) throws {
+    /// Use the SAME monotonic origin as SurfaceSession; never translate an old
+    /// session sample into a fresh uptime-relative authority window.
+    public convenience init(policy: MCPPolicy, servers: [any MCPServerBackend], clock: @escaping @Sendable () -> UInt64, confirm: @escaping Confirm) throws {
+        try self.init(policy: policy, servers: servers, uptime: { ProcessInfo.processInfo.systemUptime }, authorityClock: clock, confirm: confirm)
+    }
+    public init(policy: MCPPolicy, servers: [any MCPServerBackend], uptime: @escaping @Sendable () -> TimeInterval, authorityClock: (@Sendable () -> UInt64)?, confirm: @escaping Confirm) throws {
         guard servers.count <= 64, Set(servers.map(\.id)).count == servers.count else { throw MCPFailure("invalid_argument") }
         self.policy = policy; self.servers = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0) }); self.confirm = confirm; self.uptime = uptime
+        self.authorityClock = authorityClock
     }
     private func accountsByServer() -> [String: [MCPAccount]] { servers.mapValues { $0.accounts().1 } }
     private func actionParts(_ action: CBORValue) throws -> (String, String, String, String?, String, String?) {
@@ -51,22 +58,30 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
     }
     public func begin(action: CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult? {
         guard case .unsigned(let deadline)? = action["deadline"] else { throw NativeSurfaceError("invalid_argument") }
-        return try begin(action: action, epoch: epoch, now: now, authorityExpires: deadline)
+        // Legacy direct backend calls have no SDK grant. Production session
+        // entry always uses the authoritative overload below and requires clock.
+        let start = uptime()
+        return try enqueue(action: action, epoch: epoch, now: now, authorityExpires: deadline,
+            clock: { [uptime] in now + UInt64(max(0, uptime() - start) * 1_000_000) })
     }
     public func begin(action: CBORValue, epoch: UInt64, now: UInt64, authorityExpires: UInt64) throws -> NativeSurfaceResult? {
+        guard let authorityClock else { throw NativeSurfaceError("unavailable", message: "MCP requires the session authority clock") }
+        return try enqueue(action: action, epoch: epoch, now: now, authorityExpires: authorityExpires, clock: authorityClock)
+    }
+    private func enqueue(action: CBORValue, epoch: UInt64, now: UInt64, authorityExpires: UInt64, clock: @escaping @Sendable () -> UInt64) throws -> NativeSurfaceResult? {
         let (op, server, tool, account, json, summary) = try actionParts(action)
         guard let backend = servers[server], case .text(let owner)? = action["coglet"],
               case .text(let id)? = action["id"], case .unsigned(let deadline)? = action["deadline"], deadline > now else {
             throw NativeSurfaceError("invalid_argument")
         }
         let bound = min(deadline, authorityExpires)
-        guard bound > now else { throw NativeSurfaceError("deadline_exceeded") }
+        let admittedNow = clock()
+        guard bound > admittedNow else { throw NativeSurfaceError("deadline_exceeded") }
         lock.lock(); let captured = token; pending += 1; lock.unlock()
         let started = uptime()
-        let remaining = Double(bound - now) / 1_000_000
-        let expires = started + remaining
-        let timed = MCPCancellationToken { [uptime] in
-            guard uptime() < expires else { throw MCPFailure("deadline_exceeded") }
+        let remaining = Double(bound - admittedNow) / 1_000_000
+        let timed = MCPCancellationToken {
+            guard clock() < bound else { throw MCPFailure("deadline_exceeded") }
         }
         queue.async { [self] in
             let result: NativeSurfaceResult
