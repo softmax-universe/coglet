@@ -1,16 +1,23 @@
 # ABI 1.2 staged adapter read extension
 
 This additive extension does not change the default ABI in [abi.md](abi.md),
-the DB extension, or any frozen product capability catalog. Its request codec,
-SDK and explicit engine import policy are implemented. **The production runtime
-profile is not enabled:** durable source preparation, journal/archive transitions,
-dispatch and terminal publication must be implemented together before manifest
-admission may select it. Engine import admission is not runtime authorization.
+the DB extension, or any frozen product capability catalog. Production execution
+requires a `native-engine` build, manifest version `1.2` with
+`execution_profile: "guest-read-1.2"`, and an explicitly configured native
+schedule. For `cogletd --surface-service-socket`, supply `native_schedule` in
+the trusted setup JSON. Select the Surface wire profile and provision any
+extension catalog separately. Adapter operations still require the authenticated
+session and its current grants.
 
 ## Import and request
 
 Only an explicitly selected `guest-read-1.2` execution profile may admit
-`coglet_v0.read(ptr: i32, len: i32) -> i32`. It has the same unsigned pointer,
+`coglet_v0.read(ptr: i32, len: i32) -> i32`. This profile fixes native execution
+limits at `runtime_bytes = 8388608` and `stack_bytes = 65536`; other native
+limit selections are refused before guest admission. Authenticated standalone
+replay uses those same limits, so it cannot change stack/pool-dependent guest
+outcomes. The default and database profiles keep their existing policies.
+The read import has the same unsigned pointer,
 copy-before-reentry, per-step budget and return-code rules as the four default
 imports. Default ABI 1.0/1.1 admission denies `read`; read admission denies `db`.
 Combined DB/read policy is unsupported and fails closed, including modules that
@@ -87,11 +94,8 @@ surface sessions or dispatches. The generic trace endpoints reject ABI 1.2.
 
 ## Required production qualification
 
-Production service and daemon admission for ABI 1.2 remains disabled. The
-native test fixture exercises the private read path, including a subsequent
-guest request contingent on the exact terminal inbox bytes.
-
-The remaining integration is indivisible for production admission:
+Production admission requires durable preparation, dispatch, terminal publication
+and replay as one execution path:
 
 - Pin the original `ExecutionSourcePin` at preparation, including owner,
   operation, resources and surface epoch, alongside the installed code revision
@@ -119,10 +123,16 @@ The remaining integration is indivisible for production admission:
   segmentation/recovery. Offline replay consumes recorded boundary bytes with
   zero adapter IO and independently reexecutes the guest.
 
-Production qualification requires the actual daemon running the profile through
-restart, revoke, owner and schema cuts as well as independent offline replay.
-The production daemon's refusal test and native fixture results do not satisfy
-the daemon execution requirement. Product camera reads
-remain bounded answer/availability only (no frames, URLs or credentials); FindMy
-remains a single-item answer. This extension grants no retention, shared memory,
-export permission, physical action, or new catalog operation.
+When regular native scheduling lacks authority, the daemon may deliver a
+sanitized negative read wake at the head of the queue to the same installed
+guest with empty grants and an empty source context. This execution carries
+only the terminal wake and waits if an unrelated boundary change is staged.
+Ordinary event and positive read delivery retain their existing admission rules.
+
+Production qualification runs a compiled guest through the actual daemon and
+authenticated fake adapter sockets. It covers an exact-inbox-dependent follow-up
+request, SIGKILL and restart after exposure, revoke, owner and schema cuts, and
+offline reexecution of the resulting private archives. Product camera reads
+remain bounded to answers and availability. FindMy remains a single-item answer.
+This extension grants no retention, shared memory, export permission, physical
+action, or new catalog operation.

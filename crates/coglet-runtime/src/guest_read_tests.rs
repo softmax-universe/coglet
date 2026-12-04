@@ -7,6 +7,20 @@ const SURFACE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const OP: &str = "fixture.observe";
 const URI: &str = "https://fixture.invalid/observe";
 
+#[test]
+fn guest_read_native_limits_are_fixed_for_authenticated_replay() {
+    let (setup, wasm, _) = fixture(false);
+    let budgets = &setup["manifest"]["budgets"];
+    for (runtime, stack) in [
+        (16_777_216, 65_536),
+        (8_388_608, 131_072),
+        (8_388_608, 32_768),
+    ] {
+        assert!(NativeEngine::with_profile(wasm.clone(), budgets, runtime, stack, true).is_err());
+    }
+    NativeEngine::with_profile(wasm, budgets, 8_388_608, 65_536, true).unwrap();
+}
+
 fn fixture(abort: bool) -> (Value, Vec<u8>, TrustedExtensionCatalog) {
     fixture_for_surface(abort, SURFACE)
 }

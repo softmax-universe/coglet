@@ -33,6 +33,14 @@ impl NativeEngine {
         stack_bytes: u32,
         read_profile: bool,
     ) -> Result<Self> {
+        // ABI 1.2 has one execution policy, shared with standalone replay.
+        // Native pool/stack limits affect guest success and cannot silently be
+        // changed by the offline verifier (they are not archive fields).
+        if read_profile && (runtime_bytes != 8_388_608 || stack_bytes != 65_536) {
+            return Err(
+                "guest-read-1.2 requires runtime_bytes=8388608 and stack_bytes=65536".into(),
+            );
+        }
         let limits = Self::limits_for(budgets, runtime_bytes, stack_bytes, Instant::now())?;
         let module = Self::interpreter(read_profile)
             .load(&code, &limits)
@@ -433,6 +441,13 @@ impl crate::RuntimeService {
     ) -> Result<()> {
         let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            // Read publication can advance the durable boundary after the
+            // socket's arrival sample and before its post-receive pump.
+            let now = if crate::guest_read::selected(&locked.state.runtime.manifest) {
+                locked.read_publication_now(now.max(locked.state.runtime.time))?
+            } else {
+                now
+            };
             locked.refresh_execution_source(session, now)?;
             if !locked.managed_running()
                 || locked.managed_paused()
@@ -446,14 +461,28 @@ impl crate::RuntimeService {
                 None
             } else {
                 let manifest = &locked.state.runtime.manifest;
-                if let Some((grants, source_pins)) = locked.native_execution_grants(now)? {
+                let authority = match locked.native_execution_grants(now)? {
+                    Some(grants) => Some(grants),
+                    None if crate::guest_read::selected(manifest)
+                        && session
+                            .check_reconciliation_binding(
+                                manifest["id"].as_str().ok_or("manifest id")?,
+                                now,
+                            )
+                            .is_ok()
+                        && locked.negative_guest_read_wake()? =>
+                    {
+                        Some((vec![], vec![]))
+                    }
+                    _ => None,
+                };
+                if let Some((grants, source_pins)) = authority {
                     // Heartbeats may refresh live leases, never this already
                     // prepared reservation's original absolute allowance.
                     let authority_until = source_pins
                         .iter()
                         .map(|pin| locked.execution_sources[&pin.surface].until)
-                        .min()
-                        .unwrap();
+                        .min();
                     let config = &locked.native.as_ref().unwrap().0;
                     let seed_bytes = cbor(&json!([config.seed, locked.state.runtime.step]))?;
                     let seed = u64::from_str_radix(&digest(&seed_bytes)[..16], 16)
@@ -488,10 +517,12 @@ impl crate::RuntimeService {
                             sources,
                         });
                     }
-                    locked.prepare_detached(&context)?.map(|run| {
-                        let (config, engine) = locked.native.take().unwrap();
-                        (run, config, engine, source_pins, authority_until)
-                    })
+                    locked
+                        .prepare_detached_batch(&context, authority_until.is_none())?
+                        .map(|run| {
+                            let (config, engine) = locked.native.take().unwrap();
+                            (run, config, engine, source_pins, authority_until)
+                        })
                 } else {
                     None
                 }
@@ -522,6 +553,19 @@ impl crate::RuntimeService {
                     return Err("permission_denied".into());
                 }
                 let fresh = locked.supervised_now()?;
+                let Some(authority_until) = authority_until else {
+                    session
+                        .check_reconciliation_binding(
+                            inputs["coglet"].as_str().ok_or("manifest id")?,
+                            fresh,
+                        )
+                        .map_err(|_| "permission_denied")?;
+                    return if locked.negative_guest_read_wake()? {
+                        Ok(())
+                    } else {
+                        Err("permission_denied".into())
+                    };
+                };
                 if !locked.native_execution_authorized(
                     fresh,
                     &inputs["grants"],

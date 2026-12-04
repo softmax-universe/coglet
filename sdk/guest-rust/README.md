@@ -4,10 +4,12 @@
 
 Feature `async-read` exposes `ReadRequest`, `Context::read(&ReadRequest)` and
 `Host::stage_read`. It uses the separately admitted `coglet_v0.read(ptr, len)`
-import. Select manifest version `1.2` and execution profile `guest-read-1.2`;
-see [the normative contract](../../spec/abi-1.2.md) for runtime availability and
-custody rules. Default ABI 1.0/1.1 guests cannot import `read`. Combining the
+import. Select manifest version `1.2` and execution profile `guest-read-1.2`.
+Run `cogletd` with `native-engine` and configure a native schedule in the
+trusted setup. Default ABI 1.0/1.1 guests cannot import `read`. Combining the
 read profile with the database profile is unsupported and fails closed.
+See the [ABI 1.2 contract](../../spec/abi-1.2.md) for daemon configuration and
+custody rules.
 
 The request contains `id`, `surface`, `capability`, `args`, absolute runtime
 `deadline` and `correlation_id`. It carries no owner or authority. The runtime

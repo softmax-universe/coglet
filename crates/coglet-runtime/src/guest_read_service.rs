@@ -9,6 +9,36 @@ use std::sync::{
 };
 
 impl RuntimeService {
+    /// A sanitized terminal can wake the same installed guest without restoring
+    /// adapter authority. Keep the existing FIFO and exclude unrelated boundary
+    /// changes, including any successful read not yet delivered to the guest.
+    pub(super) fn negative_guest_read_wake(&self) -> Result<bool> {
+        let Some(wake) = self.state.router.events().next() else {
+            return Ok(false);
+        };
+        if wake["kind"] != "runtime.inbox" {
+            return Ok(false);
+        }
+        let staged = self.state.staged_boundary.as_ref();
+        let runtime = staged.map_or(&self.state.runtime, |s| &s.runtime);
+        let inbox = crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?;
+        let id = &wake["payload"]["id"];
+        let is_negative = |message: &Value| {
+            message["event"]["kind"] == REPLY && message["event"]["payload"]["ok"] == false
+        };
+        Ok(inbox
+            .iter()
+            .any(|message| &message["id"] == id && is_negative(message))
+            && staged.is_none_or(|staged| {
+                staged.changes.iter().all(|change| {
+                    change["method"] == REPLY
+                        && inbox.iter().any(|message| {
+                            message["id"] == change["audit_id"] && is_negative(message)
+                        })
+                })
+            }))
+    }
+
     fn effective_guest_reads(&self) -> &Ledger {
         &self
             .state

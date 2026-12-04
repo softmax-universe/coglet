@@ -139,8 +139,8 @@ pub fn admit_manifest_with_profile(
                 .into(),
         );
     }
-    if crate::guest_read::selected(manifest) {
-        return Err("guest-read-1.2 production activation is disabled".into());
+    if crate::guest_read::selected(manifest) && !cfg!(feature = "native-engine") {
+        return Err("guest-read-1.2 requires native-engine support".into());
     }
     profile.validate_manifest(manifest)?;
     let mut events = BTreeSet::new();

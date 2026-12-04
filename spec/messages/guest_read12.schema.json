@@ -1,0 +1,1771 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coglet.dev/spec/messages/guest_read12.schema.json",
+  "$ref": "#/$defs/guest-read12",
+  "$defs": {
+    "read12-request": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+        },
+        "surface": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/surface-id"
+        },
+        "capability": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+        },
+        "args": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/profile-map"
+        },
+        "deadline": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "correlation_id": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+        }
+      },
+      "required": [
+        "id",
+        "surface",
+        "capability",
+        "args",
+        "deadline",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "read12-host-call": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "read"
+            },
+            "result": {
+              "const": 1
+            }
+          },
+          "required": [
+            "op",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "read"
+            },
+            "argument_hex": {
+              "$ref": "abi.schema.json#/$defs/hex"
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "const": 0
+                },
+                {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 4
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "argument_hex",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "read12-attempt": {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "$ref": "abi.schema.json#/$defs/hex"
+        },
+        "sent_at": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "surface_at": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "wire_profile": {
+          "enum": [
+            "surface-0.1",
+            "surface-0.2"
+          ]
+        }
+      },
+      "required": [
+        "frame",
+        "sent_at",
+        "surface_at",
+        "wire_profile"
+      ],
+      "additionalProperties": false
+    },
+    "read12-attempts": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/read12-attempt"
+      },
+      "maxProperties": 128
+    },
+    "read12-error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "permission_denied",
+            "deadline_exceeded",
+            "unavailable",
+            "invalid_argument"
+          ]
+        },
+        "message": {
+          "const": "Guest read unavailable"
+        },
+        "retryable": {
+          "const": false
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "read12-reply": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+            },
+            "ok": {
+              "const": true
+            },
+            "snapshot": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "value": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/profile-map"
+            }
+          },
+          "required": [
+            "id",
+            "ok",
+            "snapshot",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+            },
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "$ref": "#/$defs/read12-error"
+            }
+          },
+          "required": [
+            "id",
+            "ok",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "read12-boundary-record": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.2"
+        },
+        "trace_id": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+        },
+        "coglet": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+        },
+        "logical_time": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "before_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "output_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "record_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "boundary": {
+          "type": "array",
+          "items": {
+            "$ref": "abi.schema.json#/$defs/boundary-change"
+          },
+          "minItems": 1
+        },
+        "output_files": {
+          "$ref": "abi.schema.json#/$defs/snapshot"
+        }
+      },
+      "required": [
+        "version",
+        "trace_id",
+        "coglet",
+        "logical_time",
+        "previous",
+        "before_hash",
+        "output_hash",
+        "record_hash",
+        "boundary",
+        "output_files"
+      ],
+      "additionalProperties": false
+    },
+    "read12-source-pin": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/surface-id"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        },
+        "revision": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "coglet": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          }
+        }
+      },
+      "required": [
+        "surface",
+        "epoch",
+        "revision",
+        "coglet",
+        "operations",
+        "resources"
+      ],
+      "additionalProperties": false
+    },
+    "read12-source": {
+      "type": "object",
+      "properties": {
+        "pin": {
+          "$ref": "#/$defs/read12-source-pin"
+        },
+        "expires": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          }
+        }
+      },
+      "required": [
+        "pin",
+        "expires",
+        "reads"
+      ],
+      "additionalProperties": false
+    },
+    "read12-context": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "guest-read-1.2"
+        },
+        "code_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "manifest_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "installed_revision": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "sources": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/surface-id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/read12-source"
+          },
+          "maxProperties": 128
+        }
+      },
+      "required": [
+        "profile",
+        "code_hash",
+        "manifest_hash",
+        "installed_revision",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "read12-pending": {
+      "type": "object",
+      "properties": {
+        "raw": {
+          "$ref": "abi.schema.json#/$defs/hex"
+        },
+        "source": {
+          "$ref": "#/$defs/read12-source"
+        },
+        "code_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "manifest_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "installed_revision": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        }
+      },
+      "required": [
+        "raw",
+        "source",
+        "code_hash",
+        "manifest_hash",
+        "installed_revision"
+      ],
+      "additionalProperties": false
+    },
+    "read12-ledger": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+          }
+        },
+        "pending": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/read12-pending"
+          },
+          "maxProperties": 128
+        }
+      },
+      "required": [
+        "ids",
+        "pending"
+      ],
+      "additionalProperties": false
+    },
+    "read12-manifest": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.2"
+        },
+        "id": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+        },
+        "subscriptions": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          },
+          "minItems": 0
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          },
+          "minItems": 0
+        },
+        "exclusive_outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          },
+          "minItems": 0
+        },
+        "budgets": {
+          "$ref": "abi.schema.json#/$defs/budgets"
+        },
+        "execution_profile": {
+          "const": "guest-read-1.2"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "subscriptions",
+        "required_capabilities",
+        "exclusive_outputs",
+        "budgets",
+        "execution_profile"
+      ],
+      "additionalProperties": false
+    },
+    "read12-step-record": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": "1.2"
+            },
+            "trace_id": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+            },
+            "coglet": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+            },
+            "step": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "logical_time": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "seed": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "previous": {
+              "anyOf": [
+                {
+                  "$ref": "abi.schema.json#/$defs/hash"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "code_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "manifest_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "before_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "input_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "output_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "record_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "engine": {
+              "$ref": "abi.schema.json#/$defs/engine"
+            },
+            "budgets": {
+              "$ref": "abi.schema.json#/$defs/budgets"
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+              },
+              "minItems": 0
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/event"
+              },
+              "minItems": 1
+            },
+            "boundary": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/boundary-change"
+              },
+              "minItems": 0
+            },
+            "calls": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "abi.schema.json#/$defs/call"
+                  },
+                  {
+                    "$ref": "#/$defs/read12-host-call"
+                  }
+                ]
+              },
+              "minItems": 0
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/action"
+              },
+              "minItems": 0
+            },
+            "timers": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/timer-request"
+              },
+              "minItems": 0
+            },
+            "llm_requests": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/llm-request"
+              },
+              "minItems": 0
+            },
+            "logs": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/log-entry"
+              },
+              "minItems": 0
+            },
+            "input_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "output_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "usage": {
+              "$ref": "abi.schema.json#/$defs/usage"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "read_context": {
+              "$ref": "#/$defs/read12-context"
+            }
+          },
+          "required": [
+            "version",
+            "trace_id",
+            "coglet",
+            "step",
+            "logical_time",
+            "seed",
+            "previous",
+            "code_hash",
+            "manifest_hash",
+            "before_hash",
+            "input_hash",
+            "output_hash",
+            "record_hash",
+            "engine",
+            "budgets",
+            "grants",
+            "events",
+            "boundary",
+            "calls",
+            "actions",
+            "timers",
+            "llm_requests",
+            "logs",
+            "input_files",
+            "output_files",
+            "usage",
+            "status",
+            "read_context"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": "1.2"
+            },
+            "trace_id": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+            },
+            "coglet": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+            },
+            "step": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "logical_time": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "seed": {
+              "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+            },
+            "previous": {
+              "anyOf": [
+                {
+                  "$ref": "abi.schema.json#/$defs/hash"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "code_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "manifest_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "before_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "input_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "output_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "record_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "engine": {
+              "$ref": "abi.schema.json#/$defs/engine"
+            },
+            "budgets": {
+              "$ref": "abi.schema.json#/$defs/budgets"
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+              },
+              "minItems": 0
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/event"
+              },
+              "minItems": 1
+            },
+            "boundary": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/boundary-change"
+              },
+              "minItems": 0
+            },
+            "calls": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "abi.schema.json#/$defs/call"
+                  },
+                  {
+                    "$ref": "#/$defs/read12-host-call"
+                  }
+                ]
+              },
+              "minItems": 0
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/action"
+              },
+              "minItems": 0
+            },
+            "timers": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/timer-request"
+              },
+              "minItems": 0
+            },
+            "llm_requests": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/llm-request"
+              },
+              "minItems": 0
+            },
+            "logs": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/log-entry"
+              },
+              "minItems": 0
+            },
+            "input_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "output_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "usage": {
+              "$ref": "abi.schema.json#/$defs/usage"
+            },
+            "status": {
+              "const": "aborted"
+            },
+            "failure": {
+              "$ref": "abi.schema.json#/$defs/failure"
+            },
+            "read_context": {
+              "$ref": "#/$defs/read12-context"
+            }
+          },
+          "required": [
+            "version",
+            "trace_id",
+            "coglet",
+            "step",
+            "logical_time",
+            "seed",
+            "previous",
+            "code_hash",
+            "manifest_hash",
+            "before_hash",
+            "input_hash",
+            "output_hash",
+            "record_hash",
+            "engine",
+            "budgets",
+            "grants",
+            "events",
+            "boundary",
+            "calls",
+            "actions",
+            "timers",
+            "llm_requests",
+            "logs",
+            "input_files",
+            "output_files",
+            "usage",
+            "status",
+            "failure",
+            "read_context"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "read12-trace": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.2"
+        },
+        "trace_id": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+        },
+        "coglet": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+        },
+        "initial_effect_ids": {
+          "$ref": "abi.schema.json#/$defs/effect-ledger"
+        },
+        "initial_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/action"
+          },
+          "minItems": 0
+        },
+        "initial_inbox_wakes": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+          },
+          "minItems": 0
+        },
+        "initial_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "initial_files": {
+          "$ref": "abi.schema.json#/$defs/snapshot"
+        },
+        "code_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "manifest_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "final_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "trailing_boundary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/read12-boundary-record"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "initial_timers": {
+          "type": "array",
+          "items": {
+            "$ref": "abi.schema.json#/$defs/timer-request"
+          },
+          "minItems": 0
+        },
+        "initial_llm_requests": {
+          "type": "array",
+          "items": {
+            "$ref": "abi.schema.json#/$defs/llm-request"
+          },
+          "minItems": 0
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/read12-step-record"
+          },
+          "minItems": 0
+        },
+        "blobs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "abi.schema.json#/$defs/hex"
+          }
+        },
+        "contract_profile": {
+          "const": "surface-0.1"
+        },
+        "initial_reads": {
+          "$ref": "#/$defs/read12-ledger"
+        },
+        "final_reads": {
+          "$ref": "#/$defs/read12-ledger"
+        },
+        "initial_read_attempts": {
+          "$ref": "#/$defs/read12-attempts"
+        },
+        "final_read_attempts": {
+          "$ref": "#/$defs/read12-attempts"
+        }
+      },
+      "required": [
+        "version",
+        "trace_id",
+        "coglet",
+        "initial_effect_ids",
+        "initial_actions",
+        "initial_inbox_wakes",
+        "initial_hash",
+        "initial_files",
+        "code_hash",
+        "manifest_hash",
+        "final_hash",
+        "trailing_boundary",
+        "initial_timers",
+        "initial_llm_requests",
+        "records",
+        "blobs",
+        "contract_profile",
+        "initial_reads",
+        "final_reads",
+        "initial_read_attempts",
+        "final_read_attempts"
+      ],
+      "additionalProperties": false
+    },
+    "read12-input": {
+      "type": "object",
+      "properties": {
+        "trace_id": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+        },
+        "coglet": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+        },
+        "step": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "logical_time": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "seed": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine": {
+          "$ref": "abi.schema.json#/$defs/engine"
+        },
+        "budgets": {
+          "$ref": "abi.schema.json#/$defs/budgets"
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/capability-name"
+          },
+          "minItems": 0
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/event"
+          },
+          "minItems": 1
+        },
+        "boundary": {
+          "type": "array",
+          "items": {
+            "$ref": "abi.schema.json#/$defs/boundary-change"
+          },
+          "minItems": 0
+        },
+        "read_context": {
+          "$ref": "#/$defs/read12-context"
+        }
+      },
+      "required": [
+        "trace_id",
+        "coglet",
+        "step",
+        "logical_time",
+        "seed",
+        "previous",
+        "engine",
+        "budgets",
+        "grants",
+        "events",
+        "boundary",
+        "read_context"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-source-pin": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/surface-id"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        },
+        "revision": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "coglet": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          }
+        }
+      },
+      "required": [
+        "surface",
+        "epoch",
+        "revision",
+        "coglet",
+        "operations",
+        "resources"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-source": {
+      "type": "object",
+      "properties": {
+        "pin": {
+          "$ref": "#/$defs/s02-read12-source-pin"
+        },
+        "expires": {
+          "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/uint64"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          }
+        }
+      },
+      "required": [
+        "pin",
+        "expires",
+        "reads"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-context": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "guest-read-1.2"
+        },
+        "code_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "manifest_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "installed_revision": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "sources": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/surface-id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/s02-read12-source"
+          },
+          "maxProperties": 128
+        }
+      },
+      "required": [
+        "profile",
+        "code_hash",
+        "manifest_hash",
+        "installed_revision",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-pending": {
+      "type": "object",
+      "properties": {
+        "raw": {
+          "$ref": "abi.schema.json#/$defs/hex"
+        },
+        "source": {
+          "$ref": "#/$defs/s02-read12-source"
+        },
+        "code_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "manifest_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "installed_revision": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        }
+      },
+      "required": [
+        "raw",
+        "source",
+        "code_hash",
+        "manifest_hash",
+        "installed_revision"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-ledger": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+          }
+        },
+        "pending": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/correlation-id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/s02-read12-pending"
+          },
+          "maxProperties": 128
+        }
+      },
+      "required": [
+        "ids",
+        "pending"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-manifest": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.2"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "subscriptions": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          },
+          "minItems": 0
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          },
+          "minItems": 0
+        },
+        "exclusive_outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          },
+          "minItems": 0
+        },
+        "budgets": {
+          "$ref": "abi.schema.json#/$defs/budgets"
+        },
+        "execution_profile": {
+          "const": "guest-read-1.2"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "subscriptions",
+        "required_capabilities",
+        "exclusive_outputs",
+        "budgets",
+        "execution_profile"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-step-record": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": "1.2"
+            },
+            "trace_id": {
+              "$ref": "common.schema.json#/$defs/correlation-id"
+            },
+            "coglet": {
+              "$ref": "common.schema.json#/$defs/coglet-id"
+            },
+            "step": {
+              "$ref": "common.schema.json#/$defs/uint64"
+            },
+            "logical_time": {
+              "$ref": "common.schema.json#/$defs/uint64"
+            },
+            "seed": {
+              "$ref": "common.schema.json#/$defs/uint64"
+            },
+            "previous": {
+              "anyOf": [
+                {
+                  "$ref": "abi.schema.json#/$defs/hash"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "code_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "manifest_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "before_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "input_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "output_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "record_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "engine": {
+              "$ref": "abi.schema.json#/$defs/engine"
+            },
+            "budgets": {
+              "$ref": "abi.schema.json#/$defs/budgets"
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+              },
+              "minItems": 0
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-event"
+              },
+              "minItems": 1
+            },
+            "boundary": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/boundary-change"
+              },
+              "minItems": 0
+            },
+            "calls": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "surface02.schema.json#/$defs/s02-call"
+                  },
+                  {
+                    "$ref": "#/$defs/read12-host-call"
+                  }
+                ]
+              },
+              "minItems": 0
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-action"
+              },
+              "minItems": 0
+            },
+            "timers": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/timer-request"
+              },
+              "minItems": 0
+            },
+            "llm_requests": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-llm-request"
+              },
+              "minItems": 0
+            },
+            "logs": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/log-entry"
+              },
+              "minItems": 0
+            },
+            "input_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "output_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "usage": {
+              "$ref": "abi.schema.json#/$defs/usage"
+            },
+            "status": {
+              "const": "committed"
+            },
+            "read_context": {
+              "$ref": "#/$defs/s02-read12-context"
+            }
+          },
+          "required": [
+            "version",
+            "trace_id",
+            "coglet",
+            "step",
+            "logical_time",
+            "seed",
+            "previous",
+            "code_hash",
+            "manifest_hash",
+            "before_hash",
+            "input_hash",
+            "output_hash",
+            "record_hash",
+            "engine",
+            "budgets",
+            "grants",
+            "events",
+            "boundary",
+            "calls",
+            "actions",
+            "timers",
+            "llm_requests",
+            "logs",
+            "input_files",
+            "output_files",
+            "usage",
+            "status",
+            "read_context"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": "1.2"
+            },
+            "trace_id": {
+              "$ref": "common.schema.json#/$defs/correlation-id"
+            },
+            "coglet": {
+              "$ref": "common.schema.json#/$defs/coglet-id"
+            },
+            "step": {
+              "$ref": "common.schema.json#/$defs/uint64"
+            },
+            "logical_time": {
+              "$ref": "common.schema.json#/$defs/uint64"
+            },
+            "seed": {
+              "$ref": "common.schema.json#/$defs/uint64"
+            },
+            "previous": {
+              "anyOf": [
+                {
+                  "$ref": "abi.schema.json#/$defs/hash"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "code_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "manifest_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "before_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "input_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "output_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "record_hash": {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            "engine": {
+              "$ref": "abi.schema.json#/$defs/engine"
+            },
+            "budgets": {
+              "$ref": "abi.schema.json#/$defs/budgets"
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+              },
+              "minItems": 0
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-event"
+              },
+              "minItems": 1
+            },
+            "boundary": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/boundary-change"
+              },
+              "minItems": 0
+            },
+            "calls": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "surface02.schema.json#/$defs/s02-call"
+                  },
+                  {
+                    "$ref": "#/$defs/read12-host-call"
+                  }
+                ]
+              },
+              "minItems": 0
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-action"
+              },
+              "minItems": 0
+            },
+            "timers": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/timer-request"
+              },
+              "minItems": 0
+            },
+            "llm_requests": {
+              "type": "array",
+              "items": {
+                "$ref": "surface02.schema.json#/$defs/s02-llm-request"
+              },
+              "minItems": 0
+            },
+            "logs": {
+              "type": "array",
+              "items": {
+                "$ref": "abi.schema.json#/$defs/log-entry"
+              },
+              "minItems": 0
+            },
+            "input_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "output_files": {
+              "$ref": "abi.schema.json#/$defs/snapshot"
+            },
+            "usage": {
+              "$ref": "abi.schema.json#/$defs/usage"
+            },
+            "status": {
+              "const": "aborted"
+            },
+            "failure": {
+              "$ref": "abi.schema.json#/$defs/failure"
+            },
+            "read_context": {
+              "$ref": "#/$defs/s02-read12-context"
+            }
+          },
+          "required": [
+            "version",
+            "trace_id",
+            "coglet",
+            "step",
+            "logical_time",
+            "seed",
+            "previous",
+            "code_hash",
+            "manifest_hash",
+            "before_hash",
+            "input_hash",
+            "output_hash",
+            "record_hash",
+            "engine",
+            "budgets",
+            "grants",
+            "events",
+            "boundary",
+            "calls",
+            "actions",
+            "timers",
+            "llm_requests",
+            "logs",
+            "input_files",
+            "output_files",
+            "usage",
+            "status",
+            "failure",
+            "read_context"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "s02-read12-trace": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.2"
+        },
+        "trace_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "coglet": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "initial_effect_ids": {
+          "$ref": "abi.schema.json#/$defs/effect-ledger"
+        },
+        "initial_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-action"
+          },
+          "minItems": 0
+        },
+        "initial_inbox_wakes": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/uint64"
+          },
+          "minItems": 0
+        },
+        "initial_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "initial_files": {
+          "$ref": "abi.schema.json#/$defs/snapshot"
+        },
+        "code_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "manifest_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "final_hash": {
+          "$ref": "abi.schema.json#/$defs/hash"
+        },
+        "trailing_boundary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/read12-boundary-record"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "initial_timers": {
+          "type": "array",
+          "items": {
+            "$ref": "abi.schema.json#/$defs/timer-request"
+          },
+          "minItems": 0
+        },
+        "initial_llm_requests": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-llm-request"
+          },
+          "minItems": 0
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/s02-read12-step-record"
+          },
+          "minItems": 0
+        },
+        "blobs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "abi.schema.json#/$defs/hex"
+          }
+        },
+        "contract_profile": {
+          "const": "surface-0.2"
+        },
+        "initial_reads": {
+          "$ref": "#/$defs/s02-read12-ledger"
+        },
+        "final_reads": {
+          "$ref": "#/$defs/s02-read12-ledger"
+        },
+        "initial_read_attempts": {
+          "$ref": "#/$defs/read12-attempts"
+        },
+        "final_read_attempts": {
+          "$ref": "#/$defs/read12-attempts"
+        }
+      },
+      "required": [
+        "version",
+        "trace_id",
+        "coglet",
+        "initial_effect_ids",
+        "initial_actions",
+        "initial_inbox_wakes",
+        "initial_hash",
+        "initial_files",
+        "code_hash",
+        "manifest_hash",
+        "final_hash",
+        "trailing_boundary",
+        "initial_timers",
+        "initial_llm_requests",
+        "records",
+        "blobs",
+        "contract_profile",
+        "initial_reads",
+        "final_reads",
+        "initial_read_attempts",
+        "final_read_attempts"
+      ],
+      "additionalProperties": false
+    },
+    "s02-read12-input": {
+      "type": "object",
+      "properties": {
+        "trace_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "coglet": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "step": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "logical_time": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "seed": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "abi.schema.json#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine": {
+          "$ref": "abi.schema.json#/$defs/engine"
+        },
+        "budgets": {
+          "$ref": "abi.schema.json#/$defs/budgets"
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-capability-name"
+          },
+          "minItems": 0
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "surface02.schema.json#/$defs/s02-event"
+          },
+          "minItems": 1
+        },
+        "boundary": {
+          "type": "array",
+          "items": {
+            "$ref": "abi.schema.json#/$defs/boundary-change"
+          },
+          "minItems": 0
+        },
+        "read_context": {
+          "$ref": "#/$defs/s02-read12-context"
+        }
+      },
+      "required": [
+        "trace_id",
+        "coglet",
+        "step",
+        "logical_time",
+        "seed",
+        "previous",
+        "engine",
+        "budgets",
+        "grants",
+        "events",
+        "boundary",
+        "read_context"
+      ],
+      "additionalProperties": false
+    },
+    "guest-read12": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/read12-request"
+        },
+        {
+          "$ref": "#/$defs/read12-host-call"
+        },
+        {
+          "$ref": "#/$defs/read12-reply"
+        },
+        {
+          "$ref": "#/$defs/read12-manifest"
+        },
+        {
+          "$ref": "#/$defs/read12-input"
+        },
+        {
+          "$ref": "#/$defs/read12-step-record"
+        },
+        {
+          "$ref": "#/$defs/read12-boundary-record"
+        },
+        {
+          "$ref": "#/$defs/read12-trace"
+        },
+        {
+          "$ref": "#/$defs/s02-read12-manifest"
+        },
+        {
+          "$ref": "#/$defs/s02-read12-input"
+        },
+        {
+          "$ref": "#/$defs/s02-read12-step-record"
+        },
+        {
+          "$ref": "#/$defs/s02-read12-trace"
+        }
+      ]
+    }
+  }
+}

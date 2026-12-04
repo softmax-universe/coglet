@@ -1,6 +1,6 @@
 //! Private ABI 1.2 custody shared by execution and journal reconstruction.
 use crate::{ContractProfile, Result, cbor, digest, validate};
-use coglet_types::staged_read::{PROFILE, Request};
+use coglet_types::staged_read::{MAX_REQUEST_BYTES, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,26 +40,13 @@ pub(crate) struct Context {
 
 impl Context {
     pub fn parse(value: &Value, owner: &Value, now: u64) -> Result<Self> {
+        // The enclosing record selects the name grammar for the local profile.
+        validate("guest_read12::s02-read12-context", value)?;
         let context: Self =
             serde_json::from_value(value.clone()).map_err(|_| "invalid guest read context")?;
-        if context.profile != PROFILE
-            || context.sources.is_empty()
-            || context.sources.len() > MAX_PENDING
-        {
-            return Err("invalid guest read profile or sources".into());
-        }
-        for pin in [
-            &context.code_hash,
-            &context.manifest_hash,
-            &context.installed_revision,
-        ] {
-            validate("hash", &json!(pin))?;
-        }
         for (surface, source) in &context.sources {
-            validate("surface-id", &json!(surface))?;
             if surface != &source.pin.surface
                 || owner != &source.pin.coglet
-                || source.pin.epoch == 0
                 || source.expires <= now
                 || !source.reads.is_subset(&source.pin.operations)
             {
@@ -90,7 +77,7 @@ impl Pending {
         if hex::encode(&bytes) != self.raw {
             return Err("noncanonical retained read request".into());
         }
-        Request::decode(&bytes)
+        decode_request(&bytes)
     }
 }
 
@@ -107,22 +94,13 @@ impl Ledger {
     }
 
     pub fn validate(&self, owner: &Value) -> Result<()> {
-        if self.pending.len() > MAX_PENDING {
-            return Err("guest read pending limit exceeded".into());
-        }
-        for id in &self.ids {
-            validate("correlation-id", &json!(id))?;
-        }
+        validate("guest_read12::s02-read12-ledger", &json!(self))?;
         for (id, pending) in &self.pending {
             let request = pending.request()?;
-            validate("hash", &json!(pending.code_hash))?;
-            validate("hash", &json!(pending.manifest_hash))?;
-            validate("hash", &json!(pending.installed_revision))?;
             if &request.id != id
                 || !self.ids.contains(id)
                 || pending.source.pin.surface != request.surface
                 || owner != &pending.source.pin.coglet
-                || pending.source.pin.epoch == 0
                 || pending.source.expires == 0
                 || !pending
                     .source
@@ -141,63 +119,104 @@ pub(crate) fn selected(manifest: &Value) -> bool {
     manifest["version"] == VERSION
 }
 
+fn rule(profile: ContractProfile, name: &str) -> String {
+    let prefix = match profile {
+        ContractProfile::Surface01 => "read12",
+        ContractProfile::Surface02 => "s02-read12",
+    };
+    format!("guest_read12::{prefix}-{name}")
+}
+
 pub(crate) fn manifest(profile: ContractProfile, value: &Value) -> Result<()> {
-    let mut base = value.clone();
-    if base
-        .as_object_mut()
-        .and_then(|map| map.remove("execution_profile"))
-        != Some(json!(PROFILE))
-    {
-        return Err("ABI 1.2 requires explicit guest-read-1.2 execution profile".into());
-    }
-    base["version"] = json!("1.0");
-    profile.validate("manifest", &base)
+    validate(&rule(profile, "manifest"), value)
 }
 
-pub(crate) fn record(profile: ContractProfile, rule: &str, value: &Value) -> Result<()> {
+pub(crate) fn record(profile: ContractProfile, name: &str, value: &Value) -> Result<()> {
     if value["version"] != VERSION {
-        return profile.validate(rule, value);
+        return profile.validate(name, value);
     }
-    let mut base = value.clone();
-    base["version"] = json!("1.0");
-    if rule == "step-record" {
-        Context::parse(
-            &value["read_context"],
-            &value["coglet"],
-            value["logical_time"]
-                .as_u64()
-                .ok_or("missing logical time")?,
-        )?;
-        let map = base.as_object_mut().ok_or("invalid step record")?;
-        map.remove("read_context");
-        let calls = map
-            .get_mut("calls")
-            .and_then(Value::as_array_mut)
-            .ok_or("missing calls")?;
-        for call in calls.iter().filter(|call| call["op"] == "read") {
-            validate_call(call)?;
+    match name {
+        "step-record" => {
+            validate(&rule(profile, name), value)?;
+            validate_step_semantics(profile, value)
         }
-        calls.retain(|call| call["op"] != "read");
+        "boundary-record" => validate("guest_read12::read12-boundary-record", value),
+        _ => Err(format!("unsupported ABI 1.2 record rule: {name}")),
     }
-    profile.validate(rule, &base)
 }
 
-pub(crate) fn validate_call(call: &Value) -> Result<()> {
-    let result = call["result"]
-        .as_u64()
-        .filter(|v| *v <= 4)
-        .ok_or("invalid read return code")?;
-    if *call == json!({"op":"read","result":1}) {
-        return Ok(());
+fn validate_step_semantics(profile: ContractProfile, value: &Value) -> Result<()> {
+    let context = Context::parse(
+        &value["read_context"],
+        &value["coglet"],
+        value["logical_time"]
+            .as_u64()
+            .ok_or("missing logical time")?,
+    )?;
+    if context.sources.is_empty() {
+        validate_negative_wake(profile, value)?;
     }
-    let raw = call["argument_hex"]
-        .as_str()
-        .ok_or("missing read call argument")?;
-    if result == 1 || *call != json!({"op":"read","argument_hex":raw,"result":result}) {
-        return Err("invalid read call".into());
+    for call in value["calls"].as_array().ok_or("missing calls")? {
+        if call["op"] == "read" && call["result"] != 1 {
+            let raw = call["argument_hex"]
+                .as_str()
+                .ok_or("missing read call argument")?;
+            decode_request(&hex::decode(raw).map_err(|_| "invalid read call bytes")?)?;
+        }
     }
-    Request::decode(&hex::decode(raw).map_err(|_| "invalid read call bytes")?)?;
     Ok(())
+}
+
+// The authority-free continuation can carry only a sanitized terminal wake.
+// Recheck its committed input bytes during journal validation and private replay.
+fn validate_negative_wake(profile: ContractProfile, record: &Value) -> Result<()> {
+    let invalid = "empty guest read authority requires a sanitized terminal wake";
+    let events = record["events"].as_array().ok_or(invalid)?;
+    let [wake] = events.as_slice() else {
+        return Err(invalid.into());
+    };
+    if record["grants"] != json!([]) || wake["kind"] != "runtime.inbox" {
+        return Err(invalid.into());
+    }
+    let path = "/data/inbox.jsonl";
+    let bytes = record["input_files"][path].as_str().ok_or(invalid)?;
+    let snapshot = crate::Snapshot::new(BTreeMap::from([(path.into(), bytes.into())]))?;
+    let inbox = crate::boundary::inbox_with_profile(&snapshot, profile)?;
+    let index = wake["payload"]["index"]
+        .as_u64()
+        .and_then(|index| usize::try_from(index).ok())
+        .ok_or(invalid)?;
+    let message = inbox.get(index).ok_or(invalid)?;
+    let is_negative = |message: &Value| {
+        message["event"]["kind"] == REPLY && message["event"]["payload"]["ok"] == false
+    };
+    if !is_negative(message)
+        || wake["source"] != record["coglet"]
+        || wake["payload"] != json!({"index":index,"id":message["id"]})
+        || wake["correlation_id"] != message["event"]["correlation_id"]
+        || record["boundary"]
+            .as_array()
+            .ok_or(invalid)?
+            .iter()
+            .any(|change| {
+                change["method"] != REPLY
+                    || !inbox
+                        .iter()
+                        .any(|message| message["id"] == change["audit_id"] && is_negative(message))
+            })
+    {
+        return Err(invalid.into());
+    }
+    Ok(())
+}
+
+fn decode_request(bytes: &[u8]) -> Result<Request> {
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err("read request too large".into());
+    }
+    coglet_types::decode("guest_read12::read12-request", bytes)?
+        .deserialized()
+        .map_err(|_| "invalid retained guest read request".into())
 }
 
 pub(crate) fn inbox_identity(owner: &Value, id: &str) -> Result<String> {
@@ -205,26 +224,7 @@ pub(crate) fn inbox_identity(owner: &Value, id: &str) -> Result<String> {
 }
 
 pub(crate) fn validate_reply(payload: &Value) -> Result<()> {
-    let id = &payload["id"];
-    validate("correlation-id", id)?;
-    if payload["ok"] == true {
-        validate("profile-map", &payload["value"])?;
-        let snapshot = payload["snapshot"]
-            .as_u64()
-            .ok_or("missing read snapshot")?;
-        if *payload == json!({"id":id,"ok":true,"snapshot":snapshot,"value":payload["value"]}) {
-            return Ok(());
-        }
-    } else if let Some(code) = payload["error"]["code"].as_str()
-        && matches!(
-            code,
-            "permission_denied" | "deadline_exceeded" | "unavailable" | "invalid_argument"
-        )
-        && *payload == failure(id, code)
-    {
-        return Ok(());
-    }
-    Err("invalid guest read terminal payload".into())
+    validate("guest_read12::read12-reply", payload)
 }
 
 pub(crate) fn failure(id: &Value, code: &str) -> Value {
@@ -246,6 +246,7 @@ pub(crate) struct Attempt {
 
 impl Attempt {
     pub fn validate(&self, pending: &Pending) -> Result<()> {
+        validate("guest_read12::read12-attempt", &json!(self))?;
         let request = pending.request()?;
         let frame = hex::decode(&self.frame).map_err(|_| "invalid retained guest read frame")?;
         if hex::encode(&frame) != self.frame {
@@ -284,6 +285,7 @@ impl Attempt {
 pub(crate) type Attempts = BTreeMap<String, Attempt>;
 
 pub(crate) fn validate_attempts(attempts: &Attempts, ledger: &Ledger) -> Result<()> {
+    validate("guest_read12::read12-attempts", &json!(attempts))?;
     for (id, attempt) in attempts {
         attempt.validate(
             ledger
@@ -318,61 +320,43 @@ pub(crate) fn request_args(request: &Request) -> Result<Value> {
         .map_err(|_| "invalid retained read arguments".into())
 }
 
-/// Reuse the frozen header shape, validating each private record under its
-/// own version and keeping the private ledger out of the ordinary trace codec.
+/// Validate the authenticated private header and its versioned records before
+/// checking the retained request and attempt bindings.
 #[cfg(feature = "native-engine")]
 pub(crate) fn validate_trace(profile: ContractProfile, value: &Value) -> Result<()> {
-    let mut base = value.clone();
-    base["version"] = json!("1.0");
-    let map = base.as_object_mut().ok_or("invalid private trace")?;
-    if map.remove("contract_profile") != Some(json!(profile)) {
-        return Err("private archive contract profile mismatch".into());
-    }
-    let initial = parse_trace_ledger(map.remove("initial_reads"), &value["coglet"])?;
-    let final_reads = parse_trace_ledger(map.remove("final_reads"), &value["coglet"])?;
-    let initial_attempts = parse_trace_attempts(map.remove("initial_read_attempts"))?;
-    let final_attempts = parse_trace_attempts(map.remove("final_read_attempts"))?;
+    validate(&rule(profile, "trace"), value)?;
+    let owner = &value["coglet"];
+    let initial = parse_trace_ledger(&value["initial_reads"], owner)?;
+    let final_reads = parse_trace_ledger(&value["final_reads"], owner)?;
+    let initial_attempts = parse_trace_attempts(&value["initial_read_attempts"])?;
+    let final_attempts = parse_trace_attempts(&value["final_read_attempts"])?;
     validate_attempts(&initial_attempts, &initial)?;
     validate_attempt_transfer(&initial_attempts, &final_attempts, &final_reads)?;
     for step in value["records"]
         .as_array()
-        .ok_or("invalid private trace records")?
+        .ok_or("missing private trace records")?
     {
-        if step["version"] != VERSION {
-            return Err("non-ABI-1.2 record in private trace".into());
-        }
-        record(profile, "step-record", step)?;
+        validate_step_semantics(profile, step)?;
     }
-    let trailing = &value["trailing_boundary"];
-    if !trailing.is_null() {
-        if trailing["version"] != VERSION {
-            return Err("non-ABI-1.2 boundary in private trace".into());
-        }
-        record(profile, "boundary-record", trailing)?;
-    }
-    base["records"] = json!([]);
-    base["trailing_boundary"] = Value::Null;
-    profile.validate("trace", &base)
+    Ok(())
 }
 
 #[cfg(feature = "native-engine")]
-fn parse_trace_ledger(value: Option<Value>, owner: &Value) -> Result<Ledger> {
-    let value = value.ok_or("missing private trace read ledger")?;
+fn parse_trace_ledger(value: &Value, owner: &Value) -> Result<Ledger> {
     let ledger: Ledger =
         serde_json::from_value(value.clone()).map_err(|_| "invalid private trace read ledger")?;
     ledger.validate(owner)?;
-    if value != json!(ledger) {
+    if *value != json!(ledger) {
         return Err("noncanonical private trace read ledger".into());
     }
     Ok(ledger)
 }
 
 #[cfg(feature = "native-engine")]
-fn parse_trace_attempts(value: Option<Value>) -> Result<Attempts> {
-    let value = value.ok_or("missing private trace attempt bindings")?;
+fn parse_trace_attempts(value: &Value) -> Result<Attempts> {
     let attempts: Attempts = serde_json::from_value(value.clone())
         .map_err(|_| "invalid private trace attempt bindings")?;
-    if value != json!(attempts) {
+    if *value != json!(attempts) {
         return Err("noncanonical private trace attempt bindings".into());
     }
     Ok(attempts)

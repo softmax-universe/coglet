@@ -578,11 +578,9 @@ impl RuntimeService {
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
             return Err("setup and catalog contract profiles differ".into());
         }
-        if guest_read::selected(&setup["manifest"]) && !cfg!(all(test, feature = "native-engine")) {
-            return Err("guest-read-1.2 production activation is disabled".into());
+        if guest_read::selected(&setup["manifest"]) && !cfg!(feature = "native-engine") {
+            return Err("guest-read-1.2 requires native-engine support".into());
         }
-        let store = DurableStore::open(path)?;
-        let fresh = store.state().is_none();
         let configured = Runtime::from_fixture(setup)?;
         if guest_read::selected(&configured.manifest)
             && (!configured.reads.is_empty()
@@ -596,6 +594,8 @@ impl RuntimeService {
             return Err("initial guest read custody must come from the runtime WAL".into());
         }
         let configured_reads = Self::configured_reads(setup, &catalog)?;
+        let store = DurableStore::open(path)?;
+        let fresh = store.state().is_none();
         let mut state: ServiceState = if let Some(saved) = store.state() {
             let saved_state: ServiceState = historical_scope(
                 legacy_version(&saved["runtime"]["manifest"]["version"]),
@@ -837,6 +837,14 @@ impl RuntimeService {
         &mut self,
         context: &Value,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
+        self.begin_attempt_batch(context, false)
+    }
+
+    fn begin_attempt_batch(
+        &mut self,
+        context: &Value,
+        single_wake: bool,
+    ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
         self.guard_gateway_trace(&context["trace_id"])?;
         if context["boundary"].as_array().is_some_and(|changes| {
             changes
@@ -861,10 +869,12 @@ impl RuntimeService {
         let max_events = context["budgets"]["max_events"]
             .as_u64()
             .ok_or("missing max_events")?;
-        let events = self
-            .state
-            .router
-            .batch(usize::try_from(max_events).map_err(|_| "max_events overflow")?)?;
+        let max_events = usize::try_from(max_events).map_err(|_| "max_events overflow")?;
+        let events = self.state.router.batch(if single_wake {
+            max_events.min(1)
+        } else {
+            max_events
+        })?;
         if events.is_empty() {
             return Ok(None);
         }
@@ -1196,10 +1206,8 @@ pub struct Runtime {
 }
 impl Runtime {
     pub fn from_fixture(setup: &Value) -> Result<Self> {
-        // Current deployments pin ABI 1.0 or database ABI 1.1. The private
-        // historical reader alone can reconstruct the corresponding old pins.
-        // Surface-0.1 keeps ADR-0035 version routing; the selected surface-0.2
-        // profile uses its own manifest rules.
+        // Select the manifest ABI independently of the Surface wire profile.
+        // The private historical reader alone can reconstruct legacy pins.
         let contract_profile = crate::ContractProfile::from_setup(setup)?;
         if guest_read::selected(&setup["manifest"]) {
             guest_read::manifest(contract_profile, &setup["manifest"])?;

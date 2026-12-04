@@ -533,7 +533,7 @@ impl Runtime {
         let mut engine = super::native_engine::NativeEngine::with_profile(
             wasm,
             &runtime.manifest["budgets"],
-            16 * 1024 * 1024,
+            8 * 1024 * 1024,
             64 * 1024,
             true,
         )?;
