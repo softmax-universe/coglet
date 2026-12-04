@@ -7,8 +7,13 @@
 use coglet_proto::{authority::Scope, transport::Session};
 use iroh::{EndpointId, SecretKey};
 use serde_json::{Value, json};
-use std::time::Duration;
-use tokio::time::{Instant, timeout_at};
+use std::{sync::Arc, time::Duration};
+use tokio::{
+    sync::Semaphore,
+    time::{Instant, timeout_at},
+};
+mod fenced;
+pub use fenced::InboxFence;
 
 #[derive(Clone)]
 pub struct SessionInbox {
@@ -17,6 +22,8 @@ pub struct SessionInbox {
     scope: Scope,
     timeout: Duration,
     max_inbox_bytes: usize,
+    fence: Option<Arc<dyn InboxFence>>,
+    capacity: Arc<Semaphore>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -70,7 +77,49 @@ impl SessionInbox {
             scope,
             timeout,
             max_inbox_bytes,
+            fence: None,
+            capacity: Arc::new(Semaphore::new(4)),
         })
+    }
+
+    /// Opt in to actual off-reactor per-poll fencing. The trusted fence must
+    /// independently validate full current authority; this adds no private grant.
+    /// Clones share four slots, retained by uncancellable blocking workers too.
+    pub fn with_fence(mut self, fence: Arc<dyn InboxFence>) -> Result<Self> {
+        if fence.recheck().is_zero() || fence.recheck() > Duration::from_secs(1) {
+            return Err(InboxError::Invalid);
+        }
+        self.fence = Some(fence);
+        Ok(self)
+    }
+
+    async fn check_return(&self, id: &str, deadline: Instant) -> Result<()> {
+        let Some(fence) = self.fence.clone() else {
+            return Ok(());
+        };
+        let permit = self
+            .capacity
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| InboxError::Unavailable)?;
+        let (target, scope, id) = (self.target.clone(), self.scope.clone(), id.to_owned());
+        timeout_at(
+            deadline,
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                if Instant::now() >= deadline {
+                    return Err(InboxError::Deadline);
+                }
+                fence.check_return(&target, &scope, &id)?;
+                if Instant::now() >= deadline {
+                    return Err(InboxError::Deadline);
+                }
+                Ok(())
+            }),
+        )
+        .await
+        .map_err(|_| InboxError::Deadline)?
+        .map_err(|_| InboxError::Unavailable)?
     }
 
     async fn call(
@@ -94,10 +143,34 @@ impl SessionInbox {
             }
             request["context"] = context;
         }
-        let reply = timeout_at(deadline, self.session.request(request))
+        let reply = if let Some(fence) = self.fence.clone() {
+            let permit = self
+                .capacity
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| InboxError::Unavailable)?;
+            let session = self.session.clone();
+            let exact = request.clone();
+            let io = Box::pin(async move {
+                session
+                    .request(exact)
+                    .await
+                    .map_err(|_| InboxError::Unavailable)
+            });
+            // Deadline is checked inside the fence after writer acquisition.
+            // Outer timeout cancels the waiter, not an already running worker.
+            timeout_at(
+                deadline,
+                fenced::drive(request, io, fence, deadline, Arc::new(permit)),
+            )
             .await
-            .map_err(|_| InboxError::Deadline)?
-            .map_err(|_| InboxError::Unavailable)?;
+            .map_err(|_| InboxError::Deadline)??
+        } else {
+            timeout_at(deadline, self.session.request(request))
+                .await
+                .map_err(|_| InboxError::Deadline)?
+                .map_err(|_| InboxError::Unavailable)?
+        };
         if reply["type"] != "reply" {
             return Err(InboxError::Refused);
         }
@@ -138,7 +211,10 @@ impl SessionInbox {
                 )
                 .await?;
             match check_receipt(&receipt, id)? {
-                true => return Ok(()),
+                true => {
+                    self.check_return(id, deadline).await?;
+                    return Ok(());
+                }
                 false => {
                     tokio::time::sleep_until(
                         (Instant::now() + Duration::from_millis(10)).min(deadline),
@@ -187,7 +263,9 @@ impl SessionInbox {
             }
             bytes.extend_from_slice(text.as_bytes());
             if eof {
-                return find_line(&bytes, id);
+                let line = find_line(&bytes, id)?;
+                self.check_return(id, deadline).await?;
+                return Ok(line);
             }
             offset = next;
         }

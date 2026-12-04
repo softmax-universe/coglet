@@ -57,10 +57,14 @@ impl OperationHandler for Peer {
         })
     }
 }
+#[path = "session_inbox/fenced.rs"]
+mod fenced;
+
 struct Pair {
     hub: Endpoint,
     device: Endpoint,
     session: Session,
+    raw: iroh::endpoint::Connection,
     peer: Arc<Peer>,
     tasks: Vec<
         tokio::task::JoinHandle<std::result::Result<(), coglet_proto::transport::TransportError>>,
@@ -69,6 +73,9 @@ struct Pair {
 }
 impl Pair {
     async fn new(queued: bool, malformed_page: bool) -> Self {
+        Self::build(queued, malformed_page, true).await
+    }
+    async fn build(queued: bool, malformed_page: bool, reverse: bool) -> Self {
         let hub = Endpoint::builder(presets::Minimal)
             .alpns(vec![ALPN.to_vec()])
             .bind()
@@ -89,7 +96,8 @@ impl Pair {
         let (outgoing, incoming) = tokio::join!(device.connect(hub.addr(), ALPN), async {
             hub.accept().await.unwrap().await.unwrap()
         });
-        let ds = Session::new(outgoing.unwrap(), device.id(), Role::Device).unwrap();
+        let raw = outgoing.unwrap();
+        let ds = Session::new(raw.clone(), device.id(), Role::Device).unwrap();
         let hs = Session::new(incoming, hub.id(), Role::Hub).unwrap();
         let serving = tokio::spawn(hs.clone().serve(Arc::new(kernel)));
         let reply=ds.request(json!({"method":"hub.enroll","target":null,"correlation_id":"1".repeat(32),"timeout_ms":5000,"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
@@ -100,13 +108,17 @@ impl Pair {
             queued,
             malformed_page,
         });
-        let reverse = tokio::spawn(ds.serve(peer.clone()));
+        let mut tasks = vec![serving];
+        if reverse {
+            tasks.push(tokio::spawn(ds.serve(peer.clone())));
+        }
         Self {
             hub,
             device,
             session: hs,
+            raw,
             peer,
-            tasks: vec![serving, reverse],
+            tasks,
             _root: root,
         }
     }
