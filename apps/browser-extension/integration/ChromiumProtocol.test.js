@@ -92,6 +92,51 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
         const rules=await worker.evaluate(()=>chrome.declarativeNetRequest.getSessionRules());assert.ok(rules.some(r=>r.condition.tabIds.includes(opened.tab_id)));
       }
     });
+    await t.test('banner dispatch enforces origin/submit policy and binds person consent to the actual control',async()=>{
+      const result=await worker.evaluate(async ctx=>{
+        const context={...ctx,task_id:'banner-controls'};
+        const bridge=fixture.bridge;
+        await bridge.dispatch('task.begin',{},context,bridge.epoch);
+        const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/banner'},context,bridge.epoch);
+        const call=(op,args={},c=context)=>bridge.dispatch(op,args,c,bridge.epoch);
+        const page=async(func,...args)=>(await chrome.scripting.executeScript({target:{tabId:tab.tab_id},world:'MAIN',func,args}))[0].result;
+        const install=async type=>page(type=>{
+          document.body.innerHTML=`<button ${type===null?'':`type="${type}"`} aria-label="Got it">Got it</button>`;
+          window.bannerClicks=0;document.querySelector('button').onclick=()=>{window.bannerClicks++;};
+        },type);
+        const steps={tab_id:tab.tab_id,nav_seq:tab.nav_seq,steps:[{kind:'dismiss_banner'}]};
+        const checks=[];
+        try {
+          for(const [type,sensitive] of [['button',true],[null,false],['submit',false]]) {
+            await install(type);
+            const c={...context,sensitive_origins:sensitive?ctx.allowed_origins:[]};
+            const receipt=await call('browser.batch',steps,c);
+            checks.push({stop:receipt.stop,completed:receipt.completed,clicks:await page(()=>window.bannerClicks)});
+          }
+          for(const mutation of ['replacement','rename']) {
+            await install('button');
+            const args={tab_id:tab.tab_id,nav_seq:tab.nav_seq,step:{kind:'dismiss_banner'}};
+            const prepared=await call('browser.prepare_commit',args);
+            await page(mutation=>{
+              const b=document.querySelector('button');
+              if(mutation==='replacement') {const next=b.cloneNode(true);next.onclick=()=>{window.bannerClicks++;};b.replaceWith(next);}
+              else b.setAttribute('aria-label','Close');
+            },mutation);
+            let error;try{await call('browser.commit',{...args,authorization_nonce:prepared.nonce});}catch(e){error=e.code;}
+            const staleClicks=await page(()=>window.bannerClicks);
+            const fresh=await call('browser.prepare_commit',args);
+            await call('browser.commit',{...args,authorization_nonce:fresh.nonce});
+            checks.push({error,staleClicks,freshClicks:await page(()=>window.bannerClicks)});
+          }
+          await install('button');const ordinary=await call('browser.batch',steps);
+          checks.push({stop:ordinary.stop,completed:ordinary.completed,clicks:await page(()=>window.bannerClicks)});
+          return checks;
+        } finally {await call('task.end');}
+      },ctx);
+      assert.deepEqual(result.slice(0,3),Array.from({length:3},()=>({stop:'error',completed:0,clicks:0})));
+      assert.deepEqual(result.slice(3,5),Array.from({length:2},()=>({error:'conflict',staleClicks:0,freshClicks:1})));
+      assert.deepEqual(result[5],{stop:'done',completed:1,clicks:1});
+    });
     await t.test('password value is unconditionally absent from real DOM snapshot and screenshot refused',async()=>{
       const r=await dispatch('browser.open',{url:origin+'/password'});assert.ok(r.result,JSON.stringify(r));
       assert.ok(!JSON.stringify(r).includes('NEVER_WIRE_PASSWORD'));assert.ok(r.result.nodes.some(n=>n.name==='[redacted]'));

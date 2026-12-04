@@ -156,6 +156,14 @@
     let el;
     if (step.ref) el = resolve(step.ref);
     if (step.kind === 'press_key') el = document.activeElement;
+    if (step.kind === 'dismiss_banner') {
+      const match = /^(close|dismiss|reject(?: all)?|no thanks|not now|got it|accept cookies)$/i;
+      // Resolve before the common barrier and consent preparation, not during
+      // dispatch: origin/submit policy and prepared target identity apply here too.
+      el = [...document.querySelectorAll('button,a,[role="button"]')].find(b =>
+        match.test(name(b).trim()) && !protectedTarget(b) && !sensitiveWords.test(name(b)) && !b.closest('form'));
+      if (!el?.isConnected) fail('not_found');
+    }
     let pointer = null;
     if (['click_at','drag_at'].includes(step.kind)) {
       const point = (x,y) => {
@@ -248,14 +256,7 @@
           pointer.end.el.dispatchEvent(new MouseEvent('mousemove', {bubbles:true, clientX: pointer.end.x, clientY: pointer.end.y}));
           pointer.end.el.dispatchEvent(new MouseEvent('mouseup', {bubbles:true, clientX: pointer.end.x, clientY: pointer.end.y}));
           break;
-        case 'dismiss_banner': {
-          const match = /^(close|dismiss|reject(?: all)?|no thanks|not now|got it|accept cookies)$/i;
-          const candidate = [...document.querySelectorAll('button,a,[role="button"]')].find(b =>
-            match.test(name(b).trim()) && !protectedTarget(b) && !sensitiveWords.test(name(b)) && !b.closest('form'));
-          if (!candidate?.isConnected) fail('not_found');
-          candidate.click();
-          break;
-        }
+        case 'dismiss_banner': el.click(); break;
         case 'upload':
           fail('unsupported');
         default: fail('invalid_argument');

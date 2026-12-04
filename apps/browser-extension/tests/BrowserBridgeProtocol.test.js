@@ -568,7 +568,7 @@ test('BrowserBridgeProtocolTests: page-world form.submit is fenced during batch'
   f.d.window.close();
 });
 test('BrowserBridgeProtocolTests: dismiss_banner clicks a named close control', async () => {
-  const f=await documentFixture('<div><button aria-label="Got it">x</button></div>');
+  const f=await documentFixture('<div><button type="button" aria-label="Got it">x</button></div>');
   const r=await f.run({op:'step',nav_seq:0,step:{kind:'dismiss_banner'}});
   assert.ok(r.result, JSON.stringify(r));
   f.d.window.close();
