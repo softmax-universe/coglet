@@ -5,6 +5,9 @@ use coglet_hub::memory_boundary::{
 };
 use sha2::{Digest, Sha256};
 
+#[path = "work_memory_executor_qualification.rs"]
+mod qualification;
+
 #[tokio::test]
 async fn memory_attempt_is_unique_consumed_once_and_never_adopts_pending() {
     for mode in 0..3 {

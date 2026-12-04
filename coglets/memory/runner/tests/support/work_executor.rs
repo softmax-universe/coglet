@@ -75,6 +75,221 @@ fn claim(f: &Fixture, id: &str, text: &str) -> Value {
     db.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline) VALUES('executor',?1,?2,?3,?4,'claimed',?5,'1000000','1000000')",rusqlite::params![id,link,d,serde_json::to_string(&request).unwrap(),wd]).unwrap();
     request
 }
+
+// Retain a new already-received request on the exact existing link. This does
+// not authenticate a remote request or bypass the runner's current Store gates.
+fn successor_claim(f: &Fixture, prior: &Value, id: &str, text: &str) -> Value {
+    let mut request = prior.clone();
+    request["request"] = json!(id);
+    request["text"] = json!(text);
+    request["call"] = json!("34".repeat(16));
+    let db = f.db();
+    let (link, wd): (String, String) = db.query_row(
+        "SELECT link,witness_digest FROM work_router_items WHERE role='executor' AND request=?1",
+        [prior["request"].as_str().unwrap()], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).unwrap();
+    let d = digest(&coglet_proto::wire::encode(&request).unwrap());
+    db.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline) VALUES('executor',?1,?2,?3,?4,'claimed',?5,'1000000','1000000')", rusqlite::params![id,link,d,serde_json::to_string(&request).unwrap(),wd]).unwrap();
+    request
+}
+
+#[test]
+fn compiled_work_continuation_new_write_history_recovery_and_replay() {
+    use coglet_memory_runner::{ActorWriteInput, ContinuationRequest};
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    for revoked in [false, true] {
+        let f = Fixture::new();
+        f.actor_seed();
+        let write = f.write_grant();
+        f.store().memory_provision_grant(&write, Some(10)).unwrap();
+        let first_id = "c1".repeat(16);
+        let request = claim(&f, &first_id, "blue moon");
+        let path = f.root.path().join("work-session");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let plan = QueryPlan::prepare_actor(
+            &f.template,
+            &Index::build(1, f.records.clone()).unwrap(),
+            &first_id,
+            90,
+            "blue moon",
+            8,
+            &digest(&f.wasm),
+            vec![],
+        )
+        .unwrap();
+        let clock = || WorkClock {
+            unix_s: Some(11),
+            logical_us: Some(100),
+        };
+        let work = unsafe { WorkEntry::authenticated(&request, true, &clock) };
+        let root = unsafe { ProtectedRoot::open(&path).unwrap() };
+        let (session, _, head) =
+            Session::create_work(f.store(), root, &f.w, plan, &digest(&f.wasm), &work).unwrap();
+        let slot = |epoch| {
+            path.join(format!(
+                "memory-{}-{epoch:04}.wal",
+                digest(f.w.target.as_bytes())
+            ))
+        };
+        let original = std::fs::read(slot(0)).unwrap();
+        let id = "c2".repeat(16);
+        let next_request = successor_claim(&f, &request, &id, "successor");
+        for boundary in ["valid", "query", "intent"] {
+            let fence = coglet_hub::memory_boundary::SessionRequest {
+                id: id.clone(),
+                deadline_unix_s: if boundary == "intent" { 13 } else { 110 },
+                head: head.clone(),
+                additions: vec![],
+            };
+            let samples = std::cell::Cell::new(0);
+            let before = f
+                .db()
+                .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get::<_, i64>(0))
+                .unwrap();
+            let result =
+                f.store()
+                    .work_memory_history(&f.w, &next_request, &fence, &[], true, || {
+                        samples.set(samples.get() + 1);
+                        WorkClock {
+                            unix_s: Some(if samples.get() == 3 {
+                                match boundary {
+                                    "query" => 100,
+                                    "intent" => 13,
+                                    _ => 11,
+                                }
+                            } else {
+                                11
+                            }),
+                            logical_us: Some(100),
+                        }
+                    });
+            assert_eq!(samples.get(), 3, "{boundary}: history final sample reached");
+            if boundary == "valid" {
+                assert_eq!(result.unwrap().len(), 1);
+            } else {
+                assert!(
+                    matches!(result, Err(coglet_hub::Error::Denied)),
+                    "{boundary}: private history final expiry"
+                );
+                assert_eq!(
+                    f.db()
+                        .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get::<_, i64>(0))
+                        .unwrap(),
+                    before,
+                    "{boundary}: history audit rollback"
+                );
+            }
+            assert_eq!(std::fs::read(slot(0)).unwrap(), original);
+            assert!(!slot(1).exists());
+            assert_eq!(
+                f.store()
+                    .work_router_state(WorkRole::Executor, &id)
+                    .unwrap()
+                    .as_deref(),
+                Some("claimed")
+            );
+        }
+        let mut record = f.records[0].clone();
+        record.id = "work-successor-note".into();
+        record.text = "synthetic successor work note".into();
+        record.provenance.origin = Origin::Local;
+        let req = ContinuationRequest {
+            id: id.clone(),
+            deadline_unix_s: 99,
+            query: "successor".into(),
+            limit: 8,
+            writes: vec![ActorWriteInput {
+                write: LocalWriteInput {
+                    id: "c3".repeat(16),
+                    record,
+                    expected_revision: None,
+                },
+                grant_generation: 1,
+            }],
+        };
+        if revoked {
+            f.store().memory_revoke_grant(&write, 2, Some(11)).unwrap();
+            // The missing history table is an oracle: current Write refusal
+            // must happen before any historical private material is selected.
+            f.db()
+                .execute_batch(
+                    "ALTER TABLE scoped_memory_capsule_commands_v1 RENAME TO hidden_commands",
+                )
+                .unwrap();
+        }
+        let work = unsafe { WorkEntry::authenticated(&next_request, true, &clock) };
+        let result = session.advance_work(&f.w, head, req, &work);
+        if revoked {
+            let error = result
+                .err()
+                .expect("revoked Write must refuse before history");
+            let hub_error = error
+                .downcast_ref::<coglet_hub::Error>()
+                .expect("typed Store refusal, not missing history SQL");
+            assert!(matches!(hub_error, coglet_hub::Error::Denied));
+            assert!(!slot(1).exists());
+            assert_eq!(
+                f.db()
+                    .query_row("SELECT COUNT(*) FROM work_memory_attempts_v1", [], |r| r
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            assert_eq!(
+                f.db()
+                    .query_row("SELECT COUNT(*) FROM scoped_memory_writes", [], |r| r
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+        } else {
+            let (session, output, head) = result.unwrap();
+            assert_eq!(head.epoch, 1);
+            assert_eq!(output.len(), 1);
+            assert_eq!(output[0].id, "work-successor-note");
+            assert_eq!(output[0].text, "synthetic successor work note");
+            drop(session);
+            assert_eq!(
+                f.store()
+                    .work_router_state(WorkRole::Executor, &id)
+                    .unwrap()
+                    .as_deref(),
+                Some("terminal")
+            );
+            let next_bytes = std::fs::read(slot(1)).unwrap();
+            let root = unsafe { ProtectedRoot::open(&path).unwrap() };
+            let (_, recovered, again) = Session::open(f.store(), root, &digest(&f.wasm))
+                .recover_work(&f.w, &work)
+                .unwrap();
+            assert_eq!(again, head);
+            assert_eq!(recovered, output);
+            assert_eq!(std::fs::read(slot(1)).unwrap(), next_bytes);
+            for epoch in 0..=1 {
+                let wal = DurableStore::open_completed(&slot(epoch)).unwrap();
+                assert_eq!(wal.records().len(), 1);
+                let setup = wal.state().unwrap()["runtime"]["initial_setup"].clone();
+                let mut replay = Runtime::from_fixture(&setup).unwrap();
+                let mut engine = NativeEngine::new(
+                    f.wasm.clone(),
+                    &setup["manifest"]["budgets"],
+                    32000000,
+                    262144,
+                )
+                .unwrap();
+                assert_eq!(
+                    replay.replay(wal.records(), &mut engine).unwrap(),
+                    vec![wal.records()[0]["output_hash"].as_str().unwrap().to_owned()]
+                );
+            }
+        }
+        assert_eq!(
+            std::fs::read(slot(0)).unwrap(),
+            original,
+            "historical WAL is read-only"
+        );
+    }
+}
 #[test]
 fn compiled_work_new_attempt_completed_original_id_read_only_recovery() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
@@ -242,6 +457,7 @@ fn compiled_work_finish_private_expiry_revoke_and_atomic_rollback() {
         "revoke-query",
         "revoke-write",
         "reconcile-write",
+        "terminal-audit",
     ] {
         let f = Fixture::new();
         f.actor_seed();
@@ -330,6 +546,11 @@ fn compiled_work_finish_private_expiry_revoke_and_atomic_rollback() {
                 logical_us: Some(100),
             }
         };
+        if mode == "terminal-audit" {
+            // Suppress the audit INSERT itself without failing the statement.
+            // Required-row custody must roll the tentative terminal back.
+            f.db().execute_batch("CREATE TRIGGER stop_terminal_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        }
         let audit_before: i64 = f
             .db()
             .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))
