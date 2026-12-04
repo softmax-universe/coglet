@@ -1,6 +1,6 @@
 {
   "name": "guest-read-success",
-  "description": "A compiled guest stages an exact grant-bound read. Duplicate replies never trigger another adapter sample.",
+  "description": "A compiled guest stages a grant-bound read. Only the exact terminal inbox line causes it to request a second, distinguishable observation. Duplicate replies do not repeat either read.",
   "steps": [
     {
       "send": {
@@ -92,6 +92,19 @@
           "ok": true,
           "value": {},
           "snapshot": 9
+        }
+      }
+    },
+    {
+      "expect": {
+        "type": "read",
+        "body": {
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability": "fixture.observe",
+          "args": {},
+          "grant_epoch": 1,
+          "deadline": 501000,
+          "correlation_id": "ffffffffffffffffffffffffffffffff"
         }
       }
     },

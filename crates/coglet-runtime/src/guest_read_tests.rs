@@ -15,6 +15,14 @@ fn fixture_for_surface(
     abort: bool,
     requested_surface: &str,
 ) -> (Value, Vec<u8>, TrustedExtensionCatalog) {
+    build_fixture(abort, requested_surface, false)
+}
+
+fn build_fixture(
+    abort: bool,
+    requested_surface: &str,
+    observe_reply: bool,
+) -> (Value, Vec<u8>, TrustedExtensionCatalog) {
     let catalog = json!({
         "version":1, "namespace":"fixture",
         "rules":{"empty":{"op":"record","fields":[]}},
@@ -39,24 +47,90 @@ fn fixture_for_surface(
         .find(|c| c["name"] == "no-effects")
         .unwrap()["steps"][0]["send"]
         .clone();
-    let raw = cbor(
-        &json!({"id":"a".repeat(32),"surface":requested_surface,"capability":OP,
-        "deadline":500_000,"correlation_id":"b".repeat(32),"args":{}}),
-    )
-    .unwrap();
-    let encoded = raw
-        .iter()
-        .map(|byte| format!("\\{byte:02x}"))
-        .collect::<String>();
+    let request = |id: char, correlation: char| {
+        cbor(
+            &json!({"id":id.to_string().repeat(32),"surface":requested_surface,"capability":OP,
+            "deadline":500_000,"correlation_id":correlation.to_string().repeat(32),"args":{}}),
+        )
+        .unwrap()
+    };
+    let raw = request('a', 'b');
+    let witness = request('e', 'f');
+    let inbox_id = guest_read::inbox_identity(&json!(OWNER), &"a".repeat(32)).unwrap();
+    let expected = format!(
+        "{}\n",
+        json!({"id":inbox_id,"index":0,"sender":OWNER,"event":{
+            "source":OWNER,"kind":guest_read::REPLY,"seq":1,"logical_time":0,
+            "payload":{"id":"a".repeat(32),"ok":true,"snapshot":9,"value":{}},"correlation_id":"b".repeat(32)
+        }})
+    );
+    let wat_bytes = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("\\{byte:02x}"))
+            .collect::<String>()
+    };
+    let observer = if observe_reply {
+        format!(
+            r#"
+        (data (i32.const 2048) "inbox.jsonl")
+        (data (i32.const 3072) "{expected}")
+        (data (i32.const 4096) "{witness}")
+        (func $observe (local $index i32)
+            ;; Read the host-owned inbox through WASI. An extra byte or a
+            ;; mismatch anywhere in the line suppresses the witness read.
+            i32.const 4 i32.const 0 i32.const 2048 i32.const 11 i32.const 0
+            i64.const 2 i64.const 0 i32.const 0 i32.const 32 call $open
+            if return end
+            i32.const 40 i32.const 5120 i32.store
+            i32.const 44 i32.const {n} i32.const 1 i32.add i32.store
+            i32.const 32 i32.load i32.const 40 i32.const 1 i32.const 48 call $read_file
+            if return end
+            i32.const 48 i32.load i32.const {n} i32.ne
+            if return end
+            (loop $compare
+                local.get $index i32.const 3072 i32.add i32.load8_u
+                local.get $index i32.const 5120 i32.add i32.load8_u
+                i32.ne if return end
+                local.get $index i32.const 1 i32.add local.tee $index
+                i32.const {n} i32.lt_u br_if $compare)
+            i32.const 4096 i32.const {witness_len} call $read drop)
+        "#,
+            expected = wat_bytes(expected.as_bytes()),
+            witness = wat_bytes(&witness),
+            n = expected.len(),
+            witness_len = witness.len(),
+        )
+    } else {
+        "(func $observe)".to_owned()
+    };
+    let imports = if observe_reply {
+        r#"(import "wasi_snapshot_preview1" "path_open"
+                (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
+           (import "wasi_snapshot_preview1" "fd_read"
+                (func $read_file (param i32 i32 i32 i32) (result i32)))"#
+    } else {
+        ""
+    };
+    let handler = if observe_reply {
+        format!(
+            "local.get 2 i64.eqz if i32.const 1024 i32.const {} call $read drop else call $observe end",
+            raw.len()
+        )
+    } else {
+        format!("i32.const 1024 i32.const {} call $read drop", raw.len())
+    };
     let wasm = wat::parse_str(format!(
         r#"(module
         (import "coglet_v0" "read" (func $read (param i32 i32) (result i32)))
+        {imports}
         (memory (export "memory") 1 2)
         (data (i32.const 1024) "{encoded}")
+        {observer}
         (func (export "abi_alloc") (param i32) (result i32) i32.const 8192)
         (func (export "handle") (param i32 i32 i64 i64 i64) (result i32)
-            i32.const 1024 i32.const {len} call $read drop i32.const {status}))"#,
-        len = raw.len(),
+            {handler} i32.const {status}))"#,
+        encoded = wat_bytes(&raw),
         status = i32::from(abort)
     ))
     .unwrap();
@@ -231,6 +305,13 @@ fn guest_read_recovery_rejects_retained_frame_deadline_substitution() {
     let (setup, _, catalog) = fixture(false);
     let service = service(&dir.path().join("wal"), &setup, catalog);
     let mut session = session(&service, 1);
+    send(
+        &mut session,
+        "grants",
+        json!({"epoch":2,"entries":[{"coglet":OWNER,"operations":[OP],
+            "resources":["fixture.sensor_owner"],"expires":1_100}],
+            "correlation_id":"4".repeat(32)}),
+    );
     session.pump_dispatch(0).unwrap();
     let locked = service.lock().unwrap();
     let id = "a".repeat(32);
@@ -243,6 +324,9 @@ fn guest_read_recovery_rejects_retained_frame_deadline_substitution() {
         .deserialized()
         .unwrap();
     let deadline = frame["body"]["deadline"].as_u64().unwrap();
+    assert_eq!(pending.request().unwrap().deadline, 500_000);
+    assert_eq!(pending.source.expires, 100);
+    assert_eq!(deadline, 1_100);
     frame["body"]["deadline"] = json!(deadline + 1);
     let mut changed = original.clone();
     changed.frame = hex::encode(cbor(&frame).unwrap());
@@ -351,7 +435,7 @@ fn guest_read_conformance_peer() {
     };
     let socket = std::path::PathBuf::from(socket);
     let abort = std::env::var("COGLET_CONFORMANCE_CASE").unwrap() == "guest-read-abort";
-    let (setup, _, catalog) = fixture(abort);
+    let (setup, _, catalog) = build_fixture(abort, SURFACE, true);
     let service = service(&socket.with_file_name("wal"), &setup, catalog);
     // SAFETY: geteuid has no preconditions.
     let listener = crate::socket::SurfaceListener::bind(
@@ -424,7 +508,7 @@ fn native_guest_read_rejects_forged_generic_inbox_and_db_mix() {
     let (mut setup, _, _) = fixture(false);
     let mut runtime = Runtime::from_fixture(&setup).unwrap();
     let id = "e".repeat(32);
-    let terminal = json!({"id":id,"index":0,"sender":OWNER,"event":{
+    let mut terminal = json!({"id":id,"index":0,"sender":OWNER,"event":{
         "source":OWNER,"kind":guest_read::REPLY,"seq":0,"logical_time":0,
         "correlation_id":"b".repeat(32),"payload":{"id":id,"ok":true,"snapshot":1,"value":{}}
     }});
@@ -436,6 +520,500 @@ fn native_guest_read_rejects_forged_generic_inbox_and_db_mix() {
         .seal_boundary(&setup["inputs"]["trace_id"], 0, &[change])
         .unwrap_err();
     assert!(error.contains("dedicated runtime boundary"));
+    terminal["id"] = json!(guest_read::inbox_identity(&json!(OWNER), &id).unwrap());
+    let mut imported = setup.clone();
+    imported["initial_files"]["/data/inbox.jsonl"] = json!(hex::encode(format!("{terminal}\n")));
+    assert!(
+        Runtime::from_fixture(&imported)
+            .err()
+            .unwrap()
+            .contains("tombstone")
+    );
+    imported["initial_reads"] = json!({"ids":[id],"pending":{}});
+    Runtime::from_fixture(&imported).unwrap();
+    imported.as_object_mut().unwrap().remove("initial_reads");
+    imported["manifest"]
+        .as_object_mut()
+        .unwrap()
+        .remove("execution_profile");
+    imported["manifest"]["version"] = json!("1.0");
+    assert!(
+        Runtime::from_fixture(&imported)
+            .err()
+            .unwrap()
+            .contains("tombstone")
+    );
     setup["initial_db_revision"] = json!(0);
     assert!(Runtime::from_fixture(&setup).is_err());
+}
+
+#[test]
+fn guest_read_transport_tombstone_exhaustion_terminalizes_without_resampling() {
+    let dir = tempfile::tempdir().unwrap();
+    let (setup, _, catalog) = fixture(false);
+    let service = service(&dir.path().join("wal"), &setup, catalog);
+    let mut adapter = session(&service, 1);
+    // Exhaust the actual native API, consuming each result without evicting
+    // any correlation tombstone. No test-only production limit override.
+    for index in 0..4096 {
+        let correlation = format!("{index:032x}");
+        adapter
+            .request_read(OWNER, OP, json!({}), &correlation, 500_000, 0)
+            .unwrap();
+        adapter.pop().unwrap();
+        send(
+            &mut adapter,
+            "read_reply",
+            json!({"correlation_id":correlation,"ok":true,"value":{},"snapshot":9}),
+        );
+        assert!(adapter.take_read_result(OWNER, 0).unwrap()["ok"] == true);
+    }
+    adapter.pump_dispatch(0).unwrap();
+    assert!(adapter.pop().is_none());
+    let locked = service.lock().unwrap();
+    assert_eq!(inbox(&locked).len(), 1);
+    assert_eq!(
+        inbox(&locked)[0]["event"]["payload"],
+        guest_read::failure(&json!("a".repeat(32)), "unavailable"),
+    );
+    assert!(locked.state.guest_read_attempts.is_empty());
+    assert_eq!(locked.queued(), 1);
+}
+
+#[test]
+fn guest_read_expiry_and_revoke_during_release_encoding_sanitize_candidate() {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    for revoke in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (setup, _, catalog) = fixture(false);
+        let service = service(&dir.path().join("wal"), &setup, catalog);
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        let mut adapter = session(&service, 1).with_output_gate(gate.clone());
+        adapter.pump_dispatch(0).unwrap();
+        adapter.pop().unwrap();
+
+        let clock = Arc::new(AtomicU64::new(0));
+        let calls = Arc::new(AtomicUsize::new(0));
+        {
+            let mut locked = service.lock().unwrap();
+            let sample = clock.clone();
+            locked.test_clock_sample = Some(Arc::new(move || {
+                Ok(("guest-read-test".into(), sample.load(Ordering::SeqCst)))
+            }));
+            let calls = calls.clone();
+            locked.store.during_encode = Some(Box::new(move || {
+                // First encoding persists private preparation. The second
+                // prepares the exact terminal frame, before release custody.
+                if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+                    if revoke {
+                        gate.revoke().unwrap();
+                    } else {
+                        clock.store(500_000, Ordering::SeqCst);
+                    }
+                }
+            }));
+        }
+        reply(&mut adapter, json!({}));
+        let locked = service.lock().unwrap();
+        assert!(calls.load(Ordering::SeqCst) >= 3);
+        let messages = inbox(&locked);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0]["event"]["payload"],
+            guest_read::failure(
+                &json!("a".repeat(32)),
+                if revoke {
+                    "permission_denied"
+                } else {
+                    "deadline_exceeded"
+                },
+            )
+        );
+        assert_eq!(locked.queued(), 1);
+        assert!(locked.state.guest_read_attempts.is_empty());
+        assert!(locked.state.guest_read_preparations.is_empty());
+    }
+}
+
+#[test]
+fn guest_read_crash_after_prepare_recovers_only_uncertain_terminal() {
+    const CHILD_WAL: &str = "COGLET_GUEST_READ_PREPARE_CRASH_WAL";
+    let (setup, _, catalog) = fixture(false);
+    if let Some(path) = std::env::var_os(CHILD_WAL) {
+        let service = service(Path::new(&path), &setup, catalog);
+        let mut adapter = session(&service, 1);
+        adapter.pump_dispatch(0).unwrap();
+        adapter.pop().unwrap();
+        let encodes = std::sync::atomic::AtomicUsize::new(0);
+        service.lock().unwrap().store.during_encode = Some(Box::new(move || {
+            if encodes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+                std::process::exit(71);
+            }
+        }));
+        reply(&mut adapter, json!({}));
+        panic!("release encode was never reached");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "execution::guest_read_tests::guest_read_crash_after_prepare_recovers_only_uncertain_terminal",
+        ])
+        .env(CHILD_WAL, &path)
+        .output()
+        .unwrap();
+    assert_eq!(status.status.code(), Some(71), "{status:?}");
+    {
+        let wal = DurableStore::open(&path).unwrap();
+        let saved = wal.state().unwrap();
+        let id = "a".repeat(32);
+        assert_eq!(saved["guest_read_preparations"][&id]["snapshot"], 9);
+        assert!(saved["guest_read_attempts"][&id].is_object());
+        assert!(saved["staged_boundary"].is_null());
+        assert_eq!(wal.records().len(), 1);
+    }
+    let reopened = service(&path, &setup, catalog);
+    let mut adapter = session(&reopened, 2);
+    adapter.pump_dispatch(0).unwrap();
+    assert!(adapter.pop().is_none());
+    let locked = reopened.lock().unwrap();
+    let messages = inbox(&locked);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(
+        messages[0]["event"]["payload"],
+        guest_read::failure(&json!("a".repeat(32)), "unavailable"),
+    );
+    assert!(locked.state.guest_read_attempts.is_empty());
+    assert!(locked.state.guest_read_preparations.is_empty());
+    assert_eq!(locked.records()[1]["events"][0]["kind"], "runtime.inbox");
+}
+
+#[test]
+fn guest_read_original_source_fields_are_checked_individually() {
+    let dir = tempfile::tempdir().unwrap();
+    let (setup, _, catalog) = fixture(false);
+    let service = service(&dir.path().join("wal"), &setup, catalog);
+    let mut adapter = session(&service, 1);
+    adapter.pump_dispatch(0).unwrap();
+    let locked = service.lock().unwrap();
+    let original = &locked.state.runtime.reads.pending[&"a".repeat(32)];
+    let request = original.request().unwrap();
+    assert_eq!(
+        locked
+            .guest_read_failure(&adapter, original, &request, 0)
+            .unwrap(),
+        None
+    );
+    for pointer in [
+        "/source/pin/surface",
+        "/source/pin/coglet",
+        "/source/pin/epoch",
+        "/source/pin/revision",
+        "/source/pin/operations",
+        "/source/pin/resources",
+        "/source/reads",
+        "/source/expires",
+        "/code_hash",
+        "/manifest_hash",
+    ] {
+        let mut changed = json!(original);
+        let field = changed.pointer_mut(pointer).unwrap();
+        *field = match field {
+            Value::Number(_) => json!(0),
+            Value::Array(_) => json!([]),
+            Value::String(text) if text.contains(':') => {
+                let (prefix, _) = text.split_once(':').unwrap();
+                json!(format!("{prefix}:{}", "f".repeat(64)))
+            }
+            Value::String(_) => json!("f".repeat(64)),
+            _ => panic!("unexpected pin field"),
+        };
+        let changed = serde_json::from_value(changed).unwrap();
+        assert_eq!(
+            locked
+                .guest_read_failure(&adapter, &changed, &request, 0)
+                .unwrap(),
+            Some("permission_denied"),
+            "{pointer}",
+        );
+    }
+}
+
+#[test]
+fn guest_read_private_archive_crosses_segment_and_replays_without_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let (setup, _, catalog) = fixture(false);
+    let service = service(&path, &setup, catalog);
+    let mut adapter = session(&service, 1);
+    adapter.pump_dispatch(0).unwrap();
+    adapter.pop().unwrap();
+
+    let first = &setup["inputs"]["trace_id"];
+    let second = json!("9".repeat(32));
+    let (predecessor, successor) = {
+        let mut locked = service.lock().unwrap();
+        let denied = locked.export_guest_read_archive(first, &|owner, trace| {
+            assert_eq!(owner, OWNER);
+            assert_eq!(trace, first);
+            Err("archive authorization refused".into())
+        });
+        assert_eq!(denied.unwrap_err(), "archive authorization refused");
+
+        let change = json!({"actor":format!("hub:{}", "f".repeat(64)), "target":OWNER,
+            "audit_id":"8".repeat(32),"ticket":null,"method":"manage.write",
+            "path":"/data/segment","before":null,"after":"01"});
+        locked.seal_boundary(first, 0, &[change]).unwrap();
+        locked.start_segment(&second).unwrap();
+        assert!(locked.export_segment(first).is_err());
+        let predecessor = locked
+            .export_guest_read_archive(first, &|_, _| Ok(()))
+            .unwrap();
+        let successor = locked
+            .export_guest_read_archive(&second, &|_, _| Ok(()))
+            .unwrap();
+        (predecessor, successor)
+    };
+    drop(adapter);
+    drop(service);
+    std::fs::remove_file(path).unwrap();
+
+    let decode = |bytes: &[u8]| -> Value {
+        coglet_types::decode_profile(bytes)
+            .unwrap()
+            .deserialized()
+            .unwrap()
+    };
+    let previous = decode(&predecessor);
+    let next = decode(&successor);
+    let id = "a".repeat(32);
+    assert!(previous["final_read_attempts"][&id].is_object());
+    assert_eq!(
+        next["initial_read_attempts"],
+        previous["final_read_attempts"]
+    );
+    assert_eq!(next["final_read_attempts"], next["initial_read_attempts"]);
+    assert_eq!(next["initial_reads"], previous["final_reads"]);
+    assert!(Runtime::import_trace_with_profile(&next, crate::ContractProfile::Surface02).is_err());
+
+    let replay = |bytes: &[u8], pin: &str| {
+        Runtime::replay_guest_read_archive(bytes, pin, crate::ContractProfile::Surface02)
+    };
+    let hashes = replay(&predecessor, &digest(&predecessor)).unwrap();
+    assert_eq!(hashes.len(), 2);
+    assert_eq!(
+        hashes.last().unwrap(),
+        previous["final_hash"].as_str().unwrap()
+    );
+    assert!(replay(&successor, &digest(&successor)).unwrap().is_empty());
+
+    for (pointer, replacement) in [
+        ("/final_read_attempts".to_owned(), json!({})),
+        ("/contract_profile".to_owned(), json!("surface-0.1")),
+        (
+            format!("/initial_read_attempts/{id}/surface_at"),
+            json!(1001),
+        ),
+        (format!("/final_read_attempts/{id}/sent_at"), json!(1)),
+        ("/final_reads".to_owned(), json!({"ids":[],"pending":{}})),
+    ] {
+        let mut mutation = next.clone();
+        *mutation.pointer_mut(&pointer).unwrap() = replacement;
+        let bytes = cbor(&mutation).unwrap();
+        assert!(replay(&bytes, &digest(&successor)).is_err(), "{pointer}");
+        assert!(replay(&bytes, &digest(&bytes)).is_err(), "{pointer}");
+    }
+}
+
+#[test]
+fn guest_read_exact_inbox_bytes_drive_followup_and_independent_replay() {
+    for snapshot in [9, 8] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+        let (setup, _, catalog) = build_fixture(false, SURFACE, true);
+        let service = service(&path, &setup, catalog);
+        let mut adapter = session(&service, 1);
+        adapter.pump_dispatch(0).unwrap();
+        adapter.pop().unwrap();
+        send(
+            &mut adapter,
+            "read_reply",
+            json!({"correlation_id":"b".repeat(32),"ok":true,"value":{},"snapshot":snapshot}),
+        );
+        adapter.pump_dispatch(0).unwrap();
+        let witness = adapter.pop();
+        let (archive, hashes) = {
+            let locked = service.lock().unwrap();
+            let records = locked.records();
+            assert_eq!(records.len(), 2);
+            if snapshot == 9 {
+                let frame = witness.unwrap_or_else(|| {
+                    panic!(
+                        "missing witness; inbox {}, step {}",
+                        json!(inbox(&locked)),
+                        records[1]
+                    )
+                });
+                let message: Value = coglet_types::decode_profile(&frame)
+                    .unwrap()
+                    .deserialized()
+                    .unwrap();
+                assert_eq!(message["type"], "read");
+                assert_eq!(message["body"]["correlation_id"], "f".repeat(32));
+                assert_eq!(records[1]["calls"][0]["result"], 0);
+            } else {
+                assert!(witness.is_none());
+                assert_eq!(records[1]["calls"], json!([]));
+            }
+            let hashes = records
+                .iter()
+                .map(|r| r["output_hash"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>();
+            let archive = locked
+                .export_guest_read_archive(&setup["inputs"]["trace_id"], &|_, _| Ok(()))
+                .unwrap();
+            (archive, hashes)
+        };
+        drop(adapter);
+        drop(service);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(
+            Runtime::replay_guest_read_archive(
+                &archive,
+                &digest(&archive),
+                crate::ContractProfile::Surface02
+            )
+            .unwrap(),
+            hashes,
+        );
+    }
+}
+
+#[cfg(feature = "device")]
+#[test]
+fn guest_read_signed_code_revision_retains_exposure_and_denies_old_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut setup, _, catalog) = fixture(false);
+    setup["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .remove("/data/count");
+    let path = dir.path().join("wal");
+    let original = service(&path, &setup, catalog.clone());
+    {
+        let mut locked = original.lock().unwrap();
+        locked
+            .managed_install(&json!({"live_commit":"0".repeat(40)}), &"0".repeat(32))
+            .unwrap();
+        locked.managed_start().unwrap();
+    }
+    let mut adapter = session(&original, 1);
+    adapter.pump_dispatch(0).unwrap();
+    adapter.pop().unwrap();
+
+    let (replacement, _, _) = fixture(true);
+    let new_code: serde_json::Map<String, Value> = replacement["initial_files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(path, _)| path.starts_with("/code/"))
+        .map(|(path, value)| (path.clone(), value.clone()))
+        .collect();
+    let relative_code = new_code
+        .iter()
+        .map(|(path, value)| {
+            (
+                path.strip_prefix("/code/").unwrap().to_owned(),
+                value.as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let key = iroh::SecretKey::from_bytes(&[37; 32]);
+    let router = key.public().to_string();
+    let (second, attempt) = {
+        let mut locked = original.lock().unwrap();
+        let (_, base, _) = locked.managed_patch_basis().unwrap();
+        let changes = new_code
+            .iter()
+            .map(|(path, value)| json!({"path":path.strip_prefix("/code/").unwrap(),"bytes":value}))
+            .collect::<Vec<_>>();
+        let mut patch = json!({"base":base,
+            "revision":coglet_proto::manage_patch::code_tree_hash(&relative_code).unwrap(),
+            "generation":1,"files":changes,"signature":"0".repeat(128)});
+        let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+            .unwrap()
+            .preimage(&router, OWNER)
+            .unwrap();
+        patch["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+        let revision = CodeRevision::from_patch(
+            json!({"contract_profile":setup["contract_profile"],
+                "manifest":replacement["manifest"],"initial_files":new_code}),
+            patch,
+            router,
+            "1".repeat(32),
+            "2".repeat(64),
+            ReceiptScope {
+                actor: "patch-owner".into(),
+                ticket: None,
+                method: "manage.patch".into(),
+            },
+        );
+        let receipt = locked.complete_code_revision(&revision, &|| Ok(0)).unwrap();
+        assert_eq!(receipt["state"], "applied");
+        let first = &setup["inputs"]["trace_id"];
+        let second = locked.state.runtime.trace_id.clone().unwrap();
+        let before = locked
+            .export_guest_read_archive(first, &|_, _| Ok(()))
+            .unwrap();
+        let after = locked
+            .export_guest_read_archive(&second, &|_, _| Ok(()))
+            .unwrap();
+        let decode = |bytes: &[u8]| -> Value {
+            coglet_types::decode_profile(bytes)
+                .unwrap()
+                .deserialized()
+                .unwrap()
+        };
+        let (before, after) = (decode(&before), decode(&after));
+        assert_ne!(before["code_hash"], after["code_hash"]);
+        assert_eq!(before["final_reads"], after["initial_reads"]);
+        assert_eq!(
+            before["final_read_attempts"],
+            after["initial_read_attempts"]
+        );
+        assert!(after["initial_read_attempts"]["a".repeat(32)].is_object());
+        (second, after["initial_read_attempts"].clone())
+    };
+    reply(&mut adapter, json!({}));
+    {
+        let locked = original.lock().unwrap();
+        assert_eq!(
+            inbox(&locked)[0]["event"]["payload"],
+            guest_read::failure(&json!("a".repeat(32)), "permission_denied")
+        );
+        assert!(locked.state.guest_read_attempts.is_empty());
+    }
+    drop(adapter);
+    drop(original);
+    // Recovery validates the predecessor's final bindings and recognizes the
+    // successor's durable permission-denied terminal.
+    let mut reopened_setup = setup.clone();
+    reopened_setup["inputs"]["trace_id"] = second.clone();
+    let reopened = service(&path, &reopened_setup, catalog);
+    let mut adapter = session(&reopened, 2);
+    adapter.pump_dispatch(0).unwrap();
+    assert!(adapter.pop().is_none());
+    let locked = reopened.lock().unwrap();
+    let bytes = locked
+        .export_guest_read_archive(&second, &|_, _| Ok(()))
+        .unwrap();
+    let trace: Value = coglet_types::decode_profile(&bytes)
+        .unwrap()
+        .deserialized()
+        .unwrap();
+    assert_eq!(trace["initial_read_attempts"], attempt);
+    assert_eq!(trace["final_read_attempts"], json!({}));
 }

@@ -216,7 +216,10 @@ struct ServiceState {
     supervisor_reads: BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
     runtime: Runtime,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    guest_read_attempts: BTreeMap<String, guest_read::Attempt>,
+    guest_read_attempts: guest_read::Attempts,
+    /// Private reply candidates. These have no journal, file or queue effects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    guest_read_preparations: BTreeMap<String, Value>,
     router: Router,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
@@ -435,14 +438,23 @@ impl RuntimeService {
             .staged_boundary
             .as_ref()
             .map_or(&state.runtime, |s| &s.runtime);
-        for (id, attempt) in &state.guest_read_attempts {
-            attempt.validate(
-                effective
-                    .reads
-                    .pending
-                    .get(id)
-                    .ok_or("guest read attempt without pending request")?,
-            )?;
+        guest_read::validate_attempt_transfer(
+            state
+                .completed_segments
+                .last()
+                .map(|segment| &segment.final_read_attempts)
+                .unwrap_or(&guest_read::Attempts::new()),
+            &state.guest_read_attempts,
+            &effective.reads,
+        )?;
+        for (id, payload) in &state.guest_read_preparations {
+            guest_read::validate_reply(payload)?;
+            if payload["id"] != *id
+                || payload["ok"] != true
+                || !state.guest_read_attempts.contains_key(id)
+            {
+                return Err("invalid private guest read preparation".into());
+            }
         }
         Self::validate_source_reservations(&state, configured, store.records())?;
         Self::validate_queued_wakes(&state)?;
@@ -608,6 +620,7 @@ impl RuntimeService {
                 contract_profile: catalog.contract_profile(),
                 supervisor_reads: configured_reads,
                 guest_read_attempts: BTreeMap::new(),
+                guest_read_preparations: BTreeMap::new(),
                 runtime: configured.clone(),
                 router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
                 completed_segments: Vec::new(),
@@ -1311,7 +1324,25 @@ impl Runtime {
         } else {
             Default::default()
         };
-        reads.validate(&setup["manifest"]["id"])?;
+        let owner = &setup["manifest"]["id"];
+        reads.validate(owner)?;
+        for message in inbox
+            .iter()
+            .filter(|message| message["event"]["kind"] == guest_read::REPLY)
+        {
+            let event = &message["event"];
+            let id = event["payload"]["id"]
+                .as_str()
+                .ok_or("missing initial read ID")?;
+            if !guest_read::selected(&setup["manifest"])
+                || event["source"] != *owner
+                || message["id"] != guest_read::inbox_identity(owner, id)?
+                || !reads.ids.contains(id)
+                || reads.pending.contains_key(id)
+            {
+                return Err("invalid initial guest read terminal or tombstone".into());
+            }
+        }
         let mut runtime = Self {
             contract_profile,
             db_revision,
@@ -1933,12 +1964,19 @@ impl Runtime {
     /// inputs are passed to the engine, NEVER output files or recorded returns.
     /// This has no dispatch or live-provider/surface callback path.
     pub fn replay(&mut self, records: &[Value], engine: &mut impl Engine) -> Result<Vec<String>> {
-        let mut candidate = self.clone();
+        self.clone().replay_in_place(records, engine)
+    }
+
+    fn replay_in_place(
+        &mut self,
+        records: &[Value],
+        engine: &mut impl Engine,
+    ) -> Result<Vec<String>> {
         let mut hashes = Vec::new();
         for record in records {
             let is_step = record.get("step").is_some();
             guest_read::record(
-                candidate.contract_profile,
+                self.contract_profile,
                 if is_step {
                     "step-record"
                 } else {
@@ -1959,7 +1997,7 @@ impl Runtime {
                 }
             }
             if !is_step {
-                let actual = candidate.seal_boundary(
+                let actual = self.seal_boundary(
                     &record["trace_id"],
                     record["logical_time"].as_u64().unwrap(),
                     record["boundary"].as_array().unwrap(),
@@ -1989,7 +2027,7 @@ impl Runtime {
             if let Some(context) = record.get("read_context") {
                 inputs.insert("read_context".into(), context.clone());
             }
-            let result = candidate.step(&Value::Object(inputs), engine)?;
+            let result = self.step(&Value::Object(inputs), engine)?;
             // Wall duration is a host observation, not deterministic guest
             // state. Both executions independently enforced their wall limits.
             // Compare every other field, including deterministic usage counters,
@@ -2007,7 +2045,7 @@ impl Runtime {
             if actual != expected {
                 return Err(format!("replay mismatch at step {}", record["step"]));
             }
-            candidate.previous = record["record_hash"].clone();
+            self.previous = record["record_hash"].clone();
             hashes.push(result["state_hash"].as_str().unwrap().into());
         }
         Ok(hashes)

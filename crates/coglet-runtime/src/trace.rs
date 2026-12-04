@@ -125,6 +125,8 @@ pub(super) struct CompletedSegment {
     pub(super) code_revision: Option<CodeRevision>,
     #[serde(default)]
     pub(super) hash_upgrade: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) final_read_attempts: guest_read::Attempts,
 }
 
 impl RuntimeService {
@@ -147,6 +149,8 @@ impl RuntimeService {
         {
             return Err("uninstalled code transition".into());
         }
+        let empty = guest_read::Attempts::new();
+        let mut initial_attempts = &empty;
         for segment in &state.completed_segments {
             validate("correlation-id", &segment.trace_id)?;
             if !seen.insert(segment.trace_id.as_str().unwrap())
@@ -161,6 +165,12 @@ impl RuntimeService {
                 return Err("invalid recovered segment header/cutoff/identity".into());
             }
             let old = Runtime::reconstruct(&segment.initial_setup, &records[offset..segment.end])?;
+            guest_read::validate_attempt_transfer(
+                initial_attempts,
+                &segment.final_read_attempts,
+                &old.reads,
+            )?;
+            initial_attempts = &segment.final_read_attempts;
             if records
                 .get(offset)
                 .filter(|_| offset < segment.end)
@@ -251,6 +261,7 @@ impl RuntimeService {
             successor_trace: Some(trace_id.clone()),
             code_revision: None,
             hash_upgrade: false,
+            final_read_attempts: next.guest_read_attempts.clone(),
         });
         next.runtime = runtime;
         self.store.commit(
@@ -300,49 +311,63 @@ impl RuntimeService {
 
     #[cfg(feature = "native-engine")]
     pub fn replay_guest_read_segment(&self, trace_id: &Value) -> Result<Vec<String>> {
+        let trace = self.private_guest_read_trace(trace_id)?;
+        Runtime::reexecute_guest_read_archive(&trace, self.state.contract_profile)
+    }
+
+    /// Trusted in-process archive custody only. The caller supplies its
+    /// existing private-data authorization for this coglet and trace before any
+    /// bytes leave the service. No daemon method or generic export uses this.
+    /// The recipient needs an independently authenticated digest of the bytes.
+    #[cfg(feature = "native-engine")]
+    pub fn export_guest_read_archive(
+        &self,
+        trace_id: &Value,
+        authorize: &dyn Fn(&Value, &Value) -> Result<()>,
+    ) -> Result<Vec<u8>> {
+        validate("correlation-id", trace_id)?;
+        authorize(&self.state.runtime.manifest["id"], trace_id)?;
+        cbor(&self.private_guest_read_trace(trace_id)?)
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn private_guest_read_trace(&self, trace_id: &Value) -> Result<Value> {
         if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
-            return Err("runtime requires recovery before guest read replay".into());
+            return Err("runtime requires recovery before guest read archive".into());
         }
         let mut offset = 0;
-        let mut selected = None;
+        let empty = guest_read::Attempts::new();
+        let mut initial_attempts = &empty;
         for segment in &self.state.completed_segments {
             if &segment.trace_id == trace_id {
-                selected = Some((&segment.initial_setup, offset, segment.end));
-                break;
+                let runtime = Runtime::reconstruct(
+                    &segment.initial_setup,
+                    &self.store.records()[offset..segment.end],
+                )?;
+                return runtime.export_private_guest_read_trace(
+                    trace_id,
+                    initial_attempts,
+                    &segment.final_read_attempts,
+                );
             }
             offset = segment.end;
+            initial_attempts = &segment.final_read_attempts;
         }
-        let (setup, start, end) = match selected {
-            Some(segment) => segment,
-            None if self.state.runtime.trace_id.as_ref() == Some(trace_id)
-                && self.state.staged_boundary.is_none() =>
-            {
-                (
-                    &self.state.runtime.initial_setup,
-                    offset,
-                    self.store.records().len(),
-                )
-            }
-            _ => return Err("unknown or unquiesced guest read segment".into()),
-        };
-        if !guest_read::selected(&setup["manifest"]) {
-            return Err("segment is not ABI 1.2".into());
+        if self.state.runtime.trace_id.as_ref() != Some(trace_id)
+            || self.state.staged_boundary.is_some()
+            || !self.state.guest_read_preparations.is_empty()
+        {
+            return Err("unknown or unquiesced guest read segment".into());
         }
-        let records = &self.store.records()[start..end];
-        let observed = Runtime::reconstruct(setup, records)?;
-        let private_trace = observed.export_frozen_trace(trace_id)?;
-        Runtime::import_trace_with_profile(&private_trace, observed.contract_profile)?;
-        let mut runtime = Runtime::from_fixture(setup)?;
-        let wasm = hex::decode(&runtime.files.files()["/code/bin/step.wasm"])
-            .map_err(|_| "invalid pinned guest code")?;
-        let mut engine = super::native_engine::NativeEngine::with_profile(
-            wasm,
-            &runtime.manifest["budgets"],
-            16 * 1024 * 1024,
-            64 * 1024,
-            true,
+        let runtime = Runtime::reconstruct(
+            &self.state.runtime.initial_setup,
+            &self.store.records()[offset..],
         )?;
-        runtime.replay(records, &mut engine)
+        runtime.export_private_guest_read_trace(
+            trace_id,
+            initial_attempts,
+            &self.state.guest_read_attempts,
+        )
     }
 
     /// Export a retained sealed predecessor. Caller separately authorizes
@@ -469,11 +494,54 @@ impl Runtime {
             return Self::import_database_trace(trace, profile);
         }
         if trace["version"] == guest_read::VERSION {
-            guest_read::validate_trace(profile, trace)?;
-            return Self::import_archive(trace, "guest-read-manifest", profile);
+            return Err("guest read archive requires private replay".into());
         }
         profile.validate("trace", trace)?;
         Self::import_archive(trace, "manifest", profile)
+    }
+
+    /// Reexecute a private archive with no WAL, adapters, or live authority.
+    /// The caller authenticates and authorizes the cutoff digest out of band.
+    #[cfg(feature = "native-engine")]
+    pub fn replay_guest_read_archive(
+        bytes: &[u8],
+        authorized_digest: &str,
+        profile: crate::ContractProfile,
+    ) -> Result<Vec<String>> {
+        if digest(bytes) != authorized_digest {
+            return Err("private archive digest mismatch".into());
+        }
+        let trace: Value = coglet_types::decode_profile(bytes)?
+            .deserialized()
+            .map_err(|_| "invalid private archive")?;
+        Self::reexecute_guest_read_archive(&trace, profile)
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn reexecute_guest_read_archive(
+        trace: &Value,
+        profile: crate::ContractProfile,
+    ) -> Result<Vec<String>> {
+        if trace["version"] != guest_read::VERSION {
+            return Err("private archive requires ABI 1.2".into());
+        }
+        guest_read::validate_trace(profile, trace)?;
+        let observed = Self::import_archive(trace, "guest-read-manifest", profile)?;
+        let mut runtime = Self::from_fixture(&observed.initial_setup)?;
+        let wasm = hex::decode(&runtime.files.files()["/code/bin/step.wasm"])
+            .map_err(|_| "invalid pinned guest code")?;
+        let mut engine = super::native_engine::NativeEngine::with_profile(
+            wasm,
+            &runtime.manifest["budgets"],
+            16 * 1024 * 1024,
+            64 * 1024,
+            true,
+        )?;
+        let hashes = runtime.replay_in_place(&observed.records, &mut engine)?;
+        if runtime.reads != observed.reads {
+            return Err("guest replay changed the final read ledger".into());
+        }
+        Ok(hashes)
     }
 
     fn import_database_trace(trace: &Value, profile: crate::ContractProfile) -> Result<Self> {
@@ -608,6 +676,9 @@ impl Runtime {
             if actual != *record {
                 return Err("archive trailing boundary mismatch".into());
             }
+        }
+        if manifest_rule == "guest-read-manifest" && trace["final_reads"] != json!(runtime.reads) {
+            return Err("private archive final read ledger mismatch".into());
         }
         if trace["final_hash"] != runtime.files.tree_hash()? {
             return Err("trace final hash mismatch".into());
@@ -759,12 +830,33 @@ impl Runtime {
         ] {
             trace[key] = self.initial_setup[key].clone();
         }
-        if guest_read::selected(&self.manifest) {
-            trace["initial_reads"] = json!(initial.reads);
-            guest_read::validate_trace(self.contract_profile, &trace)?;
-        } else {
+        if !guest_read::selected(&self.manifest) {
             self.contract_profile.validate("trace", &trace)?;
         }
+        Ok(trace)
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn export_private_guest_read_trace(
+        &self,
+        trace_id: &Value,
+        initial_attempts: &guest_read::Attempts,
+        final_attempts: &guest_read::Attempts,
+    ) -> Result<Value> {
+        if !guest_read::selected(&self.manifest) {
+            return Err("segment is not ABI 1.2".into());
+        }
+        let mut trace = self.export_frozen_trace(trace_id)?;
+        trace["contract_profile"] = json!(self.contract_profile);
+        trace["initial_reads"] = self
+            .initial_setup
+            .get("initial_reads")
+            .cloned()
+            .unwrap_or_else(|| json!(guest_read::Ledger::default()));
+        trace["final_reads"] = json!(self.reads);
+        trace["initial_read_attempts"] = json!(initial_attempts);
+        trace["final_read_attempts"] = json!(final_attempts);
+        guest_read::validate_trace(self.contract_profile, &trace)?;
         Ok(trace)
     }
 

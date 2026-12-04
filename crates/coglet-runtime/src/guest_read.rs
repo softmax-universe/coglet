@@ -80,7 +80,11 @@ pub(crate) struct Pending {
 
 impl Pending {
     pub fn request(&self) -> Result<Request> {
-        Request::decode(&hex::decode(&self.raw).map_err(|_| "invalid retained read request")?)
+        let bytes = hex::decode(&self.raw).map_err(|_| "invalid retained read request")?;
+        if hex::encode(&bytes) != self.raw {
+            return Err("noncanonical retained read request".into());
+        }
+        Request::decode(&bytes)
     }
 }
 
@@ -105,10 +109,18 @@ impl Ledger {
         }
         for (id, pending) in &self.pending {
             let request = pending.request()?;
+            validate("hash", &json!(pending.code_hash))?;
+            validate("hash", &json!(pending.manifest_hash))?;
             if &request.id != id
                 || !self.ids.contains(id)
                 || pending.source.pin.surface != request.surface
                 || owner != &pending.source.pin.coglet
+                || pending.source.pin.epoch == 0
+                || pending.source.expires == 0
+                || !pending
+                    .source
+                    .reads
+                    .is_subset(&pending.source.pin.operations)
                 || !pending.source.reads.contains(&request.capability)
             {
                 return Err("invalid pending guest read".into());
@@ -229,6 +241,9 @@ impl Attempt {
     pub fn validate(&self, pending: &Pending) -> Result<()> {
         let request = pending.request()?;
         let frame = hex::decode(&self.frame).map_err(|_| "invalid retained guest read frame")?;
+        if hex::encode(&frame) != self.frame {
+            return Err("noncanonical retained guest read frame".into());
+        }
         let message: Value =
             crate::profile_codec::decode(self.wire_profile.rule("surface-message"), &frame)?
                 .deserialized()
@@ -252,12 +267,41 @@ impl Attempt {
             || body["args"] != args
             || body["grant_epoch"] != pending.source.pin.epoch
             || body["correlation_id"] != request.correlation_id
-            || self.sent_at >= request.deadline.min(pending.source.expires)
         {
             return Err("guest read attempt binding mismatch".into());
         }
         Ok(())
     }
+}
+
+pub(crate) type Attempts = BTreeMap<String, Attempt>;
+
+pub(crate) fn validate_attempts(attempts: &Attempts, ledger: &Ledger) -> Result<()> {
+    for (id, attempt) in attempts {
+        attempt.validate(
+            ledger
+                .pending
+                .get(id)
+                .ok_or("guest read attempt without pending request")?,
+        )?;
+    }
+    Ok(())
+}
+
+/// Exposed requests are never retried. A terminal can remove their pending
+/// entry, but a still-pending request must retain its exact original binding.
+pub(crate) fn validate_attempt_transfer(
+    initial: &Attempts,
+    final_attempts: &Attempts,
+    final_reads: &Ledger,
+) -> Result<()> {
+    validate_attempts(final_attempts, final_reads)?;
+    for (id, attempt) in initial {
+        if final_reads.pending.contains_key(id) && final_attempts.get(id) != Some(attempt) {
+            return Err("guest read exposure lost or replaced across archive cutoff".into());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn request_args(request: &Request) -> Result<Value> {
@@ -269,19 +313,20 @@ pub(crate) fn request_args(request: &Request) -> Result<Value> {
 
 /// Reuse the frozen header shape, validating each private record under its
 /// own version and keeping the private ledger out of the ordinary trace codec.
+#[cfg(feature = "native-engine")]
 pub(crate) fn validate_trace(profile: ContractProfile, value: &Value) -> Result<()> {
     let mut base = value.clone();
     base["version"] = json!("1.0");
-    let reads = base
-        .as_object_mut()
-        .and_then(|map| map.remove("initial_reads"))
-        .ok_or("missing private trace read ledger")?;
-    let ledger: Ledger =
-        serde_json::from_value(reads.clone()).map_err(|_| "invalid private trace read ledger")?;
-    ledger.validate(&value["coglet"])?;
-    if reads != json!(ledger) {
-        return Err("noncanonical private trace read ledger".into());
+    let map = base.as_object_mut().ok_or("invalid private trace")?;
+    if map.remove("contract_profile") != Some(json!(profile)) {
+        return Err("private archive contract profile mismatch".into());
     }
+    let initial = parse_trace_ledger(map.remove("initial_reads"), &value["coglet"])?;
+    let final_reads = parse_trace_ledger(map.remove("final_reads"), &value["coglet"])?;
+    let initial_attempts = parse_trace_attempts(map.remove("initial_read_attempts"))?;
+    let final_attempts = parse_trace_attempts(map.remove("final_read_attempts"))?;
+    validate_attempts(&initial_attempts, &initial)?;
+    validate_attempt_transfer(&initial_attempts, &final_attempts, &final_reads)?;
     for step in value["records"]
         .as_array()
         .ok_or("invalid private trace records")?
@@ -301,4 +346,27 @@ pub(crate) fn validate_trace(profile: ContractProfile, value: &Value) -> Result<
     base["records"] = json!([]);
     base["trailing_boundary"] = Value::Null;
     profile.validate("trace", &base)
+}
+
+#[cfg(feature = "native-engine")]
+fn parse_trace_ledger(value: Option<Value>, owner: &Value) -> Result<Ledger> {
+    let value = value.ok_or("missing private trace read ledger")?;
+    let ledger: Ledger =
+        serde_json::from_value(value.clone()).map_err(|_| "invalid private trace read ledger")?;
+    ledger.validate(owner)?;
+    if value != json!(ledger) {
+        return Err("noncanonical private trace read ledger".into());
+    }
+    Ok(ledger)
+}
+
+#[cfg(feature = "native-engine")]
+fn parse_trace_attempts(value: Option<Value>) -> Result<Attempts> {
+    let value = value.ok_or("missing private trace attempt bindings")?;
+    let attempts: Attempts = serde_json::from_value(value.clone())
+        .map_err(|_| "invalid private trace attempt bindings")?;
+    if value != json!(attempts) {
+        return Err("noncanonical private trace attempt bindings".into());
+    }
+    Ok(attempts)
 }

@@ -39,6 +39,8 @@ pub struct DurableStore {
     phase: Option<crate::phase_evidence::Sink>,
     #[cfg(test)]
     pub(crate) before_commit: Option<Box<dyn FnMut() + Send>>,
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) during_encode: Option<Box<dyn Fn() + Send>>,
     file: LockedFile,
     state: Option<Value>,
     journal: Vec<Value>,
@@ -47,6 +49,14 @@ pub struct DurableStore {
     previous: Value,
     poisoned: bool,
     logs: crate::log_stream::LogStream,
+}
+
+#[cfg(feature = "native-engine")]
+pub(crate) struct PreparedRelease {
+    raw: Vec<u8>,
+    hash: String,
+    state: Value,
+    previous: Value,
 }
 
 /// The exclusively locked WAL file. The lock is released explicitly on drop
@@ -281,6 +291,8 @@ impl DurableStore {
             phase: None,
             #[cfg(test)]
             before_commit: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            during_encode: None,
         })
     }
 
@@ -311,6 +323,53 @@ impl DurableStore {
         if !delta.is_empty() && record.is_none() {
             return Err("log stream delta requires a journal record".into());
         }
+        let (raw, hash) = self.encode_commit(state, record, delta)?;
+        self.append(&raw, hash, state)?;
+        self.logs.adopt(delta, true);
+        if let Some(record) = record {
+            self.journal.push(record.clone());
+            self.raw.push(None);
+            self.db_artifacts_hashes.push(None);
+        }
+        Ok(())
+    }
+
+    /// Encode a metadata-only release before the coordinator checks authority.
+    /// The exclusive writer must append immediately or discard the candidate.
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn prepare_release(&mut self, state: Value) -> Result<PreparedRelease> {
+        #[cfg(test)]
+        if let Some(hook) = &mut self.before_commit {
+            hook();
+        }
+        let (raw, hash) = self.encode_commit(&state, None, &Default::default())?;
+        if raw.len() > MAX_TRANSACTION {
+            return Err("resource_exhausted: transaction too large".into());
+        }
+        Ok(PreparedRelease {
+            raw,
+            hash,
+            state,
+            previous: self.previous.clone(),
+        })
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn append_release(&mut self, prepared: PreparedRelease) -> Result<()> {
+        if self.previous != prepared.previous {
+            return Err("stale prepared WAL release".into());
+        }
+        self.append(&prepared.raw, prepared.hash, &prepared.state)?;
+        self.logs.adopt(&Default::default(), true);
+        Ok(())
+    }
+
+    fn encode_commit(
+        &self,
+        state: &Value,
+        record: Option<&Value>,
+        delta: &crate::log_stream::Delta,
+    ) -> Result<(Vec<u8>, String)> {
         mark(&self.phase, Phase::EncodeEnter);
         self.prepare_logs(state, delta)?;
         let encoded = (|| -> Result<_> {
@@ -329,19 +388,14 @@ impl DurableStore {
             ];
             Self::push_log_fields(&mut map, delta)?;
             let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
+            #[cfg(all(test, feature = "native-engine"))]
+            if let Some(hook) = &self.during_encode {
+                hook();
+            }
             map.push((V::Text("hash".into()), V::Text(hash.clone())));
             Ok((coglet_types::encode_profile(&V::Map(map))?, hash))
         })();
-        let (raw, hash) =
-            crate::phase_evidence::returned(&self.phase, Phase::EncodeReturn, encoded)?;
-        self.append(&raw, hash, state)?;
-        self.logs.adopt(delta, true);
-        if let Some(record) = record {
-            self.journal.push(record.clone());
-            self.raw.push(None);
-            self.db_artifacts_hashes.push(None);
-        }
-        Ok(())
+        crate::phase_evidence::returned(&self.phase, Phase::EncodeReturn, encoded)
     }
 
     fn push_log_fields(map: &mut Vec<(V, V)>, delta: &crate::log_stream::Delta) -> Result<()> {

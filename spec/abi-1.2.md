@@ -35,16 +35,54 @@ not permission to refresh an observation after reconnect.
 `0` means staged, never sampled/admitted/completed. IDs have their own lifetime
 read ledger and rejected requests reserve nothing. No import performs adapter IO.
 
-## Required runtime activation boundary (not implemented)
+## Private preparation and release
 
-Runtime preparation is being developed on a non-production branch. It records
-original read context, transactional pending reads, exact attempted envelopes,
-and typed private replies, with native test fixtures. This is not a supported
-production execution profile. In particular, publication still lacks a
-revocation-linearized release after WAL candidate encoding, and standalone
-archive transfer does not yet carry attempted-exposure uncertainty. The public
-runtime service and daemon continue to refuse ABI 1.2; private test entry points
-are not product APIs or permission to unblock a dependent product.
+The runtime prepares the terminal inbox and wake as a private candidate. It
+first fsyncs the validated reply under the original attempt ID in the existing
+runtime WAL. A preparation changes neither the guest filesystem nor the queue.
+The coordinator then encodes the terminal WAL frame in full and checks the
+original authority against the current source, code, manifest, grant, owner,
+operation, resources, epoch and kill state.
+
+The output lease's atomic state observation is the release decision point. The
+coordinator holds exclusive runtime and session custody and samples the
+monotonic clock after that observation to bound the original deadline and both
+lease expiries at the decision point. An already authorized decision can finish
+persisting after a concurrent revoke. The inbox and wake first become visible
+after the authorized frame is durable. The output gate's mutex stays scoped to
+the bounded nonblocking socket send. A complete release frame
+consumes the attempt and its preparation atomically. A crash with only the
+preparation durable recovers as sanitized `unavailable`, without private values
+or another adapter observation.
+
+## Private offline archives
+
+The ABI 1.2 trace extends the frozen header with `contract_profile`,
+`initial_reads`, `final_reads`, `initial_read_attempts` and
+`final_read_attempts`. All five fields are required. Replay uses the
+authenticated contract profile. Each ledger contains the lifetime `ids` and a
+map of `pending` requests and their original pins. Each attempt map is keyed by the
+read ID and contains the exact lowercase hexadecimal native frame,
+`sent_at`, `surface_at` and `wire_profile`. The mapped frame deadline is
+`surface_at + (min(request.deadline, original_source_expiry) - sent_at)`,
+where the original expiry is the pinned source lease expiry. Carried attempts
+must match their pending requests and remain byte-identical until that request
+is terminal. A segment or code-revision cut carries the predecessor's final
+attempt map into the successor's initial map.
+
+The dedicated in-process archive path requires the caller's existing
+authorization to disclose the named coglet and trace. Replay requires an
+independently authenticated SHA-256 of the complete deterministic-CBOR archive.
+It checks the projected host transitions and final ledger, then reexecutes
+the pinned guest from the archive's initial state and committed boundary
+bytes. It returns replay hashes and creates no runtime WAL, live grants,
+surface sessions or dispatches. The generic trace endpoints reject ABI 1.2.
+
+## Required production qualification
+
+Production service and daemon admission for ABI 1.2 remains disabled. The
+native test fixture exercises the private read path, including a subsequent
+guest request contingent on the exact terminal inbox bytes.
 
 The remaining integration is indivisible for production admission:
 
@@ -71,8 +109,10 @@ The remaining integration is indivisible for production admission:
   segmentation/recovery. Offline replay consumes recorded boundary bytes with
   zero adapter IO and independently reexecutes the guest.
 
-These obligations require real runtime restart/revoke/owner/schema and offline
-replay tests. Engine fixture passes do not qualify them. Product camera reads
+Production qualification requires the actual daemon running the profile through
+restart, revoke, owner and schema cuts as well as independent offline replay.
+The production daemon's refusal test and native fixture results do not satisfy
+the daemon execution requirement. Product camera reads
 remain bounded answer/availability only (no frames, URLs or credentials); FindMy
 remains a single-item answer. This extension grants no retention, shared memory,
 export permission, physical action, or new catalog operation.

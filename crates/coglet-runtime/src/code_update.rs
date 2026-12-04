@@ -342,6 +342,7 @@ impl RuntimeService {
         validate("hub-mutation-receipt", &receipt)?;
         next.completed_segments.push(trace::CompletedSegment {
             hash_upgrade: false,
+            final_read_attempts: next.guest_read_attempts.clone(),
             initial_setup: next.runtime.initial_setup.clone(),
             trace_id: old_trace,
             end: self.store.records().len() + usize::from(boundary.is_some()),

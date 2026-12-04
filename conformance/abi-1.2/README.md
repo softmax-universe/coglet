@@ -26,7 +26,9 @@ requirements. The engine and codec vectors do not qualify durable read replies.
 The `runtime/` directory adds language-neutral cases for the successful and
 aborted native guest routes. The harness drives the authenticated surface socket
 of the runtime's subprocess fixture. An opaque bridge relays the frames
-unchanged. The profile remains unavailable through the production daemon.
+unchanged. The success case requires a second read from the guest after it
+checks the exact terminal line in `/data/inbox.jsonl`. The profile remains
+unavailable through the production daemon.
 
 Build the native runtime test executable and use its absolute path for
 `COGLET_GUEST_READ_TEST_BINARY`. Set `TMPDIR` to an existing scratch directory

@@ -423,12 +423,13 @@ impl SurfaceSession {
             };
             let args = request_args(&request)?;
             let correlation = &request.correlation_id;
+            let deadline = request.deadline.min(pending.source.expires);
             if self
                 .catalog
                 .check(&request.capability, "read", false, &args)
                 .is_err()
                 || self.read_ids.contains(correlation)
-                || request.deadline.saturating_sub(now) > 60_000_000
+                || deadline.saturating_sub(now) > 60_000_000
             {
                 let result = service
                     .lock()
@@ -441,7 +442,18 @@ impl SurfaceSession {
                 continue;
             }
             if self.read_ids.len() >= 4096 {
-                break;
+                // Lifetime transport tombstones cannot be evicted or borrowed
+                // by a staged guest read. Complete negatively rather than
+                // leaving every future request to stall until its deadline.
+                let result = service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .guest_read_terminal(&id, failure(&json!(id), "unavailable"), now);
+                match result {
+                    Err(error) if error == OBSERVATION_BACKPRESSURE => break,
+                    other => other?,
+                }
+                continue;
             }
             if self
                 .request_read(
@@ -449,7 +461,7 @@ impl SurfaceSession {
                     &request.capability,
                     args,
                     correlation,
-                    request.deadline.min(pending.source.expires),
+                    deadline,
                     now,
                 )
                 .is_err()

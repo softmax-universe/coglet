@@ -75,7 +75,8 @@ impl RuntimeService {
             return Ok(Some(code));
         }
         let pin = &pending.source.pin;
-        if session.surface() != pin.surface
+        if !pending.source.reads.contains(&request.capability)
+            || session.surface() != pin.surface
             || session.grant_epoch() != pin.epoch
             || !session.guest_read_output_enabled()
             || session
@@ -132,11 +133,28 @@ impl RuntimeService {
     }
 
     pub(crate) fn guest_read_terminal(&mut self, id: &str, payload: Value, now: u64) -> Result<()> {
+        if payload["ok"] == true {
+            return Err("guest read success requires private release".into());
+        }
+        let Some(next) = self.guest_read_terminal_candidate(id, payload, now)? else {
+            return Ok(());
+        };
+        self.commit_dispatch(next)?;
+        self.guest_read_live.remove(id);
+        Ok(())
+    }
+
+    fn guest_read_terminal_candidate(
+        &self,
+        id: &str,
+        payload: Value,
+        now: u64,
+    ) -> Result<Option<ServiceState>> {
         if self.state.runtime.unresolved_attempt.is_some() || self.state.runtime.sealed {
             return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
         }
         let Some(pending) = self.effective_guest_reads().pending.get(id) else {
-            return Ok(());
+            return Ok(None);
         };
         let request = pending.request()?;
         let mut next = self.state.clone();
@@ -149,9 +167,8 @@ impl RuntimeService {
         }
         Self::stage_owned_inbox(&mut next, event, now, REPLY)?;
         next.guest_read_attempts.remove(id);
-        self.commit_dispatch(next)?;
-        self.guest_read_live.remove(id);
-        Ok(())
+        next.guest_read_preparations.remove(id);
+        Ok(Some(next))
     }
 
     pub(super) fn terminalize_reopened_guest_reads(&mut self) -> Result<()> {
@@ -179,11 +196,9 @@ impl RuntimeService {
         for id in ids {
             let pending = &self.effective_guest_reads().pending[&id];
             let request = pending.request()?;
-            let code = if self.state.guest_read_attempts.contains_key(&id)
-                && self
-                    .guest_read_live
-                    .get(&id)
-                    .is_none_or(|live| !live.load(Ordering::SeqCst))
+            let code = if self.state.guest_read_preparations.contains_key(&id)
+                || (self.state.guest_read_attempts.contains_key(&id)
+                    && !self.guest_read_attempt_is_live(&id))
             {
                 Some("unavailable")
             } else if pending.source.pin.surface == session.surface()
@@ -204,6 +219,12 @@ impl RuntimeService {
         Ok(())
     }
 
+    fn guest_read_attempt_is_live(&self, id: &str) -> bool {
+        self.guest_read_live
+            .get(id)
+            .is_some_and(|live| live.load(Ordering::SeqCst))
+    }
+
     pub(crate) fn publish_guest_read(
         &mut self,
         session: &SurfaceSession,
@@ -217,10 +238,7 @@ impl RuntimeService {
         let request = pending.request()?;
         let now = self.read_publication_now(entry)?;
         if !self.state.guest_read_attempts.contains_key(id)
-            || !self
-                .guest_read_live
-                .get(id)
-                .is_some_and(|live| live.load(Ordering::SeqCst))
+            || !self.guest_read_attempt_is_live(id)
             || body["correlation_id"] != request.correlation_id
         {
             return Err("guest read reply has no original attempt".into());
@@ -252,14 +270,65 @@ impl RuntimeService {
                     failure(&json!(id), "invalid_argument")
                 }
             };
-        let publication = self.read_publication_now(now)?;
-        let payload = if payload["ok"] == true
-            && let Some(code) = self.guest_read_failure(session, pending, &request, publication)?
-        {
-            failure(&json!(id), code)
-        } else {
-            payload
+        if payload["ok"] != true {
+            return self.guest_read_terminal(id, payload, now);
+        }
+        if self.state.guest_read_preparations.contains_key(id) {
+            return self.guest_read_terminal(id, failure(&json!(id), "unavailable"), now);
+        }
+        self.release_guest_read(session, id, &pending.clone(), &request, payload, now)
+    }
+
+    fn release_guest_read(
+        &mut self,
+        session: &SurfaceSession,
+        id: &str,
+        pending: &Pending,
+        request: &Request,
+        payload: Value,
+        now: u64,
+    ) -> Result<()> {
+        // Check backpressure and build the exact terminal projection before
+        // persisting private custody. This projection cannot reach the guest yet.
+        let Some(next) = self.guest_read_terminal_candidate(id, payload.clone(), now)? else {
+            return Ok(());
         };
-        self.guest_read_terminal(id, payload, publication)
+        let mut prepared = self.state.clone();
+        prepared
+            .guest_read_preparations
+            .insert(id.to_owned(), payload);
+        self.commit_dispatch(prepared)?;
+        let encoded = self
+            .store
+            .prepare_release(serde_json::to_value(&next).map_err(|err| err.to_string())?)?;
+
+        let checked_at = self.read_publication_now(now)?;
+        if let Some(code) = self.guest_read_failure(session, pending, request, checked_at)? {
+            return self.guest_read_terminal(id, failure(&json!(id), code), checked_at);
+        }
+        let current = session
+            .execution_source(&pending.source.pin.coglet, checked_at)?
+            .ok_or("guest read source disappeared during release")?;
+        // The service lock and exclusive session borrow stabilize the authority
+        // fields. The gate's atomic load is the release linearization point.
+        // Sample the monotonic clock after it to conservatively bound expiry at
+        // that point. No output-gate mutex is acquired for WAL work.
+        let live = self.guest_read_attempt_is_live(id);
+        let enabled = session.guest_read_output_enabled();
+        let publication = self.read_publication_now(checked_at)?;
+        let code = if publication >= request.deadline {
+            Some("deadline_exceeded")
+        } else if !live || !enabled || publication >= pending.source.expires.min(current.until) {
+            Some("permission_denied")
+        } else {
+            None
+        };
+        if let Some(code) = code {
+            return self.guest_read_terminal(id, failure(&json!(id), code), publication);
+        }
+        self.store.append_release(encoded)?;
+        self.state = next;
+        self.guest_read_live.remove(id);
+        Ok(())
     }
 }
