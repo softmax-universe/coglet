@@ -48,7 +48,7 @@ pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
 };
-pub use memory_executor::{MemoryAttempt, MemoryExecution};
+pub use memory_executor::{MemoryAttempt, MemoryExecution, MemoryFinish};
 
 pub const CAP_REQUEST: &str = "intent.request";
 pub const CAP_CANCEL: &str = "intent.cancel";

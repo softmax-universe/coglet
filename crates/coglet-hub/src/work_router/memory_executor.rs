@@ -94,6 +94,63 @@ fn gate(
     }
     Ok((item, link))
 }
+/// Newly executed commands retain exact current Write gates at final return;
+/// original-ID read-only reconciliation requires current Query, not historical Write.
+#[derive(Clone, Copy)]
+pub enum MemoryFinish {
+    Executed,
+    Reconciled,
+}
+
+fn completed_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    request: &str,
+    expected: &Value,
+    authority: bool,
+    now: WorkClock,
+) -> Result<(memory::CompletedEpoch, Value)> {
+    let (_, link) = gate(tx, w, request, expected, authority, now, true)?;
+    let body: String = tx.query_row("SELECT body FROM work_memory_attempts_v1 WHERE request=?1 AND target=?2 AND operation=?1", params![request,w.target], |r|r.get(0)).optional()?.ok_or(Error::Denied)?;
+    let binding: Value = serde_json::from_str(&body)?;
+    if binding["request"] != *expected
+        || binding["link"] != serde_json::to_value(&link)?
+        || binding["witness"] != serde_json::to_value(WitnessPin::of(w))?
+    {
+        return Err(Error::Denied);
+    }
+    let consumed: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM work_memory_consumed_v1 WHERE request=?1)",
+        [request],
+        |r| r.get(0),
+    )?;
+    if !consumed {
+        return Err(Error::Denied);
+    }
+    let intent: Intent = serde_json::from_value(binding["intent"].clone())?;
+    let epoch = memory::actor_session::completed_original_tx(tx, w, &intent, now.unix_s)?;
+    if binding["session"] != serde_json::to_value(epoch.session())? {
+        return Err(Error::Denied);
+    }
+    Ok((epoch, binding))
+}
+fn original(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    binding: &Value,
+    now: WorkClock,
+    mode: MemoryFinish,
+) -> Result<()> {
+    let intent: Intent = serde_json::from_value(binding["intent"].clone())?;
+    memory::actor_session::check_original_tx(tx, w, &intent, now.unix_s)?;
+    if matches!(mode, MemoryFinish::Executed) {
+        let writes: Vec<ActorWrite> = serde_json::from_value(binding["writes"].clone())?;
+        let dependencies: Vec<SourceBinding> =
+            serde_json::from_value(binding["dependencies"].clone())?;
+        memory::actor_session::check_new_authority_tx(tx, w, &writes, &dependencies, now.unix_s)?;
+    }
+    Ok(())
+}
 impl Store {
     /// Hold Work route and exact new Write gates through private history loading.
     #[allow(clippy::too_many_arguments)]
@@ -121,7 +178,18 @@ impl Store {
             &tx,
             json!({"method":"work.memory.history","request":r.id,"outcome":"authorized"}),
         )?;
-        gate(&tx, w, &r.id, expected, authority, clock(), false)?;
+        let final_now = clock();
+        gate(&tx, w, &r.id, expected, authority, final_now, false)?;
+        memory::actor_session::check_new_authority_tx(
+            &tx,
+            w,
+            writes,
+            &r.additions,
+            final_now.unix_s,
+        )?;
+        if final_now.unix_s.is_none_or(|n| n >= r.deadline_unix_s) {
+            return Err(Error::Denied);
+        }
         tx.commit()?;
         Ok(result)
     }
@@ -141,16 +209,18 @@ impl Store {
         w: &Witness,
         request: &str,
         expected: &Value,
+        mode: MemoryFinish,
         authority: bool,
         clock: impl Fn() -> WorkClock,
     ) -> Result<()> {
         let clock = monotonic(clock);
-        // Full completed custody/current original authority, never WAL-only repair.
-        self.work_memory_completed(w, request, expected, authority, &clock)?;
+        // Completed custody and final return gates compose in the SAME writer.
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        gate(&tx, w, request, expected, authority, clock(), true)?;
+        let now = clock();
+        let (_, binding) = completed_tx(&tx, w, request, expected, authority, now)?;
+        original(&tx, w, &binding, now, mode)?;
         let mut report = expected.clone();
         let object = report.as_object_mut().ok_or(Error::Invalid)?;
         object.remove("kind");
@@ -158,6 +228,14 @@ impl Store {
         object.insert("status".into(), json!("succeeded"));
         object.insert("summary".into(), json!("completed locally"));
         let (_, persist) = complete_tx(&tx, w, &report, &clock())?;
+        // A suppressed shared terminal UPDATE must not acknowledge success.
+        let item = load_item(&tx, WorkRole::Executor, request)?.ok_or(Error::Denied)?;
+        if item.state != "terminal" || item.terminal.as_ref() != Some(&report) {
+            return Err(Error::Denied);
+        }
+        let final_now = clock();
+        gate(&tx, w, request, expected, authority, final_now, true)?;
+        original(&tx, w, &binding, final_now, mode)?;
         if persist {
             tx.commit()?;
         }
@@ -218,7 +296,16 @@ impl Store {
                 now.unix_s,
             )?;
             memory::actor_session::transition_tx(&tx, w, intent, session, None, 2, now.unix_s)?;
-            gate(&tx, w, request, expected, authority, clock(), false)?;
+            let final_now = clock();
+            gate(&tx, w, request, expected, authority, final_now, false)?;
+            memory::actor_session::check_new_authority_tx(
+                &tx,
+                w,
+                writes,
+                dependencies,
+                final_now.unix_s,
+            )?;
+            memory::actor_session::check_original_tx(&tx, w, intent, final_now.unix_s)?;
             tx.commit()?;
         }
         let tx = self
@@ -236,7 +323,16 @@ impl Store {
         gate(&tx, w, request, expected, authority, last, false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, dependencies, last.unix_s)?;
         memory::actor_session::transition_tx(&tx, w, intent, session, Some(&pin), 3, last.unix_s)?;
-        gate(&tx, w, request, expected, authority, clock(), false)?;
+        let final_now = clock();
+        gate(&tx, w, request, expected, authority, final_now, false)?;
+        memory::actor_session::check_new_authority_tx(
+            &tx,
+            w,
+            writes,
+            dependencies,
+            final_now.unix_s,
+        )?;
+        memory::actor_session::check_original_tx(&tx, w, intent, final_now.unix_s)?;
         tx.commit()?;
         Ok((pin, result))
     }
@@ -255,28 +351,8 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let first = clock();
-        let (_, link) = gate(&tx, w, request, expected, authority, first, true)?;
-        let body: String=tx.query_row("SELECT body FROM work_memory_attempts_v1 WHERE request=?1 AND target=?2 AND operation=?1",params![request,w.target],|r|r.get(0)).optional()?.ok_or(Error::Denied)?;
-        let binding: Value = serde_json::from_str(&body)?;
-        if binding["request"] != *expected
-            || binding["link"] != serde_json::to_value(&link)?
-            || binding["witness"] != serde_json::to_value(WitnessPin::of(w))?
-        {
-            return Err(Error::Denied);
-        }
-        let consumed: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_memory_consumed_v1 WHERE request=?1)",
-            [request],
-            |r| r.get(0),
-        )?;
-        if !consumed {
-            return Err(Error::Denied);
-        }
+        let (epoch, binding) = completed_tx(&tx, w, request, expected, authority, first)?;
         let intent: Intent = serde_json::from_value(binding["intent"].clone())?;
-        let epoch = memory::actor_session::completed_original_tx(&tx, w, &intent, first.unix_s)?;
-        if binding["session"] != serde_json::to_value(epoch.session())? {
-            return Err(Error::Denied);
-        }
         let last = clock();
         if last.unix_s < first.unix_s || last.logical_us < first.logical_us {
             return Err(Error::DeadlineExceeded);
@@ -287,7 +363,9 @@ impl Store {
             &tx,
             json!({"method":"work.memory.completed","request":request,"outcome":"authorized"}),
         )?;
-        gate(&tx, w, request, expected, authority, clock(), true)?;
+        let final_now = clock();
+        gate(&tx, w, request, expected, authority, final_now, true)?;
+        original(&tx, w, &binding, final_now, MemoryFinish::Reconciled)?;
         tx.commit()?;
         Ok(epoch)
     }
@@ -310,7 +388,9 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         gate(&tx, w, request, expected, authority, clock(), false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, additions, clock().unix_s)?;
-        gate(&tx, w, request, expected, authority, clock(), false)?;
+        let final_now = clock();
+        gate(&tx, w, request, expected, authority, final_now, false)?;
+        memory::actor_session::check_new_authority_tx(&tx, w, writes, additions, final_now.unix_s)?;
         tx.commit()?;
         Ok(())
     }
@@ -372,6 +452,16 @@ impl Store {
             &tx,
             json!({"method":"work.memory.admit","request":request,"target":w.target,"outcome":"admitted"}),
         )?;
+        let final_now = clock();
+        gate(&tx, w, request, expected, authority, final_now, false)?;
+        memory::actor_session::check_new_authority_tx(
+            &tx,
+            w,
+            writes,
+            dependencies,
+            final_now.unix_s,
+        )?;
+        memory::actor_session::check_original_tx(&tx, w, intent, final_now.unix_s)?;
         tx.commit()?;
         Ok((
             MemoryAttempt {
@@ -426,15 +516,17 @@ impl Store {
             &tx,
             json!({"method":"work.memory.consume","request":attempt.request,"outcome":"consumed"}),
         )?;
+        let final_now = clock();
         gate(
             &tx,
             w,
             &attempt.request,
             expected,
             authority,
-            clock(),
+            final_now,
             false,
         )?;
+        original(&tx, w, &value, final_now, MemoryFinish::Executed)?;
         tx.commit()?;
         Ok(MemoryExecution { attempt })
     }

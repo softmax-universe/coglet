@@ -230,6 +230,7 @@ impl Session {
             w,
             &runner.plan.intent.id,
             work.request,
+            coglet_hub::work_router::MemoryFinish::Executed,
             work.authority_current,
             work.clock,
         )?;
@@ -339,8 +340,14 @@ impl Session {
             work.authority_current,
             work.clock,
         )?;
-        self.store
-            .work_memory_finish(w, id, work.request, work.authority_current, work.clock)?;
+        self.store.work_memory_finish(
+            w,
+            id,
+            work.request,
+            coglet_hub::work_router::MemoryFinish::Reconciled,
+            work.authority_current,
+            work.clock,
+        )?;
         let head = SessionHead {
             epoch: plan.epoch,
             pin: epoch.final_pin().clone(),
@@ -500,6 +507,7 @@ impl Session {
                 w,
                 &runner.plan.intent.id,
                 work.request,
+                coglet_hub::work_router::MemoryFinish::Executed,
                 work.authority_current,
                 work.clock,
             )?;

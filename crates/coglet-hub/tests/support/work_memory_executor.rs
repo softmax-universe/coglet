@@ -12,6 +12,20 @@ async fn memory_attempt_is_unique_consumed_once_and_never_adopts_pending() {
     }
 }
 
+#[tokio::test]
+async fn memory_attempt_final_sample_rechecks_private_authority() {
+    for mode in 3..7 {
+        memory_attempt_case(mode).await;
+    }
+}
+
+#[tokio::test]
+async fn memory_attempt_suppressed_consume_begin_complete_and_exact_write_revoke() {
+    for mode in 7..13 {
+        memory_attempt_case(mode).await;
+    }
+}
+
 async fn memory_attempt_case(mode: u8) {
     let env = Env::new().await;
     let req = to_claimed(&env, "d1").await;
@@ -32,7 +46,7 @@ async fn memory_attempt_case(mode: u8) {
                 actor: w.scope.actor.clone(),
                 purpose: Purpose::Query,
                 generation: 1,
-                expires_unix_s: 1000,
+                expires_unix_s: if mode == 3 { 1100 } else { 1000 },
             },
             Some(100),
         )
@@ -44,7 +58,7 @@ async fn memory_attempt_case(mode: u8) {
                 actor: w.scope.actor.clone(),
                 purpose: Purpose::Write,
                 generation: 1,
-                expires_unix_s: 1000,
+                expires_unix_s: if mode == 4 { 1100 } else { 1000 },
             },
             Some(100),
         )
@@ -65,7 +79,7 @@ async fn memory_attempt_case(mode: u8) {
         id: id.into(),
         command_digest: hex::encode(Sha256::digest(bytes)),
         corpus_revision: "aa".repeat(32),
-        deadline_unix_s: 900,
+        deadline_unix_s: if mode == 3 || mode == 4 { 1100 } else { 900 },
         purpose: Purpose::Query,
     };
     let session = ActorSession {
@@ -106,6 +120,35 @@ async fn memory_attempt_case(mode: u8) {
             .is_err(),
         "pending cannot recover"
     );
+    let fault_db = rusqlite::Connection::open(&env.b.path).unwrap();
+    if mode == 7 {
+        fault_db.execute_batch("CREATE TRIGGER suppress_consume BEFORE INSERT ON work_memory_consumed_v1 BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        assert!(
+            env.b()
+                .work_memory_consume(attempt, w, &req, true, || NOW)
+                .is_err()
+        );
+        assert_eq!(
+            fault_db
+                .query_row("SELECT COUNT(*) FROM work_memory_consumed_v1", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            fault_db
+                .query_row("SELECT MAX(sequence) FROM scoped_memory_runtime", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert!(
+            admit(&mut independent).is_err(),
+            "lost live capability cannot be reacquired"
+        );
+        env.close().await;
+        return;
+    }
     let execution = env
         .b()
         .work_memory_consume(attempt, w, &req, true, || NOW)
@@ -117,7 +160,14 @@ async fn memory_attempt_case(mode: u8) {
     env.b()
         .memory_runtime_installed(w, &intent, &session.runtime, Some(100))
         .unwrap();
+    match mode {
+        8 | 9 => fault_db.execute_batch(&format!("CREATE TRIGGER suppress_step BEFORE INSERT ON scoped_memory_runtime WHEN NEW.sequence={} BEGIN SELECT RAISE(IGNORE); END;",if mode==8 {2}else{3})).unwrap(),
+        10 | 11 => fault_db.execute_batch(&format!("CREATE TRIGGER suppress_audit BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.method')='memory.runtime.custody' AND json_extract(NEW.record,'$.boundary')={} BEGIN SELECT RAISE(IGNORE); END;",if mode==10 {2}else{3})).unwrap(),
+        12 => env.b().memory_revoke_grant(&AccessGrant { source:source.clone(),actor:w.scope.actor.clone(),purpose:Purpose::Write,generation:1,expires_unix_s:1000 },2,Some(100)).unwrap(),
+        _ => (),
+    }
     let called = std::cell::Cell::new(0);
+    let samples = std::cell::Cell::new(0);
     {
         let result: Result<(RuntimePin, ()), Error> = independent.work_memory_run(
             execution,
@@ -133,17 +183,42 @@ async fn memory_attempt_case(mode: u8) {
                 std::slice::from_ref(&source)
             },
             true,
-            || NOW,
+            || {
+                samples.set(samples.get() + 1);
+                WorkClock {
+                    unix_s: Some(if samples.get() == 6 && (3..6).contains(&mode) {
+                        if mode == 5 { 900 } else { 1000 }
+                    } else {
+                        100
+                    }),
+                    logical_us: Some(100),
+                }
+            },
             || {
                 called.set(called.get() + 1);
-                Err(Error::Denied)
+                if mode >= 3 {
+                    Ok((session.runtime.clone(), ()))
+                } else {
+                    Err(Error::Denied)
+                }
             },
         );
-        assert!(result.is_err());
+        if mode == 6 {
+            assert!(result.is_ok());
+        } else {
+            assert!(
+                result.is_err(),
+                "mode {mode}: expired final private sample must refuse result"
+            );
+        }
     }
     assert_eq!(
         called.get(),
-        if mode == 0 { 1 } else { 0 },
+        if matches!(mode, 0 | 3..=6 | 9 | 11) {
+            1
+        } else {
+            0
+        },
         "exact retained write/dependency sets and live capability gate callback"
     );
     assert!(
@@ -165,7 +240,13 @@ async fn memory_attempt_case(mode: u8) {
         db.query_row("SELECT MAX(sequence) FROM scoped_memory_runtime", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
-        if mode == 0 { 2 } else { 1 }
+        if mode == 6 {
+            3
+        } else if matches!(mode, 0 | 3..=5 | 9 | 11) {
+            2
+        } else {
+            1
+        }
     );
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM work_memory_consumed_v1", [], |r| r

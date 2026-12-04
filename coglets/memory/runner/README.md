@@ -404,6 +404,11 @@ consumes it before preparation or WAL creation. Identical retries cannot mint a
 new capability, and legacy atomic admission/reopen cannot adopt Work custody.
 A durable unresolved begin precedes the guest; a second writer transaction holds
 current route/Query/Write authority across the one local guest step and completion.
+Every final trusted clock sample rechecks private authority, not merely the Work
+route. Final Work success validates full completed custody and commits its terminal
+under the same writer; a previously released completed-check is not a return fence.
+`MemoryFinish::Executed` checks the retained exact new Write set as well as Query;
+`Reconciled` preserves Query-only historical read semantics, never renewing Write.
 Failure or process death leaves pending custody, never a resumable attempt.
 
 `recover_work` requires the exact original ID/request and current original-live
