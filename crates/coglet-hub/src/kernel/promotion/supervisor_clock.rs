@@ -22,7 +22,16 @@ impl SupervisorTime {
 }
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS promotion_supervisor_clock(
+    db.execute_batch("CREATE TABLE IF NOT EXISTS promotion_clock_check(
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+        reported INTEGER NOT NULL CHECK(reported IN (0,1)));
+        CREATE TRIGGER IF NOT EXISTS promotion_clock_check_no_delete
+            BEFORE DELETE ON promotion_clock_check BEGIN SELECT RAISE(ABORT,'retained clock check'); END;
+        CREATE TRIGGER IF NOT EXISTS promotion_clock_check_no_replace
+            BEFORE INSERT ON promotion_clock_check WHEN EXISTS(SELECT 1 FROM promotion_clock_check)
+            BEGIN SELECT RAISE(ABORT,'retained clock check'); END;
+        CREATE TABLE IF NOT EXISTS promotion_supervisor_clock(
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), boot TEXT NOT NULL,
         origin_ms TEXT NOT NULL, high_ms TEXT NOT NULL,
         faulted INTEGER NOT NULL CHECK(faulted IN (0,1)));
@@ -46,6 +55,56 @@ fn integer(s: &str) -> Result<u64> {
     Ok(n)
 }
 
+/// Write-ahead uncertainty guard. No OS sample may occur unless this COMMIT
+/// succeeded. A crash, unavailable sampler or failed later audit/COMMIT leaves
+/// the guard pending, so another connection/reopened process cannot forget an
+/// observed regression just because its diagnostic could not be persisted.
+/// A competing observation may refuse while the owner is in flight; it cannot
+/// clear the guard or manufacture a definitive crash diagnosis.
+fn begin_check(db: &mut Connection) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let check: Option<(bool, bool)> = tx
+        .query_row(
+            "SELECT pending,reported FROM promotion_clock_check WHERE singleton=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((true, reported)) = check {
+        if !reported {
+            audit(
+                &tx,
+                json!({"method":"operator.promotion_clock","outcome":"uncertain",
+                "reason":"uncompleted_or_inflight_observation"}),
+            )?;
+            tx.execute(
+                "UPDATE promotion_clock_check SET reported=1 WHERE singleton=1",
+                [],
+            )?;
+            tx.commit()?;
+        }
+        return Err(Error::Denied);
+    }
+    let faulted: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM promotion_supervisor_clock WHERE faulted=1)",
+        [],
+        |r| r.get(0),
+    )?;
+    if faulted {
+        return Err(Error::Denied);
+    }
+    if check.is_none() {
+        tx.execute("INSERT INTO promotion_clock_check VALUES(1,1,0)", [])?;
+    } else {
+        tx.execute(
+            "UPDATE promotion_clock_check SET pending=1,reported=0 WHERE singleton=1",
+            [],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// Sampling occurs AFTER IMMEDIATE writer admission, so blocked writers cannot
 /// bring a stale pre-lock sample into the retained high-water. Exposed only within
 /// this module until a transition can share this exact transaction and audit.
@@ -53,6 +112,7 @@ fn sample_and_commit(
     db: &mut Connection,
     sample: impl FnOnce() -> Result<(String, u64)>,
 ) -> Result<SupervisorTime> {
+    begin_check(db)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let retained: Option<(String,String,String,bool)> = tx.query_row(
         "SELECT boot,origin_ms,high_ms,faulted FROM promotion_supervisor_clock WHERE singleton=1",
@@ -87,6 +147,10 @@ fn sample_and_commit(
                 json!({"method":"operator.promotion_clock","outcome":"uncertain",
                 "reason":if *old_boot != boot {"boot_changed"} else {"clock_regressed"}}),
             )?;
+            tx.execute(
+                "UPDATE promotion_clock_check SET pending=0 WHERE singleton=1",
+                [],
+            )?;
             tx.commit()?;
             return Err(Error::Denied);
         }
@@ -113,6 +177,10 @@ fn sample_and_commit(
         &tx,
         json!({"method":"operator.promotion_clock","outcome":"observed",
         "continuous_ms":ms,"previous_ms":high,"initial":retained.is_none()}),
+    )?;
+    tx.execute(
+        "UPDATE promotion_clock_check SET pending=0 WHERE singleton=1",
+        [],
     )?;
     tx.commit()?;
     Ok(SupervisorTime {

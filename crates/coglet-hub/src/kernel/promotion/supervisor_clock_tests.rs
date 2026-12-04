@@ -85,6 +85,11 @@ fn supervisor_clock_audit_failure_never_releases_time_or_advances_anchor() {
         .db
         .execute_batch("DROP TRIGGER reject_clock_audit")
         .unwrap();
+    assert!(
+        read(&mut store.db, "boot-a", 100).is_err(),
+        "failed observation requires separate recovery, not automatic reset"
+    );
+    let mut store = Store::open(":memory:").unwrap();
     read(&mut store.db, "boot-a", 100).unwrap();
     store.db.execute_batch("CREATE TRIGGER reject_clock_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'injected'); END;").unwrap();
     assert!(read(&mut store.db, "boot-a", 150).is_err());
@@ -99,7 +104,49 @@ fn supervisor_clock_audit_failure_never_releases_time_or_advances_anchor() {
         .execute_batch("DROP TRIGGER reject_clock_audit")
         .unwrap();
     assert!(read(&mut store.db, "boot-b", 200).is_err());
-    assert!(state(&store.db).3);
+    assert!(
+        store
+            .db
+            .query_row("SELECT pending FROM promotion_clock_check", [], |r| r
+                .get::<_, bool>(0))
+            .unwrap()
+    );
+}
+
+#[test]
+fn supervisor_clock_uncertainty_survives_failed_audit_and_healthy_looking_reopen() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("kernel.db");
+    let mut store = Store::open(&path).unwrap();
+    read(&mut store.db, "boot-a", 100).unwrap();
+    store.db.execute_batch("CREATE TRIGGER reject_clock_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'injected'); END;").unwrap();
+    assert!(read(&mut store.db, "boot-a", 99).is_err());
+    drop(store);
+    let mut reopened = Store::open(&path).unwrap();
+    reopened
+        .db
+        .execute_batch("DROP TRIGGER reject_clock_audit")
+        .unwrap();
+    assert!(
+        read(&mut reopened.db, "boot-a", 101).is_err(),
+        "already observed regression must not be forgotten after audit repair"
+    );
+    assert!(
+        reopened
+            .db
+            .query_row("SELECT pending FROM promotion_clock_check", [], |r| r
+                .get::<_, bool>(0))
+            .unwrap()
+    );
+    let audit = reopened.audit().unwrap();
+    assert_eq!(audit.len(), 2);
+    assert_eq!(audit.last().unwrap()["outcome"], "uncertain");
+    assert!(read(&mut reopened.db, "boot-a", 102).is_err());
+    assert_eq!(
+        reopened.audit().unwrap().len(),
+        2,
+        "pending diagnostic committed exactly once"
+    );
 }
 
 #[test]
@@ -122,10 +169,13 @@ fn supervisor_clock_refuses_missing_mapping_for_inflight_work() {
 fn supervisor_clock_unavailable_or_invalid_sample_does_not_create_anchor() {
     let mut store = Store::open(":memory:").unwrap();
     assert!(sample_and_commit(&mut store.db, || Err(Error::Denied)).is_err());
+    assert!(store.audit().unwrap().is_empty());
     for boot in ["", &"a".repeat(129), "bad\nboot"] {
+        let mut store = Store::open(":memory:").unwrap();
         assert!(read(&mut store.db, boot, 100).is_err());
+        assert!(store.audit().unwrap().is_empty());
     }
-    assert_eq!(store.audit().unwrap().len(), 0);
+    let mut store = Store::open(":memory:").unwrap();
     read(&mut store.db, "boot-a", 100).unwrap();
     assert!(sample_and_commit(&mut store.db, || Err(Error::Denied)).is_err());
     assert_eq!(state(&store.db).2, "100");
@@ -195,6 +245,9 @@ fn supervisor_clock_crash_child() {
     };
     let mut store = Store::open(path).unwrap();
     read(&mut store.db, "boot-child", 100).unwrap();
+    if std::env::var_os("COGLET_CLOCK_CRASH_PENDING").is_some() {
+        begin_check(&mut store.db).unwrap();
+    }
     // Abrupt death after the COMMIT, without dropping this live connection.
     #[cfg(unix)]
     {
@@ -210,36 +263,47 @@ fn supervisor_clock_crash_child() {
 
 #[test]
 fn supervisor_clock_recovers_after_actual_child_process_death() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("kernel.db");
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "kernel::promotion::supervisor_clock::tests::supervisor_clock_crash_child",
-        ])
-        .env("COGLET_CLOCK_CRASH_DB", &path)
-        .output()
-        .unwrap()
-        .status;
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        assert_eq!(status.signal(), Some(libc::SIGABRT));
+    for pending in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("kernel.db");
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "kernel::promotion::supervisor_clock::tests::supervisor_clock_crash_child",
+            ])
+            .env("COGLET_CLOCK_CRASH_DB", &path);
+        if pending {
+            command.env("COGLET_CLOCK_CRASH_PENDING", "1");
+        }
+        let status = command.output().unwrap().status;
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(status.signal(), Some(libc::SIGABRT));
+        }
+        #[cfg(not(unix))]
+        assert!(!status.success());
+        let mut recovered = Store::open(path).unwrap();
+        assert_eq!(
+            state(&recovered.db),
+            ("boot-child".into(), "100".into(), "100".into(), false)
+        );
+        if pending {
+            assert!(
+                read(&mut recovered.db, "boot-child", 200).is_err(),
+                "crash during a check cannot be forgotten"
+            );
+        } else {
+            assert_eq!(
+                read(&mut recovered.db, "boot-child", 200)
+                    .unwrap()
+                    .continuous_ms(),
+                200
+            );
+            assert!(read(&mut recovered.db, "boot-child", 199).is_err());
+        }
     }
-    #[cfg(not(unix))]
-    assert!(!status.success());
-    let mut recovered = Store::open(path).unwrap();
-    assert_eq!(
-        state(&recovered.db),
-        ("boot-child".into(), "100".into(), "100".into(), false)
-    );
-    assert_eq!(
-        read(&mut recovered.db, "boot-child", 200)
-            .unwrap()
-            .continuous_ms(),
-        200
-    );
-    assert!(read(&mut recovered.db, "boot-child", 199).is_err());
 }
 
 #[tokio::test]

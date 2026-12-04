@@ -65,7 +65,15 @@ its audit before returning time. Reopen includes process downtime. Boot changes
 and observed clock regression durably latch uncertainty; no automatic reanchor,
 wall-clock fallback or reset API is provided. Unsupported OS samplers fail closed.
 Missing anchors cannot be inferred for already activating/probation/rollback work.
-Audit failure releases no time and rolls back clock writes. Tests exercise actual
+A write-ahead pending-check marker commits before sampling; crashes, unavailable
+sampling and failed final audit/commit leave it pending across connections and
+reopen, refusing further time instead of forgetting uncertainty. Concurrent
+observations can conservatively refuse during that pending interval. Only the
+owning successful observation clears it; there is no automatic repair/reset API.
+An independently retried pending check records at most one generic uncertainty
+diagnostic once auditing recovers (not a fabricated crash or regression reason).
+Audit failure releases no time and rolls back ordinary anchor/high-water writes,
+not this precommitted containment marker. Tests exercise actual
 child-process death, independent SQLite connections, uint64 limits, audit failure
 and native Kernel reopen. This does not authenticate runtime health or map runtime
 logical time, persist probation, or invoke emergency output containment. Future
