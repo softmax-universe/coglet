@@ -1,6 +1,6 @@
 # Unified 2-Week North-Star Execution Plan: Softmax Mac + Baby Bear on Coglet
 
-- **Date:** 2026-12-01 (Updated **2026-12-02 — Steel-Thread First Replan**)
+- **Date:** 2026-12-01 (Updated **2026-12-02 — Steel-Thread First Replan**; Updated **2026-12-04 — Staged Parallelization Unpark**)
 - **Target Window:** 2026-12-01 through 2026-12-15
 - **Status:** Active Execution Plan (live on `hermes-hub` Aurora board)
 - **Cross-linked Design Docs:**
@@ -26,7 +26,7 @@ By the end of Day 2 (`2026-12-02`), almost the entire Mac platform slice had alr
    - `Baby Bear.app` `M2-C` / `M2-D` / `M3` client plumbing is hard-deferred (`status='scheduled'`, `2026-12-16T00:00:00Z`) until the `Softmax.app` <-> hosted `cogletd` daily loop is proven live.
 2. **Move `M1a` (50-Turn Probe) & `M1c` (200-Query Legacy Shadow Mirror) to Post-Live-E2E Cutover Gates:**
    - Legacy-hub parity benchmarking (`M1a` `t_01a2218920c7de4c`, `M1c` `t_01a2218a0b2360f1`) no longer blocks standing up or dogfooding the live Coglet vertical slice; `M1c` is rewired to gate **`M8` (retiring the legacy mini hub)** instead.
-3. **Hard-Freeze Escaped Off-Path Cards & Cancel Retired Forks:**
+3. **Hard-Freeze Escaped Off-Path Cards & Cancel Retired Forks:** *(Historical 2026-12-02 snapshot — Coglet's `2026-12-16T00:00:00Z` calendar deferral below was lifted and retired on `2026-12-04`; see §3.)*
    - Merging `#286`, `#235`, and `#293` had auto-unblocked `p=2–5` cards (`S3b`, `S4a`, `S4b`, `H-private`, `hub conformance`, `ADR-0031 rename sweep`), which consumed worker slots and saturated `coglet-mac` CI runners. All 48 off-path/future (`M4–M8`, `S3b`, `S4a`, `S4b`, `S5b`, `H-private`, `hub conformance`, `M2-C/M2-D`, `M1a/M1c`) cards are now parked in `status='scheduled'` (`deferred=true`, pure `clock` wait until `2026-12-16T00:00:00Z`, where `auto_unblock_dependents` cannot prematurely wake them).
    - The superseded in-process Mac `xcframework` fork (`M2-A` `t_01a224ab66974e3f`, `babybear#1093`, `babybear#1254`) and stuck verification-ceremony loops (`t_01a206030d60a354`, `t_6be22d54d7bf41b2` / `coglet#228`, `t_db881e7bdc584632`) are cancelled/archived.
 4. **No Inert-Prefix Micro-Splitting:**
@@ -47,11 +47,15 @@ By the end of Day 2 (`2026-12-02`), almost the entire Mac platform slice had alr
 
 ---
 
-## 3. Hard-Parked Until Steel-Thread Live E2E Is Working (`2026-12-16T00:00:00Z`)
+## 3. 2026-12-04 Staged Parallelization (Calendar 2026-12-16 Deferral Lifted)
 
-All items below are parked in `status='scheduled'` (`deferred=true`, pure `clock` wait until `2026-12-16T00:00:00Z`, `p=2`) so `worker-a3`, `worker-a4`, and `coglet-mac` CI stay 100% focused on Section 2:
-
-- **`ADR-0049` Post-Steel-Thread Slices:** `S3b` 3D Metal/JSC (`t_96c55dba4fad4e73`, draft `#307`), `S4a` Chrome MV3 (`t_97df5797bcec47e7`, draft `#306`), `S4b` MCPHost (`t_6e15e1311ae34dee`, draft `#309`), `S5b` `macos.step`/Sparkle (`t_bcbe02dfb5974fb4`), full S1–S5 physical acceptance (`t_7012ae22e63849b1`), broader Face work catalog follow-up (`t_a55c232a242643a0`), Sparkle handoff check (`t_3c278d6d804c4434`).
-- **Extra Core / Factory / Sweeps:** `H-private` (`t_01a20d98a8bca347`, draft `#305`), `hub reference + mock conformance` (`t_01a2084063ee0c84`), `ADR-0031` downstream rename sweep (`t_01a2104f2645e713`, draft `#304`), `M3` router promotion (`t_71551739115a42a6`), `M3/Factory` E2E (`t_39ddbde4090a440f`), Observatory live stream (`t_53a94b228b724b09`).
+- **Important Worker Rule:** The `2026-12-16T00:00:00Z` calendar deferral is **LIFTED and RETIRED** by owner decision (`2026-12-04`). Blacksmith cloud CI + `scripts/ci/ci_paths.py` path-skipping + the 80-slot autoscaled worker pool (`worker-a1..a5`) removed the Dec 2 `coglet-mac` runner bottleneck. **Workers MUST NOT re-defer or re-schedule cards to `2026-12-16T00:00:00Z` based on earlier comments or historical plan revisions.**
+- **Active Critical Path (`p=450–490`):** `M1b` (`t_01a221895475b308`) -> `Steel-Thread Part 2` (`t_c40d19f98d954077`); `M3` router promotion/probation (`t_71551739115a42a6`) -> `M3/Factory E2E` (`t_39ddbde4090a440f`).
+- **Wave 1 — Active Parallel Disjoint Tracks (`p=300`, running now):** `S3b` JSC/Metal overlay (`t_96c55dba4fad4e73`, PR #307), `S4a` Chrome MV3 bridge (`t_97df5797bcec47e7`, PR #306), `S4b` `SoftmaxMCPHost` (`t_6e15e1311ae34dee`, PR #309), `Observatory` live `manage.*` & presence stream (`t_53a94b228b724b09`), and `H-private` positives (`t_01a20d98a8bca347`, PR #305).
+- **Wave 2 — Sequenced via `card_dependencies` Behind Contending Seams:** `hub reference + mock conformance` (`t_01a2084063ee0c84`, gated on `t_71551739115a42a6`), and `ADR-0031` downstream rename sweep (`t_01a2104f2645e713`, PR #304, gated on `M3` + `S3b` + `S4a` + `S4b` to avoid repo-wide merge-queue conflict churn).
+- **Wave 3 — Structurally Gated Downstream Milestones & Settled Decisions:**
+  - `Face authorized work follow-up` (`t_a55c232a242643a0`): Owner selected **Option B** — target the `ADR-0049` companion adapters (`S4a` `browser.*`, `S4b` `mcp.*`, `S5b` `macos.step`) once `S4a` and `S4b` land (`depends_on: [t_97df5797bcec47e7, t_6e15e1311ae34dee]`).
+  - `softmax-mac S5b` (`t_bcbe02dfb5974fb4`) & `Sparkle RC7+ handoff check on Mac mini` (`t_3c278d6d804c4434`): structurally gated on `Steel-Thread Part 2` (`t_c40d19f98d954077`).
+  - `ADR-0049 real-Mac physical acceptance S1–S5` (`t_7012ae22e63849b1`): structurally gated on `S3b` + `S4a` + `S4b` + `S5b`.
 - **`Baby Bear.app` Client Plumbing & Cutover Parity (Phase 2 — Post-Steel-Thread):** `M2-C` / `M2-D` (`t_01a224ad0d680b10`, `t_01a224f0331cbe92`, `t_01a224ad2eb36946`, `P1..P4`, draft `babybear#1351`/`#1476`/`#1477`), `Baby Bear.app` `M3` (`t_01a2218b513e5dee`), `M1a`/`M1c` legacy-hub parity gates (`t_bc6322d834dc4f82`, `t_01a2218920c7de4c`, `t_01a2218a0b2360f1` — rewired onto `M8`), iOS pod cutover (`t_01a211fcd5927efb`), EO1/Go pods (`t_01a2084b46c24afb`, `t_01a2084de566df86`), and `M4`–`M8`.
 - **Cancelled / Retired:** In-process Mac `xcframework` fork (`M2-A` `t_01a224ab66974e3f`, `t_01a2297376c055a6`, `t_01a22a4e5ca4f0bf`, `t_ef1d3dbfd670407e`, closed `babybear#1093` & `#1254`), Unforged integration (`PR #298`), stuck RC7/acoustic/R3 ceremony loops (`t_01a206030d60a354`, `t_6be22d54d7bf41b2` / `coglet#228`, `t_db881e7bdc584632`).
