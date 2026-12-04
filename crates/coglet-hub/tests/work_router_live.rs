@@ -984,6 +984,136 @@ fn live_invalid_limits_are_rejected() {
     }));
 }
 
+/// The callback itself owns the writer: an independent connection cannot revoke
+/// between current authorization and the actual poll. Pending releases it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn atomic_poll_serializes_independent_writer_and_releases_on_pending() {
+    let rig = Rig::new(Mode::Real).await;
+    let id = rig.admit("32", DEADLINE, "ask");
+    let plan = rig
+        .a
+        .store
+        .lock()
+        .unwrap()
+        .work_router_begin_dispatch(
+            WorkRole::Origin,
+            &id,
+            MsgKind::Request,
+            true,
+            Some(0),
+            true,
+            &NOW,
+        )
+        .unwrap()
+        .unwrap();
+    let path = rig.a.path.clone();
+    let store = rig.a.store.clone();
+    let r = id.clone();
+    let p = plan.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut independent = rusqlite::Connection::open(&path).unwrap();
+        independent.busy_timeout(Duration::ZERO).unwrap();
+        let result = store
+            .lock()
+            .unwrap()
+            .work_router_poll_dispatch(
+                WorkRole::Origin,
+                &r,
+                &p,
+                Some(0),
+                || NOW,
+                || {
+                    let e = independent
+                        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                        .unwrap_err();
+                    assert_eq!(
+                        e.sqlite_error_code(),
+                        Some(rusqlite::ErrorCode::DatabaseBusy)
+                    );
+                    std::task::Poll::<()>::Pending
+                },
+            )
+            .unwrap();
+        assert!(result.is_pending());
+        // No writer survives a Pending callback.
+        independent
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap()
+            .rollback()
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    rig.a.authority.revoke_peer(rig.a.witness.hub).unwrap();
+    let polled = std::sync::atomic::AtomicBool::new(false);
+    assert!(
+        rig.a
+            .store
+            .lock()
+            .unwrap()
+            .work_router_poll_dispatch(
+                WorkRole::Origin,
+                &id,
+                &plan,
+                Some(0),
+                || NOW,
+                || {
+                    polled.store(true, Ordering::Release);
+                },
+            )
+            .is_err()
+    );
+    assert!(!polled.load(Ordering::Acquire));
+    rig.close().await;
+}
+
+/// Sample after all authorization work, not merely on entering the worker.
+#[tokio::test]
+async fn atomic_poll_resamples_deadline_after_sql_before_effect() {
+    let rig = Rig::new(Mode::Real).await;
+    let id = rig.admit("33", DEADLINE, "ask");
+    let plan = rig
+        .a
+        .store
+        .lock()
+        .unwrap()
+        .work_router_begin_dispatch(
+            WorkRole::Origin,
+            &id,
+            MsgKind::Request,
+            true,
+            Some(0),
+            true,
+            &NOW,
+        )
+        .unwrap()
+        .unwrap();
+    let samples = AtomicU64::new(0);
+    let polled = std::sync::atomic::AtomicBool::new(false);
+    assert!(matches!(
+        rig.a.store.lock().unwrap().work_router_poll_dispatch(
+            WorkRole::Origin,
+            &id,
+            &plan,
+            Some(0),
+            || {
+                let mut now = NOW;
+                if samples.fetch_add(1, Ordering::AcqRel) > 0 {
+                    now.logical_us = Some(DEADLINE);
+                }
+                now
+            },
+            || {
+                polled.store(true, Ordering::Release);
+            },
+        ),
+        Err(Error::DeadlineExceeded)
+    ));
+    assert_eq!(samples.load(Ordering::Acquire), 2);
+    assert!(!polled.load(Ordering::Acquire));
+    rig.close().await;
+}
+
 /// Store-level re-check semantics for the executor report (no wire needed).
 #[tokio::test]
 async fn live_check_dispatch_rederives_report_disclosure_and_exact_attempt() {
