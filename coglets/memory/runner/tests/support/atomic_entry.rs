@@ -190,8 +190,16 @@ fn compiled_actor_atomic_entry_rolls_back_batch_and_preserves_live_reopen_replay
         );
         drop(engine);
         drop(wal);
+        // The original command expires at90 while BOTH scoped grants remain
+        // live until100. Prove current Query and Write authority independently
+        // so this negative isolates the old command deadline, not grant expiry.
+        for purpose in [Purpose::Query, Purpose::Write] {
+            f.store()
+                .memory_append_dependencies(&f.w, &purpose, &[], Some(95))
+                .unwrap();
+        }
         let (p, _) = Preparation::decode(stored.as_bytes(), preparation.pin()).unwrap();
-        assert!(Runner::reopen_actor(f.store(), &f.wal(), &f.w, p, || Some(100)).is_err());
+        assert!(Runner::reopen_actor(f.store(), &f.wal(), &f.w, p, || Some(95)).is_err());
         assert_eq!(std::fs::read(f.wal()).unwrap(), before);
     }
 }
