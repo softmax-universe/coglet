@@ -51,6 +51,19 @@ same provider function violates the single-result contract. Keeping the function
 open until terminal completion alone does not deliver the requested instant
 asynchronous acknowledgement.
 
+## Implementation amendment: bounded durable memory custody
+
+[ADR-0048 Amendment B](0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)
+authorizes hard-bounded private replay capsules in the sole local Store and a
+separately admitted, currently authorized new command mounting complete historical
+state. It does not renew an original command, resume pending/uncertain work, grant
+new writes or authorize private transport/provider disclosure. The initial Store
+capsule layer is not an installed memory executor or an `intent.complete` result:
+compiled recovery/replay/race/quota/canary qualification and the ordinary assignment,
+original-ID completion, cancellation/late-result and receiver fences remain
+required before live use. Keep the existing 1,024-epoch/index bounds and all
+private route guards; no ABI or router wire method changes here.
+
 ## Implementation amendment: actor-granted peering (2026-12-03)
 
 This amendment supersedes the local-only, ADR-only and deferred-memory clauses

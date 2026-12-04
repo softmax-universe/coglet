@@ -1,4 +1,6 @@
-//! ADR-0048 sole-Store metadata boundary. Trusted-local library, not a hub RPC.
+//! ADR-0048 sole-Store boundary. Trusted-local library, not a hub RPC.
+//! Most custody is metadata; replay_capsules explicitly retains bounded private
+//! command/preparation bytes under Amendment B. Audit remains metadata-only.
 //! Returned observations are NOT disclosure leases. An outer runner must append
 //! dependencies before installing bytes, retain runtime custody, and re-enter
 //! publication at each actual export boundary. No runtime/provider is attached here.
@@ -11,6 +13,7 @@ use serde_json::json;
 
 mod actor_write;
 mod epoch_custody;
+pub mod replay_capsules;
 mod runtime_custody;
 #[cfg(test)]
 mod tests;
@@ -161,6 +164,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         // REPLACE bypasses DELETE triggers with recursive_triggers off.
         db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_i BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE {key}) BEGIN SELECT RAISE(ABORT,'immutable memory custody'); END;"))?;
     }
+    replay_capsules::initialize(db)?;
     Ok(())
 }
 fn opaque(s: &str) -> bool {

@@ -3,8 +3,10 @@
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store
-source/grant/dependency/intent/record/publication APIs and authenticated existing
-AF_UNIX operator configuration. Exact per-source startup ceilings and operation
+source/grant/dependency/intent/record/publication APIs, bounded private replay
+capsule custody (ADR-0048 Amendment B), and authenticated existing
+AF_UNIX operator configuration. Capsule reads still require the original live
+intent; no historical runner recovery or private service is enabled. Exact per-source startup ceilings and operation
 opt-ins are mandatory. No runtime dependency, private data, new frozen hub method,
 owner transfer or private export route is enabled. The separate compiled-guest
 fixture remains test-only; full M1b.2 execution/export/custody gates remain open.
