@@ -51,12 +51,17 @@ an exact trusted-local surface-0.1 or surface-0.2 name-validation profile.
 serialization remains unchanged for existing WAL and gateway policy pins.
 Surface-0.2 must be explicitly pinned and cannot adopt or rebind a surface-0.1
 policy. The same pinned profile selects the gateway's committed-record validator.
-This qualifies the local RuntimeService origin/record seam only: the installed
-DeviceHandler bundle/setup path still uses its existing profile admission, so
-this alone does not qualify a surface-0.2 installed router-service target.
-This does not grant multi-component operations or enable private memory/provider
-disclosure; existing admission, catalog, authority and private transport fences
-remain necessary. `GatewayOriginPin` binds the target and trace, decoded executable SHA-256,
+`TargetPin.contract_profile` independently pins installed admission (omission is
+surface-0.1; null and unknown profiles are refused). A configured gateway origin
+must use exactly that profile before recovery can start. Locally constructed
+surface-0.2 setups retain the profile through signed artifact history and every
+code successor; surface-0.1 keeps its historical omitted-field shape. Recovered
+WALs are checked, never relabeled, before service publication or installation.
+Profile-aware manifest admission still requires catalog membership, operation
+grants and resource leases and refuses ABI 1.1 without Database authority.
+These are installed admission/recovery prerequisites, not native execution or
+private memory/provider disclosure qualification; private transport and provider
+fences remain unchanged. `GatewayOriginPin` binds the target and trace, decoded executable SHA-256,
 deterministic-CBOR manifest SHA-256, and the Git tree hash of the **complete**
 `/code/` projection. `GatewayOriginPin::from_setup` derives these pins from trusted
 setup; it is not remote attestation. `RuntimeService::open_with_gateway_origin`

@@ -37,6 +37,7 @@ async fn retired_queued_original_blocks_handler_before_recovery_tasks() {
         targets: BTreeMap::from([(
             target.clone(),
             TargetPin {
+                contract_profile: Default::default(),
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits::default(),

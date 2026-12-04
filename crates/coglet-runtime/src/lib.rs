@@ -1,6 +1,6 @@
 //! Product-neutral runtime. Guest code never receives native surface handles.
 mod admission;
-pub use admission::{admit_manifest, admit_module};
+pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
 mod catalog;
 mod contract_profile;

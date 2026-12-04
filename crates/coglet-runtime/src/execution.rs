@@ -485,7 +485,9 @@ impl RuntimeService {
             path,
             setup,
             queue_capacity,
-            crate::TrustedExtensionCatalog::default(),
+            crate::TrustedExtensionCatalog::without_artifact(crate::ContractProfile::from_setup(
+                setup,
+            )?),
             Some((install.0, install.1, Some(install.2))),
             gateway_origin,
             gate,

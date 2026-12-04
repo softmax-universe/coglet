@@ -12,7 +12,7 @@ use coglet_proto::{
     transport::{ALPN, OperationHandler, RequestContext, Role, Session},
     wire,
 };
-use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
+use coglet_runtime::{ContractProfile, DeviceConfig, DeviceHandler, TargetPin};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -40,10 +40,13 @@ fn compute_mode() -> String {
     #[cfg(not(feature = "native-engine"))]
     "fixture.interpreter".into()
 }
-fn files(coglet: &str) -> BTreeMap<String, String> {
+fn files(coglet: &str, profile: ContractProfile) -> BTreeMap<String, String> {
     let wasm = wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap();
     let record = json!({"version":"2.0","source_tree":"aa".repeat(32),"recipe_sha256":"bb".repeat(32),"policy_sha256":"cc".repeat(32),"transform_sha256":"dd".repeat(32),"original_sha256":hash(&wasm),"rewritten_sha256":hash(&wasm)});
-    let manifest = json!({"version":"1.0","id":coglet,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":compute_mode(),"memory_pages":2,"wall_time_us":2000000,"max_events":16,"host_bytes":65536}});
+    let mut manifest = json!({"version":"1.0","id":coglet,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":compute_mode(),"memory_pages":2,"wall_time_us":2000000,"max_events":16,"host_bytes":65536}});
+    if profile == ContractProfile::Surface02 {
+        manifest["required_capabilities"] = json!(["softmax.app.read"]);
+    }
     BTreeMap::from([
         ("bin/step.wasm".into(), hex::encode(&wasm)),
         (
@@ -86,7 +89,13 @@ fn patch_request(hub: &SecretKey, coglet: &str, id: u8, bytes: &[u8]) -> Value {
 fn lifecycle(hub: &SecretKey, coglet: &str, id: u8, method: &str, params: Value) -> Value {
     json!({"correlation_id":format!("{id:02x}").repeat(16),"method":method,"target":coglet,"params":params,"context":{"actor":format!("hub:{}",hub.public())},"timeout_ms":10000})
 }
-fn config(root: &Path, hub: &Endpoint, device: &Endpoint, coglet: &str) -> DeviceConfig {
+fn config(
+    root: &Path,
+    hub: &Endpoint,
+    device: &Endpoint,
+    coglet: &str,
+    profile: ContractProfile,
+) -> DeviceConfig {
     #[cfg(feature = "native-engine")]
     let native_schedule = Some(
         json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8_388_608,"stack_bytes":65_536}),
@@ -98,8 +107,12 @@ fn config(root: &Path, hub: &Endpoint, device: &Endpoint, coglet: &str) -> Devic
         device: device.id(),
         wal_root: root.join("wal"),
         quarantine: root.join("quarantine"),
-        catalog: json!([]),
-        grants: json!({"coglet":coglet,"operations":[],"resources":[]}),
+        catalog: if profile == ContractProfile::Surface02 {
+            json!([{ "events":[],"reads":["softmax.app.read"],"actions":[],"exclusive":[] }])
+        } else {
+            json!([])
+        },
+        grants: json!({"coglet":coglet,"operations":if profile == ContractProfile::Surface02 { vec!["softmax.app.read"] } else { vec![] },"resources":[]}),
         kill_switch: {
             let path = root.join("kill-switch.json");
             std::fs::write(&path, br#"{"latched":false}"#).unwrap();
@@ -108,6 +121,7 @@ fn config(root: &Path, hub: &Endpoint, device: &Endpoint, coglet: &str) -> Devic
         targets: BTreeMap::from([(
             coglet.to_owned(),
             TargetPin {
+                contract_profile: profile,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: Default::default(),
@@ -137,18 +151,31 @@ fn handler(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_status_successor_reopen_and_start() {
-    patch_install_status_successor_reopen_and_start(false).await;
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface01).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_original_signed_aliases_and_canonical_grants_reopen() {
-    patch_install_status_successor_reopen_and_start(true).await;
+    patch_install_status_successor_reopen_and_start(true, ContractProfile::Surface01).await;
 }
 
-async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_surface02_patch_install_successor_reopen_and_native_step() {
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02).await;
+}
+
+async fn patch_install_status_successor_reopen_and_start(aliases: bool, profile: ContractProfile) {
     let root = tempfile::tempdir().unwrap();
-    let hub_key = SecretKey::from_bytes(&[2; 32]);
-    let device_key = SecretKey::from_bytes(&[4; 32]);
+    // Distinct fixture endpoint identities keep the process-wide scheduler isolated.
+    let identity = if profile == ContractProfile::Surface02 {
+        22
+    } else if aliases {
+        12
+    } else {
+        2
+    };
+    let hub_key = SecretKey::from_bytes(&[identity; 32]);
+    let device_key = SecretKey::from_bytes(&[identity + 2; 32]);
     let coglet_key = SecretKey::from_bytes(&[3; 32]);
     let coglet = format!("coglet:{}", coglet_key.public());
     let hub = Endpoint::builder(presets::Minimal)
@@ -233,7 +260,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
         .unwrap();
 
     let first = handler(
-        config(root.path(), &hub, &device, &coglet),
+        config(root.path(), &hub, &device, &coglet, profile),
         &authority,
         root.path(),
     )
@@ -247,7 +274,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
     );
 
     // Preinstall: stage a complete root tree at generation 5. No WAL exists.
-    let root_files = files(&coglet);
+    let root_files = files(&coglet, profile);
     let tree = code_tree_hash(&root_files).unwrap();
     let all: BTreeMap<_, _> = root_files.clone();
     let bytes = signed_patch(&hub_key, &coglet, None, &all, &tree, 5);
@@ -458,7 +485,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
     let mut second = None;
     for _ in 0..100 {
         match handler(
-            config(root.path(), &hub, &device, &coglet),
+            config(root.path(), &hub, &device, &coglet, profile),
             &authority,
             root.path(),
         ) {
@@ -517,7 +544,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
         let mut third = None;
         for _ in 0..100 {
             match handler(
-                config(root.path(), &hub, &device, &coglet),
+                config(root.path(), &hub, &device, &coglet, profile),
                 &authority,
                 root.path(),
             ) {
@@ -585,7 +612,7 @@ async fn patch_install_status_successor_reopen_and_start(aliases: bool) {
         let mut fourth = None;
         for _ in 0..100 {
             match handler(
-                config(root.path(), &hub, &device, &coglet),
+                config(root.path(), &hub, &device, &coglet, profile),
                 &authority,
                 root.path(),
             ) {

@@ -72,10 +72,9 @@ fn check_executable(attested: &Value, pin: &str, setup: &Value) -> Result<()> {
 
 /// Capabilities admitted by the current verified archive; never request JSON.
 fn admitted_capabilities(handler: &DeviceHandler, setup: &Value) -> Result<Vec<String>> {
-    admit_manifest(
-        &setup["manifest"],
-        &handler.inner.config.catalog,
-        &handler.inner.config.grants,
+    handler.admit_target_manifest(
+        setup["manifest"]["id"].as_str().ok_or("invalid manifest")?,
+        setup,
     )?;
     let mut names = BTreeSet::new();
     for field in ["required_capabilities", "subscriptions"] {
@@ -261,11 +260,7 @@ impl DeviceHandler {
         let target = binding.target.as_str();
         let gate = self.gate(target)?.clone();
         let pin = self.pin(target)?.clone();
-        admit_manifest(
-            &setup["manifest"],
-            &self.inner.config.catalog,
-            &self.inner.config.grants,
-        )?;
+        self.admit_target_manifest(target, setup)?;
         let request = Self::stop_request(binding);
         let obligation = EmergencyObligation {
             version: 1,
