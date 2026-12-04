@@ -183,6 +183,59 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.ok(result.snapshot.nodes.some(n=>n.name.includes('Public fixture')));
       assert.ok(result.resumedRules.some(r=>r.condition.tabIds.includes(result.snapshot.tab_id)));
     });
+    await t.test('cleanup drains held resume effects before releasing real DNR custody',async()=>{
+      for(const boundary of ['barrier','resume','failed-barrier']) {
+        const result=await worker.evaluate(async({ctx,boundary})=>{
+          const {bridge,ready}=__testProduction;await ready;
+          await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+          const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/overlap'},ctx,bridge.epoch);
+          await bridge.dispatch('browser.keep',{tab_id:tab.tab_id,why:'waiting'},ctx,bridge.epoch);
+          await bridge.dispatch('task.end',{}, {...ctx,observation_scope:'b'.repeat(32)},bridge.epoch);
+          const update=chrome.declarativeNetRequest.updateSessionRules,dom=bridge.dom;
+          let release,entered;
+          const gate=new Promise(r=>release=r),atEffect=new Promise(r=>entered=r);
+          // Delay invocation of the REAL Chrome API, not just its JS receipt.
+          // This forces cleanup/install overlap without assuming Chromium's own
+          // ordering. Permissions and rule effects remain real browser behavior.
+          chrome.declarativeNetRequest.updateSessionRules=async a=>{
+            if(a.addRules?.length && boundary!=='resume') {
+              entered();await gate;
+              if(boundary==='failed-barrier')throw new Error('fixture API failure');
+            }
+            return update(a);
+          };
+          bridge.dom=async(id,m,...rest)=>{
+            if(m.op==='resume' && boundary==='resume'){entered();await gate;}
+            return dom(id,m,...rest);
+          };
+          let cleanup;
+          const outcome=bridge.dispatch('task.begin',{},ctx,bridge.epoch).then(()=>null,e=>e.code);
+          try {
+            await atEffect;
+            await chrome.tabs.ungroup([tab.tab_id]);
+            const stopped=bridge.stop();
+            const revoked=bridge.stopped;
+            await stopped;
+            let cleaned=false;
+            cleanup=bridge.dispatch('task.end',{},ctx,bridge.epoch).then(()=>{cleaned=true;});
+            await new Promise(r=>setTimeout(r,50));
+            const premature=cleaned;
+            release();const error=await outcome;await cleanup;
+            const alive=await chrome.tabs.get(tab.tab_id);
+            const rules=await chrome.declarativeNetRequest.getSessionRules();
+            return {revoked,premature,error,alive:!!alive,custody:bridge.tabs.has(tab.tab_id),rules};
+          } finally {
+            release();await outcome;if(cleanup)await cleanup;
+            chrome.declarativeNetRequest.updateSessionRules=update;bridge.dom=dom;
+            await chrome.tabs.remove(tab.tab_id);
+          }
+        },{ctx:{...ctx,task_id:'resume-overlap-'+boundary,observation_scope:'a'.repeat(32)},boundary});
+        assert.equal(result.revoked,true);assert.equal(result.premature,false);
+        assert.equal(result.error,boundary==='failed-barrier'?'permission_denied':'cancelled');
+        assert.equal(result.alive,true);assert.equal(result.custody,false);
+        assert.deepEqual(result.rules,[],'released user tab has no surviving network rule');
+      }
+    });
     await t.test('real person movement during or after waiting resume relinquishes custody and never closes the tab',async()=>{
       for(const movement of ['lookup','resume','after-begin']) {
         const result=await worker.evaluate(async({ctx,movement})=>{

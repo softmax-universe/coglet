@@ -76,6 +76,61 @@ test('BrowserBridgeProtocolTests: delayed navigation cannot survive Stop and fre
   release();await navigation;
   assert.equal(f.sent.length,0,'old epoch never becomes a fresh navigation event');
 });
+test('BrowserBridgeProtocolTests: cleanup drains resume effects before relinquishing a moved waiting tab', async () => {
+  for (const boundary of ['barrier', 'resume', 'failed-barrier']) {
+    const f=fake(), t=await open(f), waiting={...context,observation_scope:'b'.repeat(32)};
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+    await f.bridge.dispatch('task.end',{},waiting,0);
+    let release, entered;
+    const gate=new Promise(r=>release=r), atEffect=new Promise(r=>entered=r), rules=new Map();
+    const dom=f.bridge.dom;
+    f.bridge.api.declarativeNetRequest.updateSessionRules=async a=>{
+      if (a.addRules.length && boundary !== 'resume') {
+        entered(); await gate;
+        if (boundary === 'failed-barrier') throw new Error('installation failed');
+      }
+      for (const id of a.removeRuleIds) rules.delete(id);
+      for (const rule of a.addRules) rules.set(rule.id,rule);
+    };
+    f.bridge.dom=async (id,m)=>{
+      if(m.op==='resume' && boundary==='resume') { entered(); await gate; }
+      return dom(id,m);
+    };
+    const outcome=f.bridge.dispatch('task.begin',{},context,f.bridge.epoch).catch(e=>e.code);
+    await atEffect;
+    f.tabs.get(t.tab_id).groupId=-1;
+    const stopped=f.bridge.stop();
+    assert.equal(f.bridge.stopped,true,'Stop revokes synchronously, never waits for resume');
+    assert.ok(f.sent.some(m=>m.type==='kill'));
+    await stopped;
+    let cleaned=false;
+    const cleanup=f.bridge.dispatch('task.end',{},context,f.bridge.epoch).then(()=>{cleaned=true;});
+    // Drain microtasks and a macrotask without releasing the browser callback.
+    await new Promise(r=>setImmediate(r));
+    const premature=cleaned;
+    release();
+    assert.equal(await outcome,boundary==='failed-barrier'?'permission_denied':'cancelled');
+    await cleanup;
+    assert.equal(premature,false,'cleanup cannot retire custody before outstanding begin settles');
+    assert.equal(f.tabs.has(t.tab_id),true,'never delete the person-moved tab');
+    assert.deepEqual(f.removed,[]);
+    assert.equal(f.bridge.tabs.size,0);
+    assert.equal(rules.size,0,'no orphan POST barrier on released user tab');
+  }
+});
+test('BrowserBridgeProtocolTests: concurrent begin cannot publish through an outstanding resume', async () => {
+  const f=fake(),t=await open(f); await f.bridge.stop();
+  let release,entered;
+  const gate=new Promise(r=>release=r),atResume=new Promise(r=>entered=r),dom=f.bridge.dom;
+  f.bridge.dom=async(id,m)=>{if(m.op==='resume'){entered();await gate;}return dom(id,m);};
+  const first=f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+  await atResume;
+  const second=f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+  // Attach rejection before releasing so the test also detects accidental success.
+  const rejected=assert.rejects(second,{code:'cancelled'});
+  release();await first;await rejected;
+  assert.equal(f.bridge.tabs.get(t.tab_id).suspended,false);
+});
 test('BrowserBridgeProtocolTests: waiting custody observes without action authority and explicitly resumes', async () => {
   const f=fake(), t=await open(f), epoch=f.bridge.epoch;
   await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,epoch);

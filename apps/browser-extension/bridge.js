@@ -31,7 +31,7 @@ export class BrowserBridge {
     this.epoch = 0; this.stopped = false; this.pending = new Set();
     this.store = store; this.writes = Promise.resolve(); this.storageFailed = false;
     this.viewEpoch = 0;
-    this.joins = new Map(); this.commits = new Map();
+    this.joins = new Map(); this.commits = new Map(); this.begins = new Map();
     // Observation-only custody is deliberately volatile. A worker/connection
     // loss drops it; restoring cleanup state must never restore permission.
     this.observers = new Map();
@@ -298,6 +298,10 @@ export class BrowserBridge {
       .map(([id]) => this.dom(id, {op: 'stop'})));
     // A late commit must restore its network fence before final cleanup releases it.
     await Promise.allSettled([...(this.commits.get(task) || [])]);
+    // Resume can still have a DNR installation or DOM injection in flight after
+    // Stop has revoked the epoch. Drain it before releasing cleanup custody;
+    // otherwise the late effect can block/resume an already relinquished tab.
+    if (this.begins.has(task)) await this.begins.get(task);
     // Once grouping starts, wait for its browser callback before restoring the
     // original user group. It must never complete after restoration/retirement.
     await Promise.allSettled([...(this.joins.get(task) || [])]);
@@ -364,6 +368,12 @@ export class BrowserBridge {
     if (op === 'task.end') return this.finish(task, ctx);
     if (op === 'task.begin') {
       assert(!task.ended, 'cancelled', 'previous turn is still cleaning up');
+      assert(!this.begins.has(task), 'cancelled', 'previous begin is still settling');
+      // Register synchronously, before any browser/storage await. Stop remains
+      // outside this drain; only final cleanup must await physical completion.
+      let complete;
+      const beginning = new Promise(r => { complete = r; });
+      this.begins.set(task, beginning);
       // Begin is atomic per task: another task's begin cannot publish a partial
       // resume after a later tab fails validation or content-script injection.
       task.suspended = true;
@@ -404,6 +414,9 @@ export class BrowserBridge {
         for (const [, state] of states) state.suspended = true;
         await Promise.allSettled(states.map(([id]) => this.dom(id, {op: 'stop'})));
         throw e;
+      } finally {
+        if (this.begins.get(task) === beginning) this.begins.delete(task);
+        complete();
       }
     }
     this.liveTask(task, epoch);
