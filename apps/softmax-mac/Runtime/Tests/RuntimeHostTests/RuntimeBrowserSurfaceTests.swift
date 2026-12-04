@@ -73,7 +73,12 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         var manifest = try XCTUnwrap(setup["manifest"] as? [String: Any])
         let owner = try XCTUnwrap(manifest["id"] as? String)
         let actionID = String(repeating: "b", count: 32)
-        manifest["required_capabilities"] = (manifest["required_capabilities"] as? [String] ?? []) + ["browser.keep"]
+        // The shared installer now produces a Face guest, whose speech.partial,
+        // speech.barge_in and action.outcome subscriptions are not operations in
+        // this deliberately single-browser catalog session. Provision the exact
+        // contract exercised here, not whichever manifest the installer ships.
+        manifest["subscriptions"] = ["speech.end"]
+        manifest["required_capabilities"] = ["speech.speak_chunk", "browser.keep"]
         setup["manifest"] = manifest; setup["contract_profile"] = "surface-0.2"
         setup["initial_effect_ids"] = ["actions": [actionID], "timers": [], "llm_requests": []]
         setup["initial_actions"] = [["id": actionID, "coglet": owner, "capability": "browser.keep",
@@ -104,11 +109,19 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
                 _ = try await host.startBrowserTask(taskID: "scheduler-task", attempt: 3)
                 XCTFail("boot supersession must reject issuance, never return a local successor token")
             } catch { /* Exact original lifetime was revoked before issuance. */ }
+            XCTAssertEqual(host.state, .running, host.errorMessage ?? "boot must succeed before supersession is tested")
+            XCTAssertNil(host.errorMessage)
             XCTAssertEqual(attached?.taskLifetime.schedulerTaskID, "scheduler-task")
             XCTAssertThrowsError(try attached?.admitTaskInput(attached!.taskLifetime))
             return
         }
-        let lifetime = try await host.startBrowserTask(taskID: "scheduler-task", attempt: 3)
+        let lifetime: BrowserTaskLifetime
+        do {
+            lifetime = try await host.startBrowserTask(taskID: "scheduler-task", attempt: 3)
+        } catch {
+            XCTFail("Scheduled browser boot failed: \(host.errorMessage ?? String(describing: error))")
+            throw error
+        }
         XCTAssertEqual(lifetime.schedulerTaskID, "scheduler-task")
         XCTAssertEqual(lifetime.attempt, 3)
         XCTAssertNotEqual(lifetime.taskID, owner)
