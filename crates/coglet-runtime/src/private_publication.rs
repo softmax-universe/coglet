@@ -60,6 +60,8 @@ pub(super) struct Registry {
     pending: AtomicUsize,
     #[cfg(test)]
     polls: AtomicUsize,
+    #[cfg(test)]
+    tail_poll_hook: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     idle: Notify,
 }
 pub(super) type Registries = BTreeMap<String, Arc<Registry>>;
@@ -77,6 +79,8 @@ pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registrie
                     pending: AtomicUsize::new(0),
                     #[cfg(test)]
                     polls: AtomicUsize::new(0),
+                    #[cfg(test)]
+                    tail_poll_hook: std::sync::Mutex::new(None),
                     idle: Notify::new(),
                 }),
             )
@@ -254,6 +258,16 @@ impl ReplyPublication for ReadPublication {
             return Err(PublicationRefused);
         }
         let binding = self.binding.as_ref().ok_or(PublicationRefused)?;
+        #[cfg(test)]
+        if matches!(binding.selector, PrivateSelector::Tail) {
+            // Test-local scheduling barrier in the ACTUAL transport-owned
+            // blocking worker, before any checks/locks/write poll. It cannot
+            // grant publication or bypass the fresh durable checks below.
+            let hook = self.registry.tail_poll_hook.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         self.handler
             .private_read_enter(binding, &mut || {
                 if *self.refused.borrow() || self.seen.has_changed().unwrap_or(true) {
@@ -343,6 +357,22 @@ impl ReplyPublication for ReadPublication {
 }
 
 impl DeviceHandler {
+    #[cfg(test)]
+    pub(super) fn test_tail_poll_hook(
+        &self,
+        target: &str,
+        hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) {
+        *self
+            .inner
+            .private_publications
+            .get(target)
+            .unwrap()
+            .tail_poll_hook
+            .lock()
+            .unwrap() = hook;
+    }
+
     /// Admission for ONE tail on the existing stream. No pending result capture:
     /// its bytes are sampled incrementally, but the identity/epochs/revisions are
     /// fixed for the entire stream. Any new dependency requires a fresh request.

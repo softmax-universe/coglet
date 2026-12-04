@@ -3,6 +3,9 @@
 use super::*;
 use coglet_proto::wire;
 
+#[path = "private_tail_terminal_tests.rs"]
+mod terminal;
+
 fn tail_request(f: &Fixture, id: u64, actor: &str, from: u64) -> Value {
     json!({"method":"manage.tail_log","target":f.coglet,"correlation_id":format!("{id:032x}"),
         "params":{"from_offset":from},"context":{"actor":actor},"timeout_ms":400})

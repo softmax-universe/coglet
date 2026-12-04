@@ -38,6 +38,8 @@ impl OperationHandler for Enrollment {
 struct Gate {
     hold: AtomicBool,
     hold_errors: AtomicBool,
+    hold_tail_return: AtomicBool,
+    tail_returned_error: AtomicBool,
     released: Mutex<bool>,
     cv: std::sync::Condvar,
     entered: AtomicUsize,
@@ -72,7 +74,31 @@ impl OperationHandler for Held {
                 + 'a,
         >,
     > {
-        self.inner.handle_manage(context, request, stream)
+        Box::pin(async move {
+            let tail = request["method"] == "manage.tail_log";
+            let result = self.inner.handle_manage(context, request, stream).await;
+            // Park AFTER the real receiver has returned its actual cursor or
+            // typed error. The publication remains in Session's SendSlot; no
+            // fabricated policy, response or raw stream is introduced here.
+            if tail && self.gate.hold_tail_return.load(Ordering::SeqCst) {
+                self.gate
+                    .tail_returned_error
+                    .store(result.is_err(), Ordering::SeqCst);
+                let gate = self.gate.clone();
+                tokio::task::spawn_blocking(move || {
+                    gate.entered.fetch_add(1, Ordering::SeqCst);
+                    let released = gate.released.lock().unwrap();
+                    let (released, _) = gate
+                        .cv
+                        .wait_timeout_while(released, Duration::from_secs(20), |r| !*r)
+                        .unwrap();
+                    assert!(*released, "tail handler-return hold timed out");
+                })
+                .await
+                .unwrap();
+            }
+            result
+        })
     }
     fn handle<'a>(
         &'a self,
@@ -321,6 +347,9 @@ struct Fixture {
     hub_key: SecretKey,
     device_key: SecretKey,
     hub_session: Session,
+    // Retain endpoint-side connection custody independently of serve tasks so
+    // aborting a responder tests stream reset, not last-handle connection close.
+    _device_session: Session,
     handler: Arc<DeviceHandler>,
     gate: Arc<Gate>,
     coglet: String,
@@ -623,6 +652,7 @@ async fn fixture_tail_history(
         hub_key,
         device_key,
         hub_session,
+        _device_session: device_session,
         handler,
         gate,
         proxy_stop,
