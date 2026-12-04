@@ -80,4 +80,3 @@ fn private_tail_rejects_old_append_provenance_even_when_latest_step_is_classifie
     assert!(service.private_tail_gate("alice").is_ok());
     denied(service.private_tail_gate("bob"));
 }
-
