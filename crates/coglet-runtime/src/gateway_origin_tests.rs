@@ -22,6 +22,44 @@ fn bytes(p: &Path) -> Vec<u8> {
     std::fs::read(p).unwrap()
 }
 #[test]
+fn gateway_origin_surface02_is_explicit_and_profile_bound() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("wal");
+    let mut s = fixture();
+    s["contract_profile"] = json!("surface-0.2");
+    let explicit = pin(&s);
+    let encoded = serde_json::to_value(&explicit).unwrap();
+    assert_eq!(encoded["contract_profile"], "surface-0.2");
+    for unsupported in [Value::Null, json!("surface-0.3")] {
+        let mut malformed = encoded.clone();
+        malformed["contract_profile"] = unsupported;
+        assert!(serde_json::from_value::<GatewayOriginPin>(malformed).is_err());
+    }
+    let mut legacy = encoded.clone();
+    legacy.as_object_mut().unwrap().remove("contract_profile");
+    let legacy: GatewayOriginPin = serde_json::from_value(legacy).unwrap();
+    assert!(RuntimeService::open_with_gateway_origin(&p, &s, 8, Some(legacy)).is_err());
+    assert!(bytes(&p).is_empty());
+    let service = open(&p, &s);
+    assert_eq!(
+        service.contract_profile(),
+        crate::ContractProfile::Surface02
+    );
+    drop(service);
+    let before = bytes(&p);
+    let mut wrong = encoded;
+    wrong["contract_profile"] = json!("surface-0.1");
+    let wrong = serde_json::from_value(wrong).unwrap();
+    assert!(RuntimeService::open_with_gateway_origin(&p, &s, 8, Some(wrong)).is_err());
+    assert_eq!(bytes(&p), before);
+    assert_eq!(open(&p, &s).gateway_origin(), Some(&explicit));
+    // Existing surface-0.1 policy serialization stays byte-shape compatible.
+    let old = serde_json::to_value(pin(&fixture())).unwrap();
+    assert!(old.get("contract_profile").is_none());
+    assert_eq!(old.as_object().unwrap().len(), 5);
+}
+
+#[test]
 fn gateway_origin_step_reopen_and_durable_no_downgrade() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("wal");
@@ -343,7 +381,22 @@ fn gateway_origin_install_gate_cannot_leave_unmanaged_policy_frame() {
 #[cfg(feature = "native-engine")]
 #[test]
 fn gateway_origin_real_native_pending_record_discovery_and_reopen() {
+    native_pending_record_discovery_and_reopen(crate::ContractProfile::Surface01);
+}
+
+#[cfg(feature = "native-engine")]
+#[test]
+fn gateway_origin_surface02_native_pending_record_discovery_and_reopen() {
+    native_pending_record_discovery_and_reopen(crate::ContractProfile::Surface02);
+}
+
+#[cfg(feature = "native-engine")]
+fn native_pending_record_discovery_and_reopen(profile: crate::ContractProfile) {
     let mut s = fixture();
+    s["contract_profile"] = serde_json::to_value(profile).unwrap();
+    if profile == crate::ContractProfile::Surface02 {
+        s["inputs"]["events"][0]["kind"] = json!("softmax.app.focus_changed");
+    }
     let request = json!({"id":"4".repeat(32),"correlation_id":"4".repeat(32),
         "capability":"llm.complete","model":"subscription","input":{"prompt":"synthetic origin discovery"}});
     let request_bytes = cbor(&request).unwrap();
