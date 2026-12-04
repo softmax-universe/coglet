@@ -5,8 +5,9 @@ the DB extension, or any frozen product capability catalog. Production execution
 requires a `native-engine` build, manifest version `1.2` with
 `execution_profile: "guest-read-1.2"`, and an explicitly configured native
 schedule. For `cogletd --surface-service-socket`, supply `native_schedule` in
-the trusted setup JSON. Select the Surface wire profile and provision any
-extension catalog separately. Adapter operations still require the authenticated
+the trusted setup JSON. Use `runtime_bytes: 8388608` and `stack_bytes: 65536`
+for the execution limits shared with offline replay. Select the Surface wire
+profile and provision any extension catalog separately. Adapter operations still require the authenticated
 session and its current grants.
 
 ## Import and request

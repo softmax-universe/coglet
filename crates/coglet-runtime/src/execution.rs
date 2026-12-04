@@ -861,11 +861,13 @@ impl RuntimeService {
         if !self.state.heard_pending.is_empty() {
             return Ok(None);
         }
-        self.queue_due_timers(
-            context["logical_time"]
-                .as_u64()
-                .ok_or("missing logical_time")?,
-        )?;
+        if !single_wake {
+            self.queue_due_timers(
+                context["logical_time"]
+                    .as_u64()
+                    .ok_or("missing logical_time")?,
+            )?;
+        }
         let max_events = context["budgets"]["max_events"]
             .as_u64()
             .ok_or("missing max_events")?;

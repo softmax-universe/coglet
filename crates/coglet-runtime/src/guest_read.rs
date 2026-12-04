@@ -73,11 +73,7 @@ pub(crate) struct Pending {
 
 impl Pending {
     pub fn request(&self) -> Result<Request> {
-        let bytes = hex::decode(&self.raw).map_err(|_| "invalid retained read request")?;
-        if hex::encode(&bytes) != self.raw {
-            return Err("noncanonical retained read request".into());
-        }
-        decode_request(&bytes)
+        decode_request(&self.raw)
     }
 }
 
@@ -129,6 +125,7 @@ fn rule(profile: ContractProfile, name: &str) -> String {
 
 pub(crate) fn manifest(profile: ContractProfile, value: &Value) -> Result<()> {
     validate(&rule(profile, "manifest"), value)
+        .map_err(|error| format!("invalid ABI 1.2 manifest: {error}"))
 }
 
 pub(crate) fn record(profile: ContractProfile, name: &str, value: &Value) -> Result<()> {
@@ -161,7 +158,7 @@ fn validate_step_semantics(profile: ContractProfile, value: &Value) -> Result<()
             let raw = call["argument_hex"]
                 .as_str()
                 .ok_or("missing read call argument")?;
-            decode_request(&hex::decode(raw).map_err(|_| "invalid read call bytes")?)?;
+            decode_request(raw)?;
         }
     }
     Ok(())
@@ -210,13 +207,15 @@ fn validate_negative_wake(profile: ContractProfile, record: &Value) -> Result<()
     Ok(())
 }
 
-fn decode_request(bytes: &[u8]) -> Result<Request> {
-    if bytes.len() > MAX_REQUEST_BYTES {
+fn decode_request(raw: &str) -> Result<Request> {
+    if raw.len() > MAX_REQUEST_BYTES * 2 {
         return Err("read request too large".into());
     }
-    coglet_types::decode("guest_read12::read12-request", bytes)?
-        .deserialized()
-        .map_err(|_| "invalid retained guest read request".into())
+    let bytes = hex::decode(raw).map_err(|_| "invalid retained guest read request")?;
+    if hex::encode(&bytes) != raw {
+        return Err("noncanonical retained read request".into());
+    }
+    coglet_types::decode_typed("guest_read12::read12-request", &bytes)
 }
 
 pub(crate) fn inbox_identity(owner: &Value, id: &str) -> Result<String> {
@@ -360,4 +359,67 @@ fn parse_trace_attempts(value: &Value) -> Result<Attempts> {
         return Err("noncanonical private trace attempt bindings".into());
     }
     Ok(attempts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> Value {
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../spec/fixtures/guest_read12/cases.json"
+        ))
+        .unwrap();
+        cases.into_iter().find(|case| case["name"] == name).unwrap()["value"].clone()
+    }
+
+    #[test]
+    fn guest_read_generated_routing_preserves_pinned_semantics() {
+        let step = fixture("surface02-step-record");
+        record(ContractProfile::Surface02, "step-record", &step).unwrap();
+        assert!(record(ContractProfile::Surface01, "step-record", &step).is_err());
+        let surface = fixture("request")["surface"].as_str().unwrap().to_owned();
+
+        let mut expired = step.clone();
+        expired["read_context"]["sources"][&surface]["expires"] = step["logical_time"].clone();
+        assert!(record(ContractProfile::Surface02, "step-record", &expired).is_err());
+
+        let mut malformed = step;
+        malformed["calls"] = json!([{"op":"read","argument_hex":"a0","result":0}]);
+        assert!(record(ContractProfile::Surface02, "step-record", &malformed).is_err());
+    }
+
+    #[test]
+    fn guest_read_authority_free_step_requires_sanitized_inbox_wake() {
+        let profile = ContractProfile::Surface02;
+        let mut step = fixture("surface02-step-record");
+        step["read_context"]["sources"] = json!({});
+        step["grants"] = json!([]);
+        step["boundary"] = json!([]);
+        step["calls"] = json!([]);
+        assert!(record(profile, "step-record", &step).is_err());
+
+        let request = fixture("request");
+        let id = inbox_identity(&step["coglet"], request["id"].as_str().unwrap()).unwrap();
+        let mut inbox = json!({
+            "index":0, "id":id, "sender":step["coglet"],
+            "event":{
+                "source":step["coglet"], "kind":REPLY, "seq":0,
+                "logical_time":step["logical_time"], "correlation_id":request["correlation_id"],
+                "payload":failure(&request["id"], "permission_denied")
+            }
+        });
+        let inbox_file = |message: &Value| hex::encode(format!("{message}\n"));
+        step["input_files"]["/data/inbox.jsonl"] = json!(inbox_file(&inbox));
+        step["events"] = json!([{
+            "source":step["coglet"], "kind":"runtime.inbox", "seq":1,
+            "logical_time":step["logical_time"], "correlation_id":request["correlation_id"],
+            "payload":{"index":0,"id":id}
+        }]);
+        record(profile, "step-record", &step).unwrap();
+
+        inbox["event"]["payload"] = fixture("successful-reply");
+        step["input_files"]["/data/inbox.jsonl"] = json!(inbox_file(&inbox));
+        assert!(record(profile, "step-record", &step).is_err());
+    }
 }

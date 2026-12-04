@@ -22,13 +22,15 @@ impl RuntimeService {
         let staged = self.state.staged_boundary.as_ref();
         let runtime = staged.map_or(&self.state.runtime, |s| &s.runtime);
         let inbox = crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?;
-        let id = &wake["payload"]["id"];
+        let index = wake["payload"]["index"]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok());
         let is_negative = |message: &Value| {
             message["event"]["kind"] == REPLY && message["event"]["payload"]["ok"] == false
         };
-        Ok(inbox
-            .iter()
-            .any(|message| &message["id"] == id && is_negative(message))
+        Ok(index
+            .and_then(|index| inbox.get(index))
+            .is_some_and(|message| message["id"] == wake["payload"]["id"] && is_negative(message))
             && staged.is_none_or(|staged| {
                 staged.changes.iter().all(|change| {
                     change["method"] == REPLY

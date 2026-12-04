@@ -1,12 +1,11 @@
 //! Exercise the production binary over an authenticated Unix socket.
-use coglet_runtime::{
-    ContractProfile, DurableStore, Runtime, RuntimeService, TrustedExtensionCatalog, cbor, digest,
-};
+use coglet_runtime::{ContractProfile, DurableStore, Runtime, RuntimeService, cbor, digest};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io::{Read, Write},
-    os::unix::{net::UnixStream, process::ExitStatusExt},
+    os::unix::{fs::PermissionsExt, net::UnixStream, process::ExitStatusExt},
+    path::Path,
     process::{Child, Command},
     time::{Duration, Instant},
 };
@@ -14,29 +13,21 @@ use std::{
 const OWNER: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NEXT_OWNER: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 const SURFACE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-const OP: &str = "fixture.observe";
-const RESOURCE: &str = "fixture.sensor_owner";
-const URI: &str = "https://fixture.invalid/observe";
+const OP: &str = "expression.state";
+const RESOURCE: &str = "display.face";
+const URI: &str = "https://coglet.dev/spec/messages/expression.schema.json#/$defs/expression-state";
 const REPLY: &str = "runtime.read_reply";
 const PROFILE: ContractProfile = ContractProfile::Surface02;
 const PRIVATE: &str = "private-schema-invalid-observation";
 
-fn catalog_bytes() -> Vec<u8> {
-    serde_json::to_vec(&json!({
-        "version":1,"namespace":"fixture",
-        "rules":{"empty":{"op":"record","fields":[]}},
-        "schemas":{URI:"empty"},
-        "entries":{"fixture.sensor":[RESOURCE]},
-        "operations":{OP:{"entry":"fixture.sensor","direction":"read","input":URI,
-                      "output":URI,"resources":[RESOURCE],"single_owner":true}}
-    }))
-    .unwrap()
+fn observation() -> Value {
+    json!({"expression":"happy","intensity":123,"remaining_ms":456})
 }
 
 fn terminal(error: Option<&str>, time: u64) -> Value {
     let id = "a".repeat(32);
     let payload = error.map_or_else(
-        || json!({"id":id,"ok":true,"snapshot":9,"value":{}}),
+        || json!({"id":id,"ok":true,"snapshot":9,"value":observation()}),
         |code| json!({"id":id,"ok":false,"error":{"code":code,"message":"Guest read unavailable","retryable":false}}),
     );
     json!({
@@ -185,7 +176,7 @@ fn setup(error: Option<&str>, db_import: bool) -> Value {
     manifest["execution_profile"] = json!("guest-read-1.2");
     manifest["subscriptions"] = json!([]);
     manifest["required_capabilities"] = json!([OP]);
-    manifest["exclusive_outputs"] = json!([]);
+    manifest["exclusive_outputs"] = json!([RESOURCE]);
     manifest["budgets"]["compute_mode"] = json!(coglet_engine_wamr::COMPUTE_MODE);
     manifest["budgets"]["compute"] = json!(100_000);
     manifest["budgets"]["memory_pages"] = json!(2);
@@ -218,6 +209,7 @@ impl Daemon {
     fn new(setup: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let parent = dir.path();
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(
             parent.join("setup.json"),
             serde_json::to_vec(&setup).unwrap(),
@@ -229,7 +221,6 @@ impl Daemon {
             serde_json::to_vec(&binding).unwrap(),
         )
         .unwrap();
-        fs::write(parent.join("catalog.json"), catalog_bytes()).unwrap();
         Self {
             dir,
             setup,
@@ -237,23 +228,17 @@ impl Daemon {
         }
     }
 
-    fn command(&self) -> Command {
+    fn command(&self, socket: &Path) -> Command {
         let parent = self.dir.path();
         let mut command = Command::new(env!("CARGO_BIN_EXE_cogletd"));
         command
             .arg("--surface-service-socket")
-            .arg(parent.join("surface.sock"))
+            .arg(socket)
             .arg(parent.join("binding.json"))
             .arg(unsafe { libc::geteuid() }.to_string())
             .arg(parent.join("state.wal"))
             .arg(parent.join("setup.json"))
-            .args([
-                "--contract-profile",
-                "surface-0.2",
-                "--trusted-extension-catalog",
-            ])
-            .arg(parent.join("catalog.json"))
-            .arg(digest(&catalog_bytes()));
+            .args(["--contract-profile", "surface-0.2"]);
         command
     }
 
@@ -264,7 +249,12 @@ impl Daemon {
             .create(true)
             .open(parent.join("stderr"))
             .unwrap();
-        self.child = Some(self.command().stderr(stderr).spawn().unwrap());
+        self.child = Some(
+            self.command(&parent.join("surface.sock"))
+                .stderr(stderr)
+                .spawn()
+                .unwrap(),
+        );
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             if let Ok(stream) = UnixStream::connect(parent.join("surface.sock")) {
@@ -368,19 +358,8 @@ impl Daemon {
             .map(|r| r["record_hash"].as_str().unwrap().to_owned())
             .collect();
         drop(shadow);
-        let catalog = catalog_bytes();
-        let service = RuntimeService::open_with_catalog(
-            &self.dir.path().join("state.wal"),
-            &self.setup,
-            128,
-            TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                &catalog,
-                &digest(&catalog),
-                PROFILE,
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let service =
+            RuntimeService::open(&self.dir.path().join("state.wal"), &self.setup, 128).unwrap();
         let trace = &self.setup["inputs"]["trace_id"];
         let archive = service
             .export_guest_read_archive(trace, &|owner, actual| {
@@ -389,6 +368,7 @@ impl Daemon {
                 Ok(())
             })
             .unwrap();
+        drop(service);
         assert_eq!(
             Runtime::replay_guest_read_archive(&archive, &digest(&archive), PROFILE).unwrap(),
             hashes
@@ -475,7 +455,7 @@ fn start_read(stream: &mut UnixStream) -> Vec<u8> {
         stream,
         "capabilities",
         json!({"revision":1,"clock":1000,
-        "entries":[{"name":"fixture.sensor","events":[],"reads":[OP],"actions":[],
+        "entries":[{"name":"expression.control","events":[],"reads":[OP],"actions":[],
                     "exclusive":[RESOURCE],"schemas":{OP:URI}}],
         "correlation_id":"2".repeat(32)}),
     );
@@ -516,9 +496,9 @@ fn daemon_guest_read_exact_inbox_drives_followup_and_offline_replay() {
     let mut daemon = Daemon::new(setup(None, false));
     let mut adapter = daemon.start();
     start_read(&mut adapter);
-    reply(&mut adapter, "b", json!({}));
+    reply(&mut adapter, "b", observation());
     expect_read(&mut adapter, "f");
-    reply(&mut adapter, "f", json!({}));
+    reply(&mut adapter, "f", observation());
     barrier_without_read(&mut adapter, "4");
     daemon.kill();
     daemon.assert_completed(None, false);
@@ -596,7 +576,7 @@ fn daemon_guest_read_activation_requires_opt_in_and_rejects_db_mix() {
         .unwrap()
         .remove("native_schedule");
     for (setup, error) in [
-        (no_profile, "manifest"),
+        (no_profile, "execution_profile"),
         (no_schedule, "requires explicit native_schedule"),
         (default, "unqualified"),
         (db_profile, "unqualified"),
@@ -604,10 +584,12 @@ fn daemon_guest_read_activation_requires_opt_in_and_rejects_db_mix() {
         (self::setup(None, true), "unqualified"),
     ] {
         let daemon = Daemon::new(setup);
-        let output = daemon.command().output().unwrap();
+        // Bound a regression that reaches listener bind.
+        let socket = daemon.dir.path().join("absent/parent/surface.sock");
+        let output = daemon.command(&socket).output().unwrap();
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.to_lowercase().contains(error), "{stderr}");
-        assert!(!daemon.dir.path().join("surface.sock").exists());
+        assert!(!socket.exists());
     }
 }
