@@ -23,7 +23,7 @@ use std::{
 };
 
 #[path = "../../../tests/promotion/fixture.rs"]
-mod fixture;
+pub(in crate::kernel) mod fixture;
 use fixture::{caller, propose, request, setup};
 
 struct RevokeWait {

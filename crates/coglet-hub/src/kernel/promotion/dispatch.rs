@@ -1,5 +1,5 @@
 //! Transport of exact, already signed promotion commands.
-mod custody;
+pub(super) mod custody;
 
 use super::PromotionAuthority;
 use super::dispatch_check::{self, CheckedCommand};
@@ -99,6 +99,14 @@ impl Kernel {
     }
 }
 
+pub(super) fn patch_request(target: &str, operation: &str, command: &CheckedCommand) -> Value {
+    json!({
+        "method":"manage.patch","target":target,"correlation_id":operation,
+        "timeout_ms":TIMEOUT_MS,"context":command.context,
+        "params":{"size":command.bundle.len(),"sha256":command.sha256}
+    })
+}
+
 impl Driver {
     fn ready(&self, cancelled: &watch::Receiver<bool>) -> Result<()> {
         if *cancelled.borrow() {
@@ -152,21 +160,13 @@ impl Driver {
         )
     }
 
-    fn patch_request(&self, command: &CheckedCommand) -> Value {
-        json!({
-            "method":"manage.patch","target":self.target,"correlation_id":self.operation,
-            "timeout_ms":TIMEOUT_MS,"context":command.context,
-            "params":{"size":command.bundle.len(),"sha256":command.sha256}
-        })
-    }
-
     async fn run(&self, mut cancelled: watch::Receiver<bool>) -> Result<Value> {
         let mut changed = self.kernel.changed.subscribe();
         let (patch, bundle, receipt, cached) = self.transaction(&cancelled, |tx, pins| {
             let attempt = custody::attempt(&tx, &self.operation)?;
             let receipt = attempt.is_some();
             let command = self.check(&tx, pins, receipt)?;
-            let patch = self.patch_request(&command);
+            let patch = patch_request(&self.target, &self.operation, &command);
             self.ready(&cancelled)?;
             let cached = if let Some(attempt) = attempt {
                 attempt.matches(&patch, &command.sha256)?;
@@ -208,7 +208,7 @@ impl Driver {
             let guarded = poll_fn(|cx| {
                 let result = self.transaction(&cancel_view, |tx, pins| {
                     let command = self.check(&tx, pins, receipt)?;
-                    let current = self.patch_request(&command);
+                    let current = patch_request(&self.target, &self.operation, &command);
                     if current != patch {
                         return Err(Error::Denied);
                     }

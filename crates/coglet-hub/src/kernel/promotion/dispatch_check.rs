@@ -285,10 +285,56 @@ pub(super) fn validate_ids(target: &str, operation_id: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+pub(super) fn probation_binding(
+    tx: &Transaction<'_>,
+    operation: &str,
+    binding: &super::local_applied::AppliedBinding,
+    device: EndpointId,
+) -> Result<()> {
+    let (bytes, generation): (Vec<u8>, String) = tx
+        .query_row(
+            "SELECT o.intent,o.generation FROM promotion_outbox o
+         JOIN promotion_outbox_commitments c USING(operation_id)
+         WHERE o.operation_id=?1 AND o.target=?2 AND o.actor=?3
+           AND length(o.intent) BETWEEN 1 AND ?4 AND length(o.generation) BETWEEN 1 AND 20",
+            params![operation, binding.target, binding.actor, MAX_INTENT as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or(Error::Denied)?;
+    let intent = wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+    let caller: PromotionCaller = serde_json::from_value(intent["promote_context"].clone())?;
+    let commitment = Sha256::digest(&bytes);
+    tx.query_row(
+        "SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=?1 AND intent_sha256=?2",
+        params![operation, &commitment[..]],
+        |_| Ok(()),
+    )
+    .optional()?
+    .ok_or(Error::Denied)?;
+    if intent["operation_id"] != operation
+        || intent["device"] != device.to_string()
+        || intent["binding"]["coglet"] != binding.target
+        || intent["binding"]["candidate"] != binding.commit
+        || intent["binding"]["wasm_sha256"] != binding.executable_sha256
+        || caller.actor != binding.actor
+        || caller.ticket.as_ref().map(|t| &t.ticket_id) != binding.ticket.as_ref()
+        || canonical_u64(&generation)? != binding.generation
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 pub(super) struct CheckedCommand {
     pub(super) context: Value,
     pub(super) bundle: Vec<u8>,
     pub(super) sha256: String,
+    #[cfg(unix)]
+    pub(super) policy_document: Vec<u8>,
+    #[cfg(unix)]
+    pub(super) policy: Policy,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -503,6 +549,10 @@ pub(super) fn check(
         context,
         bundle: row.bundle,
         sha256,
+        #[cfg(unix)]
+        policy_document: document,
+        #[cfg(unix)]
+        policy,
     })
 }
 
