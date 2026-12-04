@@ -152,8 +152,11 @@ Historical entries without an attempt and unknown layouts fail closed.
 signed command under current eligibility. It refuses unsigned work and returns
 only success or failure.
 
-The bounded driver releases SQLite before polling transport. It checks eligibility
-and cancellation between polls under the State and boundary locks. The five-second
+The bounded driver retains an IMMEDIATE SQLite transaction through each synchronous
+transport poll, alongside the State and boundary locks, so independent Store writers
+cannot commit revocation between eligibility checking and transport work. A Ready
+reply is recorded in that same transaction; Pending releases it before any async
+wait. Eligibility and cancellation are rechecked on subsequent polls. The five-second
 deadline includes signing. After a durable attempt, later calls can only observe
 `hub.receipt` under the original operation ID, target, actor, and ticket.
 A cached terminal reply also requires current receipt eligibility. Transport

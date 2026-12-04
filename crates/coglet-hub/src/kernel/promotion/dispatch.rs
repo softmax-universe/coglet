@@ -1,5 +1,6 @@
 //! One-shot signing and transport of exact promotion commands.
 pub(super) mod custody;
+mod fence;
 
 use super::dispatch_check::{self, CheckedCommand, Eligibility, SigningInput};
 use super::{PromotionAuthority, PromotionBoundary};
@@ -223,31 +224,29 @@ impl Driver {
         loop {
             let guarded = poll_fn(|cx| {
                 let result = self.with_store(&cancel_view, |db, eligibility| {
-                    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                    self.check_attempt(&tx, eligibility, receipt, &patch)?;
-                    self.ready(&cancel_view)?;
-                    if receipt && let Some(cached) = custody::terminal(&tx, &self.operation)? {
-                        return Ok(Poll::Ready(Ok(cached)));
-                    }
-                    // Keep local revocation fenced, but release the SQLite
-                    // transaction before polling the transport.
-                    tx.rollback()?;
-                    match sending.as_mut().poll(cx) {
-                        Poll::Pending => Ok(Poll::Pending),
-                        Poll::Ready(reply) => {
+                    fence::poll_transport(
+                        db,
+                        |tx| {
+                            self.check_attempt(tx, eligibility, receipt, &patch)?;
+                            self.ready(&cancel_view)?;
+                            if receipt {
+                                custody::terminal(tx, &self.operation)
+                            } else {
+                                Ok(None)
+                            }
+                        },
+                        || sending.as_mut().poll(cx),
+                        |tx, reply| {
                             let reply = reply.map_err(|_| Error::Unavailable)?;
                             if reply["correlation_id"] != request["correlation_id"] {
                                 return Err(Error::Invalid);
                             }
-                            let tx =
-                                db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                            self.check_attempt(&tx, eligibility, receipt, &patch)?;
+                            self.check_attempt(tx, eligibility, receipt, &patch)?;
                             self.ready(&cancel_view)?;
-                            let reply = custody::record(&tx, &patch, &reply)?;
-                            tx.commit()?;
-                            Ok(Poll::Ready(Ok(reply)))
-                        }
-                    }
+                            custody::record(tx, &patch, &reply)
+                        },
+                    )
+                    .map(|poll| poll.map(Ok))
                 });
                 result.unwrap_or_else(|error| Poll::Ready(Err(error)))
             });
