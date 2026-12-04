@@ -388,6 +388,9 @@ impl RuntimeService {
         context: &Value,
         step: DatabaseStep<'_, '_, E>,
     ) -> Result<Option<Value>> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("combined database and guest read profiles are unsupported".into());
+        }
         let DatabaseStep {
             engine,
             code,
@@ -557,6 +560,9 @@ impl RuntimeService {
 
     /// Exact ABI journal bytes (u32be framing; ABI 0.2 records verbatim).
     pub fn export_journal(&self, output: impl std::io::Write) -> Result<()> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read journal is private".into());
+        }
         self.store.export_journal(output)
     }
 }

@@ -10,7 +10,8 @@ impl RuntimeService {
     #[cfg(feature = "native-engine")]
     pub(crate) fn receipt_trace(&self) -> Result<Option<Value>> {
         let runtime = &self.state.runtime;
-        if self.state.staged_boundary.is_some()
+        if guest_read::selected(&runtime.manifest)
+            || self.state.staged_boundary.is_some()
             || runtime.unresolved_attempt.is_some()
             || !runtime.pending_llm.is_empty()
             || !self.store.is_healthy()
@@ -177,6 +178,13 @@ impl RuntimeService {
         }
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unavailable".into());
+        }
+        // A Hub manage grant does not pin adapter sources. ABI 1.2 requires
+        // the Surface-native entry gate, so fail this receipt before reserving
+        // an execution or synthesizing a wake.
+        if guest_read::selected(&self.state.runtime.manifest) {
+            self.receiver_apply(id, &|| Err("unavailable".into()))?;
+            return Ok(None);
         }
         let Some((config, _)) = self.native.as_ref() else {
             return Err("unavailable".into());
