@@ -48,6 +48,7 @@ export class BrowserBridge {
         nav: s.nav, keep: s.keep || false, window: s.window, group: s.group,
         ...(s.scratch ? {scratch: s.scratch} : {}),
         ...(s.joining ? {joining: true} : {}),
+        ...(s.relinquished ? {relinquished: true} : {}),
         previousGroup: s.previousGroup ?? -1}))};
     this.writes = this.writes.then(() => this.store.save(value)).catch(() => {
       this.storageFailed = true; this.stopped = true; this.epoch++; this.nonces.clear();
@@ -76,6 +77,7 @@ export class BrowserBridge {
         Number.isSafeInteger(s.previousGroup) && [false, 'result', 'waiting'].includes(s.keep))) continue;
       let tab;
       try { tab = await this.api.tabs.get(s.id); } catch { await this.fenceMutating(s.id, true); continue; }
+      if (s.relinquished) { await this.fenceMutating(s.id, true); continue; }
       const unfinished = s.owned && s.group === -1 && typeof s.scratch === 'string' &&
         tab.url === this.api.runtime.getURL('scratch.html') + '#' + s.scratch;
       const unfinishedJoin = !s.owned && s.joining === true;
@@ -186,8 +188,21 @@ export class BrowserBridge {
     assert(owned?.task === task.id, 'permission_denied', 'tab is not part of this task');
     assert(resuming || !owned.suspended, 'cancelled', 'native task.begin required after restart or Stop');
     const tab = await this.api.tabs.get(id);
+    assert(await this.retainedCustody(id, owned, tab), 'permission_denied', 'waiting tab moved');
     allowedURL(tab.url, ctx);
     return tab;
+  }
+  async retainedCustody(id, state, tab) {
+    if (!state.reclaimed) return true;
+    if (this.tabs.get(id) !== state) return false;
+    if (!state.relinquished && tab.windowId === state.window && tab.groupId === state.group) return true;
+    // A person's movement relinquishes custody permanently. Keep only retryable
+    // network cleanup if releasing the barrier fails; never delete this tab.
+    state.relinquished = true; state.suspended = true;
+    await this.persist();
+    await this.fenceMutating(id, true);
+    this.tabs.delete(id); await this.persist();
+    return false;
   }
   async snapshot(id, ctx, options = {}) {
     const state = this.tabs.get(id);
@@ -289,6 +304,7 @@ export class BrowserBridge {
       s.suspended = true;
       await this.dom(id, {op: 'stop'}).catch(() => {});
       try {
+        if (s.reclaimed && !await this.retainedCustody(id, s, await this.api.tabs.get(id))) continue;
         if (s.owned && !s.keep) await this.api.tabs.remove(id);
         else if (!s.owned) {
           try {
@@ -357,20 +373,26 @@ export class BrowserBridge {
       const current = () => assert(epoch === this.epoch && !this.storageFailed &&
         this.tasks.get(task.id) === task && !task.ended, 'cancelled');
       try {
+        current();
         const reclaimed = [];
         for (const [id, state] of retained) {
           const tab = await this.api.tabs.get(id); current();
           assert(tab.windowId === state.window && tab.groupId === state.group, 'permission_denied', 'waiting tab moved');
           allowedURL(tab.url, ctx);
-          reclaimed.push([id, {...state, keep: false, policy: ctx, suspended: true}]);
+          reclaimed.push([id, {...state, keep: false, policy: ctx, suspended: true, reclaimed: true}]);
         }
         // All-or-none ownership publication, after every retained tab validates.
         for (const [id, state] of reclaimed) { this.tabs.set(id, state); states.push([id, state]); }
+        // DNR rules outlive an MV3 worker. Write cleanup custody BEFORE the
+        // first rule or executor effect, so interruption cannot orphan a block.
+        await this.persist(); current();
         for (const [id] of states) { await this.tab(id, task, ctx, true); current(); }
         for (const [id, state] of states) {
           state.policy = ctx;
           if (reclaimed.some(([tabId]) => tabId === id)) { await this.fenceMutating(id, false); current(); }
+          await this.tab(id, task, ctx, true); current();
           await this.dom(id, {op: 'resume'}); current();
+          await this.tab(id, task, ctx, true); current();
         }
         await this.persist(); current();
         for (const [, state] of states) state.suspended = false;

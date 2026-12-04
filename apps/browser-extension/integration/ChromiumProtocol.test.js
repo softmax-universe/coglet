@@ -183,16 +183,63 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.ok(result.snapshot.nodes.some(n=>n.name.includes('Public fixture')));
       assert.ok(result.resumedRules.some(r=>r.condition.tabIds.includes(result.snapshot.tab_id)));
     });
-    await t.test('actual MV3 worker termination restores cleanup only and returns the real user tab',async()=>{
+    await t.test('real person movement during or after waiting resume relinquishes custody and never closes the tab',async()=>{
+      for(const movement of ['lookup','resume','after-begin']) {
+        const result=await worker.evaluate(async({ctx,movement})=>{
+          const {bridge,ready}=__testProduction;await ready;
+          await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+          const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/move'},ctx,bridge.epoch);
+          await bridge.dispatch('browser.keep',{tab_id:tab.tab_id,why:'waiting'},ctx,bridge.epoch);
+          await bridge.dispatch('task.end',{}, {...ctx,observation_scope:'b'.repeat(32)},bridge.epoch);
+          const get=chrome.tabs.get,dom=bridge.dom;let first=true,error;
+          if(movement==='lookup') chrome.tabs.get=async id=>{
+            const snapshot=await get(id);
+            if(id===tab.tab_id&&first){first=false;await chrome.tabs.ungroup([id]);}
+            return snapshot;
+          };
+          if(movement==='resume') bridge.dom=async(id,m,...rest)=>{
+            const value=await dom(id,m,...rest);
+            if(m.op==='resume')await chrome.tabs.ungroup([id]);
+            return value;
+          };
+          try {
+            try { await bridge.dispatch('task.begin',{}, {...ctx,observation_scope:'c'.repeat(32)},bridge.epoch); }
+            catch(e) { error=e.code; }
+            if(movement==='after-begin') await chrome.tabs.ungroup([tab.tab_id]);
+            await bridge.dispatch('task.end',{},ctx,bridge.epoch);
+            const physical=await get(tab.tab_id);
+            return {error,groupId:physical.groupId,rules:await chrome.declarativeNetRequest.getSessionRules(),owned:bridge.tabs.has(tab.tab_id)};
+          } finally {
+            chrome.tabs.get=get;bridge.dom=dom;await chrome.tabs.remove(tab.tab_id);
+          }
+        },{ctx:{...ctx,task_id:'moved-waiting'},movement});
+        assert.equal(result.error,movement==='after-begin'?undefined:'permission_denied');
+        assert.equal(result.groupId,-1);assert.equal(result.owned,false);assert.equal(result.rules.length,0);
+      }
+    });
+    for (const scenario of ['ordinary','waiting-resume']) await t.test(`actual MV3 termination during ${scenario} restores cleanup only and returns the real user tab`,async()=>{
       // Unlike the in-memory fixture above, use production background.js's bridge,
       // trusted session key, restore promise and browser event listeners.
-      const before=await worker.evaluate(async ctx=>{
+      const before=await worker.evaluate(async({ctx,scenario})=>{
         const {bridge,ready}=__testProduction;await ready;
         await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
         await bridge.dispatch('task.join_active',{},ctx,bridge.epoch);
         const tab=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/restart'},ctx,bridge.epoch);
+        if(scenario==='waiting-resume') {
+          await bridge.dispatch('browser.keep',{tab_id:tab.tab_id,why:'waiting'},ctx,bridge.epoch);
+          await bridge.stop('browser_closed',false);
+          await bridge.dispatch('task.end',{}, {...ctx,observation_scope:'b'.repeat(32)},bridge.epoch);
+          const dom=bridge.dom;let entered=false;
+          bridge.dom=async(id,m,...rest)=>{if(m.op==='resume'){entered=true;await new Promise(()=>{});}return dom(id,m,...rest);};
+          void bridge.dispatch('task.begin',{}, {...ctx,observation_scope:'c'.repeat(32)},bridge.epoch);
+          for(let i=0;i<100&&!entered;i++)await new Promise(r=>setTimeout(r,10));
+          if(!entered)throw new Error('resume not reached');
+          const saved=(await chrome.storage.session.get('softmax.taskOwnership.v1'))['softmax.taskOwnership.v1'];
+          if(!saved.tabs.some(s=>s.id===tab.tab_id))throw new Error('resumed DNR has no persisted cleanup owner');
+          if(!(await chrome.declarativeNetRequest.getSessionRules()).some(r=>r.condition.tabIds.includes(tab.tab_id)))throw new Error('resume barrier not installed');
+        }
         return {id:tab.tab_id,nav:tab.nav_seq,instance:__testProduction.instance};
-      },ctx);
+      },{ctx,scenario});
       const cdp=await browser.newCDPSession(user);const versions=new Map();
       cdp.on('ServiceWorker.workerVersionUpdated',({versions:list})=>{for(const v of list)versions.set(v.versionId,v);});
       await cdp.send('ServiceWorker.enable');

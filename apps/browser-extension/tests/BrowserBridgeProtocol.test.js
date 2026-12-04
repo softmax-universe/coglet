@@ -134,6 +134,73 @@ test('BrowserBridgeProtocolTests: waiting navigation held at readiness cannot cr
     assert.equal(f.sent.filter(m=>m.operation==='browser.navigated').length,0);
   }
 });
+test('BrowserBridgeProtocolTests: waiting resume persists cleanup custody before network barriers', async () => {
+  const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+  await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+  await f.bridge.dispatch('task.end',{},waiting,0);
+  let saved;
+  f.bridge.store={save:async value=>{saved=structuredClone(value);}};
+  f.bridge.api.declarativeNetRequest.updateSessionRules=async ({addRules})=>{
+    if(addRules.length) assert.ok(saved?.tabs.some(s=>s.id===t.tab_id),'cleanup custody must precede persistent DNR side effect');
+  };
+  await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+});
+test('BrowserBridgeProtocolTests: person movement during waiting resume relinquishes rather than closes tab', async () => {
+  for(const movement of ['lookup','resume']) {
+    const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+    await f.bridge.dispatch('task.end',{},waiting,0);
+    if(movement==='lookup') {
+      const get=f.bridge.api.tabs.get;let first=true;
+      f.bridge.api.tabs.get=async id=>{
+        const tab=structuredClone(await get(id));
+        if(first){first=false;f.tabs.get(id).groupId=-1;}
+        return tab;
+      };
+    } else {
+      const dom=f.bridge.dom;
+      f.bridge.dom=async (id,m)=>{if(m.op==='resume')f.tabs.get(id).groupId=-1;return dom(id,m);};
+    }
+    await assert.rejects(f.bridge.dispatch('task.begin',{},context,f.bridge.epoch),{code:'permission_denied'});
+    assert.equal(f.bridge.tabs.has(t.tab_id),false,movement);
+    await f.bridge.dispatch('task.end',{},context,f.bridge.epoch);
+    assert.deepEqual(f.removed,[],movement);
+    assert.ok(f.tabs.has(t.tab_id));
+  }
+});
+test('BrowserBridgeProtocolTests: overlapping disconnect or Stop prevents late waiting rearm', async () => {
+  for(const fence of ['disconnect','stop']) {
+    const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+    let release,entered;
+    const atCleanup=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+    const rules=f.bridge.api.declarativeNetRequest.updateSessionRules;
+    f.bridge.api.declarativeNetRequest.updateSessionRules=async args=>{
+      if(!args.addRules.length){entered();await gate;}
+      return rules(args);
+    };
+    const end=f.bridge.dispatch('task.end',{},waiting,0);await atCleanup;
+    const revoke=fence==='stop'?f.bridge.stop():f.bridge.cleanupAll();
+    release();await Promise.all([end,revoke]);
+    assert.equal(f.bridge.observers.size,0,fence);
+    f.sent.length=0;await f.bridge.navigated(t.tab_id,'https://example.com/late','doc');
+    assert.equal(f.sent.length,0,fence);
+    assert.ok(f.tabs.has(t.tab_id));
+  }
+});
+test('BrowserBridgeProtocolTests: waiting observation never injects or discloses blocked origins and never transfers to another task', async () => {
+  const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+  await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+  await f.bridge.dispatch('task.end',{},waiting,0);
+  f.bridge.dom=async()=>assert.fail('no DOM executor while observing');
+  for(const url of ['https://bank.example/path','file:///private','chrome://settings'])await f.bridge.navigated(t.tab_id,url,'doc');
+  assert.equal(f.sent.length,0);
+  const other={...context,task_id:'other'};
+  await f.bridge.dispatch('task.begin',{},other,0);
+  await assert.rejects(f.bridge.dispatch('browser.snapshot',{tab_id:t.tab_id,max_nodes:32},other,0),{code:'permission_denied'});
+  assert.equal(f.bridge.observers.has(t.tab_id),true);
+  assert.equal(f.bridge.tabs.has(t.tab_id),false);
+});
 test('BrowserBridgeProtocolTests: initial tabs read never creates or resumes control', async () => {
   const f=fake();
   const r=await f.bridge.dispatch('browser.tabs',{},context,0);
