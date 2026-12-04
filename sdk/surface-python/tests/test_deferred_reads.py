@@ -23,6 +23,8 @@ def setup(tmp_path, *, create=True):
 
     def prepare(args, context):
         prepared.append(context)
+        if callable(policy[0]):
+            policy[0]()
         if not policy[0]:
             raise Rejection('permission_denied')
 
@@ -297,6 +299,52 @@ def test_error_validation_delay_does_not_disclose_expired_diagnostics(tmp_path, 
         assert not body['ok'] and body['error']['code'] == code
         assert body['error']['message'] == 'operation refused'
         assert 'private' not in str(body)
+    finally:
+        surface.close()
+
+
+@pytest.mark.parametrize('expired_at,code', [(1_000_000, 'deadline_exceeded'),
+    (2_000_000, 'permission_denied')])
+def test_prepare_diagnostic_is_sanitized_if_callback_crosses_expiry(tmp_path, expired_at, code):
+    surface, contexts, _, clock, policy = setup(tmp_path)
+    try:
+        assert read(surface) == []
+        def refuse():
+            clock[0] = expired_at
+            raise Rejection('unavailable', 'private prepare diagnostic')
+        policy[0] = refuse
+        assert surface.complete_read(contexts[0], value=VALUE)
+        body = frames(surface)[0]['body']
+        assert body['error']['code'] == code
+        assert body['error']['message'] == 'operation refused'
+        assert 'private' not in str(body) and 'value' not in body
+    finally:
+        surface.close()
+
+
+@pytest.mark.parametrize('result', ['success', 'error'])
+@pytest.mark.parametrize('cut,code', [('deadline', 'deadline_exceeded'),
+    ('grant', 'permission_denied'), ('resource', 'permission_denied')])
+def test_authority_is_sampled_after_wire_encoding(tmp_path, result, cut, code):
+    surface, contexts, _, clock, _ = setup(tmp_path)
+    try:
+        assert read(surface) == []
+        original_message = surface._message
+        def delayed_message(kind, body):
+            raw = original_message(kind, body)
+            if kind == 'read_reply':
+                if cut == 'resource':
+                    surface.grants[0]['resources'].clear()
+                else:
+                    clock[0] = 1_000_000 if cut == 'deadline' else 2_000_000
+            return raw
+        surface._message = delayed_message
+        error = Rejection('unavailable', 'private adapter diagnostic').error if result == 'error' else None
+        assert surface.complete_read(contexts[0], value=VALUE, error=error)
+        body = frames(surface)[0]['body']
+        assert not body['ok'] and body['error']['code'] == code
+        assert body['error']['message'] == 'operation refused'
+        assert 'value' not in body and 'private' not in str(body)
     finally:
         surface.close()
 

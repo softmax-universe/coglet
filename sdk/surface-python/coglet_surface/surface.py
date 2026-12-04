@@ -179,9 +179,18 @@ class Surface:
             raise ProtocolError('frame too large')
         return raw
 
-    def _emit(self, kind, body):
+    def _emit(self, kind, body, *, read_request=None):
         try:
             raw = self._message(kind, body)
+            if read_request is not None:
+                # Encoding/whole-frame validation may be expensive. Private values
+                # AND callback diagnostics need one final fence after that work.
+                try:
+                    self._execution_window(read_request, read_request['grant_epoch'])
+                except Rejection as exc:
+                    raw = self._message('read_reply', dict(
+                        correlation_id=read_request['correlation_id'], ok=False,
+                        error=exc.error))
         except Exception:
             self._abort()
             raise
@@ -354,9 +363,12 @@ class Surface:
         # between this final sample and the adapter's native handoff.
         current_epoch, killed = self._get('epoch'), self._get('killed')
         grant = next((g for g in self.grants if g['coglet'] == request['coglet']), None)
+        op = self.operations.get(request['capability'])
         now = self._sample()
         if (self.state != 'ready' or killed or epoch != current_epoch or not grant
-                or grant['expires'] <= now or request['capability'] not in grant['operations']):
+                or grant['expires'] <= now or request['capability'] not in grant['operations']
+                or op is None or not self._available(op.name)
+                or not set(op.resources) <= set(grant['resources'])):
             raise Rejection('permission_denied')
         if request['deadline'] <= now:
             raise Rejection('deadline_exceeded')
@@ -463,11 +475,11 @@ class Surface:
         if len(self.read_ids) >= 65536:
             raise ProtocolError('resource_exhausted: read correlation retention')
         self.read_ids.add(cid)
+        # Own the original before any callback can see mutable args.
+        saved = decode_profile(encode_profile(request))
         try:
             if len(self.pending_reads) >= 128:
                 raise Rejection('resource_exhausted')
-            # Own the original binding before prepare/execute see mutable args.
-            saved = decode_profile(encode_profile(request))
             op = self._admit(request, request['grant_epoch'], 'read')
             context = RequestContext.from_request(saved, saved['grant_epoch'])
             value = op.execute(request['args'], context)
@@ -480,7 +492,7 @@ class Surface:
             reply = dict(correlation_id=cid, ok=False, error=exc.error)
         except Exception:
             reply = dict(correlation_id=cid, ok=False, error=Rejection('internal').error)
-        self._emit('read_reply', reply)
+        self._emit('read_reply', reply, read_request=saved)
 
     def _read_reply(self, request, op, value):
         self._validate_operation(op, True, value)
@@ -521,7 +533,7 @@ class Surface:
         except Exception:
             reply = dict(correlation_id=context.correlation_id, ok=False,
                          error=Rejection('internal').error)
-        self._emit('read_reply', reply)
+        self._emit('read_reply', reply, read_request=request)
         return True
 
     def event(self, coglet, name, payload, *, epoch):
