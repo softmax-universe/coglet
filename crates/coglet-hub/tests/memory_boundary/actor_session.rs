@@ -25,7 +25,7 @@ fn setup() -> (Fixture, Intent, ActorSession, Vec<ActorWrite>) {
         },
     };
     let writes = vec![ActorWrite {
-        id: "ab".repeat(16),
+        id: "ca".repeat(16),
         record: Record {
             id: "local-one".into(),
             revision: 1,
@@ -536,4 +536,71 @@ fn session_continuation_failure_rolls_back_new_revision_and_capsule() {
     f.store
         .memory_actor_session_admit(&f.witness, &j, &next, COMMAND, &writes, Some(12))
         .unwrap();
+}
+#[test]
+fn session_history_refuses_deleted_dependency_before_private_capsules() {
+    use coglet_hub::memory_boundary::{SessionHead, SessionRequest};
+    let (mut f, i, s, writes) = setup();
+    f.store
+        .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+        .unwrap();
+    f.store
+        .memory_capsule_prepare(
+            &f.witness,
+            &i,
+            &s.runtime.configuration,
+            b"synthetic-preparation",
+            Some(11),
+        )
+        .unwrap();
+    complete(&mut f, &i, &s);
+    let request = SessionRequest {
+        id: "ef".repeat(16),
+        deadline_unix_s: 90,
+        head: SessionHead {
+            epoch: 0,
+            pin: s.runtime.clone(),
+        },
+        additions: vec![],
+    };
+    assert_eq!(
+        f.second()
+            .memory_session_history(&f.witness, &request, || Some(12))
+            .unwrap()
+            .len(),
+        1
+    );
+    let mut other = f.source.clone();
+    other.source = "unrelated-live".into();
+    f.store.memory_bind_source(&other).unwrap();
+    let mut grant = f.access.clone();
+    grant.source = other.clone();
+    f.store.memory_provision_grant(&grant, Some(13)).unwrap();
+    f.store
+        .memory_append_dependencies(&f.witness, &Purpose::Query, &[other], Some(13))
+        .unwrap();
+    f.store
+        .memory_revoke_grant(&f.access, f.access.generation + 1, Some(14))
+        .unwrap();
+    db(&f)
+        .execute_batch("DROP TRIGGER scoped_memory_dependencies_d")
+        .unwrap();
+    db(&f)
+        .execute(
+            "DELETE FROM scoped_memory_dependencies WHERE key=?1",
+            [&f.source.source],
+        )
+        .unwrap();
+    let before = counts(&f);
+    let audit = f.store.audit().unwrap();
+    assert!(
+        matches!(
+            f.second()
+                .memory_session_history(&f.witness, &request, || Some(15)),
+            Err(coglet_hub::Error::Denied)
+        ),
+        "deleted dependency must not hide revoked historical source"
+    );
+    assert_eq!(counts(&f), before);
+    assert_eq!(f.store.audit().unwrap(), audit);
 }

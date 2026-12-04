@@ -6,6 +6,8 @@ use coglet_memory_runner::{
 };
 use std::os::unix::fs::{PermissionsExt, symlink};
 fn root(f: &Fixture) -> ProtectedRoot {
+    // Explicit provisioning: tempfile does not promise a 0700 directory.
+    std::fs::set_permissions(f.root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     // Synthetic authenticated local embedding owns this fresh private namespace.
     unsafe { ProtectedRoot::open(&f.root.path().canonicalize().unwrap()).unwrap() }
 }
@@ -33,6 +35,38 @@ fn slot(f: &Fixture, epoch: u64) -> PathBuf {
         "memory-{}-{epoch:04}.wal",
         digest(f.w.target.as_bytes())
     ))
+}
+// Local storage detection only: no provider/archive/peer adapter is attached.
+fn scan_local_stream(bytes: &[u8]) {
+    let forbidden = b"foreign-never-admitted-session-canary-734c";
+    let detects = |v: &[u8]| v.windows(forbidden.len()).any(|w| w == forbidden);
+    assert!(!detects(bytes));
+    let mut probe = bytes.to_vec();
+    probe.extend_from_slice(forbidden);
+    assert!(detects(&probe), "same-shaped positive detection control");
+}
+fn scan_local_retention(f: &Fixture) {
+    let mut public_seen = false;
+    for file in std::fs::read_dir(f.root.path()).unwrap() {
+        let path = file.unwrap().path();
+        if std::fs::symlink_metadata(&path).unwrap().is_file() {
+            let bytes = std::fs::read(path).unwrap();
+            scan_local_stream(&bytes);
+            public_seen |= bytes
+                .windows(b"synthetic successor canary".len())
+                .any(|v| v == b"synthetic successor canary");
+        }
+    }
+    assert!(public_seen, "natural admitted plaintext storage control");
+    for epoch in 0..=2 {
+        let wal = DurableStore::open_completed(&slot(f, epoch)).unwrap();
+        for record in wal.records() {
+            scan_local_stream(&serde_json::to_vec(record).unwrap());
+            for value in record["output_files"].as_object().unwrap().values() {
+                scan_local_stream(&hex::decode(value.as_str().unwrap()).unwrap());
+            }
+        }
+    }
 }
 fn head_json(h: &SessionHead) -> Value {
     json!({"epoch":h.epoch,"pin":h.pin})
@@ -71,7 +105,18 @@ fn compiled_session_fresh_process_executes_own_query_after_expired_history_and_r
                 &w,
                 head_value(&meta["head"]),
                 request("ef", "actor"),
-                || Some(95),
+                || {
+                    if meta["mode"] == "uncertain" {
+                        let db=rusqlite::Connection::open(directory.join("kernel.db")).unwrap();
+                        let begun:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM scoped_memory_epochs WHERE epoch=1 AND sequence=2)",[],|r|r.get(0)).unwrap();
+                        if begun {
+                            std::fs::write(directory.join("begun-ready"),b"durably begun; no completion").unwrap();
+                            // Parent kills/reaps only after this durable barrier.
+                            loop { std::thread::park(); }
+                        }
+                    }
+                    Some(95)
+                },
             )
             .unwrap();
         assert_eq!(output.len(), 1);
@@ -168,6 +213,61 @@ fn compiled_session_fresh_process_executes_own_query_after_expired_history_and_r
             ]
         );
     }
+
+    scan_local_retention(&f);
+    // Independent Store reopen must retain the same stream controls; no live
+    // SHM/WAL file is ever deliberately corrupted by a detector positive probe.
+    drop(f.store());
+    scan_local_retention(&f);
+    // Actual process death after B's durable begin and before completion. A
+    // fresh process cannot fall back to completed A or resume uncertain B.
+    let f = Fixture::new();
+    let (session, head) = start(&f);
+    drop(session);
+    let meta = json!({"mode":"uncertain","root":f.root.path().canonicalize().unwrap(),"hub":f.w.hub.to_string(),"device":f.w.device.to_string(),"target":f.w.target,"actor":f.w.scope.actor,"grant":f.w.grant,"guest":digest(&f.wasm),"head":head_json(&head)});
+    let path = f.root.path().join("crash-child.json");
+    std::fs::write(&path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    struct Guard(std::process::Child);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child=Guard(std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact","session_history::compiled_session_fresh_process_executes_own_query_after_expired_history_and_replays","--nocapture"]).env("COGLET_SESSION_CHILD",path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !f.root.path().join("begun-ready").is_file() {
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "child exited before durable begin barrier"
+        );
+        assert!(
+            std::time::Instant::now() < until,
+            "child did not reach durable begin barrier"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+    drop(child);
+    assert_eq!(
+        f.db()
+            .query_row(
+                "SELECT MAX(sequence) FROM scoped_memory_epochs WHERE epoch=1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        2
+    );
+    let before = std::fs::read(slot(&f, 1)).unwrap();
+    assert!(
+        Session::open(f.store(), root(&f), &digest(&f.wasm))
+            .advance(&f.w, head, request("12", "actor"), || Some(96))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(slot(&f, 1)).unwrap(), before);
+    assert!(!slot(&f, 2).exists());
 }
 #[test]
 fn compiled_session_union_authorizes_before_historical_bytes_and_never_burns_new_id() {

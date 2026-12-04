@@ -263,8 +263,16 @@ fn chain(
     target: &str,
     require_complete: bool,
 ) -> Result<(Vec<Entry>, Option<RuntimePin>)> {
+    let metadata_bytes: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(length(body)),0) FROM scoped_memory_actor_sessions_v1 WHERE target=?1",
+        [target],
+        |v| v.get(0),
+    )?;
+    if metadata_bytes < 0 || metadata_bytes as u64 > replay_capsules::MAX_TARGET_BYTES {
+        return Err(Error::Denied);
+    }
     let entries = {
-        let mut q = tx.prepare("SELECT epoch,key,body FROM scoped_memory_actor_sessions_v1 WHERE target=?1 ORDER BY epoch LIMIT 1026")?;
+        let mut q = tx.prepare("SELECT epoch,key,body FROM scoped_memory_actor_sessions_v1 WHERE target=?1 AND length(body)<=8388608 ORDER BY epoch LIMIT 1026")?;
         q.query_map([target], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
@@ -291,6 +299,7 @@ fn chain(
         if *epoch != index as i64
             || e.session.epoch != index as u64
             || e.intent.id != *key
+            || e.intent.purpose != Purpose::Query
             || original.as_deref() != Some(&e.original)
             || e.writes.len() > 8
             || e.writes.len() != e.receipts.len()
@@ -337,7 +346,7 @@ fn chain(
         // Only the current head may be a pending reservation prefix.
         // Equal final/reservation pins must not hide a missing completion.
         previous = Some(reservation(
-            &tx,
+            tx,
             target,
             &e,
             require_complete || index + 1 < entries.len(),
@@ -440,6 +449,20 @@ fn fresh(
     }
     for e in &entries {
         let original: serde_json::Value = decode(&e.original)?;
+        let retained_observation: Observation =
+            serde_json::from_value(original.get("observation").cloned().ok_or(Error::Denied)?)?;
+        // A damaged dependency index cannot hide a revoked historical source.
+        // This is metadata-only and precedes every private capsule/WAL read;
+        // old grant generations/expiry remain integrity, not current authority.
+        if retained_observation.dependencies.is_empty()
+            || retained_observation.dependencies.len() > 4096
+            || retained_observation
+                .dependencies
+                .iter()
+                .any(|source| !observation.dependencies.contains(source))
+        {
+            return Err(Error::Denied);
+        }
         let witness = original.get("witness").ok_or(Error::Denied)?;
         if witness["hub"] != w.hub.to_string()
             || witness["device"] != w.device.to_string()
@@ -485,7 +508,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        fresh(&tx, w, r, clock())?;
+        let current = fresh(&tx, w, r, clock())?;
         let (entries, _) = chain(&tx, &w.target, true)?;
         let size: i64 = tx.query_row("SELECT COALESCE(SUM(length(c.bytes)+COALESCE(length(p.bytes),c.reserve)),0) FROM scoped_memory_capsule_commands_v1 c LEFT JOIN scoped_memory_capsule_prepared_v1 p ON p.target=c.target AND p.key=c.key WHERE c.target=?1",[&w.target],|v| v.get(0))?;
         if size < 0 || size as u64 > replay_capsules::MAX_TARGET_BYTES {
@@ -503,6 +526,12 @@ impl Store {
                 .map(|s| decode::<Record>(s))
                 .collect::<Result<Vec<_>>>()?
         };
+        if records
+            .iter()
+            .any(|record| !current.dependencies.contains(&record.source))
+        {
+            return Err(Error::Denied);
+        }
         let records = std::sync::Arc::new(records);
         let mut result = Vec::new();
         for e in entries {

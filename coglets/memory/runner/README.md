@@ -169,6 +169,53 @@ without WAL mutation, independent native replay and expired-original denial.
 This is a bounded prerequisite only: **M1b live remains unmet**, not a long-lived
 historical session owner, private transport/provider admission or full-app proof.
 
+## Completed session owner (trusted-local; not peering/provider qualification)
+
+`session::Session` is a distinct Unix-only owner for NEW actor commands over
+completed history. It does not relax `Runner` or `memory_capsule_*` original-live
+checks. `create` executes atomic epoch zero and returns only local results and a
+`SessionHead`. `open` retains no old plan or preparation; `advance` requires a new
+ID/deadline and exact completed head, and executes that command's own compiled
+query. Historical Write receipts are integrity evidence only; new writes still
+require their own current exact Write grants and full-union Write permission.
+
+Before historical bytes, the sole Store checks current entire-union Query
+permission and proposed new dependencies, fresh ID disjointness, authenticated
+actor/target bindings and every complete contiguous session/custody row. It
+returns opaque `CompletedEpoch` values (no caller constructor/Deserialize).
+Preparation restoration compares their exact retained command, preparation,
+configuration, guest, receipts, records and initial runtime pins; each historical
+WAL is independently validated against its completed snapshot/trace, without
+executing any old guest step. Successor setup is derived from verified final files
+and the full inbox/cursor; retained successor commands must also match that
+lineage. Fresh checks precede each mount, follow observation, and precede the
+existing single-transaction successor admission. Missing, pending, begun or
+uncertain work refuses the chain; no fallback, repair or old-ID resume exists.
+
+`ProtectedRoot::open` is deliberately unsafe: the authenticated local embedding
+must provision an effective-UID-owned 0700 root under trusted nonreplaceable
+parents, exclude unsafe ACLs/hostile same-UID or root writers, and require every
+writer to honor the permanent exclusive lease. The root retains its directory
+and lease descriptors, checks path/inode identity, and derives target/epoch WAL
+basenames internally. WAL leaves must be private regular unaliased files. These
+checks do not secure an attacker-writable ancestor namespace. Legacy arbitrary
+WAL paths are not adopted into this owner; rollout uses an isolated new target.
+
+`RuntimeService::open_completed` and `DurableStore::open_completed` use an
+existing-only read-only descriptor, with Unix no-follow/nonblocking opens and
+regular-file classification. Empty/torn history refuses instead of truncating;
+normalization/migration/initialization requiring a write fails on the read-only
+descriptor. Ordinary `open` recovery behavior is unchanged. The runtime API does
+not itself authenticate private read authority; Session supplies that fence.
+
+Named compiled controls are in `tests/support/session_history.rs` and the strict
+checker inventory: fresh-process expired-history/new-query/independent replay;
+current-union authorization before historical bytes; corrupt/uncertain history;
+protected owner and expiry during history. Actual process-death and remaining
+race/quota/privacy controls must be exercised before qualification. This module
+is not an authenticated remote receiver, a provider disclosure lease, or M1b
+live deployment/restart/app acceptance. Private guards remain closed.
+
 ## Prepared-plan integrity codec (not session recovery)
 
 `preparation::Preparation` is a normal-build, integrity-only prerequisite for a
