@@ -68,6 +68,21 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertTrue(mailbox.drainEvents().isEmpty, "expiry prevents new observations")
     }
 
+    func testWaitingObservationArmingRequiresLiveTurnAndGrant() throws {
+        let (mailbox, clock, _) = try make(expires: 2_000)
+        let turn = mailbox.turnGeneration
+        XCTAssertTrue(mailbox.allowsObservation(expectedTurn: turn))
+        XCTAssertFalse(mailbox.allowsObservation(expectedTurn: turn + 1))
+        clock.set(2_000)
+        XCTAssertFalse(mailbox.allowsObservation(expectedTurn: turn))
+        let (stopped, _, _) = try make()
+        stopped.observe(operation: "browser.stopped", payload: [0xa0])
+        XCTAssertFalse(stopped.allowsObservation(expectedTurn: stopped.turnGeneration))
+        let (retired, _, _) = try make()
+        retired.retire()
+        XCTAssertFalse(retired.allowsObservation(expectedTurn: retired.turnGeneration))
+    }
+
     func testFIFOOneAtATimeAndTaskStartsOnce() throws {
         let (mailbox, _, log) = try make()
         try enqueue(mailbox, "a", "browser.open", label: "Shop")

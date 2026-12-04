@@ -256,6 +256,25 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         XCTAssertEqual(box.drainEvents().map(\.operation), ["browser.navigated"])
     }
 
+    func testCleanupAfterToolbarStopNeverArmsWaitingScope() async throws {
+        let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: LaneConsent())
+        let transport = LaneTransport()
+        transport.allowInitialBegin(); transport.releaseEnd()
+        let generation = await adapter.attach(transport)
+        transport.connect { data in Task.detached { await adapter.receive(data, generation: generation) } }
+        let native = BrowserSurfaceOwner(), box = try mailbox()
+        native.attach(mailbox: box, adapter: adapter)
+        defer { native.detach() }
+        try enqueue(box, "before-stop")
+        await eventually("effect completed") { !box.drainReceipts().isEmpty }
+        await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
+        XCTAssertTrue(box.isControlClosed)
+        box.endTasks()
+        await eventually("cleanup dispatched") { transport.operations.contains("task.end") }
+        let ending = try XCTUnwrap(transport.all.first { $0["operation"]?.stringValue == "task.end" })
+        XCTAssertNil(ending["context"]?["observation_scope"], "cleanup after Stop only releases tabs")
+    }
+
     func testRevokedOrdinaryActionDoesNotReachTransport() async throws {
         let (adapter, transport) = await fixture()
         do {

@@ -50,7 +50,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                         // or replacement mailbox while cleanup waited in lane.
                         let scope = self?.lock.withLock { () -> String? in
                             guard let self, let mailbox, self.mailbox === mailbox,
-                                  self.adapter === adapter, mailbox.turnGeneration == turn else { return nil }
+                                  self.adapter === adapter, let turn, mailbox.allowsObservation(expectedTurn: turn) else { return nil }
                             self.installObservationLocked(mailbox: mailbox, adapter: adapter, turn: mailbox.turnGeneration)
                             return self.observationScope
                         }

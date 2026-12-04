@@ -36,6 +36,7 @@ export class BrowserBridge {
     // loss drops it; restoring cleanup state must never restore permission.
     this.observers = new Map();
     this.observerGeneration = 0;
+    this.observationBlocked = false;
   }
   // session storage survives worker suspension, not a browser-session restart.
   // Tab IDs are unique within that session; never infer ownership from a URL,
@@ -115,6 +116,7 @@ export class BrowserBridge {
   async stop(reason = 'user_toolbar_stop', notify = true) {
     // Synchronous revocation precedes every await, including an outstanding consent.
     this.stopped = true; this.epoch++; this.nonces.clear();
+    if (reason === 'user_toolbar_stop' || reason === 'extension_disconnected') this.observationBlocked = true;
     this.observers.clear();
     for (const t of this.tasks.values()) t.suspended = true;
     for (const s of this.tabs.values()) s.suspended = true;
@@ -273,7 +275,7 @@ export class BrowserBridge {
     }
   }
   async cleanupAll() {
-    this.observerGeneration++; this.observers.clear();
+    this.observationBlocked = true; this.observerGeneration++; this.observers.clear();
     // Disconnect/worker loss ends the native turn. No authenticated reconnect
     // may inherit orphaned control or leave a user's joined tab POST-blocked.
     const cleanup = await Promise.allSettled([...this.tasks.values()].map(task => this.finish(task)));
@@ -317,7 +319,7 @@ export class BrowserBridge {
         // Native task.end must provide a NEW scope, distinct from execution.
         // No actions/nonces/network restrictions survive in this read-only map.
         if (s.owned && s.keep === 'waiting' && epoch === this.epoch &&
-            observerGeneration === this.observerGeneration && !this.storageFailed &&
+            observerGeneration === this.observerGeneration && !this.observationBlocked && !this.storageFailed &&
             /^[0-9a-f]{32}$/.test(observationPolicy?.observation_scope || '') &&
             observationPolicy.observation_scope !== s.policy?.observation_scope) {
           this.observers.set(id, {...s, policy: observationPolicy, epoch});
@@ -397,7 +399,7 @@ export class BrowserBridge {
         }
         await this.persist(); current();
         for (const [, state] of states) state.suspended = false;
-        task.suspended = false; this.stopped = false; return {};
+        task.suspended = false; this.stopped = false; this.observationBlocked = false; return {};
       } catch (e) {
         for (const [, state] of states) state.suspended = true;
         await Promise.allSettled(states.map(([id]) => this.dom(id, {op: 'stop'})));

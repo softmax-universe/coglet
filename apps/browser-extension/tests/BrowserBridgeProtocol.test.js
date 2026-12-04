@@ -217,6 +217,20 @@ test('BrowserBridgeProtocolTests: recovery preserves relinquishment checks for r
   assert.ok(f.tabs.has(t.tab_id));
   assert.equal(restored.tabs.size,0);
 });
+test('BrowserBridgeProtocolTests: task.end received after a person Stop or disconnect cannot rearm waiting custody', async () => {
+  for(const fence of ['user_toolbar_stop','extension_disconnected']) {
+    const f=fake(),t=await open(f),waiting={...context,observation_scope:'b'.repeat(32)};
+    await f.bridge.dispatch('browser.keep',{tab_id:t.tab_id,why:'waiting'},context,0);
+    await f.bridge.stop(fence);
+    await f.bridge.dispatch('task.end',{},waiting,f.bridge.epoch);
+    assert.equal(f.bridge.observers.size,0,fence);
+    f.sent.length=0;await f.bridge.navigated(t.tab_id,'https://example.com/late','doc');
+    assert.equal(f.sent.length,0,fence);
+    await f.bridge.dispatch('task.begin',{},context,f.bridge.epoch);
+    assert.equal(f.bridge.tabs.has(t.tab_id),false,'fresh begin cannot reclaim revoked observation custody');
+    assert.ok(f.tabs.has(t.tab_id));
+  }
+});
 test('BrowserBridgeProtocolTests: initial tabs read never creates or resumes control', async () => {
   const f=fake();
   const r=await f.bridge.dispatch('browser.tabs',{},context,0);

@@ -257,6 +257,16 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     public var turnGeneration: UInt64 { lock.withLock { turn } }
 
+    /// Host-only check for arming a waiting observer. Cleanup after Stop,
+    /// retirement or grant expiry may release tabs but cannot retain observers.
+    public func allowsObservation(expectedTurn: UInt64) -> Bool {
+        lock.withLock {
+            guard active, !controlClosed, expectedTurn == turn, let now = sampleLocked(),
+                  let grant, grant.expires > now else { return false }
+            return true
+        }
+    }
+
     private var observationGeneration: UInt64 = 0
     /// A turn may move from execution to waiting and back without a new user
     /// input. Scope rotation must also fence callbacks already copied by native
