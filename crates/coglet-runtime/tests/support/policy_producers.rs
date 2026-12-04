@@ -116,10 +116,38 @@ async fn idle_running_recovery_never_infers_missing_health_clock() {
     );
     params["daemon_instance"] = attested["daemon_instance"].clone();
     assert_eq!(d.local("enable_output_lease", params).await["ok"], false);
+    // The durable recovery fault must survive another process lifetime too.
+    d.restart_without_attempts(|store| {
+        assert_eq!(store.state().unwrap()["clock_anchor"], Value::Null);
+    })
+    .await;
+    let health = d.health(&a).await;
+    assert_eq!(
+        health["ok"], false,
+        "second restart remapped clock: {health}"
+    );
+    assert_eq!(health["error"]["code"], "unavailable");
+    // Only a fresh authorized operation may recover the idle epoch. The
+    // configured adapter must become reachable in this same process lifetime.
+    applied(&d.env.simple("hub.start").await);
+    let health = d.health(&a).await;
+    assert_eq!(health["ok"], true, "fresh start health: {health}");
+    assert_eq!(health["result"]["lifecycle"], "running");
+    let adapter = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match UnixStream::connect(&d.socket).await {
+                Ok(stream) => break stream,
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .expect("fresh authorized start attaches configured adapter");
+    drop(adapter);
     d.child.kill_and_wait();
     let store = coglet_runtime::DurableStore::open(&d.wal()).unwrap();
     assert!(store.records().is_empty());
-    assert_eq!(store.state().unwrap()["clock_anchor"], Value::Null);
+    assert!(store.state().unwrap()["clock_anchor"].is_object());
 }
 
 struct Daemon {

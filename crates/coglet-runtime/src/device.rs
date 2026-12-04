@@ -342,15 +342,23 @@ impl DeviceHandler {
                     .managed_identity()
                     .ok_or("missing installed identity")?;
                 handler.verify_install_identity(&target, identity)?;
-                let running = locked.managed_status()["state"] == "running";
+                let status = locked.managed_status();
+                let running = status["state"] == "running";
+                let faulted = status["state"] == "faulted";
                 drop(locked);
-                Ok(Some((service, running)))
+                Ok(Some((service, running, faulted)))
             })
             .await
             .map_err(|_| "recovery task failed")??;
-            let Some((service, running)) = opened else {
+            let Some((service, running, faulted)) = opened else {
                 continue;
             };
+            // A previous refusal remains fenced on every subsequent restart.
+            // Adapter construction samples/retains time; it is not recovery
+            // authority and must not replace a lost epoch for a faulted WAL.
+            if faulted {
+                continue;
+            }
             if running {
                 let verified = self.recover_setup(coglet).await;
                 let handler = self.clone();
@@ -797,6 +805,10 @@ impl DeviceHandler {
             delegation: proof.clone(),
         })?;
         validate("hub-mutation-receipt", &receipt)?;
+        // Fresh authorized recovery may be the first permitted listener launch
+        // in this daemon. Never construct it while holding the service mutex.
+        drop(locked);
+        self.start_adapter(coglet);
         Ok(receipt)
     }
 
