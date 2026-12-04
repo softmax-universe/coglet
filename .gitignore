@@ -6,3 +6,4 @@ __pycache__/
 .venv/
 .build/
 .DS_Store
+.repopt/telemetry/

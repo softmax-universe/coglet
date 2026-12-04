@@ -1,0 +1,89 @@
+# Repoptimizer Per-Repo Autonomous Optimization Manifest
+version: 1
+repo: softmax-universe/coglet
+lane: coglet
+manager_session: project_inbox_coglet
+base_branch: main
+merge_mode: merge_queue
+merge_command: "gh pr merge {pr}"
+
+concurrency:
+  min: 1
+  default: 4
+  max: 8
+  merge_queue_backpressure_limit: 5
+  red_main_cap: 1
+
+# Named directory touch-sets used by the Repo Manager to serialize overlapping
+# cards via card_dependencies while running orthogonal subsystems in parallel.
+subsystems:
+  rust_runtime:
+    paths: ["crates/", "Cargo.toml", "Cargo.lock", ".cargo/", "rust-toolchain.toml"]
+    fast_check: "python3 scripts/check_structure.py && cargo test --locked -p coglet-types -p coglet-fs -p coglet-runtime --lib"
+  wasm_guests:
+    paths: ["sdk/guest-rust/", "sdk/fast-loop/", "sdk/memory/", "sdk/surface-rust/", "coglets/"]
+    fast_check: "python3 scripts/check_structure.py && cargo test --locked -p coglet-guest-rust -p coglet-fast-loop -p coglet-memory -p coglet-surface-rust"
+  conformance:
+    paths: ["conformance/", "codegen/"]
+    fast_check: "codegen/run --check && python3 scripts/ci/python-tests.py && python3 -m unittest discover -s conformance/tests -v"
+  python_sdk_sim:
+    paths: ["sdk/surface-python/", "sim/", "tools/visualizer/", "tools/console/"]
+    fast_check: "(cd sdk/surface-python && uv run --locked pytest -q) && (cd sim && uv run --locked pytest -q)"
+  go_sdk:
+    paths: ["sdk/surface-go/"]
+    fast_check: "(cd sdk/surface-go && go test ./...)"
+  apple_swift:
+    paths: ["sdk/surface-swift/", "surfaces/face-mac/", "apps/softmax-mac/", "Package.swift"]
+    required_capabilities: ["macos", "swift"]
+    fast_check: "python3 -m unittest discover -s codegen -p test_swift.py -v && swift test --package-path sdk/surface-swift"
+  spec_docs:
+    paths: ["spec/", "docs/", "OPTIMIZE.md", "AGENTS.md", ".repopt/"]
+    fast_check: "python3 scripts/check_structure.py && bash scripts/check-assets.sh && repopt doctor ."
+
+verification:
+  blind_first: true
+  surface_planner: "python3 scripts/ci/test_ci_paths.py -v"
+
+self_assessment:
+  cadence_minutes: 120
+  require_measurable_delta: true
+  probes:
+    - id: crate_layering_and_quarantine
+      description: "Enforce Cargo crate layering, sealer boundaries, and CI quarantine manifest validity"
+      command: "python3 scripts/check_structure.py && python3 scripts/ci/quarantine.py check"
+      direction: pass_required
+    - id: disposable_verify_profile
+      description: "Verify Cargo dev/test profiles keep debug=0 and incremental=false with assertions enabled"
+      command: "cargo test --locked -p coglet-types --test disposable_verify_profile"
+      direction: pass_required
+    - id: active_specs_contract_lint
+      description: "Verify active specs in docs/specs/active/ declare all 5 required sections"
+      command: "python3 -c 'import pathlib,sys; req=(\"1. Problem\",\"2. Black-Box\",\"3. Executable\",\"4. Subsystem\",\"5. Decomposition\"); bad=[str(p) for p in pathlib.Path(\"docs/specs/active\").glob(\"*.md\") if any(r not in p.read_text() for r in req)]; sys.exit(\"Missing sections: \"+\",\".join(bad) if bad else 0)'"
+      direction: pass_required
+
+campaigns:
+  - id: bb-coglet-port
+    title: "Baby Bear -> Coglet Port (M0-M8)"
+    root_card: t_01a22668fb98cd55
+    soak_days: 7
+
+ideation:
+  approval_required: true
+  max_open_proposals: 3
+  spec_dir: "docs/specs"
+  proposed_dir: "docs/specs/proposed"
+  active_dir: "docs/specs/active"
+  implemented_dir: "docs/specs/implemented"
+
+notes:
+  project: ".repopt/notes/project.md"
+  worker: ".repopt/notes/worker.md"
+  judge: ".repopt/notes/judge.md"
+  max_tokens_per_file: 4000
+
+intake:
+  github_issues:
+    enabled: true
+    repo: "softmax-universe/coglet"
+    label: "idea"
+    optional: true

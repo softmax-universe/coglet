@@ -58,3 +58,11 @@ Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are
   Do not interpret a zero-test run on another platform as artifact verification.
   After a disposable run, `cargo clean` unused private target dirs; never share
   writable target directories across concurrent owners.
+
+## Optimizable Repo Contract (`OPTIMIZE.md` & `.repopt/`)
+
+Coglet runs a continuous per-repo autonomous optimization loop coordinated by its standing Hermes Repo Manager session (`project_inbox_coglet`, Aurora lane `coglet`) following [OPTIMIZE.md](OPTIMIZE.md) and [.repopt/SPEC_GUIDE.md](.repopt/SPEC_GUIDE.md) ([`softmax-universe/repoptimizer`](https://github.com/softmax-universe/repoptimizer)):
+
+- **Loop & subsystem manifest:** [.repopt/repo-loop.yaml](.repopt/repo-loop.yaml) defines subsystem touch-sets, merge-queue backpressure caps, verification commands, bounded campaigns, and self-assessment probes.
+- **Ideas & executable specifications:** Record out-of-scope improvements as 1-page specs in `docs/ideas/<slug>.md` paired with an `idea` GitHub Issue (`repopt idea new ...`), never yak-shaving them into an unrelated PR. Store unapproved multi-slice proposals in `docs/specs/proposed/` (held for Desktop approval), approved active specs in `docs/specs/active/`, and completed specs in `docs/specs/implemented/` as black-box contracts so Blind-First Judges can verify implementations before reading diffs.
+- **Compounding Git memory:** Read [.repopt/notes/project.md](.repopt/notes/project.md) and `.repopt/notes/{worker,judge}.md` at the start of work, and update them in the same commit/PR whenever repo-wide commands or invariants change (`<= 4,000` tokens per file).
