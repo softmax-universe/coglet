@@ -14,10 +14,18 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED = {
     "coglet-proto": {
+        "transport::tail_publication_tests::guarded_tail_terminal_cursor_and_error_share_stream_publication_custody",
         "authority::runtime_boundary::receipt_tests::receipt_joint_grants_each_expiry_is_rechecked_before_effect",
         "authority::runtime_boundary::receipt_tests::receipt_joint_grants_hold_independent_writer_through_poll_callback",
     },
     "coglet-runtime": {
+        "execution::private_admission_tests::private_tail_classifies_ordered_wal_appends_owner_only_and_reopen",
+        "execution::private_admission_tests::private_tail_rejects_old_append_provenance_even_when_latest_step_is_classified",
+        "device::private_publication_tests::tail::private_tail_owner_bytes_cursor_and_uniform_foreign_denials",
+        "device::private_publication_tests::tail::private_tail_idle_no_credit_unbind_resets_before_return",
+        "device::private_publication_tests::tail::private_tail_idle_independent_authority_revoke_has_no_write_poll",
+        "device::private_publication_tests::tail::private_tail_blocked_poll_unbind_drains_and_resets",
+        "device::private_publication_tests::tail::private_tail_prepare_resets_blocked_stream_before_ack",
         "device::private_read_tests::private_read_receiver_authenticated_owner_slice",
         "device::private_publication_tests::terminal_step_publication_and_owner_status_receipt_scope_controls",
         "device::private_publication_tests::metadata::private_read_error_held_across_revoke_is_uniform_non_disclosing",

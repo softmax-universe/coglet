@@ -4,7 +4,8 @@
 //! publication; it only parks `enter` (and optionally ignores cancellation) so a
 //! reply can be HELD between handler return and transport write while local
 //! administration changes ownership. It never grants anything itself.
-//! Not the full ADR acceptance: no private tail stream or full router saga.
+//! Incremental receiver proof, not full ADR acceptance: tail tests share this
+//! fixture but do not qualify a full router saga, native guest or daemon restart.
 use super::*;
 use coglet_proto::{
     private_ownership::{Preparation, Terms},
@@ -17,6 +18,8 @@ use std::time::Duration;
 
 #[path = "private_metadata_tests.rs"]
 mod metadata;
+#[path = "private_tail_wire_tests.rs"]
+mod tail;
 
 struct Enrollment;
 impl OperationHandler for Enrollment {
@@ -57,6 +60,20 @@ struct Held {
     honor_cancel: bool,
 }
 impl OperationHandler for Held {
+    fn handle_manage<'a>(
+        &'a self,
+        context: RequestContext,
+        request: Value,
+        stream: coglet_proto::transport::ManageStream<'a>,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = std::result::Result<Value, coglet_proto::transport::ManageError>>
+                + Send
+                + 'a,
+        >,
+    > {
+        self.inner.handle_manage(context, request, stream)
+    }
     fn handle<'a>(
         &'a self,
         context: RequestContext,
@@ -368,6 +385,16 @@ async fn fixture_history(
     managed: bool,
     private: bool,
 ) -> Fixture {
+    fixture_tail_history(honor_cancel, cut_acks, managed, private, false).await
+}
+
+async fn fixture_tail_history(
+    honor_cancel: bool,
+    cut_acks: bool,
+    managed: bool,
+    private: bool,
+    big_log: bool,
+) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let serial = NEXT.fetch_add(1, Ordering::SeqCst);
@@ -430,15 +457,21 @@ async fn fixture_history(
 
     let authority = Authority::open(root.path().join("authority.db")).unwrap();
     authority.open_window(Duration::from_secs(30)).unwrap();
-    let grants: Vec<_> = ["manage.read", "manage.step", "hub.status", "hub.receipt"]
-        .into_iter()
-        .map(|method| Grant {
-            method: method.into(),
-            target: Some(coglet.clone()),
-            expires: 1000,
-            generation: 7,
-        })
-        .collect();
+    let grants: Vec<_> = [
+        "manage.read",
+        "manage.step",
+        "hub.status",
+        "hub.receipt",
+        "manage.tail_log",
+    ]
+    .into_iter()
+    .map(|method| Grant {
+        method: method.into(),
+        target: Some(coglet.clone()),
+        expires: 1000,
+        generation: 7,
+    })
+    .collect();
     let invite = authority
         .issue_invite(hub.id(), Duration::from_secs(30), grants.clone())
         .unwrap();
@@ -469,7 +502,7 @@ async fn fixture_history(
             )
             .unwrap();
     }
-    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.read","manage.step","hub.status","hub.receipt"]});
+    let statement = json!({"purpose":"delegation","hub":hub.id().to_string(),"device":device.id().to_string(),"coglet":coglet,"generation":9,"expires":1000,"methods":["manage.read","manage.step","hub.status","hub.receipt","manage.tail_log"]});
     let proof = json!({"statement":statement,"signer":coglet_key.public().to_string(),"signature":hex::encode(coglet_key.sign(&signing::preimage("delegation",&statement).unwrap()).to_bytes())});
     authority
         .accept_delegation(hub.id(), device.id(), &coglet, &proof, || Some(10))
@@ -519,7 +552,7 @@ async fn fixture_history(
             managed.then_some(&operation),
             Some(json!({"calls":[],"writes":{
             "/data/derived-private":hex::encode("private-derived"),
-            "/logs/derived-private":hex::encode("private-log")},
+            "/logs/derived-private":hex::encode(if big_log { "x".repeat(40000) } else { "private-log".into() })},
             "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}})),
         )
     } else {

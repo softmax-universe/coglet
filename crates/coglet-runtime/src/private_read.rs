@@ -123,6 +123,52 @@ impl RuntimeService {
         result
     }
 
+    /// Classify the retained ordered append stream, not the current log files.
+    /// Kept separate from transport authorization: callers still need a guarded
+    /// streaming publication, method/path scope and current Authority.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn private_tail_gate(&self, actor: &str) -> Result<Vec<PrivateStamp>> {
+        if self.private_unclassified_export_gate().is_ok() {
+            return Ok(Vec::new());
+        }
+        // Even an empty/no-credit tail can disclose a cursor. Require a healthy
+        // attributable current trace and refuse pending/unresolved/fault state.
+        let mut stamps: BTreeSet<_> = self.private_status_gate(actor)?.into_iter().collect();
+        let mut counts = BTreeMap::<u64, usize>::new();
+        for step in self
+            .store
+            .records()
+            .iter()
+            .filter_map(|r| r["step"].as_u64())
+        {
+            *counts.entry(step).or_default() += 1;
+        }
+        let mut end = 0;
+        for &(next, index) in self.store.private_log_records() {
+            if next <= end || next > self.store.log_highwater() {
+                return Err(deny());
+            }
+            let record = self.store.records().get(index).ok_or_else(deny)?;
+            let step = record["step"].as_u64().ok_or_else(deny)?;
+            // A boundary/legacy append has no step custody. Do not borrow a
+            // later snapshot's provenance, even when its file bytes match.
+            if record["status"] != "committed" || counts.get(&step) != Some(&1) {
+                return Err(deny());
+            }
+            let provenance = self
+                .state
+                .private_step_provenance
+                .get(&step)
+                .ok_or_else(deny)?;
+            stamps.extend(self.private_sources_authorized(actor, provenance)?);
+            end = next;
+        }
+        if end != self.store.log_highwater() {
+            return Err(deny());
+        }
+        Ok(stamps.into_iter().collect())
+    }
+
     /// Whole-target status depends on the current committed trace, not a path.
     /// Unknown failures/pending work have no attributable output custody. They
     /// remain unavailable instead of borrowing the last successful turn's pins.

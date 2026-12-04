@@ -1,7 +1,8 @@
-//! ADR-0038 read/step/status/receipt unary reply fence on the existing receiver
+//! ADR-0038 read/step/status/receipt and tail publication on the existing receiver
 //! and transport `Session`. No wire/schema/RPC change: the receiver supplies a
 //! `ReplyPublication` through the default-off `OperationHandler::publication`
-//! hook, so the transport (not the handler) holds the fence at the real write.
+//! hook, and stream-wide `ManageStream::guard_tail` custody. The transport (not
+//! the handler) holds the fence at every real write and terminal FIN.
 //!
 //! Capture (inside the authority/State section, after the per-request gate):
 //! exact peer, local, method, target, actor, ticket, correlation, request and
@@ -55,6 +56,10 @@ mod revalidation_custody_tests;
 pub(super) struct Registry {
     cancel: watch::Sender<u64>,
     active: AtomicUsize,
+    #[cfg(test)]
+    pending: AtomicUsize,
+    #[cfg(test)]
+    polls: AtomicUsize,
     idle: Notify,
 }
 pub(super) type Registries = BTreeMap<String, Arc<Registry>>;
@@ -68,6 +73,10 @@ pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registrie
                 Arc::new(Registry {
                     cancel: watch::channel(0).0,
                     active: AtomicUsize::new(0),
+                    #[cfg(test)]
+                    pending: AtomicUsize::new(0),
+                    #[cfg(test)]
+                    polls: AtomicUsize::new(0),
                     idle: Notify::new(),
                 }),
             )
@@ -81,6 +90,7 @@ pub(super) enum PrivateSelector {
     ReadPath(String),
     StepOperation(String),
     Status,
+    Tail,
     Receipt { id: String, method: String },
 }
 impl PrivateSelector {
@@ -89,6 +99,7 @@ impl PrivateSelector {
             Self::ReadPath(_) => "manage.read",
             Self::StepOperation(_) => "manage.step",
             Self::Status => "hub.status",
+            Self::Tail => "manage.tail_log",
             Self::Receipt { .. } => "hub.receipt",
         }
     }
@@ -101,6 +112,7 @@ impl PrivateSelector {
         match self {
             Self::ReadPath(path) => service.private_read_gate(actor, path),
             Self::Status => service.private_status_gate(actor),
+            Self::Tail => service.private_tail_gate(actor),
             Self::StepOperation(id) => service.private_step_export_gate(actor, ticket, id),
             Self::Receipt { id, method } => {
                 if service.private_unclassified_export_gate().is_ok() {
@@ -247,11 +259,18 @@ impl ReplyPublication for ReadPublication {
                 if *self.refused.borrow() || self.seen.has_changed().unwrap_or(true) {
                     return Err("permission_denied".into());
                 }
+                #[cfg(test)]
+                self.registry.polls.fetch_add(1, Ordering::SeqCst);
                 poll().map_err(|_| "permission_denied".into())
             })
             .map_err(|_| PublicationRefused)?;
         mark(&self.checked);
         Ok(())
+    }
+
+    fn pending(&self) {
+        #[cfg(test)]
+        self.registry.pending.fetch_add(1, Ordering::SeqCst);
     }
 
     fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
@@ -324,6 +343,56 @@ impl ReplyPublication for ReadPublication {
 }
 
 impl DeviceHandler {
+    /// Admission for ONE tail on the existing stream. No pending result capture:
+    /// its bytes are sampled incrementally, but the identity/epochs/revisions are
+    /// fixed for the entire stream. Any new dependency requires a fresh request.
+    pub(super) fn private_tail_publication(
+        &self,
+        context: &RequestContext,
+        request: &Value,
+    ) -> Result<Arc<dyn ReplyPublication>> {
+        let target = request["target"].as_str().ok_or("permission_denied")?;
+        let scope = Self::scope(request);
+        let setup = self.original_setup(target)?.ok_or("permission_denied")?;
+        let service = self.open_service(target, &setup)?;
+        let stamps = service
+            .lock()
+            .map_err(|_| "unavailable")?
+            .private_tail_gate(&scope.actor)?;
+        let binding = Arc::new(ReadBinding {
+            selector: PrivateSelector::Tail,
+            invocation: context.invocation.clone(),
+            target: target.into(),
+            actor: scope.actor,
+            ticket: scope.ticket,
+            request: request.clone(),
+            result_digest: String::new(),
+            stamps,
+            peer: context.peer,
+            local: context.local,
+            // SAME bounded terminal-delivery grace as Session::respond, not an
+            // authority extension. Grant/ticket/delegation expiry is rechecked.
+            deadline: context.deadline + Duration::from_secs(1),
+        });
+        self.private_read_enter(&binding, &mut || Ok(()))?;
+        let registry = self
+            .inner
+            .private_publications
+            .get(target)
+            .ok_or("permission_denied")?
+            .clone();
+        registry.active.fetch_add(1, Ordering::SeqCst);
+        Ok(Arc::new(ReadPublication {
+            handler: self.clone(),
+            binding: Some(binding),
+            seen: registry.cancel.subscribe(),
+            checked: Arc::new(std::sync::Mutex::new(tokio::time::Instant::now())),
+            revalidating: Arc::new(AtomicBool::new(false)),
+            refused: watch::channel(false).0,
+            registry,
+        }))
+    }
+
     /// Called from the authority/State section after `private_read_gate`.
     pub(super) fn capture_private_read(
         &self,
@@ -461,6 +530,16 @@ impl DeviceHandler {
                 if locked.managed_identity().is_none() {
                     return Err(deny());
                 }
+                if matches!(b.selector, PrivateSelector::Tail)
+                    && (pin.manage.read_paths.is_empty()
+                        || locked.log_paths().iter().any(|path| {
+                            !pin.manage.read_paths.iter().any(|entry| {
+                                entry == path || (entry.ends_with('/') && path.starts_with(entry))
+                            })
+                        }))
+                {
+                    return Err(deny());
+                }
                 b.selector.gate(locked, &b.actor, b.ticket.as_deref())?
             } else if matches!(
                 b.selector,
@@ -542,6 +621,15 @@ impl DeviceHandler {
         })
         .await
         .map_err(|_| "unavailable".to_owned())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn private_publication_polls(&self, target: &str) -> (usize, usize) {
+        let r = &self.inner.private_publications[target];
+        (
+            r.polls.load(Ordering::SeqCst),
+            r.pending.load(Ordering::SeqCst),
+        )
     }
 
     /// Registered, not yet released private transports (test/diagnostic).

@@ -47,6 +47,10 @@ pub struct DurableStore {
     previous: Value,
     poisoned: bool,
     logs: crate::log_stream::LogStream,
+    /// Derived from the SAME WAL frame as each append. `(end, record index)`;
+    /// never reconstructed from current files or sorted journal snapshots.
+    #[cfg(feature = "private-ownership-foundation")]
+    private_log_records: Vec<(u64, usize)>,
 }
 
 /// The exclusively locked WAL file. The lock is released explicitly on drop
@@ -105,6 +109,8 @@ impl DurableStore {
         let mut previous = Value::Null;
         let mut complete = 0;
         let mut logs = crate::log_stream::LogStream::new();
+        #[cfg(feature = "private-ownership-foundation")]
+        let mut private_log_records = Vec::new();
         loop {
             let mut header = [0u8; 4];
             // read_exact doesn't distinguish clean EOF from partial header; both
@@ -261,6 +267,12 @@ impl DurableStore {
                 raw_records.push(None);
                 db_artifacts_hashes.push(None);
             }
+            #[cfg(feature = "private-ownership-foundation")]
+            if !delta.is_empty() {
+                // Nonempty deltas require a journal above. Retain its positional
+                // identity; numeric step IDs alone repeat across code cuts.
+                private_log_records.push((logs.highwater(), journal.len() - 1));
+            }
             state = Some(transaction.get("state").ok_or("missing WAL state")?.clone());
             previous = hash;
             complete = file.stream_position().map_err(|e| e.to_string())?;
@@ -278,6 +290,8 @@ impl DurableStore {
             previous,
             poisoned: false,
             logs,
+            #[cfg(feature = "private-ownership-foundation")]
+            private_log_records,
             phase: None,
             #[cfg(test)]
             before_commit: None,
@@ -336,6 +350,11 @@ impl DurableStore {
             crate::phase_evidence::returned(&self.phase, Phase::EncodeReturn, encoded)?;
         self.append(&raw, hash, state)?;
         self.logs.adopt(delta, true);
+        #[cfg(feature = "private-ownership-foundation")]
+        if !delta.is_empty() {
+            self.private_log_records
+                .push((self.logs.highwater(), self.journal.len()));
+        }
         if let Some(record) = record {
             self.journal.push(record.clone());
             self.raw.push(None);
@@ -409,6 +428,11 @@ impl DurableStore {
         let raw = coglet_types::encode_profile(&V::Map(map))?;
         self.append(&raw, hash, state)?;
         self.logs.adopt(delta, true);
+        #[cfg(feature = "private-ownership-foundation")]
+        if !delta.is_empty() {
+            self.private_log_records
+                .push((self.logs.highwater(), self.journal.len()));
+        }
         self.journal.push(projection);
         self.raw.push(Some(record.to_vec()));
         self.db_artifacts_hashes.push(artifacts_hash);
@@ -441,6 +465,10 @@ impl DurableStore {
             return Err("resource_exhausted: WAL frame capacity".into());
         }
         Ok(())
+    }
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(crate) fn private_log_records(&self) -> &[(u64, usize)] {
+        &self.private_log_records
     }
     pub(crate) fn log_highwater(&self) -> u64 {
         self.logs.highwater()

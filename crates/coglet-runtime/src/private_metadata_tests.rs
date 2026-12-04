@@ -42,7 +42,7 @@ async fn raw_request(f: &Fixture, request: &Value) -> iroh::endpoint::RecvStream
     recv
 }
 
-async fn reset_without_bytes(recv: &mut iroh::endpoint::RecvStream) {
+pub(super) async fn reset_without_bytes(recv: &mut iroh::endpoint::RecvStream) {
     let mut byte = [0u8; 1];
     let outcome = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut byte))
         .await

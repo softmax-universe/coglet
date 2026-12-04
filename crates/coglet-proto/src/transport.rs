@@ -140,6 +140,10 @@ pub trait OperationHandler: Send + Sync + 'static {
     }
 }
 
+#[cfg(test)]
+#[path = "tail_publication_transport_tests.rs"]
+mod tail_publication_tests;
+
 struct ResetOnDrop {
     send: iroh::endpoint::SendStream,
     armed: bool,
@@ -161,32 +165,36 @@ impl std::task::Wake for Wake {
     }
 }
 
-/// Write and finish one reply frame under a handler publication fence. Each
-/// write poll is preceded by an off-reactor `enter` whose guard lives only for
-/// that poll. Cancellation, refusal, timeout or drop reset the stream BEFORE the
-/// publication is released (`publication` is declared before `stream`).
-async fn publish_guarded(
-    send: iroh::endpoint::SendStream,
+// Field drop order resets BEFORE deregistration, including a cancelled or
+// panicking blocking worker. One owner persists across all streaming frames.
+struct Publishing {
+    stream: ResetOnDrop,
+    registration: Arc<dyn ReplyPublication>,
+}
+impl Publishing {
+    fn new(send: iroh::endpoint::SendStream, registration: Arc<dyn ReplyPublication>) -> Self {
+        Self {
+            stream: ResetOnDrop { send, armed: true },
+            registration,
+        }
+    }
+}
+
+/// Publish one frame, optionally the terminal frame and FIN. Custody moves into
+/// each blocking worker; no borrowed stream or publication guard crosses await.
+async fn publish_frame(
+    mut owned: Publishing,
     reply: &Value,
-    publication: Arc<dyn ReplyPublication>,
-) -> Result<(), TransportError> {
+    finish: bool,
+) -> Result<Publishing, TransportError> {
     use std::task::{Context, Poll, Waker};
+    let publication = owned.registration.clone();
     let body = crate::wire::encode(reply).map_err(error)?;
     if !(1..=crate::wire::MAX_FRAME).contains(&body.len()) {
         return Err(error("invalid frame length"));
     }
     let mut frame = (body.len() as u32).to_be_bytes().to_vec();
     frame.extend_from_slice(&body);
-    // Field drop order resets the stream BEFORE deregistration, including when
-    // a cancelled blocking worker completes after its caller disappeared.
-    struct Publishing {
-        stream: ResetOnDrop,
-        _registration: Arc<dyn ReplyPublication>,
-    }
-    let mut owned = Publishing {
-        stream: ResetOnDrop { send, armed: true },
-        _registration: publication.clone(),
-    };
     let frame = Arc::new(frame);
     let wake = Arc::new(Wake(tokio::sync::Notify::new()));
     let waker = Waker::from(wake.clone());
@@ -207,7 +215,9 @@ async fn publish_guarded(
                     Poll::Ready(Ok(n)) => {
                         advanced = n;
                         if written + n == bytes.len() {
-                            owned.stream.send.finish().map_err(|_| PublicationRefused)?;
+                            if finish {
+                                owned.stream.send.finish().map_err(|_| PublicationRefused)?;
+                            }
                             finished = true;
                         }
                     }
@@ -236,6 +246,9 @@ async fn publish_guarded(
             }
         }
     }
+    if !finish {
+        return Ok(owned);
+    }
     let stopped = tokio::select! {
         r = owned.stream.send.stopped() => r,
         _ = publication.cancelled() => return Err(refused()),
@@ -243,7 +256,7 @@ async fn publish_guarded(
     match stopped {
         Ok(None) => {
             owned.stream.armed = false;
-            Ok(())
+            Ok(owned)
         }
         _ => Err(error("peer stopped reply")),
     }
@@ -253,9 +266,10 @@ async fn publish_guarded(
 #[derive(Debug, Clone, Copy)]
 pub struct PublicationRefused;
 
-/// Handler-owned publication fence for ONE successful unary reply. The default
-/// (`OperationHandler::publication` returning `None`) preserves the ordinary
-/// write. The transport runs `with_poll` on a blocking worker with ownership of
+/// Handler-owned publication fence for one unary reply or an entire tail stream
+/// installed by `ManageStream::guard_tail`. The default unary publication hook
+/// and unguarded manage streams preserve ordinary writes. The transport runs
+/// `with_poll` on a blocking worker with ownership of
 /// the actual stream. Fresh Authority/WAL checks and ONE synchronous write poll
 /// share its critical section; Ready or Pending releases every lock before any
 /// network await. A cancelled worker retains registration until its stream is
@@ -286,7 +300,7 @@ pub trait ReplyPublication: Send + Sync + 'static {
 /// signed candidate is not an application receipt: the receiver still owns
 /// durable authority, generation/base CAS and executable/provenance validation.
 pub struct ManageStream<'a> {
-    send: &'a mut iroh::endpoint::SendStream,
+    send: &'a mut SendSlot,
     recv: &'a mut iroh::endpoint::RecvStream,
     request: &'a Value,
     peer: EndpointId,
@@ -302,6 +316,21 @@ pub struct TailLogResult {
 }
 
 impl ManageStream<'_> {
+    /// Install stream-wide publication custody before sampling any tail data.
+    /// Sticky through terminal/error delivery and FIN acknowledgment. This is a
+    /// local handler hook, not a request field or a new protocol method.
+    pub fn guard_tail(
+        &mut self,
+        publication: Arc<dyn ReplyPublication>,
+    ) -> Result<(), ManageError> {
+        if self.started || self.request["method"] != "manage.tail_log" || self.send.1.is_some() {
+            return Err(error("not an unused tail stream").into());
+        }
+        let send = self.send.0.take().ok_or_else(|| error("stream custody"))?;
+        self.send.1 = Some(Publishing::new(send, publication));
+        Ok(())
+    }
+
     /// Sample committed bytes and current authority together. The callback must
     /// hold its authority and runtime guards while sampling, and honor `limit`.
     pub async fn send_tail_log(
@@ -375,14 +404,23 @@ impl ManageStream<'_> {
                         return Err(ManageError::Rejected("invalid_argument"));
                     }
                     let frame = json!({"type":"log","correlation_id":id,"offset":next,"hex":hex::encode(bytes)});
-                    timeout_at(deadline, write_frame(self.send, &frame))
+                    timeout_at(deadline, self.send.write_tail_frame(&frame))
                         .await
-                        .map_err(|_| ManageError::Transport(error("tail frame delivery deadline")))?
-                        .map_err(error)?;
+                        .map_err(|_| {
+                            ManageError::Transport(error("tail frame delivery deadline"))
+                        })??;
                     next = end;
                     continue;
                 }
+                let publication = self.send.1.as_ref().map(|p| p.registration.clone());
                 tokio::select! {
+                    biased;
+                    _ = async {
+                        match publication {
+                            Some(p) => p.cancelled().await,
+                            None => std::future::pending::<()>().await,
+                        }
+                    } => return Err(error("publication refused").into()),
                     frame = &mut incoming => {
                         let frame = frame.map_err(error)?;
                         validate("hub-credit", &frame).map_err(|_| ManageError::Rejected("invalid_argument"))?;
@@ -485,16 +523,34 @@ pub struct Session {
 
 /// Iroh defaults to application reset 0 on Drop. Every abandoned operation,
 /// including a cancelled future or a handler panic, must instead use code 1.
-struct SendSlot(Option<iroh::endpoint::SendStream>);
+struct SendSlot(Option<iroh::endpoint::SendStream>, Option<Publishing>);
+impl SendSlot {
+    async fn write_tail_frame(&mut self, frame: &Value) -> Result<(), TransportError> {
+        if let Some(owned) = self.1.take() {
+            // Error/cancellation leaves no raw stream that could fall back to an
+            // unguarded terminal response; the worker resets before release.
+            self.1 = Some(publish_frame(owned, frame, false).await?);
+            Ok(())
+        } else {
+            write_frame(self, frame).await.map_err(error)
+        }
+    }
+}
 impl std::ops::Deref for SendSlot {
     type Target = iroh::endpoint::SendStream;
     fn deref(&self) -> &Self::Target {
-        self.0.as_ref().expect("stream custody")
+        self.0
+            .as_ref()
+            .or_else(|| self.1.as_ref().map(|p| &p.stream.send))
+            .expect("stream custody")
     }
 }
 impl std::ops::DerefMut for SendSlot {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.0.as_mut().expect("stream custody")
+        self.0
+            .as_mut()
+            .or_else(|| self.1.as_mut().map(|p| &mut p.stream.send))
+            .expect("stream custody")
     }
 }
 impl tokio::io::AsyncWrite for SendSlot {
@@ -526,7 +582,7 @@ struct StreamGuard {
 impl StreamGuard {
     fn new(send: iroh::endpoint::SendStream, recv: iroh::endpoint::RecvStream) -> Self {
         Self {
-            send: SendSlot(Some(send)),
+            send: SendSlot(Some(send), None),
             recv,
             completed: false,
         }
@@ -1226,13 +1282,16 @@ impl Session {
                 } else {
                     None
                 };
+                if let Some(owned) = send.1.take() {
+                    publish_frame(owned, &reply, true).await?;
+                    return Ok(());
+                }
                 if let Some(publication) = publication {
-                    publish_guarded(
+                    let owned = Publishing::new(
                         send.0.take().ok_or_else(|| error("stream custody"))?,
-                        &reply,
                         publication,
-                    )
-                    .await?;
+                    );
+                    publish_frame(owned, &reply, true).await?;
                     return Ok(());
                 }
                 write_frame(send, &reply).await.map_err(error)?;

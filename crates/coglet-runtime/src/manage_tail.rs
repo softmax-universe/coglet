@@ -18,6 +18,20 @@ impl DeviceHandler {
         let pin = self
             .pin(target)
             .map_err(|_| ManageError::Rejected("permission_denied"))?;
+        #[cfg(feature = "private-ownership-foundation")]
+        {
+            let handler = self.clone();
+            let (ctx, req) = (context.clone(), request.clone());
+            let publication = match tokio::task::spawn_blocking(move || {
+                handler.private_tail_publication(&ctx, &req)
+            })
+            .await
+            {
+                Ok(Ok(publication)) => publication,
+                _ => return Ok(fail(&request, "permission_denied")),
+            };
+            stream.guard_tail(publication)?;
+        }
         let scope = Self::scope(&request);
         let grant = Self::grant("manage.tail_log", target, pin.grant_generation);
         // Never carry SQL/service guards across await. Each sample owns the SQL
@@ -57,11 +71,11 @@ impl DeviceHandler {
                                 return Err("permission_denied".into());
                             }
                         }
-                        // No retained per-log dependency classifier yet. Do
-                        // not export unknown guest-derived logs from a target
-                        // with any private history (even to a current owner).
+                        // Ordered WAL append custody, never current-file-only
+                        // classification. Transport separately rechecks this
+                        // under the actual write/FIN poll and while idle.
                         #[cfg(feature = "private-ownership-foundation")]
-                        locked.private_unclassified_export_gate()?;
+                        locked.private_tail_gate(&scope.actor)?;
                         let high = locked.log_highwater();
                         if offset > high {
                             return Err("invalid_argument".into());
