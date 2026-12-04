@@ -464,6 +464,17 @@ impl RuntimeService {
         let catalog = crate::TrustedExtensionCatalog::without_artifact(
             crate::ContractProfile::from_setup(setup)?,
         );
+        Self::open_with_catalog_and_gateway_origin(path, setup, queue_capacity, catalog, policy)
+    }
+
+    /// One coordinator/catalog shared with managed adapters and recovery.
+    pub(crate) fn open_with_catalog_and_gateway_origin(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
         Self::open_configured(path, setup, queue_capacity, catalog, None, policy, &|| {
             Ok(0)
         })
@@ -472,7 +483,7 @@ impl RuntimeService {
     /// Construct and pin the stopped identity in the very first state frame.
     /// Failure/expiry before that frame leaves only an empty WAL, never an
     /// unmanaged service whose code could be rebound to a later install.
-    #[cfg(feature = "device")]
+    #[cfg(all(test, feature = "device"))]
     pub(crate) fn open_for_install(
         path: &Path,
         setup: &Value,
@@ -481,13 +492,35 @@ impl RuntimeService {
         gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
+        let catalog = crate::TrustedExtensionCatalog::without_artifact(
+            crate::ContractProfile::from_setup(setup)?,
+        );
+        Self::open_for_install_with_catalog(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            install,
+            gateway_origin,
+            gate,
+        )
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn open_for_install_with_catalog(
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        install: (&Value, &str, &ReceiptScope),
+        gateway_origin: Option<GatewayOriginPin>,
+        gate: &dyn Fn() -> Result<u64>,
+    ) -> Result<Self> {
         Self::open_configured(
             path,
             setup,
             queue_capacity,
-            crate::TrustedExtensionCatalog::without_artifact(crate::ContractProfile::from_setup(
-                setup,
-            )?),
+            catalog,
             Some((install.0, install.1, Some(install.2))),
             gateway_origin,
             gate,

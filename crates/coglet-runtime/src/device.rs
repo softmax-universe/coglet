@@ -48,6 +48,10 @@ pub use manage_control::ManageLimits;
 #[path = "manage_control_tests.rs"]
 mod manage_control_tests;
 
+#[cfg(test)]
+#[path = "managed_catalog_tests.rs"]
+mod managed_catalog_tests;
+
 #[path = "receiver_actions.rs"]
 mod receiver_actions;
 use serde::Deserialize;
@@ -96,6 +100,9 @@ pub struct TargetPin {
     /// Immutable trusted-local contract selection; never inferred from code or WAL.
     #[serde(default)]
     pub contract_profile: crate::ContractProfile,
+    /// Reviewed local schema bytes, never capability advertisements.
+    #[serde(default)]
+    pub trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
     #[serde(default)]
     pub gateway_origin: Option<crate::GatewayOriginPin>,
     #[serde(default)]
@@ -113,6 +120,29 @@ pub struct TargetPin {
     /// Absent by default: nothing is exported without operator configuration.
     #[serde(default)]
     pub trace_archive: Option<PathBuf>,
+}
+
+/// Closed operator-local record; the hash covers exact UTF-8 bytes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedExtensionCatalogPin {
+    pub json: String,
+    pub sha256: String,
+}
+
+impl TargetPin {
+    fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
+        match &self.trusted_extension_catalog {
+            Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                pin.json.as_bytes(),
+                &pin.sha256,
+                self.contract_profile,
+            ),
+            None => Ok(crate::TrustedExtensionCatalog::without_artifact(
+                self.contract_profile,
+            )),
+        }
+    }
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service
@@ -197,6 +227,7 @@ impl DeviceHandler {
             {
                 return Err("gateway origin target contract profile mismatch".into());
             }
+            target.extension_catalog()?;
         }
         create_private_dir(&config.wal_root)?;
         create_private_dir(&config.quarantine)?;
@@ -621,6 +652,7 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         self.admit_target_manifest(coglet, setup)?;
+        let catalog = pin.extension_catalog()?;
         if setup["manifest"]["id"] != coglet || self.inner.config.grants["coglet"] != coglet {
             return Err("permission_denied".into());
         }
@@ -695,10 +727,11 @@ impl DeviceHandler {
             } else {
                 let path = self.wal(coglet);
                 create_private_dir(path.parent().ok_or("invalid WAL path")?)?;
-                let opened = RuntimeService::open_for_install(
+                let opened = RuntimeService::open_for_install_with_catalog(
                     &path,
                     setup,
                     QUEUE,
+                    catalog,
                     (&identity, operation_id, &receipt_scope(request)),
                     self.gateway_policy(coglet)?,
                     gate,
@@ -796,6 +829,7 @@ impl DeviceHandler {
 
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {
         self.check_setup_profile(coglet, setup)?;
+        let catalog = self.pin(coglet)?.extension_catalog()?;
         let path = self.wal(coglet);
         if let Some(parent) = path.parent() {
             create_private_dir(parent)?;
@@ -810,10 +844,11 @@ impl DeviceHandler {
             self.check_gateway_policy(coglet, &locked)?;
             return Ok(existing.clone());
         }
-        let opened = RuntimeService::open_with_gateway_origin(
+        let opened = RuntimeService::open_with_catalog_and_gateway_origin(
             &path,
             setup,
             QUEUE,
+            catalog,
             self.gateway_policy(coglet)?,
         )?;
         let shared = Arc::new(Mutex::new(opened));

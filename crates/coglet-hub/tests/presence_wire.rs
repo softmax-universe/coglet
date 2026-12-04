@@ -879,6 +879,7 @@ async fn presence_end_to_end_real_iroh_20_vs_21_and_device_handler() {
             c.clone(),
             TargetPin {
                 contract_profile: Default::default(),
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 manage: Default::default(),
                 grant_generation: 1,

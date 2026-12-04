@@ -122,6 +122,7 @@ fn config(
             coglet.to_owned(),
             TargetPin {
                 contract_profile: profile,
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: Default::default(),
@@ -151,34 +152,57 @@ fn handler(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_status_successor_reopen_and_start() {
-    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface01, false).await;
+    patch_install_status_successor_reopen_and_start(
+        false,
+        ContractProfile::Surface01,
+        false,
+        false,
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_patch_install_original_signed_aliases_and_canonical_grants_reopen() {
-    patch_install_status_successor_reopen_and_start(true, ContractProfile::Surface01, false).await;
+    patch_install_status_successor_reopen_and_start(true, ContractProfile::Surface01, false, false)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_surface02_patch_install_successor_reopen_and_native_step() {
-    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02, false).await;
+    patch_install_status_successor_reopen_and_start(
+        false,
+        ContractProfile::Surface02,
+        false,
+        false,
+    )
+    .await;
 }
 
 // Public synthetic prerequisite only: no private input, provider or daemon proof.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn production_surface02_gateway_origin_patch_install_reopen_and_native_step() {
-    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02, true).await;
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02, true, false)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_catalog_production_patch_install_recovery_and_native_start() {
+    patch_install_status_successor_reopen_and_start(false, ContractProfile::Surface02, false, true)
+        .await;
 }
 
 async fn patch_install_status_successor_reopen_and_start(
     aliases: bool,
     profile: ContractProfile,
     gateway_origin: bool,
+    with_catalog: bool,
 ) {
     let root = tempfile::tempdir().unwrap();
     // Distinct fixture endpoint identities keep the process-wide scheduler isolated.
     let identity = if gateway_origin {
         32
+    } else if with_catalog {
+        42
     } else if profile == ContractProfile::Surface02 {
         22
     } else if aliases {
@@ -296,7 +320,15 @@ async fn patch_install_status_successor_reopen_and_start(
     });
     let configured = || {
         let mut configured = config(root.path(), &hub, &device, &coglet, profile);
-        configured.targets.get_mut(&coglet).unwrap().gateway_origin = origin.clone();
+        let target = configured.targets.get_mut(&coglet).unwrap();
+        target.gateway_origin = origin.clone();
+        if with_catalog {
+            let raw = include_str!("../examples/trusted-extension-catalog.json");
+            target.trusted_extension_catalog = Some(coglet_runtime::TrustedExtensionCatalogPin {
+                json: raw.into(),
+                sha256: hash(raw.as_bytes()),
+            });
+        }
         configured
     };
     let first = handler(configured(), &authority, root.path());
@@ -694,6 +726,20 @@ async fn patch_install_status_successor_reopen_and_start(
             assert_eq!(locked.gateway_origin(), origin.as_ref());
             assert_eq!(locked.contract_profile(), profile);
             assert_eq!(locked.records().last(), Some(&journal));
+        }
+        if with_catalog {
+            let wal_path = root
+                .path()
+                .join("wal")
+                .join(hash(coglet.as_bytes()))
+                .join("state.wal");
+            // Inspect a copy of the quiescent WAL while the recovered
+            // coordinator retains its exclusive lock on the original.
+            let snapshot = root.path().join("catalog-check.wal");
+            std::fs::copy(wal_path, &snapshot).unwrap();
+            let wal = coglet_runtime::DurableStore::open(&snapshot).unwrap();
+            let raw = include_str!("../examples/trusted-extension-catalog.json");
+            assert_eq!(wal.state().unwrap()["catalog_pin"], hash(raw.as_bytes()));
         }
         hub.close().await;
         device.close().await;

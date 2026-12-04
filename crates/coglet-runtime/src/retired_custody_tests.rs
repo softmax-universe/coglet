@@ -38,6 +38,7 @@ async fn retired_queued_original_blocks_handler_before_recovery_tasks() {
             target.clone(),
             TargetPin {
                 contract_profile: Default::default(),
+                trusted_extension_catalog: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits::default(),

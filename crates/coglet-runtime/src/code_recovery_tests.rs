@@ -106,6 +106,7 @@ impl Fixture {
                 target.clone(),
                 TargetPin {
                     contract_profile: profile,
+                    trusted_extension_catalog: None,
                     gateway_origin: None,
                     trace_archive: None,
                     manage: ManageLimits::default(),
