@@ -344,8 +344,8 @@ impl Daemon {
             assert_eq!(followup["calls"].as_array().unwrap().len(), 1);
         }
         let state = shadow.state().unwrap();
-        assert_eq!(state["guest_read_attempts"], json!({}));
-        assert_eq!(state["guest_read_preparations"], json!({}));
+        assert!(state.get("guest_read_attempts").is_none());
+        assert!(state.get("guest_read_preparations").is_none());
         assert_eq!(state["runtime"]["reads"]["pending"], json!({}));
         assert!(
             !hex::decode(followup["boundary"][0]["after"].as_str().unwrap())
@@ -355,7 +355,7 @@ impl Daemon {
         );
         let hashes: Vec<_> = records
             .iter()
-            .map(|r| r["record_hash"].as_str().unwrap().to_owned())
+            .map(|r| r["output_hash"].as_str().unwrap().to_owned())
             .collect();
         drop(shadow);
         let service =
@@ -516,7 +516,12 @@ fn daemon_guest_read_sigkill_then_sanitized_completion_without_new_grant() {
         assert_eq!(wal.records().len(), 1);
         let saved = &wal.state().unwrap()["guest_read_attempts"]["a".repeat(32)];
         assert_eq!(saved["frame"], hex::encode(exposed));
-        assert_eq!(wal.state().unwrap()["guest_read_preparations"], json!({}));
+        assert!(
+            wal.state()
+                .unwrap()
+                .get("guest_read_preparations")
+                .is_none()
+        );
     }
     let mut adapter = daemon.start();
     hello(&mut adapter);

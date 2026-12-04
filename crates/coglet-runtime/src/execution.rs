@@ -1765,13 +1765,15 @@ impl Runtime {
         }
         // Revalidate semantic host-state constraints; a valid WAL checksum does
         // not establish that decoded pending work or pins are self-consistent.
-        Self::from_fixture(
-            &json!({"manifest":self.manifest,"contract_profile":self.contract_profile,"initial_files":self.files.files(),
+        let mut recovered = json!({"manifest":self.manifest,"contract_profile":self.contract_profile,"initial_files":self.files.files(),
             "initial_effect_ids":self.ledger,"initial_inbox_wakes":self.inbox_wakes,
             "initial_timers":self.pending_timers.values().collect::<Vec<_>>(),
             "initial_actions":self.pending_actions.values().collect::<Vec<_>>(),
-            "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>() }),
-        )?;
+            "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>() });
+        if guest_read::selected(&self.manifest) {
+            recovered["initial_reads"] = json!(self.reads);
+        }
+        Self::from_fixture(&recovered)?;
         let mut previous = Value::Null;
         let mut count = 0u64;
         let mut output_hash = None;

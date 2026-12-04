@@ -244,7 +244,7 @@ def fixtures():
     add('aborted-step-record', 'read12-step-record', aborted)
     # Exercise the frozen Surface02 exception in both ABI and source fields.
     s02_manifest = dict(manifest, required_capabilities=[operation, 'softmax.app.find'])
-    s02_pin = dict(pin, operations=[operation, 'softmax.app.find'])
+    s02_pin = dict(pin, operations=['softmax.app.find', operation])
     s02_context = dict(context, sources={surface: dict(source, pin=s02_pin)})
     s02_input = dict(inputs, grants=[operation, 'softmax.app.find'], read_context=s02_context)
     s02_step = dict(step, grants=s02_input['grants'], read_context=s02_context)
