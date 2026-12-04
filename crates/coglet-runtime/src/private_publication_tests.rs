@@ -937,6 +937,14 @@ async fn hold_reply(
     if ticket {
         request["context"]["ticket"] = json!(TICKET);
     }
+    hold_request(f, hold, request).await
+}
+
+async fn hold_request(
+    f: &Fixture,
+    hold: Hold,
+    request: Value,
+) -> (iroh::endpoint::SendStream, iroh::endpoint::RecvStream) {
     let (mut send, recv) = f.connection.open_bi().await.unwrap();
     coglet_proto::wire::write_frame(&mut send, &request)
         .await
@@ -1116,6 +1124,77 @@ revalidation_cases! {
     fin_await_ticket_ended_by_independent_authority: Hold::Fin, Change::TicketEnded;
     fin_await_grant_and_delegation_expiry: Hold::Fin, Change::Expired;
     fin_await_trusted_clock_loss: Hold::Fin, Change::ClockLost;
+}
+
+// Terminal step replies are compact, so hold FIN acknowledgement rather than
+// pretending their bytes fill the read fixture's 1024-byte receive window.
+async fn terminal_step_fin_method_check(revoke_step: bool) {
+    let f = fixture_operation(true, true, true).await;
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    let request = step_request(&f.coglet, &f.owner);
+    let context = RequestContext {
+        peer: f.hub.id(),
+        local: f.device.id(),
+        deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+        invocation: Arc::new(()),
+    };
+    let expected = f.handler.handle(context, request.clone()).await;
+    assert!(expected.get("result").is_some(), "{expected}");
+    let (_send, mut recv) = hold_request(&f, Hold::Fin, request.clone()).await;
+    let polls = f.gate.polled.load(Ordering::SeqCst);
+    let mut db = rusqlite::Connection::open(authority_path(&f)).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let tx = db.transaction().unwrap();
+    Authority::revoke_grant_in(
+        &tx,
+        f.hub.id(),
+        if revoke_step {
+            "manage.step"
+        } else {
+            "manage.read"
+        },
+        Some(&f.coglet),
+        8,
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    if revoke_step {
+        tokio::time::timeout(Duration::from_secs(5), f.wait_idle())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_code1_reset(&mut recv).await;
+    } else {
+        // Unrelated read grant cannot replace the step grant in revalidation.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(f.handler.active_private_publications(&f.coglet), 1);
+        let bytes = recv.read_to_end(16384).await.unwrap();
+        let size = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+        assert_eq!(bytes.len(), size + 4);
+        let reply = coglet_proto::wire::decode(&bytes[4..]).unwrap();
+        assert_eq!(reply, expected, "whole authorized original-ID result");
+        f.gate.cut.store(false, Ordering::SeqCst);
+        f.wait_idle().await;
+    }
+    assert_eq!(
+        f.gate.polled.load(Ordering::SeqCst),
+        polls,
+        "idle method check must not rely on a later write poll"
+    );
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn terminal_step_fin_revoked_step_grant_resets_without_write_poll() {
+    terminal_step_fin_method_check(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn terminal_step_fin_unrelated_read_revoke_does_not_cancel_owner_result() {
+    terminal_step_fin_method_check(false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
