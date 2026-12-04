@@ -383,15 +383,19 @@ class WorkflowBinding(unittest.TestCase):
 
         def gated(name):
             return [s for s in steps(name) if gate in s + "\n"]
-        self.assertEqual(workflow.count("needs.source.outputs.r3-required == 'true'"), 11)
-        # The two additive failure uploads cannot relax any success-path gate.
+        self.assertEqual(workflow.count("needs.source.outputs.r3-required == 'true'"), 12)
+        # Three additive failure uploads cannot relax any success-path gate.
         diagnostic_gate = "\n        if: always() && needs.source.outputs.r3-required == 'true'\n"
         for name, arch in (("transform-publication", "x86_64"), ("transform-runtime-arm", "aarch64")):
             diagnostics = [s for s in steps(name) if diagnostic_gate in s + "\n"]
-            self.assertEqual(len(diagnostics), 1)
-            self.assertIn(f"name: r3-diagnostics-{arch}-", diagnostics[0])
-            self.assertIn("if-no-files-found: warn", diagnostics[0])
-        self.assertEqual(workflow.count(diagnostic_gate), 2)
+            self.assertEqual(len(diagnostics), 2 if name == "transform-publication" else 1)
+            [runtime] = [s for s in diagnostics if f"name: r3-diagnostics-{arch}-" in s]
+            self.assertIn("if-no-files-found: warn", runtime)
+            if name == "transform-publication":
+                [publication] = [s for s in diagnostics if "name: r3-publication-diagnostics-" in s]
+                self.assertIn("path: ${{ runner.temp }}/r3-publication/build.log", publication)
+                self.assertIn("if-no-files-found: warn", publication)
+        self.assertEqual(workflow.count(diagnostic_gate), 3)
         expected = {
             "transform-publication": ["check_r3.py --publication", "check_r3.py --runtime", "name: r3-publication-", "name: r3-runtime-x86_64-"],
             "transform-runtime-arm": ["name: r3-publication-", "check_r3.py --runtime", "name: r3-runtime-aarch64-"],
