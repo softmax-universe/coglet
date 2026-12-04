@@ -45,8 +45,18 @@ still fail admission; no ambient host filesystem is exposed.
 
 ## Fixed gateway-origin prerequisite (trusted local opt-in)
 
-`device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 / surface-0.1
-origin. `GatewayOriginPin` binds the target and trace, decoded executable SHA-256,
+`device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 origin under
+an exact trusted-local surface-0.1 or surface-0.2 name-validation profile.
+`GatewayOriginPin.contract_profile` defaults to surface-0.1 when omitted; default
+serialization remains unchanged for existing WAL and gateway policy pins.
+Surface-0.2 must be explicitly pinned and cannot adopt or rebind a surface-0.1
+policy. The same pinned profile selects the gateway's committed-record validator.
+This qualifies the local RuntimeService origin/record seam only: the installed
+DeviceHandler bundle/setup path still uses its existing profile admission, so
+this alone does not qualify a surface-0.2 installed router-service target.
+This does not grant multi-component operations or enable private memory/provider
+disclosure; existing admission, catalog, authority and private transport fences
+remain necessary. `GatewayOriginPin` binds the target and trace, decoded executable SHA-256,
 deterministic-CBOR manifest SHA-256, and the Git tree hash of the **complete**
 `/code/` projection. `GatewayOriginPin::from_setup` derives these pins from trusted
 setup; it is not remote attestation. `RuntimeService::open_with_gateway_origin`

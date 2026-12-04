@@ -285,7 +285,9 @@ cargo test --locked -p coglet-hub --features test-controls --test test_controls
 
 `serve` accepts an optional closed `gateway` object (typed fields are documented
 by `gateway_worker::Settings`). Absence creates no gateway task/database. This
-supports one current ordinary ABI 1.0 origin, one enrolled device and one dedicated
+supports one current ordinary ABI 1.0 origin with an immutable local contract
+profile (surface-0.1 by default, surface-0.2 only when explicitly pinned),
+one enrolled device and one dedicated
 non-ticket sender actor. The operator must already own/run the receiving daemon,
 provision its exact grants/delegation and supply its existing private Authority
 file, readiness Unix socket/UID, immutable origin tuple, generations, explicit
@@ -314,7 +316,9 @@ producer or second sequence owner is authorized by this fixture or API.
 The entire versioned host configuration and hub identity are permanently pinned
 in the same gateway SQLite ledger before waiting for enrollment. Identical
 restart is allowed; a changed origin, sender, provider, secret reference, pricing
-or budget refuses. Retained unpinned ledgers refuse adoption. There is no policy
+or budget refuses. Changing the origin's contract profile also refuses; this is
+not an upgrade path for an existing ledger. Existing surface-0.1 policy encoding
+is unchanged. Retained unpinned ledgers refuse adoption. There is no policy
 migration or reset command here. UPDATE, DELETE and INSERT OR REPLACE cannot
 replace the retained pin. The policy contains opaque references, never fetched
 secret values. Startup validates pool URL, pricing and secret-reference policy

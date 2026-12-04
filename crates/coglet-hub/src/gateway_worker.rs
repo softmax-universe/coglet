@@ -284,7 +284,7 @@ fn validate_record(s: &Settings, record: &Value, step: u64, previous: &Value) ->
     {
         return Err("gateway fixed-origin record mismatch".into());
     }
-    coglet_runtime::ContractProfile::Surface01.validate("step-record", record)?;
+    s.origin.contract_profile.validate("step-record", record)?;
     let mut unhashed = record.clone();
     unhashed
         .as_object_mut()
@@ -646,6 +646,9 @@ mod tests {
             assert!(pin_policy(&path, &changed, hub).is_err(), "{field}");
         }
         let mut changed = s.clone();
+        changed.origin.contract_profile = coglet_runtime::ContractProfile::Surface02;
+        assert!(pin_policy(&path, &changed, hub).is_err());
+        changed = s.clone();
         changed.origin.trace_id = "cd".repeat(16);
         assert!(pin_policy(&path, &changed, hub).is_err());
         assert!(pin_policy(&path, &s, iroh::SecretKey::generate().public()).is_err());
@@ -675,6 +678,13 @@ mod tests {
     }
     #[test]
     fn fixed_origin_committed_record_chain_and_tamper_controls() {
+        fixed_origin_record_controls(coglet_runtime::ContractProfile::Surface01);
+    }
+    #[test]
+    fn surface02_origin_committed_record_chain_and_tamper_controls() {
+        fixed_origin_record_controls(coglet_runtime::ContractProfile::Surface02);
+    }
+    fn fixed_origin_record_controls(profile: coglet_runtime::ContractProfile) {
         let cases: Value =
             serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
         let mut setup = cases
@@ -685,6 +695,10 @@ mod tests {
             .unwrap()["steps"][0]["send"]
             .clone();
         setup["manifest"]["version"] = json!("1.0");
+        setup["contract_profile"] = serde_json::to_value(profile).unwrap();
+        if profile == coglet_runtime::ContractProfile::Surface02 {
+            setup["inputs"]["events"][0]["kind"] = json!("softmax.app.focus_changed");
+        }
         let pin = GatewayOriginPin::from_setup(
             &setup,
             setup["inputs"]["trace_id"].as_str().unwrap().into(),
@@ -707,6 +721,11 @@ mod tests {
             .unwrap();
         let record = &result["journal"];
         validate_record(&s, record, 0, &Value::Null).unwrap();
+        if profile == coglet_runtime::ContractProfile::Surface02 {
+            let mut frozen = s.clone();
+            frozen.origin.contract_profile = coglet_runtime::ContractProfile::Surface01;
+            assert!(validate_record(&frozen, record, 0, &Value::Null).is_err());
+        }
         assert!(validate_record(&s, record, 1, &Value::Null).is_err());
         assert!(validate_record(&s, record, 0, &json!("a".repeat(64))).is_err());
         for key in [

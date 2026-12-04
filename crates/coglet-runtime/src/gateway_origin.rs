@@ -7,11 +7,20 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatewayOriginPin {
+    /// Trusted local name-validation profile, immutable alongside the code pins.
+    /// Omission is the historical Surface01 policy; keep its serialized bytes
+    /// unchanged so existing WAL and gateway host-policy pins remain valid.
+    #[serde(default, skip_serializing_if = "is_surface01")]
+    pub contract_profile: crate::ContractProfile,
     pub trace_id: String,
     pub coglet: String,
     pub code_hash: String,
     pub manifest_hash: String,
     pub code_tree_hash: String,
+}
+
+fn is_surface01(profile: &crate::ContractProfile) -> bool {
+    *profile == crate::ContractProfile::Surface01
 }
 
 impl GatewayOriginPin {
@@ -36,6 +45,7 @@ impl GatewayOriginPin {
             .map(|(path, bytes)| (path.clone(), bytes.clone()))
             .collect();
         Ok(Self {
+            contract_profile: runtime.contract_profile,
             trace_id,
             coglet: runtime.manifest["id"]
                 .as_str()
@@ -48,10 +58,11 @@ impl GatewayOriginPin {
     }
 
     fn validate_runtime(&self, runtime: &Runtime) -> Result<()> {
-        if runtime.contract_profile != crate::ContractProfile::Surface01
-            || runtime.manifest["version"] != "1.0"
-        {
+        if runtime.manifest["version"] != "1.0" {
             return Err("gateway origin requires current ABI 1.0 profile".into());
+        }
+        if runtime.contract_profile != self.contract_profile {
+            return Err("gateway origin contract profile mismatch".into());
         }
         validate("correlation-id", &json!(self.trace_id))?;
         if Self::from_runtime(runtime, self.trace_id.clone())? != *self {
