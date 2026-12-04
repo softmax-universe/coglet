@@ -43,6 +43,21 @@ not permission to refresh an observation after reconnect.
 `0` means staged, never sampled/admitted/completed. IDs have their own lifetime
 read ledger and rejected requests reserve nothing. No import performs adapter IO.
 
+## Published structural contracts
+
+The additive namespace is `guest_read12` in
+[messages/guest_read12.cddl](messages/guest_read12.cddl) and
+[messages/guest_read12.schema.json](messages/guest_read12.schema.json).
+`read12-manifest`, `read12-input`, `read12-step-record`,
+`read12-boundary-record` and `read12-trace` select the ordinary naming profile;
+`s02-read12-manifest`, `s02-read12-input`, `s02-read12-step-record` and
+`s02-read12-trace` select the unchanged Surface02 naming rules. Both use
+`read12-boundary-record`. Source pins, context, pending ledger and original
+attempts are closed typed structures, not caller-provided authority.
+[Shared vectors](fixtures/guest_read12/cases.json) include deterministic CBOR
+and malformed cases; runtime semantic checks additionally bind those structures
+to the original guest, request and recorded transition.
+
 ## Private preparation and release
 
 The runtime prepares the terminal inbox and wake as a private candidate. It
