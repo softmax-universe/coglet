@@ -19,10 +19,17 @@ export function allowedURL(url, policy) {
     'permission_denied', 'origin not allowed');
   return origin;
 }
+// Catalog text limits count UTF-8 bytes, not UTF-16 code units.
+export function boundedText(text, bytes) {
+  const buffer = new TextEncoder().encode(text);
+  let end = Math.min(bytes, buffer.length);
+  while (end < buffer.length && end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
+  return new TextDecoder('utf-8', {fatal: true}).decode(buffer.subarray(0, end));
+}
 export function cleanURL(url) {
   const u = new URL(url); u.username = ''; u.password = ''; u.hash = '';
   // No query-string values enter snapshots, events, or tab listings.
-  u.search = ''; return u.href.slice(0, 2048);
+  u.search = ''; return boundedText(u.href, 2048);
 }
 export class BrowserBridge {
   constructor(api, send, dom, store = null) {
@@ -142,7 +149,7 @@ export class BrowserBridge {
       assert(epoch === this.epoch, 'cancelled');
       this.send({id, result});
     } catch (e) {
-      this.send({id, error: {code: e.code || 'internal', message: e.code ? e.message.slice(0, 256) : 'browser operation failed'}});
+      this.send({id, error: {code: e.code || 'internal', message: e.code ? boundedText(e.message, 256) : 'browser operation failed'}});
     } finally { this.pending.delete(rejectStop); }
   }
   live(epoch) { assert(epoch === this.epoch && !this.stopped && !this.storageFailed, 'cancelled'); }
@@ -208,7 +215,7 @@ export class BrowserBridge {
   task(ctx) {
     assert(ctx && typeof ctx.task_id === 'string' && ctx.task_id.length > 0);
     let t = this.tasks.get(ctx.task_id);
-    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: (ctx.task_label || 'Softmax task').slice(0, 64), group: null, suspended: true}; this.tasks.set(t.id, t); }
+    if (!t) { assert(this.tasks.size < 128, 'unavailable'); t = {id: ctx.task_id, label: boundedText(ctx.task_label || 'Softmax task', 64), group: null, suspended: true}; this.tasks.set(t.id, t); }
     return t;
   }
   async tab(id, task, ctx, resuming = false) {
@@ -238,7 +245,7 @@ export class BrowserBridge {
     const tab = await this.api.tabs.get(id); allowedURL(tab.url, ctx);
     const result = await this.dom(id, {op: 'snapshot', nav_seq: seq, ...options});
     assert(state.nav === seq, 'conflict', 'page navigated');
-    return {tab_id: id, nav_seq: seq, url: cleanURL(tab.url), title: (tab.title || '').slice(0, 256), ...result};
+    return {tab_id: id, nav_seq: seq, url: cleanURL(tab.url), title: boundedText(tab.title || '', 256), ...result};
   }
   async navigated(id, url, documentId, ready) {
     // Called directly by Chromium's listener, BEFORE its readiness await. Pin
@@ -381,7 +388,7 @@ export class BrowserBridge {
           try {
             const t = await this.tab(id, task, ctx);
             this.liveTask(task, epoch);
-            result.push({tab_id: id, url: cleanURL(t.url), title: (t.title || '').slice(0, 256), active: !!t.active,
+            result.push({tab_id: id, url: cleanURL(t.url), title: boundedText(t.title || '', 256), active: !!t.active,
               ...(t.groupId >= 0 ? {group_id: t.groupId} : {}), owned: s.owned});
           } catch { /* background or denied tabs are not disclosed */ }
         }

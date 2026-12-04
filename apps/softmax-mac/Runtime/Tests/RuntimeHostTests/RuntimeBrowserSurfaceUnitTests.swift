@@ -96,13 +96,13 @@ final class RuntimeBrowserSurfaceUnitTests: XCTestCase {
     }
 
     func testReceiptMappingKeepsOutcomesInsideTheWireErrorSet() throws {
-        XCTAssertEqual(code(BrowserSurfaceBackend.result(.failed(code: "unsupported"))), "unavailable")
-        XCTAssertEqual(code(BrowserSurfaceBackend.result(.failed(code: "weird"))), "internal")
-        XCTAssertEqual(code(BrowserSurfaceBackend.result(.failed(code: "permission_denied"))), "permission_denied")
-        XCTAssertEqual(code(BrowserSurfaceBackend.result(.succeeded([0xff]))), "internal", "undecodable adapter bytes are a failed action, not a protocol error")
-        if case .cancelled = BrowserSurfaceBackend.result(.cancelled) {} else { XCTFail("cancelled must stay distinct") }
+        XCTAssertEqual(code(BrowserSurfaceBackend.result(.failed(code: "unsupported"), operation: "browser.keep")), "unavailable")
+        XCTAssertEqual(code(BrowserSurfaceBackend.result(.failed(code: "weird"), operation: "browser.keep")), "internal")
+        XCTAssertEqual(code(BrowserSurfaceBackend.result(.failed(code: "permission_denied"), operation: "browser.keep")), "permission_denied")
+        XCTAssertEqual(code(BrowserSurfaceBackend.result(.succeeded([0xff]), operation: "browser.keep")), "internal", "undecodable adapter bytes are a failed action, not a protocol error")
+        if case .cancelled = BrowserSurfaceBackend.result(.cancelled, operation: "browser.keep") {} else { XCTFail("cancelled must stay distinct") }
         let ok = try CBORCodec.encodeProfile(.map([]))
-        if case .succeeded(let value) = BrowserSurfaceBackend.result(.succeeded(ok)) { XCTAssertEqual(value, .map([])) } else { XCTFail() }
+        if case .succeeded(let value) = BrowserSurfaceBackend.result(.succeeded(ok), operation: "browser.keep") { XCTAssertEqual(value, .map([])) } else { XCTFail() }
     }
     private func code(_ result: NativeSurfaceResult) -> String? { if case .failed(let error) = result { return error.code } else { return nil } }
 

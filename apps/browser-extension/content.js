@@ -30,7 +30,7 @@
   function effectState(el) {
     const form = el?.form || el?.closest('form');
     // This stays inside the isolated world: no form payload or raw HTML crosses the bridge.
-    return JSON.stringify({url: location.href, target: el ? [el.localName, name(el), el.getAttribute('href'), el.getAttribute('type'), el.getAttribute('formaction')] : null,
+    return JSON.stringify({url: location.href, target: el ? [el.localName, rawName(el), el.getAttribute('href'), el.getAttribute('type'), el.getAttribute('formaction')] : null,
       form: form ? [form.action, form.method, form.target, [...form.elements].filter(e => !secure(e)).map(e => [e.name, e.value, e.checked, e.disabled])] : null});
   }
   const sensitiveWords = /\b(send|post|publish|submit|buy|pay|purchase|checkout|place order|book|transfer|delete|remove|archive|authorize|grant|sign in)\b/i;
@@ -44,7 +44,8 @@
         [el.id, el.getAttribute?.('name'), el.getAttribute?.('aria-label')].filter(Boolean).join(' ')) ||
       !!el.closest?.('[data-passkey],[role="dialog"], [autocomplete="one-time-code"]');
   }
-  function name(el) { return (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.getAttribute('alt') || '').trim().slice(0, 256); }
+  function rawName(el) { return (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.getAttribute('alt') || '').trim(); }
+  function name(el) { return bounded(rawName(el), 256).text; }
   function interactive(el) { return el.matches('a,button,input,select,textarea,[role="button"],[role="link"],[contenteditable="true"]'); }
   function control(el) { return el?.closest('a,button,input,select,textarea,form,[role="button"],[role="link"],[contenteditable="true"]') || el; }
   function protectedTarget(el) {
@@ -57,7 +58,7 @@
     if (target.localName === 'iframe' || el.closest('iframe')) fail();
     if (!commit && (sensitiveOrigin && interactive(target) ||
       target.localName === 'form' || target.matches('button:not([type]),button[type="submit"],input[type="submit"],input[type="image"]') ||
-      sensitiveWords.test(name(target)))) fail();
+      sensitiveWords.test(rawName(target)))) fail();
     return target;
   }
   function ref(el) {
@@ -73,10 +74,10 @@
   }
   function bounded(text, bytes) {
     const enc = new TextEncoder(), buffer = enc.encode(text);
-    if (buffer.length <= bytes) return {text, truncated: false};
-    let out = new TextDecoder('utf-8', {fatal: false}).decode(buffer.slice(0, bytes));
-    if (out.endsWith('\ufffd')) out = out.slice(0, -1);
-    return {text: out, truncated: true};
+    let end = Math.min(bytes, buffer.length);
+    // Back up only over an incomplete UTF-8 scalar, preserving real U+FFFD.
+    while (end < buffer.length && end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
+    return {text: new TextDecoder('utf-8', {fatal: true}).decode(buffer.subarray(0, end)), truncated: end < buffer.length};
   }
   function safeText(root) {
     const clone = root.cloneNode(true);
@@ -112,9 +113,9 @@
         if (m.query && !label.toLowerCase().includes(m.query.toLowerCase())) continue;
         matched++;
         if (nodes.length >= max) continue;
-        const role = (el.getAttribute('role') || ({a:'link',button:'button',input:'textbox',textarea:'textbox',select:'combobox'}[el.localName]) || el.localName).slice(0,64);
+        const role = bounded(el.getAttribute('role') || ({a:'link',button:'button',input:'textbox',textarea:'textbox',select:'combobox'}[el.localName]) || el.localName, 64).text;
         const node = {ref: ref(el), role, name: label, interactive: interactive(el), disabled: !!el.disabled};
-        if (!redacted && el.matches('input,textarea,select')) node.value = String(el.value || '').slice(0, 1024);
+        if (!redacted && el.matches('input,textarea,select')) node.value = bounded(String(el.value || ''), 1024).text;
         nodes.push(node);
       }
       return {nodes, truncated: matched > max};
@@ -161,7 +162,7 @@
       // Resolve before the common barrier and consent preparation, not during
       // dispatch: origin/submit policy and prepared target identity apply here too.
       el = [...document.querySelectorAll('button,a,[role="button"]')].find(b =>
-        match.test(name(b).trim()) && !protectedTarget(b) && !sensitiveWords.test(name(b)) && !b.closest('form'));
+        match.test(rawName(b)) && !protectedTarget(b) && !sensitiveWords.test(rawName(b)) && !b.closest('form'));
       if (!el?.isConnected) fail('not_found');
     }
     let pointer = null;
@@ -188,7 +189,7 @@
       (el?.closest('form') || interactive(el))) { if (!commit) fail(); }
     const form = el?.form || el?.closest('form');
     const destination = form ? ` → ${new URL(form.action, location.href).origin} (${form.method.toUpperCase()})` : '';
-    const description = el ? `${el.localName}: ${name(safeText(el))}${destination}`.slice(0,256) : step.kind;
+    const description = el ? bounded(`${el.localName}: ${name(safeText(el))}${destination}`, 256).text : step.kind;
     if (m.op === 'prepare') {
       const token = crypto.randomUUID();
       prepared.clear();

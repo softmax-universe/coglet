@@ -48,6 +48,7 @@ public enum BrowserSurfaceFence: Sendable, Equatable {
 }
 
 public struct BrowserSurfaceReceipt: Sendable {
+    public let operation: String
     public let owner: String
     public let id: String
     public let epoch: UInt64
@@ -394,7 +395,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         var out: [BrowserSurfaceReceipt] = []
         for row in rows.values.sorted(by: { $0.order < $1.order }) where !row.receiptDelivered {
             guard let result = row.result else { continue }
-            out.append(.init(owner: row.command.owner, id: row.command.id, epoch: row.command.epoch, result: result))
+            out.append(.init(operation: row.command.operation, owner: row.command.owner, id: row.command.id, epoch: row.command.epoch, result: result))
             rows[row.command.identity]?.receiptDelivered = true
             // A running (non-cooperative) effect keeps its slot until it reports.
             if row.stage != .running { rows[row.command.identity] = nil }

@@ -54,23 +54,33 @@ final class BrowserSurfaceBackend: SurfaceNativeBackend {
         let cached: [UInt8]?
         do { cached = try mailbox.readTabs(owner: owner) } catch { throw Self.failure(error) }
         guard let bytes = cached else { throw NativeSurfaceError("unavailable") }
-        do { return try CogletTypes.CBORCodec.decodeProfile(bytes) } catch { throw NativeSurfaceError("unavailable") }
+        do { return try CogletTypes.CBORCodec.decode(rule: "browser-tabs-result", bytes: bytes) } catch { throw NativeSurfaceError("unavailable") }
     }
     func stop(owner: String?) {
         if let owner { mailbox.cancelPending(owner: owner) } else { mailbox.stop() }
     }
     func reconcile(_ session: SurfaceSession) throws {
         for receipt in mailbox.drainReceipts() {
-            try session.complete(owner: receipt.owner, id: receipt.id, epoch: receipt.epoch, result: Self.result(receipt.result))
+            try session.complete(owner: receipt.owner, id: receipt.id, epoch: receipt.epoch, result: Self.result(receipt.result, operation: receipt.operation))
         }
     }
-    static func result(_ result: BrowserSurfaceResult) -> NativeSurfaceResult {
+    // Generated from the same CDDL as the pinned product catalog. Validate before
+    // SurfaceSession.complete: malformed adapter output is an operation failure,
+    // never a protocol fault that disconnects the whole runtime.
+    private static let outputRules = [
+        "browser.tabs": "browser-tabs-result", "browser.open": "browser-snapshot-result",
+        "browser.snapshot": "browser-snapshot-result", "browser.extract": "browser-extract-result",
+        "browser.batch": "browser-batch-result", "browser.screenshot": "browser-screenshot-result",
+        "browser.keep": "browser-empty", "browser.close": "browser-empty", "browser.commit": "browser-commit-result"
+    ]
+    static func result(_ result: BrowserSurfaceResult, operation: String) -> NativeSurfaceResult {
         switch result {
         case .cancelled: return .cancelled
         case .failed(let code): return .failed(NativeSurfaceError(BrowserSurfaceFailureCode.normalized(code)))
         case .succeeded(let bytes):
-            // An undecodable result is an adapter fault, never a protocol error.
-            guard let value = try? CogletTypes.CBORCodec.decodeProfile(bytes) else { return .failed(NativeSurfaceError("internal")) }
+            // An undecodable or schema-invalid result is an adapter fault.
+            guard let rule = outputRules[operation],
+                  let value = try? CogletTypes.CBORCodec.decode(rule: rule, bytes: bytes) else { return .failed(NativeSurfaceError("internal")) }
             return .succeeded(value)
         }
     }

@@ -63,6 +63,26 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       const state=await worker.evaluate(async id=>{const tab=await chrome.tabs.get(id);return {tab,group:await chrome.tabGroups.get(tab.groupId)};},opened.tab_id);
       assert.equal(state.tab.index,1);assert.equal(state.group.title,'Protocol fixture');assert.ok(opened.nodes.some(n=>n.name.includes('Public fixture')));
     });
+    await t.test('multilingual DOM results respect UTF-8 catalog bounds in real isolated worlds',async()=>{
+      const openedUnicode=await dispatch('browser.open',{url:origin+'/unicode'});assert.ok(openedUnicode.result,JSON.stringify(openedUnicode));
+      const id=openedUnicode.result.tab_id;
+      try {
+        await worker.evaluate(async id=>chrome.scripting.executeScript({target:{tabId:id},world:'MAIN',func:()=>{
+          document.title='😀'.repeat(300);
+          document.body.innerHTML='<button type="button"></button><input>';
+          const b=document.querySelector('button');b.setAttribute('aria-label','界'.repeat(300));b.setAttribute('role','é'.repeat(80));
+          document.querySelector('input').value='😀'.repeat(1100);
+        }}),id);
+        const snap=(await dispatch('browser.snapshot',{tab_id:id,max_nodes:32})).result;assert.ok(snap);
+        const bytes=s=>Buffer.byteLength(s,'utf8');
+        assert.equal(bytes(snap.title),256);
+        for(const n of snap.nodes){assert.ok(bytes(n.name)<=256);assert.ok(bytes(n.role)<=64);if(n.value)assert.ok(bytes(n.value)<=1024);}
+        const tabs=(await dispatch('browser.tabs')).result.tabs;
+        assert.ok(bytes(tabs.find(tab=>tab.tab_id===id).title)<=256);
+        const prepared=await dispatch('browser.prepare_commit',{tab_id:id,nav_seq:snap.nav_seq,step:{kind:'click',ref:snap.nodes[0].ref}});
+        assert.ok(prepared.result,JSON.stringify(prepared));assert.ok(bytes(prepared.result.target)<=256);
+      } finally {await dispatch('browser.close',{tab_id:id});}
+    });
     await t.test('DNR blocks a cached page-world POST even when wrappers are bypassed',async()=>{
       const button=opened.nodes.find(n=>n.name==='Continue');assert.ok(button);
       const r=await dispatch('browser.batch',{tab_id:opened.tab_id,nav_seq:opened.nav_seq,steps:[{kind:'click',ref:button.ref}]});
