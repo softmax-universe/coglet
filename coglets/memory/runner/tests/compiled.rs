@@ -21,6 +21,9 @@ mod actor_persist;
 mod atomic_entry;
 #[path = "support/preparation.rs"]
 mod preparation;
+#[cfg(unix)]
+#[path = "support/session_history.rs"]
+mod session_history;
 
 #[test]
 fn compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse() {

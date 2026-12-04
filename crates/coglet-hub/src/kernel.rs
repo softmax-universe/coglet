@@ -85,6 +85,8 @@ pub struct Kernel {
     blocking: Arc<Semaphore>,
     control: Arc<Semaphore>,
     dispatch: Arc<Semaphore>,
+    #[cfg(unix)]
+    probation: Arc<Semaphore>,
     boundary: Arc<Mutex<DispatchFence>>,
     changed: tokio::sync::watch::Sender<u64>,
     realtime: Option<Arc<dyn crate::realtime::RealtimeMinter>>,
@@ -447,6 +449,8 @@ impl Kernel {
             blocking: Arc::new(Semaphore::new(8)),
             control: Arc::new(Semaphore::new(2)),
             dispatch: Arc::new(Semaphore::new(8)),
+            #[cfg(unix)]
+            probation: Arc::new(Semaphore::new(8)),
             boundary: Arc::new(Mutex::new(DispatchFence::default())),
             changed: tokio::sync::watch::channel(0).0,
             realtime: None,

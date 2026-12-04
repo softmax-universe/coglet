@@ -57,13 +57,22 @@ fn encode(value: &Value, max: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) struct Attempt {
+pub(in crate::kernel::promotion) struct Attempt {
     request: Vec<u8>,
     sha256: String,
 }
 
 impl Attempt {
-    pub(super) fn matches(&self, request: &Value, sha256: &str) -> Result<()> {
+    #[cfg(unix)]
+    pub(in crate::kernel::promotion) fn request(&self) -> Result<Value> {
+        wire::decode(&self.request).map_err(|_| Error::Invalid)
+    }
+
+    pub(in crate::kernel::promotion) fn matches(
+        &self,
+        request: &Value,
+        sha256: &str,
+    ) -> Result<()> {
         if self.sha256 != sha256 || self.request != encode(request, MAX_REQUEST)? {
             return Err(Error::Denied);
         }
@@ -71,7 +80,10 @@ impl Attempt {
     }
 }
 
-pub(super) fn attempt(tx: &Transaction<'_>, operation: &str) -> Result<Option<Attempt>> {
+pub(in crate::kernel::promotion) fn attempt(
+    tx: &Transaction<'_>,
+    operation: &str,
+) -> Result<Option<Attempt>> {
     Ok(tx
         .query_row(
             "SELECT request,sha256 FROM promotion_dispatch_attempts WHERE operation_id=?1
@@ -87,7 +99,11 @@ pub(super) fn attempt(tx: &Transaction<'_>, operation: &str) -> Result<Option<At
         .optional()?)
 }
 
-pub(super) fn claim(tx: &Transaction<'_>, patch: &Value, sha256: &str) -> Result<()> {
+pub(in crate::kernel::promotion) fn claim(
+    tx: &Transaction<'_>,
+    patch: &Value,
+    sha256: &str,
+) -> Result<()> {
     if !valid("hub-request", patch) {
         return Err(Error::Invalid);
     }
@@ -119,7 +135,10 @@ fn validate_receipt(reply: &Value, operation: &str) -> Result<bool> {
     Ok(reply["result"]["state"] != "queued")
 }
 
-pub(super) fn terminal(tx: &Transaction<'_>, operation: &str) -> Result<Option<Value>> {
+pub(in crate::kernel::promotion) fn terminal(
+    tx: &Transaction<'_>,
+    operation: &str,
+) -> Result<Option<Value>> {
     let saved: Option<Vec<u8>> = tx
         .query_row(
             "SELECT CASE WHEN length(reply) BETWEEN 1 AND ?2 THEN reply END
@@ -139,7 +158,11 @@ pub(super) fn terminal(tx: &Transaction<'_>, operation: &str) -> Result<Option<V
         .transpose()
 }
 
-pub(super) fn record(tx: &Transaction<'_>, patch: &Value, reply: &Value) -> Result<Value> {
+pub(in crate::kernel::promotion) fn record(
+    tx: &Transaction<'_>,
+    patch: &Value,
+    reply: &Value,
+) -> Result<Value> {
     let operation = patch["correlation_id"].as_str().ok_or(Error::Invalid)?;
     let is_terminal = validate_receipt(reply, operation)?;
     if let Some(saved) = terminal(tx, operation)? {

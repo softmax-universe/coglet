@@ -95,11 +95,33 @@ impl DurableStore {
             .get_or_insert_with(crate::phase_evidence::Recorder::new);
     }
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_mode(path, false)
+    }
+    /// Existing-only, read-only historical inspection. Refuses empty or torn WALs
+    /// instead of repairing/truncating them. Parent namespace must be protected.
+    pub fn open_completed(path: &Path) -> Result<Self> {
+        Self::open_mode(path, true)
+    }
+    fn open_mode(path: &Path, strict: bool) -> Result<Self> {
         let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
+        options
+            .read(true)
+            .write(!strict)
+            .create(!strict)
+            .truncate(false);
+        #[cfg(unix)]
+        if strict {
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+        }
         #[cfg(unix)]
         options.mode(0o600);
         let file = options.open(path).map_err(|e| e.to_string())?;
+        if strict {
+            let metadata = file.metadata().map_err(|e| e.to_string())?;
+            if !metadata.is_file() || metadata.len() == 0 {
+                return Err("incomplete historical WAL".into());
+            }
+        }
         file.try_lock()
             .map_err(|e| format!("WAL already owned: {e}"))?;
         let mut file = LockedFile(file);
@@ -275,9 +297,15 @@ impl DurableStore {
             previous = hash;
             complete = file.stream_position().map_err(|e| e.to_string())?;
         }
-        file.set_len(complete)
-            .and_then(|_| file.sync_all())
-            .map_err(|e| e.to_string())?;
+        if strict {
+            if file.metadata().map_err(|e| e.to_string())?.len() != complete || state.is_none() {
+                return Err("incomplete historical WAL".into());
+            }
+        } else {
+            file.set_len(complete)
+                .and_then(|_| file.sync_all())
+                .map_err(|e| e.to_string())?;
+        }
         file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(Self {
             file,

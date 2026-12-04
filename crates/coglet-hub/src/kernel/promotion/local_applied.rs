@@ -79,6 +79,10 @@ pub struct AppliedClient {
 }
 
 impl AppliedClient {
+    pub(super) fn binding(&self) -> &AppliedBinding {
+        &self.binding
+    }
+
     pub fn new(binding: AppliedBinding) -> Result<Self, AppliedError> {
         if !absolute_socket(&binding.socket)
             || !name(&binding.principal)

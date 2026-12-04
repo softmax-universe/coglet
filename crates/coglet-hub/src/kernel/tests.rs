@@ -117,4 +117,4 @@ async fn disconnect_is_not_lost_when_request_admission_is_saturated() {
     );
 }
 
-mod promotion_contention;
+pub(super) mod promotion_contention;
