@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::{fs::OpenOptions, path::Path};
 pub mod brain_sync;
 pub mod preparation;
+#[cfg(unix)]
+pub mod session;
 
 /// Non-serializable capability for an already authenticated local administrator.
 /// Actor/target/audience strings cannot construct this capability in safe Rust.
@@ -469,6 +471,16 @@ impl Runner {
     /// embedding can retain it for ORIGINAL-live reopen. No runner accessor can
     /// export a later continuation's raw state or renew this initial authority.
     pub fn create_actor_atomic(
+        store: Store,
+        wal: &Path,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, preparation::Preparation)> {
+        ensure!(plan.epoch == 0 && plan.parent.is_none(), "epoch-zero required");
+        Self::install_actor_atomic(store, wal, w, plan, clock)
+    }
+    fn install_actor_atomic(
         mut store: Store,
         wal: &Path,
         w: &Witness,
@@ -478,10 +490,6 @@ impl Runner {
         ensure!(
             plan.actor_generations.is_some(),
             "administrator plan refused"
-        );
-        ensure!(
-            plan.epoch == 0 && plan.parent.is_none(),
-            "epoch-zero required"
         );
         ensure!(plan.setup["manifest"]["id"] == w.target, "target mismatch");
         ensure!(
@@ -515,8 +523,8 @@ impl Runner {
             .map(|r| plan.metadata(r))
             .collect();
         let session = ActorSession {
-            epoch: 0,
-            parent: None,
+            epoch: plan.epoch,
+            parent: plan.parent.clone(),
             runtime: pin.clone(),
             guest: digest(&plan.wasm),
         };
@@ -539,14 +547,19 @@ impl Runner {
             clock(),
         )?;
         // Preparation failure leaves pending custody and NO WAL. Never adopt it.
-        drop(OpenOptions::new().write(true).create_new(true).open(wal)?);
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC); }
+        drop(options.open(wal)?);
         let mut service =
             RuntimeService::open(wal, &plan.setup, 16).map_err(|_| anyhow!("runtime refused"))?;
         ensure!(
             Self::observe(&mut service, &plan)? == pin,
             "initial runtime mismatch"
         );
-        store.memory_runtime_installed(w, &plan.intent, &pin, clock())?;
+        if let Some(parent) = &plan.parent {
+            store.memory_epoch_installed(w, &plan.intent, plan.epoch, parent, &pin, clock())?;
+        } else { store.memory_runtime_installed(w, &plan.intent, &pin, clock())?; }
         Ok((
             Self {
                 store,
@@ -878,9 +891,12 @@ impl Runner {
             Self::observe(&mut self.service, &self.plan)? == self.pin,
             "runtime custody mismatch"
         );
-        let target = w.target.as_str();
+        Self::derive_next(&self.plan, &self.pin, self.service.records().last().ok_or_else(|| anyhow!("missing result"))?, w.target.as_str(), req)
+    }
+    fn derive_next(previous: &QueryPlan, pin: &RuntimePin, last: &Value, target: &str, req: &ContinuationRequest) -> Result<QueryPlan> {
+
         let writes: Vec<LocalWriteInput> = req.writes.iter().map(|x| x.write.clone()).collect();
-        let mut index = self.plan.index.clone();
+        let mut index = previous.index.clone();
         for (n, x) in writes.iter().enumerate() {
             ensure!(
                 x.record.provenance.origin == Origin::Local,
@@ -898,13 +914,9 @@ impl Runner {
         index
             .query(&req.query, req.limit)
             .map_err(|_| anyhow!("invalid query"))?;
-        let last = self
-            .service
-            .records()
-            .last()
-            .ok_or_else(|| anyhow!("missing result"))?;
+        let last = last;
         ensure!(
-            last["output_hash"].as_str() == Some(self.pin.snapshot.as_str()),
+            last["output_hash"].as_str() == Some(pin.snapshot.as_str()),
             "runtime custody mismatch"
         );
         let mut files = last["output_files"]
@@ -919,29 +931,29 @@ impl Runner {
         )?;
         let base = inbox.iter().filter(|b| **b == b'\n').count() as u64;
         ensure!(
-            base == self.plan.inbox_base + self.plan.writes.len() as u64 + 1,
+            base == previous.inbox_base + previous.writes.len() as u64 + 1,
             "inbox mismatch"
         );
         let (commands, command_digest) = command_batch(&writes, &req.id, &req.query, req.limit)?;
         inbox.extend(inbox_rows(target, &commands, base)?);
         files.insert("/data/inbox.jsonl".into(), json!(hex::encode(inbox)));
         let generations: Vec<u64> = req.writes.iter().map(|x| x.grant_generation).collect();
-        let epoch = self.plan.epoch + 1;
+        let epoch = previous.epoch + 1;
         files.insert(
             "/code/memory/actor-grants.json".into(),
             json!(hex::encode(serde_json::to_vec(
-                &json!({"version":1,"write_generations":generations,"epoch":epoch,"parent":self.pin})
+                &json!({"version":1,"write_generations":generations,"epoch":epoch,"parent":pin})
             )?)),
         );
-        let mut setup = self.plan.setup.clone();
+        let mut setup = previous.setup.clone();
         setup["initial_files"] = Value::Object(files);
         setup["inputs"]["trace_id"] = json!(req.id);
         let wakes: Vec<u64> = (base..base + commands.len() as u64).collect();
         setup["initial_inbox_wakes"] = json!(wakes);
         Runtime::from_fixture(&setup).map_err(|_| anyhow!("invalid runtime configuration"))?;
-        let mut records = self.plan.records.clone();
+        let mut records = previous.records.clone();
         records.extend(writes.iter().map(|x| x.record.clone()));
-        let mut dependencies = self.plan.dependencies.clone();
+        let mut dependencies = previous.dependencies.clone();
         for x in &writes {
             let s = SourceBinding {
                 source: x.record.provenance.source_id.clone(),
@@ -959,7 +971,7 @@ impl Runner {
             intent: Intent {
                 id: req.id.clone(),
                 command_digest,
-                corpus_revision: self.pin.snapshot.clone(),
+                corpus_revision: pin.snapshot.clone(),
                 deadline_unix_s: req.deadline_unix_s,
                 purpose: Purpose::Query,
             },
@@ -967,10 +979,10 @@ impl Runner {
             writes,
             actor_generations: Some(generations),
             dependencies,
-            wasm: self.plan.wasm.clone(),
+            wasm: previous.wasm.clone(),
             index,
             epoch,
-            parent: Some(self.pin.clone()),
+            parent: Some(pin.clone()),
             inbox_base: base,
         })
     }
