@@ -170,7 +170,20 @@ The runtime, not this SDK, maps its action deadlines into this surface epoch.
   Return a schema-valid map for immediate completion, or `None` for pending
   action work. Marshal `complete(context.coglet, context.action_id, result=...)`
   onto the control thread; terminal callbacks are idempotent and late success
-  cannot revive cancelled/expired work. Reads return a bounded map immediately.
+  cannot revive cancelled/expired work. Reads return a bounded map immediately,
+  or the exported `DEFERRED_READ` singleton for asynchronous sampling/vision.
+  Retain the exact `context` object and marshal
+  `complete_read(context, value=result)` (or `error=Rejection(...).error`) onto
+  the same control thread. Completion re-runs side-effect-free `prepare`, checks
+  the original owner/operation/epoch/resources/deadline and output schema, and
+  sends only the existing `read_reply`; it never executes the read callback again.
+  `complete_read` returns `False` without output for foreign, duplicate or purged
+  contexts. It consumes a matching pending context even on a negative result.
+  There are at most 128 pending reads. `tick()` expires them; grant replacement,
+  removal, kill, disconnect and close purge them (and unsent private replies).
+  Reads are connection-local, not durable effect receipts: restart never restores
+  or resamples a pending read. This adapter API alone does not add a guest ABI
+  read import or authorize delivery of a read result to a guest.
 * `grant(entries)` installs a full local-policy snapshot with a persisted higher
   epoch. It must already intersect hub policy with OS/user permission. Invalid
   snapshots leave current authority unchanged. Replacement conservatively stops

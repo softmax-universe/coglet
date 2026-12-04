@@ -34,6 +34,10 @@ RESOURCES = {
 }
 
 
+DEFERRED_READ = object()
+"""Return from a bounded read callback; complete later on the control thread."""
+
+
 class Rejection(Exception):
     """Side-effect-free prepare/read refusal, safe to expose as a common error."""
     def __init__(self, code, message='operation refused'):
@@ -114,6 +118,7 @@ class Surface:
         self.queue = deque()
         self.last_received = self.last_health = 0
         self.read_ids = set()
+        self.pending_reads = {}
         self.revocation = 0
         self.revision = 1
         self.ledger = Ledger(ledger, identity, create, contract_profile=contract_profile, catalog=trusted_catalog)
@@ -274,6 +279,7 @@ class Surface:
             self._cancel('cancelled', 'cancelled')
             self.revocation += 1
             self.queue = deque(raw for raw in self.queue if not private_frame(raw))
+        self.pending_reads.clear()
         self._set('epoch', body['epoch'])
         self.grants = decode_profile(encode_profile(entries))
         self._emit('grants', body)
@@ -458,20 +464,63 @@ class Surface:
             raise ProtocolError('resource_exhausted: read correlation retention')
         self.read_ids.add(cid)
         try:
+            if len(self.pending_reads) >= 128:
+                raise Rejection('resource_exhausted')
+            # Own the original binding before prepare/execute see mutable args.
+            saved = decode_profile(encode_profile(request))
             op = self._admit(request, request['grant_epoch'], 'read')
-            value = op.execute(request['args'], RequestContext.from_request(request, request['grant_epoch']))
-            self._validate_operation(op, True, value)
-            self._execution_window(request, request['grant_epoch'])
-            if op.name == 'speech.heard' and value['item'] != request['args']['item']:
-                raise ValueError('heard item mismatch')
-            revision = self._get('snapshot') + 1
-            self._set('snapshot', revision)
-            reply = dict(correlation_id=cid, ok=True, value=value, snapshot=revision)
+            context = RequestContext.from_request(saved, saved['grant_epoch'])
+            value = op.execute(request['args'], context)
+            if value is DEFERRED_READ:
+                self._execution_window(saved, context.epoch)
+                self.pending_reads[cid] = (saved, op, context)
+                return
+            reply = self._read_reply(saved, op, value)
         except Rejection as exc:
             reply = dict(correlation_id=cid, ok=False, error=exc.error)
         except Exception:
             reply = dict(correlation_id=cid, ok=False, error=Rejection('internal').error)
         self._emit('read_reply', reply)
+
+    def _read_reply(self, request, op, value):
+        self._validate_operation(op, True, value)
+        if op.name == 'speech.heard' and value['item'] != request['args']['item']:
+            raise ValueError('heard item mismatch')
+        revision = self._get('snapshot') + 1
+        self._set('snapshot', revision)
+        # Snapshot persistence and validation can block; sample authority last.
+        self._execution_window(request, request['grant_epoch'])
+        return dict(correlation_id=request['correlation_id'], ok=True,
+                    value=value, snapshot=revision)
+
+    def complete_read(self, context, *, value=None, error=None):
+        """Complete a DEFERRED_READ once, on this Surface's control thread.
+
+        Retain the exact RequestContext object passed to execute. Re-authorizes
+        prepare/operation/resources/owner/epoch/deadline without executing again.
+        Returns False for purged/foreign/duplicate contexts, emitting no frame.
+        Pending reads are connection-local, never recovered or resampled.
+        """
+        pending = self.pending_reads.get(context.correlation_id)
+        if pending is None or pending[2] is not context:
+            return False
+        request, op, _ = self.pending_reads.pop(context.correlation_id)
+        try:
+            current = self._admit(decode_profile(encode_profile(request)), context.epoch, 'read')
+            if current is not op:
+                raise Rejection('permission_denied')
+            if error is not None:
+                validate('common::error', error)
+                reply = dict(correlation_id=context.correlation_id, ok=False, error=error)
+            else:
+                reply = self._read_reply(request, op, value)
+        except Rejection as exc:
+            reply = dict(correlation_id=context.correlation_id, ok=False, error=exc.error)
+        except Exception:
+            reply = dict(correlation_id=context.correlation_id, ok=False,
+                         error=Rejection('internal').error)
+        self._emit('read_reply', reply)
+        return True
 
     def event(self, coglet, name, payload, *, epoch):
         """Emit a bound observation. Runtime still intersects subscriptions/grants.
@@ -538,6 +587,9 @@ class Surface:
             raise ProtocolError('peer heartbeat timeout')
         if any(g['expires'] <= now for g in self.grants):
             self.grant([g for g in self.grants if g['expires'] > now])
+        for request, _, context in list(self.pending_reads.values()):
+            if request['deadline'] <= now:
+                self.complete_read(context, error=Rejection('deadline_exceeded').error)
         for coglet, aid, raw in self._pending():
             if self._decode_saved(raw)['body']['action']['deadline'] <= now:
                 self.stop()
@@ -550,6 +602,7 @@ class Surface:
         self.stop()  # Reflex first, never wait on a queue or peer.
         self._set('killed', 1)
         self.grants.clear()
+        self.pending_reads.clear()
         self._set('epoch', self._get('epoch') + 1)
         self.revocation += 1
         self.queue = deque(raw for raw in self.queue if not private_frame(raw) and not authority_frame(raw))
@@ -568,6 +621,7 @@ class Surface:
         self.stop()
         self.state = 'closed'
         self.grants.clear()
+        self.pending_reads.clear()
         self.revocation += 1
         self.queue.clear()
         # No clock or output queue is usable on the fatal path. Commit terminal
@@ -586,6 +640,7 @@ class Surface:
         self._cancel('cancelled', 'cancelled')
         self.state = 'closed'
         self.grants.clear()
+        self.pending_reads.clear()
 
     def _available(self, name):
         return not (self.contract_profile == 'surface-0.2' and self.version == '0.1' and name not in CATALOG)

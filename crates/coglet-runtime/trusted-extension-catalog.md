@@ -175,6 +175,31 @@ on reconnect/reopen. To request another sample use a new supervisor lifecycle,
 not reuse of a correlation or silent reset. Queued results remain owner-scoped and
 revocation-purged through the existing native read lifecycle.
 
+## Same-runtime catalog composition
+
+`TrustedExtensionCatalog::compose(Vec<TrustedExtensionCatalog>)` composes
+individually pinned, validated local units; the daemon accepts repeated
+`--trusted-extension-catalog CATALOG_JSON SHA256` arguments. All units MUST use
+one contract profile. Empty sets, fixture catalogs, duplicate entries,
+operations, exclusive resources and schema URIs MUST be rejected, even when
+colliding definitions are identical. Disjoint units MAY share a namespace;
+namespace equality alone grants no operation, resource or read-result authority.
+Rule names remain artifact-local and MUST NOT be merged into a global rule map.
+Selected-read bindings still resolve only within their original artifact.
+
+Canonical unit order is `(namespace, exact-byte SHA-256)` lexicographic order.
+One unit retains its original pin. Multiple units use SHA-256 of UTF-8
+`coglet-catalog-set-v1:` followed by their ordered pins joined by commas. This
+preserves existing distinct-namespace composite identities, makes same-namespace
+order irrelevant and fences removal/addition/changed bytes across WAL recovery.
+Passing an already composed set is equivalent to passing its individual units;
+repeating a unit is a collision, not an idempotent new authority grant.
+
+This is trusted startup provisioning only. It neither dynamically installs a
+coglet nor changes the daemon's target/lifecycle authorization. Multiple managed
+coglets keep their existing per-target services and single supervisor policy;
+composition does not make one coglet another's private owner.
+
 ## Historical results
 
 Persisted action identity/operation/correlation select the result rule. A new
@@ -196,6 +221,8 @@ Target: `cargo test -p coglet-runtime --locked --test trusted_extension_catalog`
 | Per-operation sibling args/value, missing event/read grant, wrong source/owner, multi-owner refusal | `CogletdTrustedExtensionCatalogTest` |
 | Exact entry/direction/URI/resource advertisement, built-ins-only refusal | `CogletdTrustedExtensionCatalogTest` |
 | Missing control/overlay/helper grants with positive controls | `CogletdTrustedExtensionCatalogTest` -> `extra::resource_matrix` |
+| Disjoint same-namespace units, both daemon reads, reverse-order recovery and changed/missing pin refusal | `catalog_composition::same_namespace_daemon_reads_and_recovery_fence` |
+| Artifact-local rules, every global collision, canonical pins and old distinct-namespace identities | `trusted_catalog::composition_tests` (library target) |
 | Original durable read binding, sibling response refusal, reopen/no resampling/no invented event | `CogletdTrustedExtensionCatalogTest` -> `extra::daemon_reads` |
 | Results use original dispatch, sibling outputs refused, pin fence across reopen | `CogletdTrustedExtensionCatalogTest` |
 | Revoke, replacement epoch, kill and grantless reconnect retain audit without guest disclosure | `CogletdTrustedExtensionCatalogTest` -> `extra::fenced_results` |

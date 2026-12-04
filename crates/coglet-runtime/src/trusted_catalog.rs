@@ -96,15 +96,15 @@ impl TrustedExtensionCatalog {
         })
     }
     /// Compose multiple individually verified catalogs into one composite catalog
-    /// for a shared runtime WAL (ADR-0049), rejecting colliding namespaces,
-    /// entries, operations, resources, schemas, or differing contract profiles.
+    /// for a shared runtime WAL (ADR-0049), rejecting colliding entries,
+    /// operations, resources, schemas, or differing contract profiles. Disjoint
+    /// units may share a namespace; their rules remain artifact-local.
     pub fn compose(catalogs: Vec<Self>) -> Result<Self> {
         let Some(first) = catalogs.first() else {
             return Err("trusted extension catalog set cannot be empty".into());
         };
         let profile = first.profile;
         let mut units = Vec::new();
-        let mut namespaces = BTreeSet::new();
         let mut entries = BTreeSet::new();
         let mut resources = BTreeSet::new();
         let mut operations = BTreeSet::new();
@@ -117,9 +117,6 @@ impl TrustedExtensionCatalog {
                 return Err("extension catalog contract profiles differ".into());
             }
             for unit in catalog.units {
-                if !namespaces.insert(unit.artifact.namespace.clone()) {
-                    return Err("duplicate extension catalog namespace".into());
-                }
                 for (entry, entry_resources) in &unit.artifact.entries {
                     if !entries.insert(entry.clone()) {
                         return Err("duplicate extension catalog entry".into());
@@ -143,7 +140,7 @@ impl TrustedExtensionCatalog {
                 units.push(unit);
             }
         }
-        units.sort_by(|a, b| a.artifact.namespace.cmp(&b.artifact.namespace));
+        units.sort_by(|a, b| (&a.artifact.namespace, &a.pin).cmp(&(&b.artifact.namespace, &b.pin)));
         let pin = if units.len() == 1 {
             units[0].pin.clone()
         } else {
@@ -398,6 +395,10 @@ impl Artifact {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "catalog_composition_tests.rs"]
+mod composition_tests;
 
 // Closed finite subset of the generated CDDL IR. Unbounded maps/rest and recursive
 // references cannot disguise an arbitrary profile-map fallback. Unknown IR is refused at load.
