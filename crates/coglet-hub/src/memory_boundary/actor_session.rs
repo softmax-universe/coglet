@@ -95,6 +95,27 @@ impl Store {
         writes: &[ActorWrite],
         now: Option<u64>,
     ) -> Result<Vec<WriteReceipt>> {
+        self.memory_actor_session_admit_records(w, i, session, bytes, writes, &[], &[], now)
+    }
+
+    /// Actor entry with independently retained imported metadata and the entire
+    /// proposed Query dependency union checked in the SAME admission transaction.
+    /// This neither imports records nor admits a separate seed/query intent.
+    #[allow(clippy::too_many_arguments)]
+    pub fn memory_actor_session_admit_records(
+        &mut self,
+        w: &Witness,
+        i: &Intent,
+        session: &ActorSession,
+        bytes: &[u8],
+        writes: &[ActorWrite],
+        imported: &[Record],
+        dependencies: &[SourceBinding],
+        now: Option<u64>,
+    ) -> Result<Vec<WriteReceipt>> {
+        if imported.len() > 4096 || dependencies.len() > 4096 {
+            return Err(Error::Full);
+        }
         if writes.len() > 8 {
             return Err(Error::Full);
         }
@@ -110,10 +131,29 @@ impl Store {
         if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
             return Err(Error::Denied);
         }
-        let additions: Vec<_> = writes.iter().map(|v| v.record.source.clone()).collect();
+        let mut additions = dependencies.to_vec();
+        additions.extend(writes.iter().map(|v| v.record.source.clone()));
+        additions.extend(imported.iter().map(|v| v.source.clone()));
         // Authorize before inspecting any retained session metadata; include all
         // proposed additions, so Write permission cannot stand in for Query.
-        observe(&tx, w, &Purpose::Query, now, &additions)?;
+        let observation = observe(&tx, w, &Purpose::Query, now, &additions)?;
+        // Query authority cannot manufacture imported seed metadata. Compare the
+        // exact text digest/provenance/revision before any write or reservation.
+        for (index, record) in imported.iter().enumerate() {
+            if imported[..index].iter().any(|r| r.id == record.id) {
+                return Err(Error::Denied);
+            }
+            let body: Option<String> = tx
+                .query_row(
+                    "SELECT body FROM scoped_memory_records WHERE target=?1 AND key=?2",
+                    params![w.target, encode(&json!([record.id, record.revision]))?],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if body.as_deref() != Some(&encode(record)?) {
+                return Err(Error::Denied);
+            }
+        }
         let entries = {
             let mut q = tx.prepare("SELECT epoch,key,body FROM scoped_memory_actor_sessions_v1 WHERE target=?1 ORDER BY epoch LIMIT 1026")?;
             q.query_map([&w.target], |r| {
@@ -237,6 +277,15 @@ impl Store {
                 if exists || writes[..index].iter().any(|v| v.id == write.id) {
                     return Err(Error::Denied);
                 }
+            }
+        }
+        let old_dependencies = super::dependencies(&tx, &w.target)?;
+        for source in &observation.dependencies {
+            if !old_dependencies.contains(source) {
+                tx.execute(
+                    "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
+                    params![w.target, source.source, encode(source)?],
+                )?;
             }
         }
         let mut receipts = Vec::new();
