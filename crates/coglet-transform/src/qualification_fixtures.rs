@@ -147,6 +147,11 @@ mod tests {
         }
     }
     #[cfg(unix)]
+    mod retry_controls {
+        include!("qualification_retry_tests.rs");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn failed_live_client_is_diagnosed_without_secrets_or_retry() {
         use std::os::unix::fs::PermissionsExt;
@@ -154,6 +159,7 @@ mod tests {
         const NAME: &str = "qualification::test_fixtures::tests::failed_live_client_is_diagnosed_without_secrets_or_retry";
         const OPERATIONS: [&str; 4] = ["run", "jobs", "artifacts", "archive"];
         if std::env::var_os(CHILD).is_none() {
+            retry_controls::archive_retry_controls();
             for operation in OPERATIONS.into_iter().chain(["success"]) {
                 let dir = PrivateDir::new(operation);
                 let stdout = dir.0.join("stdout");
@@ -185,11 +191,13 @@ mod tests {
                     [ ("unknown", "present"), ("http-404", "present"), ("http-403", "present"),
                       ("unknown", "empty"), ("unknown", "present"), ("unknown", "truncated"),
                       ("unknown", "present"), ("unknown", "present"), ("unknown", "present"),
-                      ("unknown", "present"), ("unknown", "truncated") ]
+                      ("unknown", "present"), ("unknown", "truncated"),
+                      ("http-503", "present"), ("unexpected-eof", "present"),
+                      ("tls-handshake-timeout", "present") ]
                     .iter().map(|(class, state)| {
-                        let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state}\n");
+                        let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state} request_attempt=1\n");
                         if operation == "archive" {
-                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2 request_attempt=1\n");
+                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2\n");
                         }
                         labels
                     }).collect()
@@ -220,6 +228,9 @@ mod tests {
             "printf 'gh: malformed (HTTP 99999)\\n' >&2",
             "printf 'gh: unterminated (HTTP 404' >&2",
             "i=0; while [ $i -lt 64 ]; do head -c 4096 /dev/zero >&2; head -c 4096 /dev/zero; i=$((i+1)); done",
+            "printf 'gh: HTTP 503\\n' >&2",
+            "printf 'unexpected EOF\\n' >&2",
+            "printf 'Get \"https://private/?X-Amz-Signature=PRIVATE\": net/http: TLS handshake timeout\\n' >&2",
         ];
         let count = if operation == "success" {
             1
@@ -280,6 +291,7 @@ elif [ "$op" = '{operation}' ]; then
   printf 'PRIVATE_CLIENT_SENTINEL_STDOUT'
   exit 1
 fi
+if [ "$op" = archive ]; then printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\n'; fi
 cat "$file"
 "#
                 ),
@@ -329,8 +341,64 @@ cat "$file"
         }
     }
 
+    fn check_bare_http_and_transport_causes_without_client_text() {
+        // gh api uses the bare status form for non-JSON error bodies (e.g. an
+        // artifact redirect returning HTML). No URL or response text is safe to log.
+        for (message, class) in [
+            ("gh: HTTP 503\n", "http-503"),
+            ("gh: HTTP 429\r\n", "http-429"),
+            ("gh: HTTP 403\n", "http-403"),
+            ("unexpected EOF\n", "unexpected-eof"),
+            (
+                "Get \"https://private/?token=ghp_PRIVATE_TOKEN\": EOF\n",
+                "eof",
+            ),
+            (
+                "Get \"https://private/?X-Amz-Signature=PRIVATE\": net/http: TLS handshake timeout\n",
+                "tls-handshake-timeout",
+            ),
+            (
+                "Get \"https://private/\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)\n",
+                "response-header-timeout",
+            ),
+            (
+                "Get \"https://private/\": dial tcp: lookup private: no such host\n",
+                "dns-not-found",
+            ),
+            (
+                "Get \"https://private/\": read tcp private: connection reset by peer\n",
+                "connection-reset",
+            ),
+            (
+                "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n",
+                "escape-sequence-refused",
+            ),
+        ] {
+            let capture = drain_stderr(Cursor::new(message.as_bytes()));
+            assert_eq!(stderr_labels(&capture), (class, "present"), "{class}");
+        }
+        for message in [
+            "gh: HTTP 999\n",
+            "gh: HTTP 503 PRIVATE\n",
+            "private HTTP 503\n",
+            "gh: HTTP 503\ngh: HTTP 429\n",
+            "gh: HTTP 503\nunexpected EOF\n",
+            "gh: HTTP 503\ngh: PRIVATE (HTTP 403)\n",
+            "private unexpected EOF\n",
+            "Get private: EOF\n",
+        ] {
+            assert_eq!(
+                stderr_labels(&drain_stderr(Cursor::new(message.as_bytes()))),
+                ("unknown", "present")
+            );
+        }
+    }
+
     #[test]
     fn client_stderr_classifier_accepts_only_unambiguous_gh_http_suffix() {
+        // Extend the existing protected inventory case; historical native
+        // artifacts and their exact-name verifier remain unchanged.
+        check_bare_http_and_transport_causes_without_client_text();
         for (number, class) in [
             (401, "http-401"),
             (403, "http-403"),

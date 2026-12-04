@@ -63,6 +63,8 @@ pub fn transform_source_bytes() -> &'static [u8] {
         include_str!("rewrite.rs"),
         "\0qualification.rs\0",
         include_str!("qualification.rs"),
+        "\0acquisition_retry.rs\0",
+        include_str!("acquisition_retry.rs"),
         "\0oracle.rs\0",
         include_str!("oracle.rs"),
         "\0admit.rs\0",
