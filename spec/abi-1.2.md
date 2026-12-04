@@ -37,6 +37,15 @@ read ledger and rejected requests reserve nothing. No import performs adapter IO
 
 ## Required runtime activation boundary (not implemented)
 
+Runtime preparation is being developed on a non-production branch. It records
+original read context, transactional pending reads, exact attempted envelopes,
+and typed private replies, with native test fixtures. This is not a supported
+production execution profile. In particular, publication still lacks a
+revocation-linearized release after WAL candidate encoding, and standalone
+archive transfer does not yet carry attempted-exposure uncertainty. The public
+runtime service and daemon continue to refuse ABI 1.2; private test entry points
+are not product APIs or permission to unblock a dependent product.
+
 The remaining integration is indivisible for production admission:
 
 - Pin the ORIGINAL `ExecutionSourcePin` at preparation, including owner,

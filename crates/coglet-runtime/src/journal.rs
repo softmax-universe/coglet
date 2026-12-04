@@ -522,7 +522,8 @@ impl DurableStore {
 }
 
 fn validate_record(record: &Value, profile: crate::ContractProfile) -> Result<()> {
-    profile.validate(
+    crate::guest_read::record(
+        profile,
         if record.get("step").is_some() {
             "step-record"
         } else if crate::hash_upgrade::database_version(&record["version"]) {

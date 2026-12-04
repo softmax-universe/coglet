@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 pub struct NativeEngine {
     code: Vec<u8>,
+    read_profile: bool,
     /// Immutable admission proof for `code`; every step still gets a fresh native instance.
     module: coglet_engine_wamr::Module,
     runtime_bytes: u32,
@@ -23,17 +24,35 @@ impl NativeEngine {
         runtime_bytes: u32,
         stack_bytes: u32,
     ) -> Result<Self> {
+        Self::with_profile(code, budgets, runtime_bytes, stack_bytes, false)
+    }
+    pub(super) fn with_profile(
+        code: Vec<u8>,
+        budgets: &Value,
+        runtime_bytes: u32,
+        stack_bytes: u32,
+        read_profile: bool,
+    ) -> Result<Self> {
         let limits = Self::limits_for(budgets, runtime_bytes, stack_bytes, Instant::now())?;
-        let module = Wamr::interpreter()
+        let module = Self::interpreter(read_profile)
             .load(&code, &limits)
             .map_err(|e| e.to_string())?;
         Ok(Self {
             code,
+            read_profile,
             module,
             runtime_bytes,
             stack_bytes,
             prepared: None,
         })
+    }
+    fn interpreter(read_profile: bool) -> Wamr {
+        let engine = Wamr::interpreter();
+        if read_profile {
+            engine.allow_read()
+        } else {
+            engine
+        }
     }
     fn limits(&self, budgets: &Value, started: Instant) -> Result<Limits> {
         Self::limits_for(budgets, self.runtime_bytes, self.stack_bytes, started)
@@ -88,7 +107,8 @@ impl Host for TransactionHost<'_> {
     ) -> coglet_engine::Result<u32> {
         budget.check_deadline()?;
         if module == "coglet_v0"
-            && ["emit", "timer", "llm", "log"].contains(&name)
+            && (["emit", "timer", "llm", "log"].contains(&name)
+                || (name == "read" && self.host.read_context.is_some()))
             && args.len() == 2
         {
             let ptr = u32::try_from(args[0]).map_err(|_| coglet_engine::Error::InvalidPointer)?;
@@ -132,7 +152,10 @@ impl Engine for NativeEngine {
         }
         let limits = self.limits(&inputs["budgets"], started)?;
         let memory_pages = limits.memory_pages;
-        let engine = Wamr::interpreter();
+        if self.read_profile != host.read_context.is_some() {
+            return Err("native engine execution profile mismatch".into());
+        }
+        let engine = Self::interpreter(self.read_profile);
         // Admission failures return before any guest attempt/batch consumption.
         // The engine rechecks static policy if it differs from the cached proof and
         // always checks mode/compute/deadline; the instance is fresh every step.
@@ -393,11 +416,12 @@ impl crate::RuntimeService {
         }
         let code = hex::decode(&self.state.runtime.files.files()["/code/bin/step.wasm"])
             .map_err(|e| e.to_string())?;
-        let engine = NativeEngine::new(
+        let engine = NativeEngine::with_profile(
             code,
             &self.state.runtime.manifest["budgets"],
             config.runtime_bytes,
             config.stack_bytes,
+            crate::guest_read::selected(&self.state.runtime.manifest),
         )?;
         self.native = Some((config, engine));
         Ok(())
@@ -434,8 +458,35 @@ impl crate::RuntimeService {
                     let seed_bytes = cbor(&json!([config.seed, locked.state.runtime.step]))?;
                     let seed = u64::from_str_radix(&digest(&seed_bytes)[..16], 16)
                         .map_err(|e| e.to_string())?;
-                    let context = json!({"trace_id":config.trace_id,"logical_time":now,"seed":seed,
+                    let mut context = json!({"trace_id":config.trace_id,"logical_time":now,"seed":seed,
                         "budgets":manifest["budgets"],"grants":grants,"boundary":[]});
+                    if crate::guest_read::selected(manifest) {
+                        let sources = source_pins
+                            .iter()
+                            .map(|pin| {
+                                let lease = &locked.execution_sources[&pin.surface];
+                                (
+                                    pin.surface.clone(),
+                                    crate::guest_read::Source {
+                                        pin: pin.clone(),
+                                        expires: lease.until,
+                                        reads: lease.reads.clone(),
+                                    },
+                                )
+                            })
+                            .collect();
+                        context["read_context"] = json!(crate::guest_read::Context {
+                            profile: coglet_types::staged_read::PROFILE.into(),
+                            code_hash: digest(
+                                &hex::decode(
+                                    &locked.state.runtime.files.files()["/code/bin/step.wasm"]
+                                )
+                                .map_err(|_| "invalid step code")?
+                            ),
+                            manifest_hash: digest(&cbor(manifest)?),
+                            sources,
+                        });
+                    }
                     locked.prepare_detached(&context)?.map(|run| {
                         let (config, engine) = locked.native.take().unwrap();
                         (run, config, engine, source_pins, authority_until)

@@ -139,6 +139,9 @@ impl CodeRevision {
         if self.setup["manifest"]["id"] != old.manifest["id"] {
             return Err("replacement manifest identity differs".into());
         }
+        if guest_read::selected(&old.manifest) != guest_read::selected(&self.setup["manifest"]) {
+            return Err("replacement cannot change guest read execution profile".into());
+        }
         // The internal cut may follow a committed step or an empty stopped
         // trace. No synthetic ABI boundary or guest attempt is manufactured.
         let mut sealed = old.clone();
@@ -378,12 +381,13 @@ impl RuntimeService {
                     .as_str()
                     .unwrap()
                     .to_owned();
-                let engine = native_engine::NativeEngine::new(
+                let engine = native_engine::NativeEngine::with_profile(
                     hex::decode(&next.runtime.files.files()["/code/bin/step.wasm"])
                         .map_err(|e| e.to_string())?,
                     &next.runtime.manifest["budgets"],
                     config.runtime_bytes,
                     config.stack_bytes,
+                    guest_read::selected(&next.runtime.manifest),
                 )
                 .map_err(|e| format!("invalid_argument: replacement native module: {e}"))?;
                 Ok::<_, String>((config, engine))

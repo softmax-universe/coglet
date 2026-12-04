@@ -189,6 +189,7 @@ impl RuntimeService {
             "grants",
             "events",
             "boundary",
+            "read_context",
         ] {
             if record.get(key) != inputs.get(key) {
                 return Err(format!("recovered attempt input mismatch: {key}"));

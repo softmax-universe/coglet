@@ -139,6 +139,9 @@ pub fn admit_manifest_with_profile(
                 .into(),
         );
     }
+    if crate::guest_read::selected(manifest) {
+        return Err("guest-read-1.2 production activation is disabled".into());
+    }
     profile.validate_manifest(manifest)?;
     let mut events = BTreeSet::new();
     let mut operations = BTreeSet::new();

@@ -17,6 +17,9 @@ pub struct StepHost {
     /// stdout/stderr/guest log files and host structured output.
     pub(crate) log_stream: Vec<crate::LogAppend>,
     pub ledger: EffectLedger,
+    pub(crate) read_context: Option<crate::guest_read::Context>,
+    pub(crate) reads: crate::guest_read::Ledger,
+    time: u64,
     identity: Value,
     grants: Value,
     host_limit: u64,
@@ -39,6 +42,9 @@ impl StepHost {
             llm_requests: vec![],
             logs: vec![],
             log_stream: vec![],
+            read_context: None,
+            reads: Default::default(),
+            time: inputs["logical_time"].as_u64().unwrap_or_default(),
             identity: inputs["coglet"].clone(),
             grants: inputs["grants"].clone(),
             host_limit: inputs["budgets"]["host_bytes"].as_u64().unwrap(),
@@ -50,6 +56,9 @@ impl StepHost {
     /// Copy and validate an import's raw bytes; return codes never come from a
     /// test script. The Wasm engine owns pointer bounds checks before this seam.
     pub fn import(&mut self, op: &str, raw: &[u8]) -> Result<i32> {
+        if op == "read" {
+            return self.stage_read(raw);
+        }
         let (schema, kind) = match op {
             "emit" => ("action", "actions"),
             "timer" => ("timer-request", "timers"),
@@ -124,6 +133,69 @@ impl StepHost {
         };
         self.contract_profile.validate("call", &call)?;
         self.calls.push(call);
+        Ok(result)
+    }
+
+    fn stage_read(&mut self, raw: &[u8]) -> Result<i32> {
+        use coglet_types::staged_read::Request;
+        let Some(context) = &self.read_context else {
+            return Err("read import outside guest-read-1.2".into());
+        };
+        let Ok(request) = Request::decode(raw) else {
+            self.calls.push(json!({"op":"read","result":1}));
+            return Ok(1);
+        };
+        let source = context.sources.get(&request.surface).filter(|source| {
+            source.reads.contains(&request.capability)
+                && self
+                    .grants
+                    .as_array()
+                    .is_some_and(|grants| grants.contains(&json!(request.capability)))
+        });
+        let result = if request.deadline <= self.time
+            || request.deadline.saturating_sub(self.time) > 60_000_000
+        {
+            1
+        } else if source.is_none() {
+            2
+        } else if request
+            .deadline
+            .checked_sub(self.time)
+            .is_none_or(|d| d == 0 || d > 60_000_000)
+        {
+            1
+        } else if self.reads.ids.contains(&request.id) {
+            4
+        } else if self.reads.pending.len() >= crate::guest_read::MAX_PENDING
+            || self
+                .host_used
+                .checked_add(raw.len() as u64)
+                .is_none_or(|used| used > self.host_limit)
+        {
+            3
+        } else {
+            0
+        };
+        if result == 1 {
+            self.calls.push(json!({"op":"read","result":1}));
+            return Ok(1);
+        }
+        let raw = hex::encode(raw);
+        if result == 0 {
+            self.host_used += (raw.len() / 2) as u64;
+            self.reads.ids.insert(request.id.clone());
+            self.reads.pending.insert(
+                request.id,
+                crate::guest_read::Pending {
+                    raw: raw.clone(),
+                    source: source.unwrap().clone(),
+                    code_hash: context.code_hash.clone(),
+                    manifest_hash: context.manifest_hash.clone(),
+                },
+            );
+        }
+        self.calls
+            .push(json!({"op":"read","argument_hex":raw,"result":result}));
         Ok(result)
     }
 

@@ -222,6 +222,7 @@ mod tests {
             },
             sampled_at: 1,
             until: 100,
+            reads: BTreeSet::new(),
         }
     }
     fn service() -> (tempfile::TempDir, RuntimeService, Value) {

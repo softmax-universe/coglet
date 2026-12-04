@@ -1,3 +1,4 @@
+use crate::guest_read;
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
 #[cfg(all(test, feature = "device", feature = "native-engine"))]
 #[path = "device_start_tests.rs"]
@@ -14,6 +15,12 @@ pub(crate) mod hash_upgrade;
 mod hash_upgrade_tests;
 pub use gateway_origin::GatewayOriginPin;
 use hash_upgrade::{database_version, historical_scope, legacy_version};
+#[cfg(feature = "native-engine")]
+#[path = "guest_read_service.rs"]
+mod guest_read_service;
+#[cfg(all(test, feature = "native-engine"))]
+#[path = "guest_read_tests.rs"]
+mod guest_read_tests;
 #[path = "supervisor_reads.rs"]
 mod supervisor_reads;
 use crate::{EffectLedger, Result, Snapshot, StepHost, cbor, digest, profile_value, validate};
@@ -30,6 +37,7 @@ type StagedBoundaryInputs = (
     BTreeMap<String, Value>,
     BTreeMap<String, Value>,
     u64,
+    guest_read::Ledger,
 );
 
 #[path = "clock.rs"]
@@ -207,6 +215,8 @@ struct ServiceState {
     #[serde(default)]
     supervisor_reads: BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
     runtime: Runtime,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    guest_read_attempts: BTreeMap<String, guest_read::Attempt>,
     router: Router,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
@@ -250,6 +260,8 @@ pub struct RuntimeService {
     /// Live connection authority only; deliberately absent from ServiceState/WAL.
     #[cfg(feature = "native-engine")]
     execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
+    #[cfg(feature = "native-engine")]
+    guest_read_live: BTreeMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     #[cfg(feature = "device")]
     manage_executing: bool,
     #[cfg(feature = "device")]
@@ -419,6 +431,19 @@ impl RuntimeService {
                 }
             }
         }
+        let effective = state
+            .staged_boundary
+            .as_ref()
+            .map_or(&state.runtime, |s| &s.runtime);
+        for (id, attempt) in &state.guest_read_attempts {
+            attempt.validate(
+                effective
+                    .reads
+                    .pending
+                    .get(id)
+                    .ok_or("guest read attempt without pending request")?,
+            )?;
+        }
         Self::validate_source_reservations(&state, configured, store.records())?;
         Self::validate_queued_wakes(&state)?;
         Self::validate_private_events(&state)?;
@@ -541,9 +566,23 @@ impl RuntimeService {
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
             return Err("setup and catalog contract profiles differ".into());
         }
+        if guest_read::selected(&setup["manifest"]) && !cfg!(all(test, feature = "native-engine")) {
+            return Err("guest-read-1.2 production activation is disabled".into());
+        }
         let store = DurableStore::open(path)?;
         let fresh = store.state().is_none();
         let configured = Runtime::from_fixture(setup)?;
+        if guest_read::selected(&configured.manifest)
+            && (!configured.reads.is_empty()
+                || crate::boundary::inbox_with_profile(
+                    &configured.files,
+                    configured.contract_profile,
+                )?
+                .iter()
+                .any(|message| message["event"]["kind"] == guest_read::REPLY))
+        {
+            return Err("initial guest read custody must come from the runtime WAL".into());
+        }
         let configured_reads = Self::configured_reads(setup, &catalog)?;
         let mut state: ServiceState = if let Some(saved) = store.state() {
             let saved_state: ServiceState = historical_scope(
@@ -568,6 +607,7 @@ impl RuntimeService {
                 catalog_pin: catalog.pin().map(str::to_owned),
                 contract_profile: catalog.contract_profile(),
                 supervisor_reads: configured_reads,
+                guest_read_attempts: BTreeMap::new(),
                 runtime: configured.clone(),
                 router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
                 completed_segments: Vec::new(),
@@ -664,6 +704,8 @@ impl RuntimeService {
             detached_execution: false,
             #[cfg(feature = "native-engine")]
             execution_sources: BTreeMap::new(),
+            #[cfg(feature = "native-engine")]
+            guest_read_live: BTreeMap::new(),
             #[cfg(all(test, feature = "native-engine"))]
             test_native_prepared: None,
             #[cfg(feature = "device")]
@@ -697,6 +739,10 @@ impl RuntimeService {
                 &serde_json::to_value(&service.state).map_err(|e| e.to_string())?,
                 None,
             )?;
+        }
+        #[cfg(feature = "native-engine")]
+        if !fresh {
+            service.terminalize_reopened_guest_reads()?;
         }
         Ok(service)
     }
@@ -779,6 +825,13 @@ impl RuntimeService {
         context: &Value,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
         self.guard_gateway_trace(&context["trace_id"])?;
+        if context["boundary"].as_array().is_some_and(|changes| {
+            changes
+                .iter()
+                .any(|change| change["method"] == guest_read::REPLY)
+        }) {
+            return Err("guest read replies require native custody".into());
+        }
         self.expire_private_events(
             context["logical_time"]
                 .as_u64()
@@ -851,6 +904,9 @@ impl RuntimeService {
     }
 
     pub fn run_next(&mut self, context: &Value, engine: &mut impl Engine) -> Result<Option<Value>> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("ABI 1.2 requires native execution custody".into());
+        }
         if self.code_pending() {
             return Ok(None);
         }
@@ -971,6 +1027,12 @@ impl RuntimeService {
         changes: &[Value],
     ) -> Result<Value> {
         self.guard_gateway_trace(trace_id)?;
+        if changes
+            .iter()
+            .any(|change| change["method"] == guest_read::REPLY)
+        {
+            return Err("guest read replies require native custody".into());
+        }
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());
         }
@@ -990,7 +1052,10 @@ impl RuntimeService {
                 s.changes
                     .iter()
                     .filter(|c| {
-                        matches!(c["method"].as_str(), Some("runtime.receipt" | "hub.inbox"))
+                        matches!(
+                            c["method"].as_str(),
+                            Some("runtime.receipt" | "hub.inbox" | guest_read::REPLY)
+                        )
                     })
                     .count()
             })
@@ -1102,6 +1167,8 @@ pub struct Runtime {
     #[serde(skip)]
     records: std::sync::Arc<Vec<Value>>,
     ledger: EffectLedger,
+    #[serde(default, skip_serializing_if = "guest_read::Ledger::is_empty")]
+    reads: guest_read::Ledger,
     inbox_wakes: VecDeque<u64>,
     pending_llm: BTreeMap<String, Value>,
     pending_timers: BTreeMap<String, Value>,
@@ -1121,7 +1188,12 @@ impl Runtime {
         // Surface-0.1 keeps ADR-0035 version routing; the selected surface-0.2
         // profile uses its own manifest rules.
         let contract_profile = crate::ContractProfile::from_setup(setup)?;
-        if contract_profile == crate::ContractProfile::Surface01 {
+        if guest_read::selected(&setup["manifest"]) {
+            guest_read::manifest(contract_profile, &setup["manifest"])?;
+            if setup.get("initial_db_revision").is_some() {
+                return Err("combined database and guest read profiles are unsupported".into());
+            }
+        } else if contract_profile == crate::ContractProfile::Surface01 {
             if database_version(&setup["manifest"]["version"]) {
                 validate("database::db-manifest", &setup["manifest"])?;
             } else {
@@ -1231,6 +1303,15 @@ impl Runtime {
             .get("initial_db_revision")
             .map(|value| value.as_u64().ok_or("invalid initial database revision"))
             .transpose()?;
+        let reads: guest_read::Ledger = if let Some(state) = setup.get("initial_reads") {
+            if !guest_read::selected(&setup["manifest"]) {
+                return Err("guest read ledger requires ABI 1.2".into());
+            }
+            serde_json::from_value(state.clone()).map_err(|_| "invalid initial read ledger")?
+        } else {
+            Default::default()
+        };
+        reads.validate(&setup["manifest"]["id"])?;
         let mut runtime = Self {
             contract_profile,
             db_revision,
@@ -1246,6 +1327,7 @@ impl Runtime {
             previous: Value::Null,
             records: Default::default(),
             ledger,
+            reads,
             inbox_wakes,
             pending_llm,
             pending_timers,
@@ -1256,6 +1338,9 @@ impl Runtime {
             trace_id: None,
             step_logs: Vec::new(),
         };
+        if !runtime.reads.is_empty() {
+            runtime.initial_setup["initial_reads"] = json!(runtime.reads);
+        }
         if let Some(revision) = db_revision {
             runtime.initial_setup["initial_db_revision"] = json!(revision);
         }
@@ -1328,11 +1413,20 @@ impl Runtime {
             return Err("invalid event batch size".into());
         }
         for event in events {
+            if event["kind"] == guest_read::REPLY {
+                return Err("guest read replies require an inbox wake".into());
+            }
             self.contract_profile.validate("event", event)?;
         }
         let before_hash = self.files.tree_hash()?;
-        let (input, mut inbox_wakes, mut pending_llm, mut pending_actions, mut next_source_seq) =
-            self.stage_boundary(inputs["boundary"].as_array().ok_or("missing boundary")?)?;
+        let (
+            input,
+            mut inbox_wakes,
+            mut pending_llm,
+            mut pending_actions,
+            mut next_source_seq,
+            reads,
+        ) = self.stage_boundary(inputs["boundary"].as_array().ok_or("missing boundary")?)?;
         let inbox = crate::boundary::inbox_with_profile(&input, self.contract_profile)?;
         let mut pending_timers = self.pending_timers.clone();
         for event in events {
@@ -1381,6 +1475,26 @@ impl Runtime {
             inputs,
             self.contract_profile,
         );
+        let read_profile = guest_read::selected(&self.manifest);
+        if read_profile {
+            let context =
+                guest_read::Context::parse(&inputs["read_context"], &inputs["coglet"], time)?;
+            if context.code_hash
+                != digest(&crate::filesystem::decode_hex(
+                    self.files
+                        .files()
+                        .get("/code/bin/step.wasm")
+                        .ok_or("missing step code")?,
+                )?)
+                || context.manifest_hash != digest(&cbor(&self.manifest)?)
+            {
+                return Err("guest read context differs from execution pins".into());
+            }
+            host.read_context = Some(context);
+            host.reads = reads.clone();
+        } else if inputs.get("read_context").is_some() {
+            return Err("guest read context outside ABI 1.2".into());
+        }
         engine.admit(inputs, &host)?;
         self.unresolved_attempt = Some(inputs.clone());
         let mut report = engine.execute(inputs, &mut host)?;
@@ -1451,6 +1565,13 @@ impl Runtime {
             "input_files":input.files(),"output_files":output.files(),"usage":report.usage,
             "status":if report.failure.is_some() { "aborted" } else { "committed" }
         });
+        if read_profile {
+            if observation.is_some() || recorded_database {
+                return Err("combined database and guest read profiles are unsupported".into());
+            }
+            record["version"] = json!(guest_read::VERSION);
+            record["read_context"] = inputs["read_context"].clone();
+        }
         if let Some(failure) = report.failure {
             record["failure"] = failure;
         }
@@ -1538,7 +1659,7 @@ impl Runtime {
             record = recorded.clone();
         } else {
             record["record_hash"] = Value::String(crate::cbor_digest(&record)?);
-            self.contract_profile.validate("step-record", &record)?;
+            guest_read::record(self.contract_profile, "step-record", &record)?;
         }
         let mut result = json!({"state_hash":record["output_hash"],"record_hash":record["record_hash"],"journal":record});
         if let Some(raw) = raw_record {
@@ -1548,6 +1669,7 @@ impl Runtime {
         self.trace_id = Some(inputs["trace_id"].clone());
         self.files = output;
         self.inbox_wakes = inbox_wakes;
+        self.reads = if committed { host.reads } else { reads };
         if committed {
             self.step_logs = std::mem::take(&mut host.log_stream);
             self.ledger = host.ledger;
@@ -1591,6 +1713,7 @@ impl Runtime {
                 .is_some_and(|revision| Some(revision) != derived.db_revision)
             || self.manifest != derived.manifest
             || self.ledger != derived.ledger
+            || self.reads != derived.reads
             || self.inbox_wakes != derived.inbox_wakes
             || self.pending_actions != derived.pending_actions
             || self.pending_llm != derived.pending_llm
@@ -1661,6 +1784,7 @@ impl Runtime {
                 self.pending_llm.clone(),
                 self.pending_actions.clone(),
                 self.next_source_seq,
+                self.reads.clone(),
             ));
         }
         let mut staged = self.clone();
@@ -1671,6 +1795,7 @@ impl Runtime {
             staged.pending_llm,
             staged.pending_actions,
             staged.next_source_seq,
+            staged.reads,
         ))
     }
 
@@ -1718,6 +1843,29 @@ impl Runtime {
                         return Err("terminal message correlation/source mismatch".into());
                     }
                 }
+                if event["kind"] == guest_read::REPLY {
+                    if !guest_read::selected(&self.manifest) {
+                        return Err("read reply outside ABI 1.2".into());
+                    }
+                    let id = event["payload"]["id"].as_str().ok_or("missing read ID")?;
+                    let read = self
+                        .reads
+                        .pending
+                        .remove(id)
+                        .ok_or("read reply has no pending request")?;
+                    let request = read.request()?;
+                    if event["source"] != self.manifest["id"]
+                        || event["correlation_id"] != request.correlation_id
+                        || change["audit_id"] != message["id"]
+                        || message["id"] != guest_read::inbox_identity(&self.manifest["id"], id)?
+                        || (event["payload"]["ok"] == true
+                            && event["logical_time"].as_u64().is_none_or(|time| {
+                                time >= request.deadline.min(read.source.expires)
+                            }))
+                    {
+                        return Err("read reply binding mismatch".into());
+                    }
+                }
                 if event["kind"] == "llm.reply" {
                     let id = event["payload"]["request_id"].as_str().unwrap();
                     let request = self
@@ -1760,7 +1908,8 @@ impl Runtime {
             "previous":self.previous,"logical_time":logical_time,"boundary":changes,
             "before_hash":self.files.tree_hash()?,"output_hash":next.files.tree_hash()?,"output_files":next.files.files()});
         record["record_hash"] = json!(digest(&cbor(&record)?));
-        validate(
+        guest_read::record(
+            self.contract_profile,
             if database {
                 "database::db-boundary-record"
             } else {
@@ -1788,7 +1937,8 @@ impl Runtime {
         let mut hashes = Vec::new();
         for record in records {
             let is_step = record.get("step").is_some();
-            candidate.contract_profile.validate(
+            guest_read::record(
+                candidate.contract_profile,
                 if is_step {
                     "step-record"
                 } else {
@@ -1835,6 +1985,9 @@ impl Runtime {
                 "boundary",
             ] {
                 inputs.insert(key.into(), record[key].clone());
+            }
+            if let Some(context) = record.get("read_context") {
+                inputs.insert("read_context".into(), context.clone());
             }
             let result = candidate.step(&Value::Object(inputs), engine)?;
             // Wall duration is a host observation, not deterministic guest

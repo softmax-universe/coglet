@@ -1,0 +1,133 @@
+{
+  "name": "guest-read-success",
+  "description": "A compiled guest stages an exact grant-bound read. Duplicate replies never trigger another adapter sample.",
+  "steps": [
+    {
+      "send": {
+        "type": "hello",
+        "body": {
+          "surface": "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "offer": {
+            "versions": [
+              "0.2",
+              "0.1"
+            ]
+          },
+          "clock": 1000,
+          "correlation_id": "11111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "hello_reply",
+        "body.selection.version": "0.2"
+      }
+    },
+    {
+      "send": {
+        "type": "capabilities",
+        "body": {
+          "revision": 1,
+          "clock": 1000,
+          "entries": [
+            {
+              "name": "fixture.sensor",
+              "events": [],
+              "reads": [
+                "fixture.observe"
+              ],
+              "actions": [],
+              "exclusive": [
+                "fixture.sensor_owner"
+              ],
+              "schemas": {
+                "fixture.observe": "https://fixture.invalid/observe"
+              }
+            }
+          ],
+          "correlation_id": "22222222222222222222222222222222"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "grants",
+        "body": {
+          "epoch": 1,
+          "entries": [
+            {
+              "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "operations": [
+                "fixture.observe"
+              ],
+              "resources": [
+                "fixture.sensor_owner"
+              ],
+              "expires": 1000000
+            }
+          ],
+          "correlation_id": "33333333333333333333333333333333"
+        }
+      }
+    },
+    {
+      "expect": {
+        "type": "read",
+        "body": {
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability": "fixture.observe",
+          "args": {},
+          "grant_epoch": 1,
+          "deadline": 501000,
+          "correlation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "read_reply",
+        "body": {
+          "correlation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ok": true,
+          "value": {},
+          "snapshot": 9
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "read_reply",
+        "body": {
+          "correlation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ok": true,
+          "value": {},
+          "snapshot": 9
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "health",
+        "body": {
+          "state": "ready",
+          "clock": 1000,
+          "pending": 0,
+          "correlation_id": "44444444444444444444444444444444"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "health",
+        "body.state": "ready",
+        "body.correlation_id": "44444444444444444444444444444444"
+      }
+    },
+    {
+      "silence_ms": 50
+    }
+  ],
+  "peer_role": "surface",
+  "contract_profile": "surface-0.2"
+}

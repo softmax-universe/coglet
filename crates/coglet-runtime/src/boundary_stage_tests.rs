@@ -22,6 +22,7 @@ fn reference(runtime: &Runtime, changes: &[Value]) -> Result<StagedBoundaryInput
         staged.pending_llm,
         staged.pending_actions,
         staged.next_source_seq,
+        staged.reads,
     ))
 }
 

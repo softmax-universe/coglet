@@ -10,7 +10,8 @@ impl RuntimeService {
     #[cfg(feature = "native-engine")]
     pub(crate) fn receipt_trace(&self) -> Result<Option<Value>> {
         let runtime = &self.state.runtime;
-        if self.state.staged_boundary.is_some()
+        if guest_read::selected(&runtime.manifest)
+            || self.state.staged_boundary.is_some()
             || runtime.unresolved_attempt.is_some()
             || !runtime.pending_llm.is_empty()
             || !self.store.is_healthy()

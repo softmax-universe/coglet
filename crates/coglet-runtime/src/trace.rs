@@ -24,6 +24,13 @@ impl Engine for ObservedTransition<'_> {
             if database && call["op"] == "db" {
                 continue;
             }
+            if *call == json!({"op":"read","result":1}) {
+                if host.read_context.is_none() {
+                    return Err("read call outside ABI 1.2".into());
+                }
+                host.calls.push(call.clone());
+                continue;
+            }
             let raw = if let Some(raw) = call["argument_hex"].as_str() {
                 hex::decode(raw).map_err(|e| e.to_string())?
             } else {
@@ -291,6 +298,53 @@ impl RuntimeService {
         Ok(())
     }
 
+    #[cfg(feature = "native-engine")]
+    pub fn replay_guest_read_segment(&self, trace_id: &Value) -> Result<Vec<String>> {
+        if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
+            return Err("runtime requires recovery before guest read replay".into());
+        }
+        let mut offset = 0;
+        let mut selected = None;
+        for segment in &self.state.completed_segments {
+            if &segment.trace_id == trace_id {
+                selected = Some((&segment.initial_setup, offset, segment.end));
+                break;
+            }
+            offset = segment.end;
+        }
+        let (setup, start, end) = match selected {
+            Some(segment) => segment,
+            None if self.state.runtime.trace_id.as_ref() == Some(trace_id)
+                && self.state.staged_boundary.is_none() =>
+            {
+                (
+                    &self.state.runtime.initial_setup,
+                    offset,
+                    self.store.records().len(),
+                )
+            }
+            _ => return Err("unknown or unquiesced guest read segment".into()),
+        };
+        if !guest_read::selected(&setup["manifest"]) {
+            return Err("segment is not ABI 1.2".into());
+        }
+        let records = &self.store.records()[start..end];
+        let observed = Runtime::reconstruct(setup, records)?;
+        let private_trace = observed.export_frozen_trace(trace_id)?;
+        Runtime::import_trace_with_profile(&private_trace, observed.contract_profile)?;
+        let mut runtime = Runtime::from_fixture(setup)?;
+        let wasm = hex::decode(&runtime.files.files()["/code/bin/step.wasm"])
+            .map_err(|_| "invalid pinned guest code")?;
+        let mut engine = super::native_engine::NativeEngine::with_profile(
+            wasm,
+            &runtime.manifest["budgets"],
+            16 * 1024 * 1024,
+            64 * 1024,
+            true,
+        )?;
+        runtime.replay(records, &mut engine)
+    }
+
     /// Export a retained sealed predecessor. Caller separately authorizes
     /// private-data release and authenticates the cutoff and complete header.
     pub fn export_segment(&self, trace_id: &Value) -> Result<Value> {
@@ -320,6 +374,9 @@ impl RuntimeService {
     /// staged applied boundary is first sealed in the WAL, without a guest wake.
     /// A resulting sealed trace cannot resume until explicitly segmented.
     pub fn export_trace(&mut self, trace_id: &Value, logical_time: u64) -> Result<Value> {
+        if guest_read::selected(&self.state.runtime.manifest) {
+            return Err("guest read archive is private".into());
+        }
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents complete export".into());
         }
@@ -411,6 +468,10 @@ impl Runtime {
         if database {
             return Self::import_database_trace(trace, profile);
         }
+        if trace["version"] == guest_read::VERSION {
+            guest_read::validate_trace(profile, trace)?;
+            return Self::import_archive(trace, "guest-read-manifest", profile);
+        }
         profile.validate("trace", trace)?;
         Self::import_archive(trace, "manifest", profile)
     }
@@ -472,19 +533,34 @@ impl Runtime {
                 .ok_or("missing manifest blob")?,
         )
         .map_err(|e| e.to_string())?;
-        let manifest: Value = if profile == crate::ContractProfile::Surface01 {
-            hash_upgrade::decode_current(manifest_rule, &manifest_raw)?
+        let manifest: Value = if manifest_rule == "guest-read-manifest" {
+            let value = coglet_types::decode_profile(&manifest_raw)?;
+            let manifest = value
+                .deserialized()
+                .map_err(|_| "invalid private archive manifest")?;
+            guest_read::manifest(profile, &manifest)?;
+            if !guest_read::selected(&manifest) {
+                return Err("guest read archive requires ABI 1.2 manifest".into());
+            }
+            manifest
         } else {
-            crate::profile_codec::decode(profile.rule(manifest_rule), &manifest_raw)?
-        }
-        .deserialized()
-        .map_err(|e| e.to_string())?;
+            if profile == crate::ContractProfile::Surface01 {
+                hash_upgrade::decode_current(manifest_rule, &manifest_raw)?
+            } else {
+                crate::profile_codec::decode(profile.rule(manifest_rule), &manifest_raw)?
+            }
+            .deserialized()
+            .map_err(|e| e.to_string())?
+        };
         if manifest["id"] != trace["coglet"] {
             return Err("trace manifest identity mismatch".into());
         }
         let mut setup = json!({"manifest":manifest,"contract_profile":profile});
         if manifest_rule == "database::db-manifest" {
             setup["initial_db_revision"] = trace["initial_db_revision"].clone();
+        }
+        if manifest_rule == "guest-read-manifest" {
+            setup["initial_reads"] = trace["initial_reads"].clone();
         }
         for key in [
             "initial_files",
@@ -544,6 +620,9 @@ impl Runtime {
     /// ABI 0.2 exports require content-addressed exact record bytes (WAL or an
     /// imported archive). A JSON-only 0.2 projection stays closed.
     pub fn export_trace(&self, trace_id: &Value) -> Result<Value> {
+        if guest_read::selected(&self.manifest) {
+            return Err("guest read archive is private".into());
+        }
         if self.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents complete export".into());
         }
@@ -680,7 +759,12 @@ impl Runtime {
         ] {
             trace[key] = self.initial_setup[key].clone();
         }
-        self.contract_profile.validate("trace", &trace)?;
+        if guest_read::selected(&self.manifest) {
+            trace["initial_reads"] = json!(initial.reads);
+            guest_read::validate_trace(self.contract_profile, &trace)?;
+        } else {
+            self.contract_profile.validate("trace", &trace)?;
+        }
         Ok(trace)
     }
 
@@ -700,6 +784,9 @@ impl Runtime {
             "initial_effect_ids":self.ledger,"initial_actions":self.pending_actions.values().collect::<Vec<_>>(),
             "initial_inbox_wakes":self.inbox_wakes,"initial_timers":self.pending_timers.values().collect::<Vec<_>>(),
             "initial_llm_requests":self.pending_llm.values().collect::<Vec<_>>()});
+        if !self.reads.is_empty() {
+            setup["initial_reads"] = json!(self.reads);
+        }
         if let Some(revision) = self.db_revision {
             setup["initial_db_revision"] = json!(revision);
         }
