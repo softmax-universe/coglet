@@ -17,6 +17,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "atomic_entry::compiled_actor_atomic_entry_rolls_back_batch_and_preserves_live_reopen_replay",
+    "preparation::compiled_actor_preparation_roundtrip_preserves_live_gates_and_replay",
     "compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse",
     "compiled_query_begin_audit_failure_has_no_runtime_mutation",
     "memory_query_refuses_authorized_id_and_summary_laundering",

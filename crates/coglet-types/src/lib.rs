@@ -3,6 +3,7 @@
 
 mod generated;
 pub mod sealed;
+pub mod staged_read;
 pub use generated::*;
 
 pub use ciborium::Value;

@@ -77,8 +77,9 @@ Because `RuntimeService::open_with_catalog` currently binds one
 `apps/softmax-mac` MUST use either (a) isolated per-family adapter/helper
 runtime services with dedicated WALs, or (b) an additive multi-catalog
 composition extension to `coglet-runtime` (`open_with_catalogs` / repeatable
-`--trusted-extension-catalog`, rejecting duplicate or colliding namespaces and
-recording a canonical sorted composite pin set in the WAL fence while preserving
+`--trusted-extension-catalog`, rejecting duplicate or colliding entries,
+operations, resources and schema URIs (disjoint artifacts may share a namespace),
+and recording a canonical sorted composite pin set in the WAL fence while preserving
 exact single-catalog WAL compatibility). Dynamic runtime registration of new
 catalogs or operations from peer advertisements remains forbidden.
 

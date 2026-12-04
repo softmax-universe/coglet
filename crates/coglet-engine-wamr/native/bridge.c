@@ -19,7 +19,7 @@ static struct {
     void *pool;
     wasm_module_t module;
     uint32_t len, runtime_bytes;
-    int initialized, allow_db;
+    int initialized, import_policy;
 } owner;
 static uint64_t loads;
 static uint32_t failure_stage;
@@ -51,6 +51,9 @@ static NativeSymbol coglet_symbols[] = {
     {"emit", coglet_call, "(ii)i", "emit"},
     {"llm", coglet_call, "(ii)i", "llm"},
     {"log", coglet_call, "(ii)i", "log"},
+};
+static NativeSymbol coglet_read_symbols[] = {
+    {"read", coglet_call, "(ii)i", "read"},
 };
 static NativeSymbol coglet_db_symbols[] = {
     {"db", coglet_db_call, "(iiii)i", "db"},
@@ -89,10 +92,12 @@ void ce_destroy(Context *c) {
     free(c);
 }
 Context *ce_create(uint64_t id, const uint8_t *bytes, uint32_t len, uint32_t runtime_bytes,
-                   uint32_t stack_size, uint32_t pages, int allow_db) {
+                   uint32_t stack_size, uint32_t pages, int import_policy) {
     failure_stage = 1;
+    /* The argument is a policy bitset: DB=1, staged read=2. No combined ABI. */
+    if (import_policy < 0 || import_policy > 2) return NULL;
     if (!owner.module || owner.id != id || owner.len != len ||
-        owner.runtime_bytes != runtime_bytes || owner.allow_db != allow_db ||
+        owner.runtime_bytes != runtime_bytes || owner.import_policy != import_policy ||
         memcmp(owner.original, bytes, len) != 0) {
         /* Evict BEFORE allocating replacement, including on failure. Subtract
          * both byte buffers with checked arithmetic before provisioning pool. */
@@ -102,7 +107,7 @@ Context *ce_create(uint64_t id, const uint8_t *bytes, uint32_t len, uint32_t run
         owner.id = id;
         owner.len = len;
         owner.runtime_bytes = runtime_bytes;
-        owner.allow_db = allow_db;
+        owner.import_policy = import_policy;
         owner.backing = malloc(len);
         owner.original = malloc(len);
         owner.pool = malloc(runtime_bytes - 2 * len);
@@ -116,7 +121,8 @@ Context *ce_create(uint64_t id, const uint8_t *bytes, uint32_t len, uint32_t run
         if (!wasm_runtime_full_init(&init)) goto fail_owner;
         owner.initialized = 1;
         if (!wasm_runtime_register_natives_raw("coglet_v0", coglet_symbols, sizeof(coglet_symbols)/sizeof(coglet_symbols[0]))) goto fail_owner;
-        if (allow_db && !wasm_runtime_register_natives_raw("coglet_v0", coglet_db_symbols, sizeof(coglet_db_symbols)/sizeof(coglet_db_symbols[0]))) goto fail_owner;
+        if ((import_policy & 2) && !wasm_runtime_register_natives_raw("coglet_v0", coglet_read_symbols, sizeof(coglet_read_symbols)/sizeof(coglet_read_symbols[0]))) goto fail_owner;
+        if ((import_policy & 1) && !wasm_runtime_register_natives_raw("coglet_v0", coglet_db_symbols, sizeof(coglet_db_symbols)/sizeof(coglet_db_symbols[0]))) goto fail_owner;
         if (!wasm_runtime_register_natives_raw("wasi_snapshot_preview1", wasi_symbols, sizeof(wasi_symbols)/sizeof(wasi_symbols[0]))) goto fail_owner;
         wasm_runtime_set_log_level(0);
         char error[256] = {0};

@@ -18,6 +18,8 @@ use std::{
 use tokio::sync::Semaphore;
 mod actions;
 #[cfg(unix)]
+pub mod console;
+#[cfg(unix)]
 mod observe;
 #[cfg(unix)]
 mod operator;
@@ -64,6 +66,9 @@ struct State {
     presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
     live: std::collections::BTreeMap<EndpointId, Liveness>,
     next_connection: u64,
+    console_targets: std::collections::BTreeSet<String>,
+    console_events: std::collections::VecDeque<Value>,
+    console_cursors: std::collections::BTreeMap<String, u64>,
     store: Store,
     authority: Authority,
     hub: EndpointId,
@@ -320,6 +325,19 @@ impl State {
                 let next = self
                     .store
                     .admit_events(&peer.to_string(), target, offset, events)?;
+                // Non-consuming, payload-free observation AFTER durable admission.
+                // Cursor retries do not create new traffic. Disabled by default.
+                if self.console_targets.contains(target)
+                    && next > *self.console_cursors.get(target).unwrap_or(&0)
+                {
+                    for e in events {
+                        self.console_events.push_back(json!({"source":e["source"],"target":target,"kind":e["kind"],"seq":e["seq"].to_string(),"correlation_id":e["correlation_id"]}));
+                    }
+                    while self.console_events.len() > 128 {
+                        self.console_events.pop_front();
+                    }
+                    self.console_cursors.insert(target.to_owned(), next);
+                }
                 Ok(json!({"next_offset":next}))
             }
             "hub.health" => {
@@ -427,6 +445,9 @@ impl Kernel {
                 presence_clock,
                 live: Default::default(),
                 next_connection: 0,
+                console_targets: Default::default(),
+                console_events: Default::default(),
+                console_cursors: Default::default(),
                 store,
                 authority,
                 hub,

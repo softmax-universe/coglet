@@ -6,6 +6,7 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod admission;
+mod dispatch_check;
 mod installation;
 #[cfg(unix)]
 pub mod local_applied;
@@ -13,6 +14,7 @@ pub mod local_applied;
 pub mod local_emergency;
 #[cfg(unix)]
 pub mod local_health;
+mod registration;
 mod reservation;
 mod supervisor_clock;
 pub use admission::{

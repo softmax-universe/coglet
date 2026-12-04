@@ -267,41 +267,65 @@
       ],
       "type": "object"
     },
+    "overlay-figure-kind": {
+      "anyOf": [
+        {
+          "const": "box"
+        },
+        {
+          "const": "sphere"
+        },
+        {
+          "const": "cylinder"
+        },
+        {
+          "const": "cone"
+        },
+        {
+          "const": "torus"
+        },
+        {
+          "const": "extrude"
+        },
+        {
+          "const": "lathe"
+        },
+        {
+          "const": "tube"
+        },
+        {
+          "const": "grid"
+        },
+        {
+          "const": "axes"
+        },
+        {
+          "const": "label"
+        }
+      ]
+    },
     "overlay-figure-part": {
       "additionalProperties": false,
       "properties": {
         "kind": {
-          "allOf": [
-            {
-              "type": "string"
-            },
-            {
-              "maxLength": 64,
-              "minLength": 1,
-              "type": "string"
-            }
-          ]
+          "$ref": "#/$defs/overlay-figure-kind"
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/overlay-param"
+          },
+          "maxItems": 32,
+          "minItems": 0,
+          "type": "array"
         },
         "part_id": {
           "$ref": "#/$defs/overlay-id"
-        },
-        "recipe_json": {
-          "allOf": [
-            {
-              "type": "string"
-            },
-            {
-              "maxLength": 8192,
-              "minLength": 1,
-              "type": "string"
-            }
-          ]
         }
       },
       "required": [
         "part_id",
         "kind",
-        "recipe_json"
+        "params"
       ],
       "type": "object"
     },

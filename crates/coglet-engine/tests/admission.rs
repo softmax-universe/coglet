@@ -82,3 +82,39 @@ fn widened_unsigned_ranges_and_overlap() {
         Err(Error::InvalidPointer)
     );
 }
+#[test]
+fn abi12_read_has_exact_signature_and_is_not_a_db_extension() {
+    let good = guest(r#"(import "coglet_v0" "read" (func (param i32 i32) (result i32)))"#);
+    assert_eq!(admit(&good, &limits()), Err(Error::UnqualifiedModule));
+    assert_eq!(
+        admit_with(&good, &limits(), Admission::ABI_0_2_DB),
+        Err(Error::UnqualifiedModule)
+    );
+    assert_eq!(
+        admit_with(&good, &limits(), Admission::ABI_1_2_READ),
+        Ok(())
+    );
+    for import in [
+        r#"(import "coglet_v0" "read" (func (param i32 i32 i32 i32) (result i32)))"#,
+        r#"(import "coglet_v0" "read" (func (param i64 i32) (result i32)))"#,
+        r#"(import "coglet_v0" "read" (func (param i32 i32) (result i64)))"#,
+        r#"(import "coglet_v0" "reads" (func (param i32 i32) (result i32)))"#,
+        r#"(import "coglet_v0" "db" (func (param i32 i32 i32 i32) (result i32)))"#,
+    ] {
+        assert_eq!(
+            admit_with(&guest(import), &limits(), Admission::ABI_1_2_READ),
+            Err(Error::UnqualifiedModule)
+        );
+    }
+    assert_eq!(
+        admit_with(
+            &good,
+            &limits(),
+            Admission {
+                allow_db: true,
+                allow_read: true
+            }
+        ),
+        Err(Error::UnqualifiedModule)
+    );
+}
