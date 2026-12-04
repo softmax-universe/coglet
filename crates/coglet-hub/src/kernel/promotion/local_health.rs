@@ -244,7 +244,7 @@ impl HealthCounters {
             && self.budget_exceeded <= self.failed
     }
 
-    fn precedes(&self, next: &Self) -> bool {
+    pub(super) fn precedes(&self, next: &Self) -> bool {
         self.attempted <= next.attempted
             && self.committed <= next.committed
             && self.failed <= next.failed
@@ -264,7 +264,7 @@ impl HealthClock {
             && mapped.is_some_and(|mapped| self.logical_millis.abs_diff(mapped) <= 1)
     }
 
-    fn same_domain(&self, next: &Self) -> bool {
+    pub(super) fn same_domain(&self, next: &Self) -> bool {
         self.supervisor_boot == next.supervisor_boot
             && self.runtime_anchor == next.runtime_anchor
             && self.anchor_continuous_millis == next.anchor_continuous_millis
@@ -329,4 +329,4 @@ impl Ordering {
 
 #[cfg(test)]
 #[path = "local_health_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -1,20 +1,20 @@
 use super::*;
 
-pub(super) fn fixture_files() -> BTreeMap<String, String> {
+pub(crate) fn fixture_files() -> BTreeMap<String, String> {
     BTreeMap::from([(
         "bin/step.wasm".into(),
         hex::encode(wat::parse_str("(module)").unwrap()),
     )])
 }
-pub(super) fn fixture_revision() -> String {
+pub(crate) fn fixture_revision() -> String {
     code_tree_hash(&fixture_files()).unwrap()
 }
-pub(super) fn fixture_wasm_hash() -> String {
+pub(crate) fn fixture_wasm_hash() -> String {
     hex::encode(Sha256::digest(
         hex::decode(&fixture_files()["bin/step.wasm"]).unwrap(),
     ))
 }
-pub(super) struct FixtureAuthority;
+pub(crate) struct FixtureAuthority;
 impl GateAuthority for FixtureAuthority {
     fn verify(&self, _: &GateReport, _: &GateBinding) -> coglet_hub::Result<()> {
         Ok(())
@@ -72,13 +72,21 @@ impl PromotionAuthority for FixtureAuthority {
         })
     }
 }
-pub(super) async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
+pub(crate) async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
     setup_with_coglet_key(root, &SecretKey::generate()).await
 }
 
-pub(super) async fn setup_with_coglet_key(
+pub(crate) async fn setup_with_coglet_key(
     root: &std::path::Path,
     key: &SecretKey,
+) -> (Kernel, EndpointId, String) {
+    setup_with_methods(root, key, &["manage.patch"]).await
+}
+
+pub(crate) async fn setup_with_methods(
+    root: &std::path::Path,
+    key: &SecretKey,
+    methods: &[&str],
 ) -> (Kernel, EndpointId, String) {
     let hub = SecretKey::from_bytes(&[42; 32]).public();
     let device = SecretKey::generate().public();
@@ -89,12 +97,15 @@ pub(super) async fn setup_with_coglet_key(
         .invite(
             device,
             Duration::from_secs(60),
-            vec![Grant {
-                method: "manage.patch".into(),
-                target: Some(target.clone()),
-                expires: 1000,
-                generation: 3,
-            }],
+            methods
+                .iter()
+                .map(|method| Grant {
+                    method: (*method).into(),
+                    target: Some(target.clone()),
+                    expires: 1000,
+                    generation: 3,
+                })
+                .collect(),
         )
         .await
         .unwrap();
@@ -113,7 +124,7 @@ pub(super) async fn setup_with_coglet_key(
         .await;
     assert_eq!(reply["type"], "reply");
     let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),
-        "generation":9,"expires":1000,"methods":["manage.patch"]});
+        "generation":9,"expires":1000,"methods":methods});
     let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
     k.register(Registration { coglet:target.clone(), device:device.to_string(), grant_generation:3,
         delegation:json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())}),
@@ -126,26 +137,26 @@ pub(super) async fn setup_with_coglet_key(
         .unwrap();
     (k, hub, target)
 }
-pub(super) fn policy(target: &str, revision: &str) -> Value {
+pub(crate) fn policy(target: &str, revision: &str) -> Value {
     json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision.repeat(32),
         "control_role":"application","human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
             "max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}})
 }
-pub(super) fn caller() -> PromotionCaller {
+pub(crate) fn caller() -> PromotionCaller {
     PromotionCaller {
         actor: format!("coglet:{}", "1".repeat(64)),
         ticket: None,
     }
 }
-pub(super) fn propose(target: &str, id: &str) -> Value {
+pub(crate) fn propose(target: &str, id: &str) -> Value {
     json!({"version":"0.1","correlation_id":id.repeat(32),"op":"propose","coglet":target,
         "candidate":fixture_revision(),"base":null,"expected_generation":0,"policy_revision":"a".repeat(32),
         "gates":[{"kind":"journal_replay","suite":"replay-v1","candidate":fixture_revision(),"base":null,
             "policy_revision":"a".repeat(32),"checked_at_ms":1,"status":"passed","evidence_ref":"artifact:replay"}]})
 }
-pub(super) async fn request(k: &Kernel, c: PromotionCaller, v: &Value) -> Value {
+pub(crate) async fn request(k: &Kernel, c: PromotionCaller, v: &Value) -> Value {
     wire::decode(
         &k.promotion_request(
             c,
