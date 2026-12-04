@@ -220,10 +220,28 @@ pub struct CogletSurfaceLink {
     clock: Instant,
     generation: u64,
     timings: timing::History,
+    #[cfg(all(test, feature = "native-engine"))]
+    before_copy: Option<Box<dyn FnOnce()>>,
     #[cfg(feature = "ffi-test-hooks")]
     recv_pump_hold: Option<Arc<timing::obstruction::PumpHold>>,
 }
 impl CogletSurfaceLink {
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn for_read_copy_test(
+        session: SurfaceSession,
+        before_copy: Box<dyn FnOnce()>,
+    ) -> Self {
+        Self {
+            session,
+            clock: Instant::now(),
+            generation: GENERATION.load(Ordering::SeqCst),
+            timings: timing::History::default(),
+            before_copy: Some(before_copy),
+            #[cfg(feature = "ffi-test-hooks")]
+            recv_pump_hold: None,
+        }
+    }
+
     /// Native diagnostic snapshot, with the same exclusive custody as recv.
     /// Contains no private payloads. Production builds retain these timings too.
     pub fn timings(&self) -> (Vec<timing::CallTiming>, Option<timing::CallTiming>) {
@@ -328,6 +346,8 @@ pub unsafe extern "C" fn coglet_surface_open(
             clock: Instant::now(),
             generation: GENERATION.load(Ordering::SeqCst),
             timings: timing::History::default(),
+            #[cfg(all(test, feature = "native-engine"))]
+            before_copy: None,
             #[cfg(feature = "ffi-test-hooks")]
             recv_pump_hold: None,
         });
@@ -425,17 +445,38 @@ pub unsafe extern "C" fn coglet_surface_recv(
                 call.output_depth = link.session.output_depth();
                 call.output_kind = timing::OutputKind::of_valid_frame(bytes);
             }
-            unsafe {
-                n.write(bytes.len());
+            // Eligibility inspection above is not publication authority. Keep
+            // coordinator custody across the actual bounded C buffer copy, so
+            // a concurrent installed/source cut cannot slip between them.
+            #[cfg(all(test, feature = "native-engine"))]
+            let before_copy = link.before_copy.take();
+            let copy = |_| {
+                #[cfg(all(test, feature = "native-engine"))]
+                if let Some(hook) = before_copy {
+                    hook();
+                }
+                unsafe { n.write(bytes.len()) };
+                if cap < bytes.len() {
+                    return 2;
+                }
+                unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+                0
+            };
+            #[cfg(feature = "native-engine")]
+            let status = match link.session.with_guest_read_publication(bytes, false, copy) {
+                Ok(Some(status)) => status,
+                Ok(None) => return 1,
+                Err(_) => {
+                    link.session.disconnect();
+                    return -2;
+                }
+            };
+            #[cfg(not(feature = "native-engine"))]
+            let status = copy(false);
+            if status == 0 {
+                link.session.pop();
             }
-            if cap < bytes.len() {
-                return 2;
-            }
-            unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
-            }
-            link.session.pop();
-            0
+            status
         })
     })
 }

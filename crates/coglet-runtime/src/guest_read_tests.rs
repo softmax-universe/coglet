@@ -710,6 +710,56 @@ fn guest_read_final_send_refuses_epoch_cut_after_dequeue() {
 }
 
 #[test]
+fn guest_read_c_abi_copy_holds_coordinator_and_refuses_prior_eligibility_after_cut() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    for cut in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (setup, _, catalog) = fixture(false);
+        let service = service(&dir.path().join("wal"), &setup, catalog);
+        let mut adapter = session(&service, 1);
+        adapter.pump_dispatch(0).unwrap();
+        let expected = adapter.front().unwrap().to_vec();
+        if cut {
+            service
+                .lock()
+                .unwrap()
+                .record_surface_epoch(SURFACE, 2)
+                .unwrap();
+        }
+        let copied = Arc::new(AtomicBool::new(false));
+        let observed = copied.clone();
+        let coordinator = service.clone();
+        let mut link = crate::ffi::CogletSurfaceLink::for_read_copy_test(
+            adapter,
+            Box::new(move || {
+                assert!(matches!(
+                    coordinator.try_lock(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                ));
+                observed.store(true, Ordering::SeqCst);
+            }),
+        );
+        let mut output = vec![0xcc; expected.len()];
+        let mut n = usize::MAX;
+        let status = unsafe {
+            crate::ffi::coglet_surface_recv(&mut link, output.as_mut_ptr(), output.len(), &mut n)
+        };
+        if cut {
+            assert_eq!(status, 1);
+            assert_eq!(n, 0);
+            assert_eq!(output, vec![0xcc; expected.len()]);
+            assert!(!copied.load(Ordering::SeqCst));
+        } else {
+            assert_eq!(status, 0);
+            assert_eq!(n, expected.len());
+            assert_eq!(output, expected);
+            assert!(copied.load(Ordering::SeqCst));
+        }
+    }
+}
+
+#[test]
 fn native_guest_read_restart_terminalizes_uncertain_attempt_without_resampling() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wal");

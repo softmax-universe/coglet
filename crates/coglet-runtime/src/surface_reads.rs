@@ -385,14 +385,18 @@ impl SurfaceSession {
         let Some(current) = self.execution_source(&pending.source.pin.coglet, now)? else {
             return Ok(None);
         };
+        // The atomic lease/gate observations are the release decision. Sample
+        // time afterwards to conservatively bound expiry at that decision.
+        let live = current.live.load(std::sync::atomic::Ordering::SeqCst);
+        let enabled = self.guest_read_output_enabled();
         let publication = service.read_publication_now(now)?;
-        if publication
-            >= request
-                .deadline
-                .min(pending.source.expires)
-                .min(current.until)
-            || !current.live.load(std::sync::atomic::Ordering::SeqCst)
-            || !self.guest_read_output_enabled()
+        if !live
+            || !enabled
+            || publication
+                >= request
+                    .deadline
+                    .min(pending.source.expires)
+                    .min(current.until)
         {
             return Ok(None);
         }
