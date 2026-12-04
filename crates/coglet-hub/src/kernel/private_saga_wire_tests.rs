@@ -89,7 +89,14 @@ impl OperationHandler for Held {
             // Parking its return introduces neither a replacement reply nor
             // private policy, and preparation must drain this invocation.
             if tail && self.gate.hold.load(Ordering::SeqCst) {
-                assert_eq!(result.as_ref().expect("held real receiver must return a successful empty cursor, not a transport/refusal error"), &expected_cursor);
+                if expected_cursor["result"]["next_offset"] == u64::MAX {
+                    assert!(
+                        matches!(&result, Err(coglet_proto::transport::ManageError::Rejected(code)) if *code == "invalid_argument"),
+                        "hold the receiver's exact typed range error, not a transport failure: {result:?}"
+                    );
+                } else {
+                    assert_eq!(result.as_ref().expect("held real receiver must return a successful empty cursor, not a transport/refusal error"), &expected_cursor);
+                }
                 let gate = self.gate.clone();
                 tokio::task::spawn_blocking(move || {
                     gate.entered.store(true, Ordering::SeqCst);
@@ -683,6 +690,14 @@ async fn joined(method: &str, op: u64) {
     joined_seeded(method, op, seed).await;
 }
 async fn joined_seeded(method: &str, op: u64, seed: u8) {
+    joined_terminal(method, op, seed, false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ownership_joined_authenticated_tail_error_transfer_drains_before_ack() {
+    joined_terminal("manage.tail_log", 1620, 81, true).await;
+}
+async fn joined_terminal(method: &str, op: u64, seed: u8, terminal_error: bool) {
+    assert!(!terminal_error || method == "manage.tail_log");
     // Aggregate invocations use separate endpoint pairs, but reconnect within
     // each trace retains its exact authenticated identities.
     let mut fx = Fx::new();
@@ -737,42 +752,97 @@ async fn joined_seeded(method: &str, op: u64, seed: u8) {
         all_denied(&old_link, &old, actor).await;
     }
     old.gate.hold.store(true, Ordering::SeqCst);
-    let (mut send, mut recv) = old_link.connection.open_bi().await.unwrap();
-    let mut held_request = request(&old, method, &alice, 924);
-    if method == "manage.tail_log" {
-        held_request["params"]["from_offset"] = json!(
-            old.handler
-                .share_service(&old.target)
-                .unwrap()
-                .lock()
-                .unwrap()
-                .log_highwater()
-        );
-    }
-    coglet_proto::wire::write_frame(&mut send, &held_request)
-        .await
-        .unwrap();
-    if method == "manage.tail_log" {
-        coglet_proto::wire::write_frame(
+    let mut rebind_checked = false;
+    let (_held_send, mut recv) = loop {
+        let (mut send, mut recv) = old_link.connection.open_bi().await.unwrap();
+        let mut held_request = request(&old, method, &alice, 924);
+        if method == "manage.tail_log" {
+            held_request["params"]["from_offset"] = if terminal_error {
+                json!(u64::MAX)
+            } else {
+                json!(
+                    old.handler
+                        .share_service(&old.target)
+                        .unwrap()
+                        .lock()
+                        .unwrap()
+                        .log_highwater()
+                )
+            };
+        }
+        coglet_proto::wire::write_frame(&mut send, &held_request)
+            .await
+            .unwrap();
+        if method == "manage.tail_log" {
+            coglet_proto::wire::write_frame(
             &mut send,
             &json!({"type":"credit","correlation_id":held_request["correlation_id"],"bytes":65536}),
         )
         .await
         .unwrap();
-    }
-    // A tail's credit direction MUST stay open until the actual receiver
-    // returns its cursor at the observation deadline. Early FIN is a transport
-    // error, not evidence about cursor publication. Unary requests do use FIN.
-    if method != "manage.tail_log" {
-        send.finish().unwrap();
-    }
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !old.gate.entered.load(Ordering::SeqCst) {
-            tokio::task::yield_now().await;
         }
-    })
-    .await
-    .unwrap();
+        // A tail's credit direction MUST stay open until the actual receiver
+        // returns its cursor at the observation deadline. Early FIN is a transport
+        // error, not evidence about cursor publication. Unary requests do use FIN.
+        if method != "manage.tail_log" {
+            send.finish().unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !old.gate.entered.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        if rebind_checked {
+            break (send, recv);
+        }
+        // First independently invalidate this actual captured invocation at the
+        // SAME ownership epoch. Rebinding before release cannot resurrect it.
+        let handler = old.handler.clone();
+        let (target, source, actor) = (old.target.clone(), fx.source.clone(), alice.clone());
+        let unbinding =
+            tokio::spawn(
+                async move { handler.unbind_private_actor(&target, &source, &actor).await },
+            );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while old
+                .handler
+                .authorize_private_export(&old.target, &fx.source, "speech.start", &alice)
+                .is_ok()
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            !unbinding.is_finished(),
+            "captured publication must retain drain custody"
+        );
+        old.handler
+            .bind_private_actor(&old.target, &fx.source, 1, &alice)
+            .await
+            .unwrap();
+        old.gate.release();
+        let mut byte = [0u8; 1];
+        let result = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut byte))
+            .await
+            .unwrap();
+        assert!(
+            matches!(result, Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner()==1),
+            "same-epoch rebind must not revive old capture: {result:?}"
+        );
+        unbinding.await.unwrap().unwrap();
+        old.gate.hold.store(false, Ordering::SeqCst);
+        positive(&old_link, &old, &alice, step).await;
+        // Rearm only after old worker/drain completed and a fresh owner request
+        // succeeded. The second hold below is the distinct transfer invocation.
+        *old.gate.released.lock().unwrap() = false;
+        old.gate.entered.store(false, Ordering::SeqCst);
+        old.gate.hold.store(true, Ordering::SeqCst);
+        rebind_checked = true;
+    };
     let prep = k
         .prepare_private_transfer(
             "admin",

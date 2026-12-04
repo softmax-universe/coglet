@@ -31,6 +31,9 @@ async fn private_manage_owner_only() {
     joined_seeded("manage.read", 1610, 171).await;
     joined_seeded("hub.status", 1611, 172).await;
     joined_seeded("manage.tail_log", 1612, 173).await;
+    // Real receiver terminal error is held BEFORE Session can publish it.
+    // Both participants must drain it before the router can activate B2.
+    joined_terminal("manage.tail_log", 1613, 82, true).await;
     // Real WAMR detached step generates the original queued and applied receipt.
     // This poisons the mock guest and validates actual code hash and compute;
     // foreign method grants cannot replay step/receipt/status/log contents.
