@@ -1,0 +1,103 @@
+"""Project an explicit private router export; never open router databases/WALs."""
+import json
+import os
+import re
+import stat
+import time
+from pathlib import Path
+from schema import parse
+
+LIMIT = 2 * 1024 * 1024
+ID = re.compile(r'[0-9a-f]{64}')
+COGLET = re.compile(r'coglet:[0-9a-f]{64}')
+
+
+def strict(raw):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError('Duplicate export key')
+            result[key] = value
+        return result
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('Nonfinite export')))
+
+
+class LiveExport:
+    def __init__(self, path):
+        # Do not resolve symlinks: open must refuse them, including substitutions.
+        self.path = Path(path).absolute()
+
+    def snapshot(self):
+        try:
+            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, 'rb') as stream:
+                meta = os.fstat(stream.fileno())
+                if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077 or meta.st_size > LIMIT:
+                    raise ValueError('Export must be a private owner-held regular file')
+                raw = stream.read(LIMIT + 1)
+            if len(raw) > LIMIT:
+                raise ValueError('Export exceeds bound')
+            value = strict(raw)
+            if not isinstance(value, dict):
+                raise ValueError('Export must be an object')
+            now = time.time()
+            if value.get('version') != 1 or type(value.get('published_at')) is not int or not -2 <= now-value['published_at'] <= 8:
+                raise ValueError('Live export stale or invalid')
+            if 'error' in value:
+                raise ValueError('Router metadata unavailable')
+            result = self.project(value)
+            # The existing offline schema remains the renderer's contract.
+            parse(json.dumps(result['topology'], separators=(',', ':')).encode())
+            return result
+        except Exception:
+            raise
+
+    def project(self, value):
+        hub, targets = value.get('hub'), value.get('targets')
+        if not isinstance(hub, str) or not ID.fullmatch(hub) or not isinstance(targets, list) or not 1 <= len(targets) <= 16:
+            raise ValueError('Invalid router identity/target bound')
+        session = value.get('session')
+        if not isinstance(session, str) or not ID.fullmatch(session):
+            raise ValueError('Invalid producer session')
+        nodes: list[dict] = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
+        devices, seen, events = {}, set(), []
+        for i, target in enumerate(targets):
+            coglet, device = target.get('coglet'), target.get('device')
+            if not isinstance(coglet, str) or not COGLET.fullmatch(coglet) or coglet in seen or not isinstance(device, str) or not ID.fullmatch(device) or type(target.get('connected')) is not bool:
+                raise ValueError('Invalid target identity/binding')
+            seen.add(coglet)
+            runtime = 'runtime:'+device
+            if device not in devices:
+                devices[device] = len(devices)
+                nodes[0]['children'].append(device)
+                nodes.extend([dict(id=device,kind='device',label=device[:12],children=[runtime],position=dict(x=30+210*(devices[device]%3),y=45+130*(devices[device]//3))),dict(id=runtime,kind='runtime',label='Runtime '+device[:8],children=[],position=dict(x=35,y=60))])
+            host = next(n for n in nodes if n['id']==runtime)
+            host['children'].append(coglet)
+            logs = 'Not requested: use Read log tail (explicit authorized observation)'
+            state = target.get('status')
+            lifecycle = state.get('state') if isinstance(state,dict) else None
+            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*((len(host['children'])-1)%3),y=45+130*((len(host['children'])-1)//3)),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics={}))
+            observed = target.get('events')
+            if not isinstance(observed,list) or len(observed)>64:
+                raise ValueError('Invalid event bound')
+            for event in observed:
+                if not isinstance(event,dict) or event.get('target') != coglet or not isinstance(event.get('source'),str) or not re.fullmatch(r'(?:surface|coglet|hub):[0-9a-f]{64}',event['source']) or not isinstance(event.get('kind'),str) or len(event['kind'])>256 or not isinstance(event.get('seq'),str) or not re.fullmatch(r'[0-9]{1,20}',event['seq']) or int(event['seq'])>2**64-1 or not isinstance(event.get('correlation_id'),str) or not re.fullmatch(r'[0-9a-f]{32}',event['correlation_id']):
+                    raise ValueError('Invalid event metadata')
+                events.append(event)
+                if event['source'].startswith('surface:') and not any(n['id']==event['source'] for n in nodes):
+                    nodes.append(dict(id=event['source'],kind='surface',label=event['source'][:24],children=[],position=dict(x=40,y=230),description='Authenticated event source; no remote preview'))
+                    next(n for n in nodes if n['id']==device)['children'].append(event['source'])
+        presence = dict(known=False,attention=None,present=[],limit=0)
+        p = value.get('presence')
+        if isinstance(p,dict) and p.get('cogent')=='hub:'+hub and p.get('attention') in seen and isinstance(p.get('present'),list) and set(p['present']) <= seen:
+            presence = dict(known=True,attention=p['attention'],present=p['present'],limit=p['limit'])
+        edges = []
+        identities = {n['id'] for n in nodes}
+        for source,target in sorted({(e['source'],e['target']) for e in events if e['source'] in identities}):
+            edges.append(dict(id='flow-'+str(len(edges)),source=source,target=target,flow='idle',label='Observed router delivery'))
+        traffic = [n['id'] for n in nodes if n['kind'] in ('surface','coglet')]
+        nodes.append(dict(id='traffic',kind='assembly',label='Observed traffic',children=traffic,position=dict(x=30,y=320)))
+        nodes[0]['children'].append('traffic')
+        topology = dict(schemaVersion=1,title='Console · live router '+hub[:12],root='world',nodes=nodes,edges=edges,presence=presence,layout={'regions':[dict(id='live-world',node='world',x=30,y=40),dict(id='live-traffic',node='traffic',x=790,y=40)]+[dict(id='live-'+str(i),node='runtime:'+device,x=30+760*i,y=570) for device,i in devices.items()]})
+        return dict(topology=topology,events=events,session=session,hub=hub,published_at=value['published_at'],presence_revision=str(p.get('revision')) if presence['known'] else None)

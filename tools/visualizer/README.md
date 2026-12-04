@@ -3,6 +3,10 @@
 Read-only web monitor served locally by an **opt-in producer observer**, not a
 public dashboard. No frontend build, CDN, external font or Node service.
 
+For live multi-device topology, activity, presence and authorized manage log inspection,
+use the [Observatory Console live mode](../console/LIVE.md). This inspector retains its
+separate ABI record/replay workflow; neither application scrapes router databases.
+
 ## Watch a running reference runtime
 
 ```sh

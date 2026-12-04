@@ -26,6 +26,9 @@ use std::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
+    /// Explicit private Console metadata export; disabled by default.
+    #[serde(default)]
+    console: Option<coglet_hub::kernel::console::Settings>,
     #[serde(default)]
     peering: Option<coglet_hub::peering_service::Settings>,
     #[serde(default)]
@@ -425,6 +428,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => kernel,
     };
     let mut invites = BTreeMap::new();
+    if let Some(settings) = &config.console {
+        settings.validate()?;
+    }
     let peering = config
         .peering
         .map(|settings| {
@@ -507,6 +513,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     let mut tasks = tokio::task::JoinSet::new();
+    let console_path = root.join("console.json");
+    // Retire an earlier export even when this startup disables the exporter.
+    match fs::remove_file(&console_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let console_task = config.console.map(|settings| {
+        tokio::spawn(coglet_hub::kernel::console::run(
+            kernel.clone(),
+            settings,
+            root.to_path_buf(),
+        ))
+    });
     let mut gateway_failed = false;
     if let Some(peering) = peering.clone() {
         let endpoint = endpoint.clone();
@@ -575,6 +595,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = operator_stop.send(());
     operator_task.await??;
     tasks.shutdown().await;
+    if let Some(task) = console_task {
+        task.abort();
+        let _ = task.await;
+    }
+    let _ = fs::remove_file(console_path);
     drop(peering);
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     if gateway_failed {
