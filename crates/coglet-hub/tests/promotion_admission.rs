@@ -1,4 +1,6 @@
 //! Fixture authorities prove local storage admission, never native qualification.
+#[path = "promotion/signing_reservations.rs"]
+mod signing_reservations;
 use coglet_hub::kernel::promotion::BoundaryIntent;
 use coglet_hub::kernel::promotion::{
     BuiltCandidate, GateAuthority, GateBinding, GateReport, PromotionAuthority, PromotionCaller,
@@ -472,39 +474,6 @@ async fn promote_admits_one_exact_outbox_intent_without_claiming_activation() {
         "proposal_id":p["result"]["proposal_id"],"expected_generation":0});
     let input = wire::encode(&v).unwrap();
     let adapter = Arc::new(FixtureBoundary(hub));
-    let fault_db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
-    let before = k.audit().await.unwrap();
-    for table in ["promotion_outbox", "promotion_receipts", "audit"] {
-        fault_db.execute_batch(&format!("CREATE TRIGGER fail_promote BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'fault'); END;")).unwrap();
-        assert!(
-            k.promotion_request(
-                caller(),
-                input.clone(),
-                Arc::new(FixtureAuthority),
-                Some(adapter.clone())
-            )
-            .await
-            .is_err()
-        );
-        assert_eq!(k.audit().await.unwrap(), before);
-        assert_eq!(
-            fault_db
-                .query_row("SELECT count(*) FROM promotion_outbox", [], |r| r
-                    .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            fault_db
-                .query_row("SELECT state FROM promotion_state", [], |r| r
-                    .get::<_, String>(0))
-                .unwrap(),
-            "proposed"
-        );
-        let recovered = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
-        assert_eq!(recovered.audit().await.unwrap(), before);
-        fault_db.execute_batch("DROP TRIGGER fail_promote").unwrap();
-    }
     let receipt = k
         .promotion_request(
             caller(),

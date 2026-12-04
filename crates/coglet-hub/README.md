@@ -94,17 +94,35 @@ preparation. Even optional approval references must authenticate before audit.
 Semantic refusal rolls back tentative state via a savepoint, then retains a static
 reason-code rejection receipt+audit; storage failure aborts the entire transaction.
 
-Propose does not move live state. Promote reserves a checked higher generation and
-atomically retains receipt, audit, state and **unsigned** outbox intent. Outbox
-metadata includes a unique common-grammar operation ID, full original propose and
-promote contexts, binding, signature reference and device identity. The verified
-bundle is a separate BLOB (nonempty, at most 64 MiB), not a CBOR integer array.
-The local schema is unreleased; incompatible experimental outbox layouts fail
-closed instead of silently rewriting retained commands. Card C must extend this
-same outbox, revalidate all authorities, retain exact signed bytes before I/O,
-reconcile the original `manage.patch`/`hub.receipt` scope, and independently attest
-applied generation/executable before changing live state. Nothing here signs,
-sends, activates code, starts probation or qualifies a native runtime.
+Propose does not move live state. Before calling the signing adapter for a fresh,
+well-shaped promote request, the kernel commits a separate signing reservation,
+operation ID, high-water mark and reservation audit in this same Store. Only then
+may `PromotionBoundary::prepare` return a signed ADR-0031 patch. The later
+admission transaction atomically retains receipt, audit, state and exact signed
+patch bytes. Savepoint rollback, adapter error and post-sign storage/audit failure
+never unburn a generation. Rejected requests may leave legal generation gaps;
+`expected_generation` still compares against promotion state, not the signing
+allocator. Both generation values are decimal TEXT to preserve the full u64 range.
+
+If a reservation survives without a final receipt (for example a crash during
+signing), an identical retry returns unavailable and never reenters the signer.
+Use a fresh correlation ID for a fresh attempt; changing bytes/context under the
+old ID conflicts. An existing final receipt still replays exactly, before new
+authority checks or allocation. Reservation-audit failure prevents signing and
+rolls back the reservation, so that request may safely retry. Reservation and
+watermark tombstones survive policy replacement and process restart.
+
+Outbox metadata includes the reserved common-grammar operation ID, full original
+propose and promote contexts, binding, signature reference and device identity.
+The exact signed Patch is a separate BLOB (at most 64 MiB), not a CBOR integer
+array. The local schema is unreleased; incompatible experimental outbox layouts
+fail closed instead of silently rewriting retained commands. The lifecycle driver
+must extend this same outbox, reconcile an authoritative staged tip separately
+from live code, revalidate all authorities before I/O, reconcile the original
+`manage.patch`/`hub.receipt` scope, and independently attest applied generation and
+executable before changing live state. Preparation currently signs at admission;
+ADR-0019's dispatch-time signing and native lifecycle qualification remain open.
+Nothing here sends, activates code, starts probation or qualifies a native runtime.
 
 Named `promotion_admission` proofs cover:
 - `proposal_receipt_is_exact_and_survives_restart_without_new_audit`,
@@ -113,8 +131,14 @@ Named `promotion_admission` proofs cover:
   `simultaneous_distinct_requests_have_one_pending_proposal`;
 - `proposal_faults_leave_no_partial_receipt_or_transition_after_restart`,
   `rejection_receipt_is_exact_after_fault_and_restart`,
-  `promote_admits_one_exact_outbox_intent_without_claiming_activation` (including
-  receipt/audit/outbox fault injection, exact BLOB bytes and restart);
+  `promote_admits_one_exact_outbox_intent_without_claiming_activation` (exact
+  signed Patch BLOB bytes and restart);
+- `signed_generation_survives_outbox_receipt_and_post_sign_audit_failure`,
+  `signer_error_burns_generation_and_exact_rejection_replays`,
+  `reservation_audit_failure_prevents_signing_and_does_not_burn`,
+  `distinct_kernel_connections_never_sign_the_same_reserved_generation`,
+  `process_death_after_signing_never_reuses_escaped_generation`,
+  `allocator_exhaustion_never_enters_signer`;
 - `authority_cas_rejection_rolls_back_proposal_but_retains_receipt_and_audit`,
   `policy_replacement_invalidates_unactivated_proposal_and_audit_failure_is_atomic`,
   `proposal_rejects_wrong_base_generation_policy_and_ended_ticket`;
