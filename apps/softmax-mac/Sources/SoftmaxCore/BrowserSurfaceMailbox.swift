@@ -82,13 +82,16 @@ public final class BrowserSurfaceCommand: @unchecked Sendable {
     public let args: [UInt8]
     /// `browser.open` `task_label` only (already schema-bounded to 1..64).
     public let taskLabel: String?
+    /// Native-only observation fence, pinned at admission (never guest CBOR).
+    public let turnGeneration: UInt64
     fileprivate let identity = UUID()
     fileprivate weak var mailbox: BrowserSurfaceMailbox?
 
     fileprivate init(owner: String, id: String, operation: String, epoch: UInt64, deadline: UInt64,
-                     args: [UInt8], taskLabel: String?, mailbox: BrowserSurfaceMailbox) {
+                     args: [UInt8], taskLabel: String?, turnGeneration: UInt64, mailbox: BrowserSurfaceMailbox) {
         self.owner = owner; self.id = id; self.operation = operation; self.epoch = epoch
         self.deadline = deadline; self.args = args; self.taskLabel = taskLabel; self.mailbox = mailbox
+        self.turnGeneration = turnGeneration
     }
 
     /// False after stop/kill/revocation/expiry/deadline, after the person pressed
@@ -259,11 +262,17 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// dropped (the extension is not trusted to choose operations). Any
     /// `browser.stopped` closes control for the current turn immediately, before
     /// the next pump, so queued actions cannot start behind the person's Stop.
-    public func observe(operation: String, payload: [UInt8]) {
+    public func observe(operation: String, payload: [UInt8], expectedTurn: UInt64? = nil) {
         guard Self.eventOperations.contains(operation), payload.count <= Self.maxEventPayloadBytes else { return }
         var tasks: [Task<Void, Never>] = []
         lock.lock()
         guard active else { lock.unlock(); return }
+        // Check under the same lock that advances the turn. The native relay
+        // can have copied a callback just before its handler/scope is replaced.
+        // Stop is intentionally global and never depends on a navigation turn.
+        if operation == "browser.navigated", expectedTurn != turn || controlClosed {
+            lock.unlock(); return
+        }
         if operation == "browser.stopped" {
             controlClosed = true
             tasks = cancelAllLocked()
@@ -310,7 +319,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
             }
             guard rows.count < Self.maxPending else { throw BrowserSurfaceMailboxError.resourceExhausted }
             let command = BrowserSurfaceCommand(owner: owner, id: id, operation: operation, epoch: epoch, deadline: deadline,
-                                                args: args, taskLabel: taskLabel, mailbox: self)
+                                                args: args, taskLabel: taskLabel, turnGeneration: turn, mailbox: self)
             sequence &+= 1
             rows[command.identity] = Row(command: command, order: sequence, turn: turn)
             wake = handlers?.wake
@@ -430,6 +439,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         lock.lock()
         let owners = active ? taskOwners : []
         turn &+= 1
+        events.removeAll { $0.operation == "browser.navigated" }
         let tasks = cancelAllLocked()
         tabs = nil
         refreshRequested = grant?.operations.contains("browser.tabs") ?? false

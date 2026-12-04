@@ -139,13 +139,38 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
     func testEventsAreWhitelistedBoundedAndDroppedWhenInactive() throws {
         let (mailbox, _, _) = try make()
         mailbox.observe(operation: "browser.eval", payload: [0xa0])
-        mailbox.observe(operation: "browser.navigated", payload: [UInt8](repeating: 0, count: BrowserSurfaceMailbox.maxEventPayloadBytes + 1))
+        mailbox.observe(operation: "browser.navigated", payload: [UInt8](repeating: 0, count: BrowserSurfaceMailbox.maxEventPayloadBytes + 1), expectedTurn: mailbox.turnGeneration)
         XCTAssertTrue(mailbox.drainEvents().isEmpty)
-        for _ in 0..<(BrowserSurfaceMailbox.maxEvents + 10) { mailbox.observe(operation: "browser.navigated", payload: [0xa0]) }
+        for _ in 0..<(BrowserSurfaceMailbox.maxEvents + 10) { mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: mailbox.turnGeneration) }
         XCTAssertEqual(mailbox.drainEvents().count, BrowserSurfaceMailbox.maxEvents)
         let inactive = BrowserSurfaceMailbox(clock: { 5 })
         inactive.observe(operation: "browser.navigated", payload: [0xa0])
         XCTAssertTrue(inactive.drainEvents().isEmpty)
+    }
+
+    func testNavigationCallbacksAndQueuedEventsCannotCrossTurnBoundary() throws {
+        for reopen in [false, true] {
+            let (mailbox, _, _) = try make()
+            try enqueue(mailbox, "old")
+            let command = try XCTUnwrap(mailbox.nextRunnable()).command
+            let oldTurn = command.turnGeneration
+            // Simulate a native callback copied by the relay before replacement.
+            let copiedCallback = { mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: oldTurn) }
+            copiedCallback()
+            if reopen { mailbox.openTurn() } else { mailbox.endTasks() }
+            XCTAssertTrue(mailbox.drainEvents().isEmpty, "queued navigation belongs to the ended turn")
+            copiedCallback()
+            mailbox.observe(operation: "browser.navigated", payload: [0xa0])
+            XCTAssertTrue(mailbox.drainEvents().isEmpty, "old or unscoped callbacks cannot enter the new turn")
+            XCTAssertNotEqual(oldTurn, mailbox.turnGeneration)
+            XCTAssertEqual(command.turnGeneration, oldTurn, "commands pin admission generation, never resample")
+            mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: mailbox.turnGeneration)
+            XCTAssertEqual(mailbox.drainEvents().map(\.operation), ["browser.navigated"])
+            mailbox.observe(operation: "browser.stopped", payload: [0xa0], expectedTurn: oldTurn)
+            XCTAssertTrue(mailbox.isControlClosed, "Stop is global, even from an old relay callback")
+            mailbox.observe(operation: "browser.navigated", payload: [0xa0], expectedTurn: mailbox.turnGeneration)
+            XCTAssertEqual(mailbox.drainEvents().map(\.operation), ["browser.stopped"])
+        }
     }
 
     func testDeadlineAndGrantExpiryFailBeforeAnyEffect() throws {

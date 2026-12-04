@@ -18,6 +18,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     private var adapter: BrowserBridgeAdapter?
     private var pump: Task<Void, Never>?
     private var observationScope: String?
+    private var observationTurn: UInt64?
 
     func attach(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter) {
         detach()
@@ -27,18 +28,9 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         // still enter drain(), but may never reserve a successor command with
         // an uninstalled/nil scope. Event callbacks wait on the same lock.
         lock.withLock {
-          let scope = adapter.setEventHandler { [weak self, weak adapter, weak mailbox] operation, payload in
-            guard let self, let adapter,
-                  let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
-            let current = self.lock.withLock { self.adapter === adapter ? self.mailbox : nil }
-            // Navigation belongs to its exact mailbox, unlike global toolbar
-            // Stop. A callback copied before replacement cannot reach a successor.
-            let target = operation == "browser.navigated" ? (current === mailbox ? mailbox : nil) : current
-            target?.observe(operation: operation, payload: bytes)
-          }
           self.mailbox = mailbox
           self.adapter = adapter
-          self.observationScope = scope
+          installObservationLocked(mailbox: mailbox, adapter: adapter, turn: mailbox.turnGeneration)
         }
         mailbox.setHandlers(.init(
             wake: { [weak self] in Task { await self?.drain() } },
@@ -82,7 +74,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     func detach() {
         let (mailbox, pump) = lock.withLock {
             let previous = (self.mailbox, self.pump)
-            self.mailbox = nil; self.adapter = nil; self.pump = nil; self.observationScope = nil
+            self.mailbox = nil; self.adapter = nil; self.pump = nil; self.observationScope = nil; self.observationTurn = nil
             return previous
         }
         pump?.cancel()
@@ -91,10 +83,32 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
 
     }
 
+    /// Caller holds the owner publication lock. The private random wire scope
+    /// and the callback's native turn fence change together. Even a callback
+    /// already copied by the relay must pass the mailbox's turn check.
+    private func installObservationLocked(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter, turn: UInt64) {
+        observationScope = adapter.setEventHandler { [weak self, weak adapter, weak mailbox] operation, payload in
+            guard let self, let adapter,
+                  let bytes = try? CogletTypes.CBORCodec.encodeProfile(payload) else { return }
+            let current = self.lock.withLock { self.adapter === adapter ? self.mailbox : nil }
+            let target = operation == "browser.navigated" ? (current === mailbox ? mailbox : nil) : current
+            target?.observe(operation: operation, payload: bytes, expectedTurn: turn)
+        }
+        observationTurn = turn
+    }
+
     private func drain() async {
-        let (mailbox, adapter, scope) = lock.withLock { (self.mailbox, self.adapter, self.observationScope) }
-        guard let mailbox, let adapter else { return }
-        guard let next = mailbox.nextRunnable() else {
+        let reservation = lock.withLock { () -> (BrowserSurfaceMailbox, BrowserBridgeAdapter,
+            (command: BrowserSurfaceCommand, startsTask: Bool)?, String?)? in
+            guard let mailbox = self.mailbox, let adapter = self.adapter else { return nil }
+            let next = mailbox.nextRunnable()
+            if let next, next.command.isCurrent, observationTurn != next.command.turnGeneration {
+                installObservationLocked(mailbox: mailbox, adapter: adapter, turn: next.command.turnGeneration)
+            }
+            return (mailbox, adapter, next, observationScope)
+        }
+        guard let (mailbox, adapter, next, scope) = reservation else { return }
+        guard let next else {
             if let refresh = mailbox.nextTabsRefresh() {
                 lane.submit {
                     guard refresh.isCurrent else { mailbox.finishTabsRefresh(refresh, bytes: nil); return }
