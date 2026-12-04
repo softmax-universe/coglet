@@ -7,8 +7,9 @@
 //! Source is a bounded plain filesystem tree at a protected configured root (no
 //! repository, checkout, hook or caller path) pinned by its exact code tree hash
 //! (`source_tree`). Output is a signed ADR-0031 `manage.patch` whose resulting
-//! tree carries `build/provenance.cbor` version 2.0. Initial installation only:
-//! base is absent and the generation is strictly positive.
+//! tree carries `build/provenance.cbor` version 2.0. Initial installation uses
+//! an absent base; installed publication requires an explicit protected staged
+//! snapshot, never a live-status inference. Neither API reserves generations.
 use crate::{Error, Result, Store};
 use coglet_proto::manage_patch::{Patch, PatchError, code_tree_hash};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -324,11 +325,63 @@ pub struct SignRequest {
     pub uid: u32,
     pub operation_id: String,
     pub delegation_id: String,
-    /// Initial installation only: MUST be absent (installed-target patching is
-    /// not implemented here and fails closed rather than faking a base).
+    /// Absent for `sign_and_retain`; for `sign_installed_and_retain`, must
+    /// exactly match the separately supplied protected staged snapshot tree.
     pub base: Option<String>,
     /// Strictly positive ADR-0031 patch generation.
     pub generation: u64,
+}
+/// Protected trusted-local input describing the authoritative staged `/code`
+/// tip, which may differ from live code. Not runtime attestation or dispatch
+/// authority. The caller must supply an already reserved, greater generation.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StagedCodeSnapshot {
+    pub files: BTreeMap<String, String>,
+    pub tree: String,
+    pub generation_high_water: u64,
+}
+impl StagedCodeSnapshot {
+    fn validate(&self) -> Result<()> {
+        checked("hub-hash", &json!(self.tree))?;
+        if self.files.len() > 4096 {
+            return Err(Error::Full);
+        }
+        // Bound serialization work before cloning/encoding caller-owned strings.
+        let mut size = 0usize;
+        for (path, bytes) in &self.files {
+            size = size
+                .checked_add(path.len())
+                .and_then(|n| n.checked_add(bytes.len()))
+                .ok_or(Error::Full)?;
+            if size > 1024 * 1024 {
+                return Err(Error::Full);
+            }
+            let parts: Vec<_> = path.split('/').collect();
+            if !(1..=32).contains(&parts.len())
+                || !parts.iter().all(|p| {
+                    (1..=128).contains(&p.len())
+                        && !matches!(*p, "." | "..")
+                        && !p.eq_ignore_ascii_case(".git")
+                        && p.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                })
+                || !bytes.len().is_multiple_of(2)
+                || !bytes
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        if serde_json::to_vec(self)?.len() > 1024 * 1024 {
+            return Err(Error::Full);
+        }
+        if code_tree_hash(&self.files).map_err(patch_error)? != self.tree {
+            return Err(Error::Conflict(0));
+        }
+        Ok(())
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Artifact {
@@ -466,21 +519,34 @@ impl Store {
         Ok(artifact)
     }
 }
-/// Sign the complete initial code tree (no base) with `key`. The result is
-/// re-decoded from its canonical bytes and verified against the pinned signer.
+/// Sign an initial tree or the sorted differential from the explicit staged tip.
 fn sign_patch(
     key: &iroh::SecretKey,
     coglet: &str,
     files: &BTreeMap<String, String>,
     generation: u64,
+    staged: Option<&StagedCodeSnapshot>,
 ) -> Result<(Patch, Vec<u8>)> {
-    let changes: Vec<Value> = files
-        .iter()
-        .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
-        .collect();
+    let mut changes = BTreeMap::new();
+    for (path, bytes) in files {
+        if staged.is_none_or(|s| s.files.get(path) != Some(bytes)) {
+            changes.insert(path, json!({"path":path,"bytes":bytes}));
+        }
+    }
+    if let Some(staged) = staged {
+        for path in staged.files.keys() {
+            if !files.contains_key(path) {
+                changes.insert(path, json!({"path":path}));
+            }
+        }
+    }
+    let changes: Vec<Value> = changes.into_values().collect();
     let revision = code_tree_hash(files).map_err(patch_error)?;
-    let unsigned = Patch::from_value(json!({"revision":revision,"generation":generation,"files":changes,"signature":"00".repeat(64)}))
-        .map_err(patch_error)?;
+    let mut value = json!({"revision":revision,"generation":generation,"files":changes,"signature":"00".repeat(64)});
+    if let Some(staged) = staged {
+        value["base"] = json!(staged.tree);
+    }
+    let unsigned = Patch::from_value(value).map_err(patch_error)?;
     let hub = key.public().to_string();
     let signature = key.sign(&unsigned.preimage(&hub, coglet).map_err(patch_error)?);
     let mut value = unsigned.value().clone();
@@ -585,20 +651,75 @@ impl Candidate {
         authority: &coglet_proto::authority::Authority,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Artifact> {
+        self.publish(store, request, provision, key, authority, clock, None)
+    }
+    /// Publish a differential installed-target patch from a protected staged
+    /// snapshot, not a live commit. Does not reserve a generation, attest runtime
+    /// state, admit promotion, or integrate dispatch/network effects. R3 installed
+    /// admission is not qualified here and fails closed. Empty diffs are invalid.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign_installed_and_retain(
+        self,
+        store: &mut Store,
+        request: &SignRequest,
+        staged: &StagedCodeSnapshot,
+        provision: &Delegation,
+        key: &iroh::SecretKey,
+        authority: &coglet_proto::authority::Authority,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Artifact> {
+        self.publish(
+            store,
+            request,
+            provision,
+            key,
+            authority,
+            clock,
+            Some(staged),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn publish(
+        self,
+        store: &mut Store,
+        request: &SignRequest,
+        provision: &Delegation,
+        key: &iroh::SecretKey,
+        authority: &coglet_proto::authority::Authority,
+        clock: impl Fn() -> Option<u64>,
+        staged: Option<&StagedCodeSnapshot>,
+    ) -> Result<Artifact> {
         checked("correlation-id", &json!(request.operation_id))?;
         if request.delegation_id != provision.id || provision.id.is_empty() {
             return Err(Error::Denied);
         }
-        // Initial installation: base is absent; zero is never a valid generation.
-        if request.base.is_some() {
+        if let Some(staged) = staged {
+            // r3::Built::admit binds `base`, but has no installed-target replay
+            // qualification in this builder. Do not reuse initial-only proof.
+            if self.r3.is_some() {
+                return Err(Error::Denied);
+            }
+            staged.validate()?;
+            if request.base.as_deref() != Some(staged.tree.as_str()) {
+                return Err(Error::Conflict(0));
+            }
+            if request.generation <= staged.generation_high_water {
+                return Err(Error::Conflict(0));
+            }
+        } else if request.base.is_some() {
             return Err(Error::Denied);
         }
         if request.generation == 0 {
             return Err(Error::Invalid);
         }
-        let intent = hash(&serde_json::to_vec(
-            &json!({"domain":"coglet/build-intent/manage.patch/v1","target":self.target,"profile":self.profile,"build":self.request,"sign":request,"delegation":provision,"hub":key.public().to_string(),"recipe":hash(&recipe()),"policy":self.provenance["policy_sha256"],"transform":self.provenance["transform_sha256"],"r3":self.r3.as_ref().map(|r| json!({"evidence":r.evidence.digest(),"issuer":hex::encode(r.issuer())}))}),
-        )?);
+        // Preserve the initial intent byte-for-byte; installed intent additionally
+        // binds every staged byte and its durable high-water.
+        let mut intent_value = json!({"domain":"coglet/build-intent/manage.patch/v1","target":self.target,"profile":self.profile,"build":self.request,"sign":request,"delegation":provision,"hub":key.public().to_string(),"recipe":hash(&recipe()),"policy":self.provenance["policy_sha256"],"transform":self.provenance["transform_sha256"],"r3":self.r3.as_ref().map(|r| json!({"evidence":r.evidence.digest(),"issuer":hex::encode(r.issuer())}))});
+        if let Some(staged) = staged {
+            intent_value["domain"] = json!("coglet/build-intent/manage.patch/installed/v1");
+            intent_value["staged"] = serde_json::to_value(staged)?;
+        }
+        let intent = hash(&serde_json::to_vec(&intent_value)?);
         if let Some(artifact) = store.retained_build(request, &intent)? {
             return Ok(artifact);
         }
@@ -629,6 +750,7 @@ impl Candidate {
             &self.target.coglet,
             &files,
             request.generation,
+            staged,
         )?;
         let revision = preflight.value()["revision"]
             .as_str()
@@ -638,9 +760,9 @@ impl Candidate {
             .prepare(
                 &validation_key.public().to_string(),
                 &self.target.coglet,
-                &BTreeMap::new(),
-                None,
-                0,
+                staged.map(|s| &s.files).unwrap_or(&BTreeMap::new()),
+                staged.map(|s| s.tree.as_str()),
+                staged.map_or(0, |s| s.generation_high_water),
                 |c| self.verify_tree(c),
             )
             .map_err(patch_error)?;
@@ -672,11 +794,14 @@ impl Candidate {
                 &clock,
             )?;
             let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?)).transpose()?;
-            let reproduction = if let Some(r3) = &self.r3 {
+            let mut reproduction = if let Some(r3) = &self.r3 {
                 json!({"evidence_manifest_sha256":hash(&serde_json::to_vec(&r3.manifest)?),"evidence":r3.manifest,"admission":admission,"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             } else {
                 json!({"source":hex::encode(&self.source),"source_files":hexed(&self.source_files),"manifest":hex::encode(&self.manifest),"recipe":hex::encode(&recipe),"policy":hex::encode(POLICY),"transform":hex::encode(include_bytes!("build.rs")),"original":hex::encode(&self.original),"rewritten":hex::encode(&self.wasm),"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             };
+            if let Some(staged) = staged {
+                reproduction["staged"] = serde_json::to_value(staged)?;
+            }
             // Both metadata and full Patch encoding are bounded BEFORE the
             // real router signs. Preflight has exactly the same encoded shape
             // and signature width; only its signature bytes differ.
@@ -697,7 +822,7 @@ impl Candidate {
                 &self.target.coglet, &provision.signed, &clock,
             )?;
             let (patch, patch_bytes) =
-                sign_patch(key, &self.target.coglet, &files, request.generation)?;
+                sign_patch(key, &self.target.coglet, &files, request.generation, staged)?;
             if patch.value()["revision"] != revision {
                 return Err(Error::Invalid);
             }

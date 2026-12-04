@@ -489,6 +489,36 @@ synthetic pool success/revoke/restart, held-secret real Session/readiness loss,
 product log coverage, composed canary, independent review and CI remain gates.
 Do not enable with private data until qualified.
 
+## Installed-target builder publication (trusted-local component only)
+
+`Candidate::sign_and_retain` remains initial-only: absent base and positive
+reserved generation, with unchanged initial intent/retry semantics.
+`Candidate::sign_installed_and_retain` separately consumes a protected
+`StagedCodeSnapshot`: the full relative `/code` path → lowercase hex map, its
+ADR-0035 tree hash, and generation high-water. The snapshot is the authoritative
+**staged tip**, not a live status/commit inference. The request base must match
+that tip and its already reserved generation must strictly exceed the watermark.
+This API does **not** allocate or guarantee generation reservations; callers must
+use the existing reserved generation and protect snapshot provenance themselves.
+
+Publication emits sorted differential writes and deletions to the complete new
+candidate tree, preflights through `Patch::prepare` against the supplied files,
+tip and watermark, then rechecks current publication authority before signing.
+Paths/hex/hash, snapshot serialization (1 MiB), final metadata (1 MiB) and patch
+encoding (64 MiB) are bounded. Empty diffs refuse rather than invent a write.
+The full base snapshot/high-water is bound into installed intent and retained as
+reproduction evidence alongside exact signed bytes and audit in the existing
+Store transaction. No second database is introduced. Same-ID changed snapshot or
+watermark conflicts; exact retained retries do not renew authority.
+
+The protected local snapshot is **not runtime attestation or dispatch authority**.
+There is no admission, supervisor, network/dispatch or lifecycle integration here,
+no hot-apply/native replay qualification, and no `policy-v0` claim. R3's existing
+admission binds a base field but this builder has no installed-target R3 replay
+qualification; installed R3 publication fails closed rather than reusing initial
+proof. Initial R3 behavior is unchanged. Focused coverage is in
+`tests/build_installed.rs`, reusing unchanged shared build fixtures.
+
 ## Build and tests
 
 ```sh
