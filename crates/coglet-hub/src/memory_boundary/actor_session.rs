@@ -114,150 +114,355 @@ impl Store {
         dependencies: &[SourceBinding],
         now: Option<u64>,
     ) -> Result<Vec<WriteReceipt>> {
-        if imported.len() > 4096 || dependencies.len() > 4096 {
-            return Err(Error::Full);
-        }
-        if writes.len() > 8 {
-            return Err(Error::Full);
-        }
-        if session.epoch > MAX_EPOCHS
-            || (session.epoch == 0) != session.parent.is_none()
-            || !valid("hub-hash", &session.guest)
-        {
-            return Err(Error::Invalid);
-        }
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        let work: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2)",
+            params![w.target, i.id],
+            |r| r.get(0),
+        )?;
+        if work {
             return Err(Error::Denied);
         }
-        let mut additions = dependencies.to_vec();
-        additions.extend(writes.iter().map(|v| v.record.source.clone()));
-        additions.extend(imported.iter().map(|v| v.source.clone()));
-        // Authorize before inspecting any retained session metadata; include all
-        // proposed additions, so Write permission cannot stand in for Query.
-        let observation = observe(&tx, w, &Purpose::Query, now, &additions)?;
-        // Query authority cannot manufacture imported seed metadata. Compare the
-        // exact text digest/provenance/revision before any write or reservation.
-        for (index, record) in imported.iter().enumerate() {
-            if imported[..index].iter().any(|r| r.id == record.id) {
-                return Err(Error::Denied);
-            }
-            let body: Option<String> = tx
-                .query_row(
-                    "SELECT body FROM scoped_memory_records WHERE target=?1 AND key=?2",
-                    params![w.target, encode(&json!([record.id, record.revision]))?],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if body.as_deref() != Some(&encode(record)?) {
-                return Err(Error::Denied);
-            }
-        }
-        let (entries, previous) = chain(&tx, &w.target, false)?;
-        let retained = entries.iter().find(|e| e.intent.id == i.id);
-        let retry = retained.is_some();
-        if let Some(e) = retained {
-            if e.session != *session || e.intent != *i || e.writes != writes {
-                return Err(Error::Denied);
-            }
-        } else {
-            if session.epoch != entries.len() as u64 || session.parent != previous {
-                return Err(Error::Denied);
-            }
-            // Neither old metadata-only intents nor independent write receipts
-            // may be retroactively adopted as atomic session effects.
-            let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2) OR EXISTS(SELECT 1 FROM scoped_memory_writes WHERE target=?1 AND key=?2)",
-                params![w.target, i.id],
-                |r| r.get(0),
-            )?;
-            if exists {
-                return Err(Error::Denied);
-            }
-            for (index, write) in writes.iter().enumerate() {
-                let exists: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM scoped_memory_writes WHERE target=?1 AND key=?2) OR EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2)",
-                    params![w.target, write.id],
-                    |r| r.get(0),
-                )?;
-                if exists || write.id == i.id || writes[..index].iter().any(|v| v.id == write.id) {
-                    return Err(Error::Denied);
-                }
-            }
-        }
-        let old_dependencies = super::dependencies(&tx, &w.target)?;
-        for source in &observation.dependencies {
-            if !old_dependencies.contains(source) {
-                require_one(tx.execute(
-                    "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
-                    params![w.target, source.source, encode(source)?],
-                )?)?;
-            }
-        }
-        let mut receipts = Vec::new();
-        for write in writes {
-            receipts.push(super::actor_write::actor_write_admit_tx(
-                &tx,
-                w,
-                write,
-                now,
-                session.epoch > 0,
-                !retry,
-            )?);
-        }
-        // Writes append dependencies first; the original Query body therefore
-        // pins exactly the resulting full union in the same transaction.
-        replay_capsules::admit_tx(&tx, w, i, &session.guest, bytes, now)?;
-        let original = intent_body(w, i, &observe(&tx, w, &Purpose::Query, now, &[])?)?;
-        if let Some(e) = retained {
-            if e.original != original || e.receipts != receipts {
-                return Err(Error::Denied);
-            }
-        } else {
-            if let Some(parent) = &session.parent {
-                super::epoch_custody::epoch_transition_tx(
-                    &tx,
-                    w,
-                    i,
-                    session.epoch,
-                    parent,
-                    &session.runtime,
-                    None,
-                    0,
-                    now,
-                )?;
-            } else {
-                super::runtime_custody::runtime_transition_tx(
-                    &tx,
-                    w,
-                    i,
-                    &session.runtime,
-                    None,
-                    0,
-                    now,
-                )?;
-            }
-            let e = Entry {
-                session: session.clone(),
-                intent: i.clone(),
-                original,
-                writes: writes.to_vec(),
-                receipts: receipts.clone(),
-            };
-            require_one(tx.execute(
-                "INSERT INTO scoped_memory_actor_sessions_v1 VALUES(?1,?2,?3,?4)",
-                params![w.target, session.epoch as i64, i.id, encode(&e)?],
-            )?)?;
-        }
-        audit(
+        let receipts = admit_records_tx(
             &tx,
-            json!({"method":"memory.actor.session.admit","target":w.target,"operation_id":i.id,"epoch":session.epoch,"outcome":if retry {"retained"} else {"admitted"}}),
+            w,
+            i,
+            session,
+            bytes,
+            writes,
+            imported,
+            dependencies,
+            now,
         )?;
         tx.commit()?;
         Ok(receipts)
     }
+}
+
+/// Private composing core. The caller owns the Immediate writer and commit.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn admit_records_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    session: &ActorSession,
+    bytes: &[u8],
+    writes: &[ActorWrite],
+    imported: &[Record],
+    dependencies: &[SourceBinding],
+    now: Option<u64>,
+) -> Result<Vec<WriteReceipt>> {
+    if imported.len() > 4096 || dependencies.len() > 4096 {
+        return Err(Error::Full);
+    }
+    if writes.len() > 8 {
+        return Err(Error::Full);
+    }
+    if session.epoch > MAX_EPOCHS
+        || (session.epoch == 0) != session.parent.is_none()
+        || !valid("hub-hash", &session.guest)
+    {
+        return Err(Error::Invalid);
+    }
+    if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        return Err(Error::Denied);
+    }
+    let mut additions = dependencies.to_vec();
+    additions.extend(writes.iter().map(|v| v.record.source.clone()));
+    additions.extend(imported.iter().map(|v| v.source.clone()));
+    // Authorize before inspecting any retained session metadata; include all
+    // proposed additions, so Write permission cannot stand in for Query.
+    let observation = observe(tx, w, &Purpose::Query, now, &additions)?;
+    // Query authority cannot manufacture imported seed metadata. Compare the
+    // exact text digest/provenance/revision before any write or reservation.
+    for (index, record) in imported.iter().enumerate() {
+        if imported[..index].iter().any(|r| r.id == record.id) {
+            return Err(Error::Denied);
+        }
+        let body: Option<String> = tx
+            .query_row(
+                "SELECT body FROM scoped_memory_records WHERE target=?1 AND key=?2",
+                params![w.target, encode(&json!([record.id, record.revision]))?],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if body.as_deref() != Some(&encode(record)?) {
+            return Err(Error::Denied);
+        }
+    }
+    let (entries, previous) = chain(tx, &w.target, false)?;
+    let retained = entries.iter().find(|e| e.intent.id == i.id);
+    let retry = retained.is_some();
+    if let Some(e) = retained {
+        if e.session != *session || e.intent != *i || e.writes != writes {
+            return Err(Error::Denied);
+        }
+    } else {
+        if session.epoch != entries.len() as u64 || session.parent != previous {
+            return Err(Error::Denied);
+        }
+        // Neither old metadata-only intents nor independent write receipts
+        // may be retroactively adopted as atomic session effects.
+        let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2) OR EXISTS(SELECT 1 FROM scoped_memory_writes WHERE target=?1 AND key=?2)",
+                params![w.target, i.id],
+                |r| r.get(0),
+            )?;
+        if exists {
+            return Err(Error::Denied);
+        }
+        for (index, write) in writes.iter().enumerate() {
+            let exists: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM scoped_memory_writes WHERE target=?1 AND key=?2) OR EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2)",
+                    params![w.target, write.id],
+                    |r| r.get(0),
+                )?;
+            if exists || write.id == i.id || writes[..index].iter().any(|v| v.id == write.id) {
+                return Err(Error::Denied);
+            }
+        }
+    }
+    let old_dependencies = super::dependencies(tx, &w.target)?;
+    for source in &observation.dependencies {
+        if !old_dependencies.contains(source) {
+            require_one(tx.execute(
+                "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
+                params![w.target, source.source, encode(source)?],
+            )?)?;
+        }
+    }
+    let mut receipts = Vec::new();
+    for write in writes {
+        receipts.push(super::actor_write::actor_write_admit_tx(
+            tx,
+            w,
+            write,
+            now,
+            session.epoch > 0,
+            !retry,
+        )?);
+    }
+    // Writes append dependencies first; the original Query body therefore
+    // pins exactly the resulting full union in the same transaction.
+    replay_capsules::admit_tx(tx, w, i, &session.guest, bytes, now)?;
+    let original = intent_body(w, i, &observe(tx, w, &Purpose::Query, now, &[])?)?;
+    if let Some(e) = retained {
+        if e.original != original || e.receipts != receipts {
+            return Err(Error::Denied);
+        }
+    } else {
+        if let Some(parent) = &session.parent {
+            super::epoch_custody::epoch_transition_tx(
+                tx,
+                w,
+                i,
+                session.epoch,
+                parent,
+                &session.runtime,
+                None,
+                0,
+                now,
+            )?;
+        } else {
+            super::runtime_custody::runtime_transition_tx(
+                tx,
+                w,
+                i,
+                &session.runtime,
+                None,
+                0,
+                now,
+            )?;
+        }
+        let e = Entry {
+            session: session.clone(),
+            intent: i.clone(),
+            original,
+            writes: writes.to_vec(),
+            receipts: receipts.clone(),
+        };
+        require_one(tx.execute(
+            "INSERT INTO scoped_memory_actor_sessions_v1 VALUES(?1,?2,?3,?4)",
+            params![w.target, session.epoch as i64, i.id, encode(&e)?],
+        )?)?;
+    }
+    audit(
+        tx,
+        json!({"method":"memory.actor.session.admit","target":w.target,"operation_id":i.id,"epoch":session.epoch,"outcome":if retry {"retained"} else {"admitted"}}),
+    )?;
+    Ok(receipts)
+}
+
+/// Sole-Store full completed-chain loader, called only behind current gates.
+pub(crate) fn completed_original_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    now: Option<u64>,
+) -> Result<CompletedEpoch> {
+    check_original_tx(tx, w, i, now)?;
+    let current = observe(tx, w, &Purpose::Query, now, &[])?;
+    let epochs = completed_tx(tx, w, &current)?;
+    epochs
+        .into_iter()
+        .find(|e| e.intent == *i)
+        .ok_or(Error::Denied)
+}
+pub(crate) fn history_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    r: &SessionRequest,
+    now: Option<u64>,
+) -> Result<Vec<CompletedEpoch>> {
+    let current = fresh(tx, w, r, now)?;
+    completed_tx(tx, w, &current)
+}
+fn completed_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    current: &Observation,
+) -> Result<Vec<CompletedEpoch>> {
+    use sha2::{Digest, Sha256};
+    let (entries, _) = chain(tx, &w.target, true)?;
+    let size: i64 = tx.query_row("SELECT COALESCE(SUM(length(c.bytes)+COALESCE(length(p.bytes),c.reserve)),0) FROM scoped_memory_capsule_commands_v1 c LEFT JOIN scoped_memory_capsule_prepared_v1 p ON p.target=c.target AND p.key=c.key WHERE c.target=?1",[&w.target],|v| v.get(0))?;
+    if size < 0 || size as u64 > replay_capsules::MAX_TARGET_BYTES {
+        return Err(Error::Denied);
+    }
+    let records = {
+        let mut q = tx.prepare("SELECT body FROM scoped_memory_records WHERE target=?1 AND length(body)<=65536 LIMIT 12289")?;
+        let rows = q
+            .query_map([&w.target], |v| v.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if rows.len() > 12288 {
+            return Err(Error::Denied);
+        }
+        rows.iter()
+            .map(|s| decode::<Record>(s))
+            .collect::<Result<Vec<_>>>()?
+    };
+    if records
+        .iter()
+        .any(|record| !current.dependencies.contains(&record.source))
+    {
+        return Err(Error::Denied);
+    }
+    let records = std::sync::Arc::new(records);
+    let mut result = Vec::new();
+    for e in entries {
+        let (guest, command) = replay_capsules::command(tx, w, &e.intent, &e.original)?;
+        let row: Option<(String,String,String,Vec<u8>)> = tx.query_row("SELECT admitted_digest,configuration,digest,bytes FROM scoped_memory_capsule_prepared_v1 WHERE target=?1 AND key=?2 AND length(bytes) BETWEEN 1 AND ?3",params![w.target,e.intent.id,replay_capsules::MAX_CAPSULE_BYTES as i64],|v|Ok((v.get(0)?,v.get(1)?,v.get(2)?,v.get(3)?))).optional()?;
+        let (admitted, config, hash, prepared) = row.ok_or(Error::Denied)?;
+        if admitted != e.intent.command_digest
+            || config != e.session.runtime.configuration
+            || guest != e.session.guest
+            || hex::encode(Sha256::digest(&prepared)) != hash
+        {
+            return Err(Error::Denied);
+        }
+        let final_pin = reservation(tx, &w.target, &e, true)?;
+        result.push(CompletedEpoch {
+            session: e.session,
+            intent: e.intent,
+            receipts: e.receipts,
+            final_pin,
+            command,
+            prepared,
+            prepared_digest: hash,
+            records: records.clone(),
+        });
+    }
+    Ok(result)
+}
+
+pub(crate) fn transition_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    session: &ActorSession,
+    after: Option<&RuntimePin>,
+    action: usize,
+    now: Option<u64>,
+) -> Result<()> {
+    let pin = after.unwrap_or(&session.runtime);
+    if let Some(parent) = &session.parent {
+        super::epoch_custody::epoch_transition_tx(
+            tx,
+            w,
+            i,
+            session.epoch,
+            parent,
+            pin,
+            Some(&session.runtime),
+            action,
+            now,
+        )?;
+    } else {
+        super::runtime_custody::runtime_transition_tx(
+            tx,
+            w,
+            i,
+            pin,
+            Some(&session.runtime),
+            action,
+            now,
+        )?;
+    }
+    Ok(())
+}
+/// Check-only grants; never looks at private capsule or runtime bytes.
+pub(crate) fn check_new_authority_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    writes: &[ActorWrite],
+    additions: &[SourceBinding],
+    now: Option<u64>,
+) -> Result<()> {
+    if writes.len() > 8 || additions.len() > 4096 {
+        return Err(Error::Full);
+    }
+    let mut union = additions.to_vec();
+    union.extend(writes.iter().map(|v| v.record.source.clone()));
+    observe(tx, w, &Purpose::Query, now, &union)?;
+    if !writes.is_empty() {
+        let o = observe_as(tx, w, &Purpose::Write, now, &union)?;
+        for write in writes {
+            if write.grant_generation == 0
+                || !o.grants.iter().any(|g| {
+                    g.source == write.record.source
+                        && g.actor == w.scope.actor
+                        && g.generation == write.grant_generation
+                        && g.purpose == Purpose::Write
+                })
+            {
+                return Err(Error::Denied);
+            }
+        }
+    }
+    Ok(())
+}
+pub(crate) fn check_original_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    now: Option<u64>,
+) -> Result<()> {
+    if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        return Err(Error::Denied);
+    }
+    let body = intent_body(w, i, &observe(tx, w, &Purpose::Query, now, &[])?)?;
+    let old: Option<String> = tx
+        .query_row(
+            "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
+            params![w.target, i.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if old.as_deref() != Some(&body) {
+        return Err(Error::Denied);
+    }
+    Ok(())
 }
 fn chain(
     tx: &Transaction<'_>,
@@ -505,59 +710,11 @@ impl Store {
         r: &SessionRequest,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Vec<CompletedEpoch>> {
-        use sha2::{Digest, Sha256};
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let current = fresh(&tx, w, r, clock())?;
-        let (entries, _) = chain(&tx, &w.target, true)?;
-        let size: i64 = tx.query_row("SELECT COALESCE(SUM(length(c.bytes)+COALESCE(length(p.bytes),c.reserve)),0) FROM scoped_memory_capsule_commands_v1 c LEFT JOIN scoped_memory_capsule_prepared_v1 p ON p.target=c.target AND p.key=c.key WHERE c.target=?1",[&w.target],|v| v.get(0))?;
-        if size < 0 || size as u64 > replay_capsules::MAX_TARGET_BYTES {
-            return Err(Error::Denied);
-        }
-        let records = {
-            let mut q = tx.prepare("SELECT body FROM scoped_memory_records WHERE target=?1 AND length(body)<=65536 LIMIT 12289")?;
-            let rows = q
-                .query_map([&w.target], |v| v.get::<_, String>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            if rows.len() > 12288 {
-                return Err(Error::Denied);
-            }
-            rows.iter()
-                .map(|s| decode::<Record>(s))
-                .collect::<Result<Vec<_>>>()?
-        };
-        if records
-            .iter()
-            .any(|record| !current.dependencies.contains(&record.source))
-        {
-            return Err(Error::Denied);
-        }
-        let records = std::sync::Arc::new(records);
-        let mut result = Vec::new();
-        for e in entries {
-            let (guest, command) = replay_capsules::command(&tx, w, &e.intent, &e.original)?;
-            let row: Option<(String,String,String,Vec<u8>)> = tx.query_row("SELECT admitted_digest,configuration,digest,bytes FROM scoped_memory_capsule_prepared_v1 WHERE target=?1 AND key=?2 AND length(bytes) BETWEEN 1 AND ?3",params![w.target,e.intent.id,replay_capsules::MAX_CAPSULE_BYTES as i64],|v|Ok((v.get(0)?,v.get(1)?,v.get(2)?,v.get(3)?))).optional()?;
-            let (admitted, config, hash, prepared) = row.ok_or(Error::Denied)?;
-            if admitted != e.intent.command_digest
-                || config != e.session.runtime.configuration
-                || guest != e.session.guest
-                || hex::encode(Sha256::digest(&prepared)) != hash
-            {
-                return Err(Error::Denied);
-            }
-            let final_pin = reservation(&tx, &w.target, &e, true)?;
-            result.push(CompletedEpoch {
-                session: e.session,
-                intent: e.intent,
-                receipts: e.receipts,
-                final_pin,
-                command,
-                prepared,
-                prepared_digest: hash,
-                records: records.clone(),
-            });
-        }
+        let result = completed_tx(&tx, w, &current)?;
         fresh(&tx, w, r, clock())?;
         audit(
             &tx,

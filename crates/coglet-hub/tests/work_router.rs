@@ -37,6 +37,8 @@ mod complete_retry;
 #[cfg(unix)]
 #[path = "support/work_installed_slice.rs"]
 mod installed_slice;
+#[path = "support/work_memory_executor.rs"]
+mod memory_executor;
 
 struct Node {
     _dir: tempfile::TempDir,

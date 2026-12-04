@@ -43,10 +43,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod adapter;
+mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
 };
+pub use memory_executor::{MemoryAttempt, MemoryExecution, MemoryFinish};
 
 pub const CAP_REQUEST: &str = "intent.request";
 pub const CAP_CANCEL: &str = "intent.cancel";
@@ -314,6 +316,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             BEGIN SELECT RAISE(ABORT,'work router messages are permanent'); END;",
     )?;
     adapter::initialize(db)?;
+    memory_executor::initialize(db)?;
     Ok(())
 }
 

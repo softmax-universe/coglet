@@ -436,6 +436,7 @@ pub struct Runner {
     pin: RuntimePin,
     completed: bool,
     receipts: Vec<WriteReceipt>,
+    work_execution: Option<coglet_hub::work_router::MemoryExecution>,
 }
 impl Runner {
     pub fn create(
@@ -484,11 +485,21 @@ impl Runner {
         Self::install_actor_atomic(store, wal, w, plan, clock)
     }
     fn install_actor_atomic(
+        store: Store,
+        wal: &Path,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, preparation::Preparation)> {
+        Self::install_atomic(store, wal, w, plan, &clock, None)
+    }
+    fn install_atomic(
         mut store: Store,
         wal: &Path,
         w: &Witness,
         mut plan: QueryPlan,
-        clock: impl Fn() -> Option<u64>,
+        clock: &impl Fn() -> Option<u64>,
+        work: Option<&session::WorkEntry<'_>>,
     ) -> Result<(Self, preparation::Preparation)> {
         ensure!(
             plan.actor_generations.is_some(),
@@ -531,16 +542,56 @@ impl Runner {
             runtime: pin.clone(),
             guest: digest(&plan.wasm),
         };
-        let receipts = store.memory_actor_session_admit_records(
-            w,
-            &plan.intent,
-            &session,
-            &command,
-            &writes,
-            &imported,
-            &plan.dependencies,
-            clock(),
-        )?;
+        let mut work_execution = None;
+        let receipts = if let Some(work) = work {
+            let (attempt, receipts) = store.work_memory_admit(
+                w,
+                &plan.intent.id,
+                work.request,
+                &plan.intent,
+                &session,
+                &command,
+                &writes,
+                &imported,
+                &plan.dependencies,
+                work.authority_current,
+                work.clock,
+            )?;
+            work_execution = Some(store.work_memory_consume(
+                attempt,
+                w,
+                work.request,
+                work.authority_current,
+                work.clock,
+            )?);
+            receipts
+        } else {
+            store.memory_actor_session_admit_records(
+                w,
+                &plan.intent,
+                &session,
+                &command,
+                &writes,
+                &imported,
+                &plan.dependencies,
+                clock(),
+            )?
+        };
+        let check_work = |store: &mut Store| -> Result<()> {
+            if let Some(work) = work {
+                store.work_memory_check(
+                    w,
+                    &plan.intent.id,
+                    work.request,
+                    &writes,
+                    &plan.dependencies,
+                    work.authority_current,
+                    work.clock,
+                )?;
+            }
+            Ok(())
+        };
+        check_work(&mut store)?;
         let preparation = preparation::Preparation::encode(&plan, &receipts)?;
         store.memory_capsule_prepare(
             w,
@@ -549,6 +600,7 @@ impl Runner {
             preparation.bytes(),
             clock(),
         )?;
+        check_work(&mut store)?;
         // Preparation failure leaves pending custody and NO WAL. Never adopt it.
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -566,6 +618,7 @@ impl Runner {
             Self::observe(&mut service, &plan)? == pin,
             "initial runtime mismatch"
         );
+        check_work(&mut store)?;
         if let Some(parent) = &plan.parent {
             store.memory_epoch_installed(w, &plan.intent, plan.epoch, parent, &pin, clock())?;
         } else {
@@ -579,6 +632,7 @@ impl Runner {
                 pin,
                 completed: false,
                 receipts,
+                work_execution,
             },
             preparation,
         ))
@@ -645,6 +699,7 @@ impl Runner {
             pin,
             completed: false,
             receipts,
+            work_execution: None,
         })
     }
     pub fn reopen(
@@ -678,6 +733,7 @@ impl Runner {
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Self> {
         ensure!(plan.setup["manifest"]["id"] == w.target, "target mismatch");
+        store.work_memory_refuse_legacy(&w.target, &plan.intent.id)?;
         // Missing/pending/stale authority refuses BEFORE opening any runtime bytes.
         let receipts = plan.check_actor_writes(&mut store, w, &clock)?;
         let (pin, completed) = store.memory_runtime_expected(w, &plan.intent, clock())?;
@@ -700,6 +756,7 @@ impl Runner {
             pin,
             completed,
             receipts,
+            work_execution: None,
         })
     }
     fn observe(service: &mut RuntimeService, plan: &QueryPlan) -> Result<RuntimePin> {
@@ -737,13 +794,95 @@ impl Runner {
         w: &Witness,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Vec<LocalRecord>> {
-        self.plan.check_actor_writes(&mut self.store, w, &clock)?;
+        self.query_work_inner(w, &clock, None)
+    }
+    fn query_work_inner(
+        &mut self,
+        w: &Witness,
+        clock: &impl Fn() -> Option<u64>,
+        work: Option<&session::WorkEntry<'_>>,
+    ) -> Result<Vec<LocalRecord>> {
+        if let Some(work) = work {
+            work.check(&mut self.store, w, &self.plan)?;
+        }
+        self.plan.check_actor_writes(&mut self.store, w, clock)?;
         self.custody_check(w, clock())?;
         ensure!(
             Self::observe(&mut self.service, &self.plan)? == self.pin,
             "runtime custody mismatch"
         );
+        if !self.completed
+            && let Some(work) = work
+        {
+            let plan = &self.plan;
+            let service = &mut self.service;
+            let writes = plan
+                .writes
+                .iter()
+                .zip(
+                    plan.actor_generations
+                        .as_ref()
+                        .ok_or_else(|| anyhow!("actor plan required"))?,
+                )
+                .map(|(write, g)| ActorWrite {
+                    id: write.id.clone(),
+                    record: plan.metadata(&write.record),
+                    expected_revision: write.expected_revision,
+                    grant_generation: *g,
+                })
+                .collect::<Vec<_>>();
+            let session = ActorSession {
+                epoch: plan.epoch,
+                parent: plan.parent.clone(),
+                runtime: self.pin.clone(),
+                guest: digest(&plan.wasm),
+            };
+            let execution = self
+                .work_execution
+                .take()
+                .ok_or_else(|| anyhow!("live execution custody missing"))?;
+            let (after, ()) = self.store.work_memory_run(
+                execution,
+                w,
+                &plan.intent.id,
+                work.request,
+                &plan.intent,
+                &session,
+                &writes,
+                &plan.dependencies,
+                work.authority_current,
+                work.clock,
+                || {
+                    let mut engine = NativeEngine::new(
+                        plan.wasm.clone(),
+                        &plan.setup["manifest"]["budgets"],
+                        32000000,
+                        262144,
+                    )
+                    .map_err(|_| coglet_hub::Error::Denied)?;
+                    let result = service
+                        .run_next(&plan.setup["inputs"], &mut engine)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                        .ok_or(coglet_hub::Error::Denied)?;
+                    if result["journal"]["status"] != "committed"
+                        || !result["journal"]["calls"]
+                            .as_array()
+                            .is_some_and(|v| v.is_empty())
+                    {
+                        return Err(coglet_hub::Error::Denied);
+                    }
+                    let after =
+                        Self::observe(service, plan).map_err(|_| coglet_hub::Error::Denied)?;
+                    Ok((after, ()))
+                },
+            )?;
+            self.pin = after;
+            self.completed = true;
+        }
         if !self.completed {
+            if let Some(work) = work {
+                work.check(&mut self.store, w, &self.plan)?;
+            }
             self.custody_begin(w, clock())?;
             let budgets = &self.plan.setup["manifest"]["budgets"];
             let mut engine = NativeEngine::new(self.plan.wasm.clone(), budgets, 32000000, 262144)
@@ -766,10 +905,16 @@ impl Runner {
             let after = Self::observe(&mut self.service, &self.plan)?;
             // Revocation during the guest cannot undo its local mutation. Keep
             // unresolved custody and disclose nothing; never replay that attempt.
-            self.plan.check_actor_writes(&mut self.store, w, &clock)?;
+            self.plan.check_actor_writes(&mut self.store, w, clock)?;
+            if let Some(work) = work {
+                work.check(&mut self.store, w, &self.plan)?;
+            }
             self.custody_complete(w, &after, clock())?;
             self.pin = after;
             self.completed = true;
+        }
+        if let Some(work) = work {
+            work.check(&mut self.store, w, &self.plan)?;
         }
         // Revalidate custody immediately before parsing even the private candidates.
         self.custody_check(w, clock())?;
@@ -1082,6 +1227,7 @@ impl Runner {
             pin,
             completed: false,
             receipts,
+            work_execution: None,
         })
     }
     /// Restart recovery for `continue_actor`: the caller reopens the previous
@@ -1124,6 +1270,7 @@ impl Runner {
             pin,
             completed,
             receipts,
+            work_execution: None,
         })
     }
 }

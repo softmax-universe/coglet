@@ -24,6 +24,9 @@ mod preparation;
 #[cfg(unix)]
 #[path = "support/session_history.rs"]
 mod session_history;
+#[cfg(unix)]
+#[path = "support/work_executor.rs"]
+mod work_executor;
 
 #[test]
 fn compiled_query_stale_grant_pins_clock_and_pre_step_revocation_refuse() {
