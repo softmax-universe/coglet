@@ -302,33 +302,57 @@ impl Body {
     }
 }
 /// Sole-Store restoration only: no caller-provided digest can construct a pin.
-pub(crate) fn decode_completed(epoch: &coglet_hub::memory_boundary::CompletedEpoch) -> Result<QueryPlan> {
+pub(crate) fn decode_completed(
+    epoch: &coglet_hub::memory_boundary::CompletedEpoch,
+) -> Result<QueryPlan> {
     let bytes = epoch.prepared();
     bounded(bytes)?;
-    ensure!(digest(bytes) == epoch.prepared_digest(), "historical preparation mismatch");
-    let body: Body = serde_json::from_slice(bytes).map_err(|_| anyhow!("invalid historical preparation"))?;
+    ensure!(
+        digest(bytes) == epoch.prepared_digest(),
+        "historical preparation mismatch"
+    );
+    let body: Body =
+        serde_json::from_slice(bytes).map_err(|_| anyhow!("invalid historical preparation"))?;
     let pin = body.pin(bytes)?;
-    ensure!(pin.configuration == epoch.session().runtime.configuration
-        && pin.guest == epoch.session().guest && pin.epoch == epoch.session().epoch
-        && pin.parent == epoch.session().parent && body.intent == *epoch.intent()
-        && body.receipts == epoch.receipts(), "historical preparation mismatch");
+    ensure!(
+        pin.configuration == epoch.session().runtime.configuration
+            && pin.guest == epoch.session().guest
+            && pin.epoch == epoch.session().epoch
+            && pin.parent == epoch.session().parent
+            && body.intent == *epoch.intent()
+            && body.receipts == epoch.receipts(),
+        "historical preparation mismatch"
+    );
     let (mut plan, _) = Preparation::decode(bytes, &pin)?;
     for record in &plan.records {
         let metadata = plan.metadata(record);
-        ensure!(epoch.records().contains(&metadata) && plan.dependencies.contains(&metadata.source), "historical record mismatch");
+        ensure!(
+            epoch.records().contains(&metadata) && plan.dependencies.contains(&metadata.source),
+            "historical record mismatch"
+        );
     }
     // Compare the complete retained command with the prepared plan. Only the
     // finite command digest differs to avoid the admission-envelope hash cycle.
-    let command: Value = serde_json::from_slice(epoch.command()).map_err(|_| anyhow!("invalid historical command"))?;
-    let finite: Intent = serde_json::from_value(command["original_finite_intent"].clone()).map_err(|_| anyhow!("invalid historical command"))?;
+    let command: Value = serde_json::from_slice(epoch.command())
+        .map_err(|_| anyhow!("invalid historical command"))?;
+    let finite: Intent = serde_json::from_value(command["original_finite_intent"].clone())
+        .map_err(|_| anyhow!("invalid historical command"))?;
     let admitted = plan.intent.clone();
     plan.intent = finite;
     let mut expected = admitted.clone();
     expected.command_digest = plan.intent.command_digest.clone();
-    ensure!(plan.intent == expected && plan.atomic_command()? == epoch.command(), "historical command mismatch");
+    ensure!(
+        plan.intent == expected && plan.atomic_command()? == epoch.command(),
+        "historical command mismatch"
+    );
     plan.intent = admitted;
-    let initial = Runtime::from_fixture(&plan.setup).map_err(|_| anyhow!("invalid historical setup"))?.export_trace(&json!(plan.intent.id)).map_err(|_| anyhow!("invalid historical trace"))?;
-    ensure!(plan.pin_trace(&initial)? == epoch.session().runtime, "historical reservation mismatch");
+    let initial = Runtime::from_fixture(&plan.setup)
+        .map_err(|_| anyhow!("invalid historical setup"))?
+        .export_trace(&json!(plan.intent.id))
+        .map_err(|_| anyhow!("invalid historical trace"))?;
+    ensure!(
+        plan.pin_trace(&initial)? == epoch.session().runtime,
+        "historical reservation mismatch"
+    );
     Ok(plan)
 }
-

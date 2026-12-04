@@ -477,7 +477,10 @@ impl Runner {
         plan: QueryPlan,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<(Self, preparation::Preparation)> {
-        ensure!(plan.epoch == 0 && plan.parent.is_none(), "epoch-zero required");
+        ensure!(
+            plan.epoch == 0 && plan.parent.is_none(),
+            "epoch-zero required"
+        );
         Self::install_actor_atomic(store, wal, w, plan, clock)
     }
     fn install_actor_atomic(
@@ -549,7 +552,13 @@ impl Runner {
         // Preparation failure leaves pending custody and NO WAL. Never adopt it.
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC); }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        }
         drop(options.open(wal)?);
         let mut service =
             RuntimeService::open(wal, &plan.setup, 16).map_err(|_| anyhow!("runtime refused"))?;
@@ -559,7 +568,9 @@ impl Runner {
         );
         if let Some(parent) = &plan.parent {
             store.memory_epoch_installed(w, &plan.intent, plan.epoch, parent, &pin, clock())?;
-        } else { store.memory_runtime_installed(w, &plan.intent, &pin, clock())?; }
+        } else {
+            store.memory_runtime_installed(w, &plan.intent, &pin, clock())?;
+        }
         Ok((
             Self {
                 store,
@@ -891,10 +902,24 @@ impl Runner {
             Self::observe(&mut self.service, &self.plan)? == self.pin,
             "runtime custody mismatch"
         );
-        Self::derive_next(&self.plan, &self.pin, self.service.records().last().ok_or_else(|| anyhow!("missing result"))?, w.target.as_str(), req)
+        Self::derive_next(
+            &self.plan,
+            &self.pin,
+            self.service
+                .records()
+                .last()
+                .ok_or_else(|| anyhow!("missing result"))?,
+            w.target.as_str(),
+            req,
+        )
     }
-    fn derive_next(previous: &QueryPlan, pin: &RuntimePin, last: &Value, target: &str, req: &ContinuationRequest) -> Result<QueryPlan> {
-
+    fn derive_next(
+        previous: &QueryPlan,
+        pin: &RuntimePin,
+        last: &Value,
+        target: &str,
+        req: &ContinuationRequest,
+    ) -> Result<QueryPlan> {
         let writes: Vec<LocalWriteInput> = req.writes.iter().map(|x| x.write.clone()).collect();
         let mut index = previous.index.clone();
         for (n, x) in writes.iter().enumerate() {

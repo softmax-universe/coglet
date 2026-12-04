@@ -94,15 +94,23 @@ impl DurableStore {
     }
     fn open_mode(path: &Path, strict: bool) -> Result<Self> {
         let mut options = OpenOptions::new();
-        options.read(true).write(!strict).create(!strict).truncate(false);
+        options
+            .read(true)
+            .write(!strict)
+            .create(!strict)
+            .truncate(false);
         #[cfg(unix)]
-        if strict { options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC); }
+        if strict {
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+        }
         #[cfg(unix)]
         options.mode(0o600);
         let file = options.open(path).map_err(|e| e.to_string())?;
         if strict {
             let metadata = file.metadata().map_err(|e| e.to_string())?;
-            if !metadata.is_file() || metadata.len() == 0 { return Err("incomplete historical WAL".into()); }
+            if !metadata.is_file() || metadata.len() == 0 {
+                return Err("incomplete historical WAL".into());
+            }
         }
         file.try_lock()
             .map_err(|e| format!("WAL already owned: {e}"))?;
@@ -284,7 +292,9 @@ impl DurableStore {
                 return Err("incomplete historical WAL".into());
             }
         } else {
-            file.set_len(complete).and_then(|_| file.sync_all()).map_err(|e| e.to_string())?;
+            file.set_len(complete)
+                .and_then(|_| file.sync_all())
+                .map_err(|e| e.to_string())?;
         }
         file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(Self {

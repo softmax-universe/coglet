@@ -2,9 +2,12 @@
 //! Not a peer/provider adapter; results remain local-only.
 use super::*;
 use coglet_hub::memory_boundary::{SessionHead, SessionRequest};
-use std::{fs::{File, OpenOptions}, path::{Path, PathBuf}};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::{
+    fs::{File, OpenOptions},
+    path::{Path, PathBuf},
+};
 
 /// Stable exclusive owner of a protected runtime namespace. No remote constructor.
 /// Same-UID hostile processes/root are outside this trusted embedding boundary.
@@ -22,39 +25,89 @@ impl ProtectedRoot {
     /// not turn a writable ancestor namespace into a secure one.
     #[cfg(unix)]
     pub unsafe fn open(path: &Path) -> Result<Self> {
-        ensure!(path.is_absolute() && path.canonicalize()? == path, "unprotected root");
-        let directory = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)?;
+        ensure!(
+            path.is_absolute() && path.canonicalize()? == path,
+            "unprotected root"
+        );
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)?;
         let metadata = directory.metadata()?;
         // SAFETY: getuid has no memory or lifetime preconditions.
-        ensure!(metadata.is_dir() && metadata.permissions().mode() & 0o777 == 0o700 && metadata.uid() == unsafe { libc::geteuid() }, "unprotected root");
+        ensure!(
+            metadata.is_dir()
+                && metadata.permissions().mode() & 0o777 == 0o700
+                && metadata.uid() == unsafe { libc::geteuid() },
+            "unprotected root"
+        );
         let lease_path = path.join(".memory-session.lock");
-        let lease = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(&lease_path)?;
+        let lease = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(&lease_path)?;
         let m = lease.metadata()?;
-        ensure!(m.is_file() && m.nlink()==1 && m.uid()==metadata.uid() && m.permissions().mode() & 0o777 == 0o600, "unprotected lease");
-        lease.try_lock().map_err(|_| anyhow!("session already owned"))?;
+        ensure!(
+            m.is_file()
+                && m.nlink() == 1
+                && m.uid() == metadata.uid()
+                && m.permissions().mode() & 0o777 == 0o600,
+            "unprotected lease"
+        );
+        lease
+            .try_lock()
+            .map_err(|_| anyhow!("session already owned"))?;
         directory.sync_all()?;
-        Ok(Self { path:path.into(), directory, lease })
+        Ok(Self {
+            path: path.into(),
+            directory,
+            lease,
+        })
     }
     #[cfg(unix)]
     fn slot(&self, target: &str, epoch: u64, existing: bool) -> Result<PathBuf> {
         let path_meta = std::fs::symlink_metadata(&self.path)?;
         let held = self.directory.metadata()?;
-        ensure!(path_meta.is_dir() && path_meta.ino()==held.ino() && path_meta.dev()==held.dev(), "root replaced");
+        ensure!(
+            path_meta.is_dir() && path_meta.ino() == held.ino() && path_meta.dev() == held.dev(),
+            "root replaced"
+        );
         let lock = std::fs::symlink_metadata(self.path.join(".memory-session.lock"))?;
         let held_lock = self.lease.metadata()?;
-        ensure!(lock.is_file() && lock.ino()==held_lock.ino() && lock.dev()==held_lock.dev() && lock.nlink()==1, "lease replaced");
+        ensure!(
+            lock.is_file()
+                && lock.ino() == held_lock.ino()
+                && lock.dev() == held_lock.dev()
+                && lock.nlink() == 1,
+            "lease replaced"
+        );
         let path = self.path.join(super::preparation::slot(target, epoch));
         match std::fs::symlink_metadata(&path) {
-            Ok(m) => ensure!(existing && m.is_file() && m.nlink()==1 && m.uid()==held.uid() && m.permissions().mode() & 0o077 == 0 && m.len()>0, "unprotected runtime slot"),
-            Err(e) if e.kind()==std::io::ErrorKind::NotFound => ensure!(!existing, "runtime missing"),
+            Ok(m) => ensure!(
+                existing
+                    && m.is_file()
+                    && m.nlink() == 1
+                    && m.uid() == held.uid()
+                    && m.permissions().mode() & 0o077 == 0
+                    && m.len() > 0,
+                "unprotected runtime slot"
+            ),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                ensure!(!existing, "runtime missing")
+            }
             Err(_) => return Err(anyhow!("runtime inaccessible")),
         }
         Ok(path)
     }
 }
 impl Drop for ProtectedRoot {
-    fn drop(&mut self) { let _ = self.lease.unlock(); }
+    fn drop(&mut self) {
+        let _ = self.lease.unlock();
+    }
 }
 /// Local sole-Store session owner. No raw preparation/state/history accessor.
 /// A fresh request always re-enters current full-union authorization.
@@ -65,78 +118,164 @@ pub struct Session {
 }
 impl Session {
     /// Execute the initial actor command using atomic epoch-zero admission.
-    pub fn create(store: Store, root: ProtectedRoot, w: &Witness, plan: QueryPlan, clock: impl Fn() -> Option<u64>) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
-        ensure!(plan.epoch==0 && plan.parent.is_none(), "initial epoch required");
+    pub fn create(
+        store: Store,
+        root: ProtectedRoot,
+        w: &Witness,
+        plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        ensure!(
+            plan.epoch == 0 && plan.parent.is_none(),
+            "initial epoch required"
+        );
         let guest = digest(&plan.wasm);
-        let wal = root.slot(&w.target,0,false)?;
-        let (mut runner, _) = Runner::create_actor_atomic(store,&wal,w,plan,&clock)?;
-        let result = runner.query_actor(w,&clock)?;
-        let head = SessionHead { epoch:runner.plan.epoch, pin:runner.pin.clone() };
-        let store=runner.store;
+        let wal = root.slot(&w.target, 0, false)?;
+        let (mut runner, _) = Runner::create_actor_atomic(store, &wal, w, plan, &clock)?;
+        let result = runner.query_actor(w, &clock)?;
+        let head = SessionHead {
+            epoch: runner.plan.epoch,
+            pin: runner.pin.clone(),
+        };
+        let store = runner.store;
         drop(runner.service);
-        Ok((Self {store,root,guest},result,head))
+        Ok((Self { store, root, guest }, result, head))
     }
     /// Reopen only the owner, not any old command. The approved guest pin comes
     /// from trusted deployment configuration, never a serialized caller hash.
     pub fn open(store: Store, root: ProtectedRoot, approved_guest: &str) -> Self {
-        Self {store,root,guest:approved_guest.into()}
+        Self {
+            store,
+            root,
+            guest: approved_guest.into(),
+        }
     }
     /// Execute B's OWN new command after completed A, including when A expired.
     /// Current Query over the entire retained union is checked before capsules
     /// and before each read-only WAL mount. Historical Write receipts are not
     /// reauthorized; new writes use their own current exact Write grants.
-    pub fn advance(mut self, w: &Witness, head: SessionHead, req: ContinuationRequest, clock: impl Fn() -> Option<u64>) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
-        ensure!(req.writes.len()<=MAX_WRITES && req.writes.iter().all(|x|x.grant_generation>0), "write bound");
-        let additions = req.writes.iter().map(|x| SourceBinding {
-            source:x.write.record.provenance.source_id.clone(), target:w.target.clone(),
-            owner:x.write.record.provenance.owner_principal.clone(),scope:x.write.record.provenance.scope.clone(),generation:x.write.record.provenance.source_generation,
-        }).collect();
-        let fence = SessionRequest {id:req.id.clone(),deadline_unix_s:req.deadline_unix_s,head,additions};
-        let history = self.store.memory_session_history(w,&fence,&clock)?;
+    pub fn advance(
+        mut self,
+        w: &Witness,
+        head: SessionHead,
+        req: ContinuationRequest,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        ensure!(
+            req.writes.len() <= MAX_WRITES && req.writes.iter().all(|x| x.grant_generation > 0),
+            "write bound"
+        );
+        let additions = req
+            .writes
+            .iter()
+            .map(|x| SourceBinding {
+                source: x.write.record.provenance.source_id.clone(),
+                target: w.target.clone(),
+                owner: x.write.record.provenance.owner_principal.clone(),
+                scope: x.write.record.provenance.scope.clone(),
+                generation: x.write.record.provenance.source_generation,
+            })
+            .collect();
+        let fence = SessionRequest {
+            id: req.id.clone(),
+            deadline_unix_s: req.deadline_unix_s,
+            head,
+            additions,
+        };
+        let history = self.store.memory_session_history(w, &fence, &clock)?;
         let mut previous: Option<(QueryPlan, RuntimePin, Value)> = None;
         for epoch in &history {
-            self.store.memory_session_check(w,&fence,clock())?;
+            self.store.memory_session_check(w, &fence, clock())?;
             let plan = preparation::decode_completed(epoch)?;
-            ensure!(digest(&plan.wasm)==self.guest && plan.setup["manifest"]["id"]==w.target, "historical identity mismatch");
-            if let Some((old,pin,last))=&previous {
+            ensure!(
+                digest(&plan.wasm) == self.guest && plan.setup["manifest"]["id"] == w.target,
+                "historical identity mismatch"
+            );
+            if let Some((old, pin, last)) = &previous {
                 let own_req = request_from_plan(&plan)?;
-                let derived = Runner::derive_next(old,pin,last,&w.target,&own_req)?;
-                ensure!(derived.atomic_command()?==epoch.command(), "historical lineage mismatch");
+                let derived = Runner::derive_next(old, pin, last, &w.target, &own_req)?;
+                ensure!(
+                    derived.atomic_command()? == epoch.command(),
+                    "historical lineage mismatch"
+                );
             }
-            self.store.memory_session_check(w,&fence,clock())?;
-            let wal = self.root.slot(&w.target,plan.epoch,true)?;
+            self.store.memory_session_check(w, &fence, clock())?;
+            let wal = self.root.slot(&w.target, plan.epoch, true)?;
             // Existing-only, read-only, no-follow opening refuses torn/empty
             // history; no old guest step, migration or repair is allowed.
-            let mut service=RuntimeService::open_completed(&wal,&plan.setup,16).map_err(|_|anyhow!("historical runtime refused"))?;
-            ensure!(Runner::observe(&mut service,&plan)?==*epoch.final_pin(), "historical runtime custody mismatch");
-            ensure!(service.records().len()==1 && service.records()[0]["status"]=="committed", "historical step incomplete");
-            let last=service.records()[0].clone();
+            let mut service = RuntimeService::open_completed(&wal, &plan.setup, 16)
+                .map_err(|_| anyhow!("historical runtime refused"))?;
+            ensure!(
+                Runner::observe(&mut service, &plan)? == *epoch.final_pin(),
+                "historical runtime custody mismatch"
+            );
+            ensure!(
+                service.records().len() == 1 && service.records()[0]["status"] == "committed",
+                "historical step incomplete"
+            );
+            let last = service.records()[0].clone();
             drop(service);
-            self.store.memory_session_check(w,&fence,clock())?;
-            previous=Some((plan,epoch.final_pin().clone(),last));
+            self.store.memory_session_check(w, &fence, clock())?;
+            previous = Some((plan, epoch.final_pin().clone(), last));
         }
-        let (old,pin,last)=previous.ok_or_else(||anyhow!("empty session"))?;
-        let plan=Runner::derive_next(&old,&pin,&last,&w.target,&req)?;
-        self.store.memory_session_check(w,&fence,clock())?;
-        let wal=self.root.slot(&w.target,plan.epoch,false)?;
+        let (old, pin, last) = previous.ok_or_else(|| anyhow!("empty session"))?;
+        let plan = Runner::derive_next(&old, &pin, &last, &w.target, &req)?;
+        self.store.memory_session_check(w, &fence, clock())?;
+        let wal = self.root.slot(&w.target, plan.epoch, false)?;
         // The existing atomic admission revalidates current union and new Write
         // grants, exact epoch/head CAS and all effects in ONE writer transaction.
-        let (mut runner, _)=Runner::install_actor_atomic(self.store,&wal,w,plan,&clock)?;
-        let result=runner.query_actor(w,&clock)?;
-        let head=SessionHead {epoch:runner.plan.epoch,pin:runner.pin.clone()};
-        self.store=runner.store;
+        let (mut runner, _) = Runner::install_actor_atomic(self.store, &wal, w, plan, &clock)?;
+        let result = runner.query_actor(w, &clock)?;
+        let head = SessionHead {
+            epoch: runner.plan.epoch,
+            pin: runner.pin.clone(),
+        };
+        self.store = runner.store;
         drop(runner.service);
-        Ok((self,result,head))
+        Ok((self, result, head))
     }
 }
 fn request_from_plan(plan: &QueryPlan) -> Result<ContinuationRequest> {
-    let raw=plan.setup["initial_files"]["/data/inbox.jsonl"].as_str().ok_or_else(||anyhow!("missing inbox"))?;
-    let bytes=hex::decode(raw)?;
-    let row: Value=serde_json::from_slice(bytes.split(|b|*b==b'\n').filter(|b|!b.is_empty()).next_back().ok_or_else(||anyhow!("empty inbox"))?)?;
-    let command=&row["event"]["payload"]["command"];
-    ensure!(row["id"]==plan.intent.id && command["op"]=="query", "historical query mismatch");
-    Ok(ContinuationRequest { id:plan.intent.id.clone(),deadline_unix_s:plan.intent.deadline_unix_s,
-        query:command["text"].as_str().ok_or_else(||anyhow!("missing query"))?.into(),
-        limit:usize::try_from(command["limit"].as_u64().ok_or_else(||anyhow!("missing limit"))?)?,
-        writes:plan.writes.iter().zip(plan.actor_generations.as_ref().ok_or_else(||anyhow!("actor plan required"))?).map(|(write,generation)|ActorWriteInput {write:write.clone(),grant_generation:*generation}).collect(), })
+    let raw = plan.setup["initial_files"]["/data/inbox.jsonl"]
+        .as_str()
+        .ok_or_else(|| anyhow!("missing inbox"))?;
+    let bytes = hex::decode(raw)?;
+    let row: Value = serde_json::from_slice(
+        bytes
+            .split(|b| *b == b'\n')
+            .filter(|b| !b.is_empty())
+            .next_back()
+            .ok_or_else(|| anyhow!("empty inbox"))?,
+    )?;
+    let command = &row["event"]["payload"]["command"];
+    ensure!(
+        row["id"] == plan.intent.id && command["op"] == "query",
+        "historical query mismatch"
+    );
+    Ok(ContinuationRequest {
+        id: plan.intent.id.clone(),
+        deadline_unix_s: plan.intent.deadline_unix_s,
+        query: command["text"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing query"))?
+            .into(),
+        limit: usize::try_from(
+            command["limit"]
+                .as_u64()
+                .ok_or_else(|| anyhow!("missing limit"))?,
+        )?,
+        writes: plan
+            .writes
+            .iter()
+            .zip(
+                plan.actor_generations
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("actor plan required"))?,
+            )
+            .map(|(write, generation)| ActorWriteInput {
+                write: write.clone(),
+                grant_generation: *generation,
+            })
+            .collect(),
+    })
 }
