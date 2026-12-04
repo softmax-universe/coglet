@@ -109,6 +109,66 @@ impl Drop for ProtectedRoot {
         let _ = self.lease.unlock();
     }
 }
+/// Trusted-local authenticated Work entry. Never constructed from a remote frame
+/// without independently authenticating its consumer Witness and deployment.
+pub struct WorkEntry<'a> {
+    pub(crate) request: &'a Value,
+    pub(crate) authority_current: bool,
+    pub(crate) clock: &'a dyn Fn() -> coglet_hub::work_router::WorkClock,
+}
+impl<'a> WorkEntry<'a> {
+    /// # Safety
+    /// Authenticate the local consumer independently; pin current peering authority
+    /// and trusted clocks. Request fields are not credentials. No remote export.
+    pub unsafe fn authenticated(
+        request: &'a Value,
+        authority_current: bool,
+        clock: &'a dyn Fn() -> coglet_hub::work_router::WorkClock,
+    ) -> Self {
+        Self {
+            request,
+            authority_current,
+            clock,
+        }
+    }
+    pub(crate) fn check(&self, store: &mut Store, w: &Witness, plan: &QueryPlan) -> Result<()> {
+        let writes = plan
+            .writes
+            .iter()
+            .zip(
+                plan.actor_generations
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("actor plan required"))?,
+            )
+            .map(|(write, g)| ActorWrite {
+                id: write.id.clone(),
+                record: plan.metadata(&write.record),
+                expected_revision: write.expected_revision,
+                grant_generation: *g,
+            })
+            .collect::<Vec<_>>();
+        store.work_memory_check(
+            w,
+            &plan.intent.id,
+            self.request,
+            &writes,
+            &plan.dependencies,
+            self.authority_current,
+            self.clock,
+        )?;
+        Ok(())
+    }
+    fn matches(&self, id: &str, query: &str) -> Result<()> {
+        ensure!(
+            self.request["request"] == id
+                && self.request["kind"] == "ask"
+                && self.request["text"] == query,
+            "Work command mismatch"
+        );
+        Ok(())
+    }
+}
+
 /// Local sole-Store session owner. No raw preparation/state/history accessor.
 /// A fresh request always re-enters current full-union authorization.
 pub struct Session {
@@ -141,6 +201,46 @@ impl Session {
         drop(runner.service);
         Ok((Self { store, root, guest }, result, head))
     }
+    /// Execute a newly admitted Work request. Exclusive capability is consumed
+    /// before preparation/WAL; a failed attempt cannot be resumed or adopted.
+    pub fn create_work(
+        mut store: Store,
+        root: ProtectedRoot,
+        w: &Witness,
+        plan: QueryPlan,
+        approved_guest: &str,
+        work: &WorkEntry<'_>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        ensure!(digest(&plan.wasm) == approved_guest, "unapproved guest");
+        ensure!(
+            plan.epoch == 0 && plan.parent.is_none(),
+            "initial epoch required"
+        );
+        let req = request_from_plan(&plan)?;
+        work.matches(&req.id, &req.query)?;
+        work.check(&mut store, w, &plan)
+            .map_err(|e| anyhow!("work precheck: {e}"))?;
+        let guest = digest(&plan.wasm);
+        let wal = root.slot(&w.target, 0, false)?;
+        let clock = || (work.clock)().unix_s;
+        let (mut runner, _) = Runner::install_atomic(store, &wal, w, plan, &clock, Some(work))?;
+        let records = runner.query_work_inner(w, &clock, Some(work))?;
+        work.check(&mut runner.store, w, &runner.plan)?;
+        runner.store.work_memory_finish(
+            w,
+            &runner.plan.intent.id,
+            work.request,
+            work.authority_current,
+            work.clock,
+        )?;
+        let head = SessionHead {
+            epoch: runner.plan.epoch,
+            pin: runner.pin.clone(),
+        };
+        let store = runner.store;
+        drop(runner.service);
+        Ok((Self { store, root, guest }, records, head))
+    }
     /// Reopen only the owner, not any old command. The approved guest pin comes
     /// from trusted deployment configuration, never a serialized caller hash.
     pub fn open(store: Store, root: ProtectedRoot, approved_guest: &str) -> Self {
@@ -150,16 +250,133 @@ impl Session {
             guest: approved_guest.into(),
         }
     }
+    /// Reconcile the exact original Work ID from fully completed Store + read-only
+    /// WAL custody. Never opens an executable engine or repairs an incomplete Store.
+    pub fn recover_work(
+        mut self,
+        w: &Witness,
+        work: &WorkEntry<'_>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        let id = work.request["request"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing request"))?;
+        let epoch = self.store.work_memory_completed(
+            w,
+            id,
+            work.request,
+            work.authority_current,
+            work.clock,
+        )?;
+        let plan = preparation::decode_completed(&epoch)?;
+        ensure!(
+            digest(&plan.wasm) == self.guest && plan.setup["manifest"]["id"] == w.target,
+            "historical identity mismatch"
+        );
+        let own = request_from_plan(&plan)?;
+        work.matches(&own.id, &own.query)?;
+        self.store.work_memory_completed(
+            w,
+            id,
+            work.request,
+            work.authority_current,
+            work.clock,
+        )?;
+        let wal = self.root.slot(&w.target, plan.epoch, true)?;
+        let mut service = RuntimeService::open_completed(&wal, &plan.setup, 16)
+            .map_err(|_| anyhow!("completed runtime refused"))?;
+        ensure!(
+            Runner::observe(&mut service, &plan)? == *epoch.final_pin(),
+            "completed runtime custody mismatch"
+        );
+        ensure!(
+            service.records().len() == 1 && service.records()[0]["status"] == "committed",
+            "completed step missing"
+        );
+        self.store.work_memory_completed(
+            w,
+            id,
+            work.request,
+            work.authority_current,
+            work.clock,
+        )?;
+        let raw = service.records()[0]["output_files"]["/data/memory-candidates.json"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing result"))?;
+        let candidates = parse_result(raw, id, plan.inbox_base + plan.writes.len() as u64 + 1)?;
+        let mut metadata = Vec::new();
+        let mut records = Vec::new();
+        for c in candidates {
+            let r = plan
+                .records
+                .iter()
+                .find(|r| r.id == c.id && r.revision == c.revision)
+                .ok_or_else(|| anyhow!("candidate refused"))?;
+            metadata.push(plan.metadata(r));
+            records.push(LocalRecord {
+                id: r.id.clone(),
+                revision: r.revision,
+                text: r.text.clone(),
+            });
+        }
+        self.store.work_memory_completed(
+            w,
+            id,
+            work.request,
+            work.authority_current,
+            work.clock,
+        )?;
+        let records = self.store.memory_materialize(
+            w,
+            &plan.intent,
+            &metadata,
+            || (work.clock)().unix_s,
+            || Ok(records),
+        )?;
+        self.store.work_memory_completed(
+            w,
+            id,
+            work.request,
+            work.authority_current,
+            work.clock,
+        )?;
+        self.store
+            .work_memory_finish(w, id, work.request, work.authority_current, work.clock)?;
+        let head = SessionHead {
+            epoch: plan.epoch,
+            pin: epoch.final_pin().clone(),
+        };
+        Ok((self, records, head))
+    }
     /// Execute B's OWN new command after completed A, including when A expired.
     /// Current Query over the entire retained union is checked before capsules
     /// and before each read-only WAL mount. Historical Write receipts are not
     /// reauthorized; new writes use their own current exact Write grants.
     pub fn advance(
-        mut self,
+        self,
         w: &Witness,
         head: SessionHead,
         req: ContinuationRequest,
         clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        self.advance_inner(w, head, req, &clock, None)
+    }
+    pub fn advance_work(
+        self,
+        w: &Witness,
+        head: SessionHead,
+        req: ContinuationRequest,
+        work: &WorkEntry<'_>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        work.matches(&req.id, &req.query)?;
+        self.advance_inner(w, head, req, &|| (work.clock)().unix_s, Some(work))
+    }
+    fn advance_inner(
+        mut self,
+        w: &Witness,
+        head: SessionHead,
+        req: ContinuationRequest,
+        clock: &impl Fn() -> Option<u64>,
+        work: Option<&WorkEntry<'_>>,
     ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
         ensure!(
             req.writes.len() <= MAX_WRITES && req.writes.iter().all(|x| x.grant_generation > 0),
@@ -182,9 +399,57 @@ impl Session {
             head,
             additions,
         };
-        let history = self.store.memory_session_history(w, &fence, &clock)?;
+        let proposed = req
+            .writes
+            .iter()
+            .map(|x| ActorWrite {
+                id: x.write.id.clone(),
+                record: Record {
+                    id: x.write.record.id.clone(),
+                    revision: x.write.record.revision,
+                    source: SourceBinding {
+                        source: x.write.record.provenance.source_id.clone(),
+                        target: w.target.clone(),
+                        owner: x.write.record.provenance.owner_principal.clone(),
+                        scope: x.write.record.provenance.scope.clone(),
+                        generation: x.write.record.provenance.source_generation,
+                    },
+                    text_digest: digest(x.write.record.text.as_bytes()),
+                },
+                expected_revision: x.write.expected_revision,
+                grant_generation: x.grant_generation,
+            })
+            .collect::<Vec<_>>();
+        let work_check = |store: &mut Store| -> Result<()> {
+            if let Some(work) = work {
+                store.work_memory_check(
+                    w,
+                    &req.id,
+                    work.request,
+                    &proposed,
+                    &fence.additions,
+                    work.authority_current,
+                    work.clock,
+                )?;
+            }
+            Ok(())
+        };
+        work_check(&mut self.store)?;
+        let history = if let Some(work) = work {
+            self.store.work_memory_history(
+                w,
+                work.request,
+                &fence,
+                &proposed,
+                work.authority_current,
+                work.clock,
+            )?
+        } else {
+            self.store.memory_session_history(w, &fence, clock)?
+        };
         let mut previous: Option<(QueryPlan, RuntimePin, Value)> = None;
         for epoch in &history {
+            work_check(&mut self.store)?;
             self.store.memory_session_check(w, &fence, clock())?;
             let plan = preparation::decode_completed(epoch)?;
             ensure!(
@@ -199,6 +464,7 @@ impl Session {
                     "historical lineage mismatch"
                 );
             }
+            work_check(&mut self.store)?;
             self.store.memory_session_check(w, &fence, clock())?;
             let wal = self.root.slot(&w.target, plan.epoch, true)?;
             // Existing-only, read-only, no-follow opening refuses torn/empty
@@ -215,6 +481,7 @@ impl Session {
             );
             let last = service.records()[0].clone();
             drop(service);
+            work_check(&mut self.store)?;
             self.store.memory_session_check(w, &fence, clock())?;
             previous = Some((plan, epoch.final_pin().clone(), last));
         }
@@ -224,8 +491,19 @@ impl Session {
         let wal = self.root.slot(&w.target, plan.epoch, false)?;
         // The existing atomic admission revalidates current union and new Write
         // grants, exact epoch/head CAS and all effects in ONE writer transaction.
-        let (mut runner, _) = Runner::install_actor_atomic(self.store, &wal, w, plan, &clock)?;
-        let result = runner.query_actor(w, &clock)?;
+        work_check(&mut self.store)?;
+        let (mut runner, _) = Runner::install_atomic(self.store, &wal, w, plan, &clock, work)?;
+        let result = runner.query_work_inner(w, &clock, work)?;
+        if let Some(work) = work {
+            work.check(&mut runner.store, w, &runner.plan)?;
+            runner.store.work_memory_finish(
+                w,
+                &runner.plan.intent.id,
+                work.request,
+                work.authority_current,
+                work.clock,
+            )?;
+        }
         let head = SessionHead {
             epoch: runner.plan.epoch,
             pin: runner.pin.clone(),

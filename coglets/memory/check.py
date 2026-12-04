@@ -17,6 +17,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "work_executor::compiled_work_new_attempt_completed_original_id_read_only_recovery",
     "session_history::compiled_session_fresh_process_executes_own_query_after_expired_history_and_replays",
     "session_history::compiled_session_union_authorizes_before_historical_bytes_and_never_burns_new_id",
     "session_history::compiled_session_corrupt_or_uncertain_history_refuses_without_new_effects",

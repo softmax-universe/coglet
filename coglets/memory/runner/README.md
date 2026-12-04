@@ -387,3 +387,34 @@ private-data operation, live deployment or complete M1b.2 acceptance.
 
 Full workspace/conformance/hosted CI and original M1b.2 gateway, vault, canary, sync,
 deploy, installed-byte, private route and same-card review gates remain outstanding.
+
+## Trusted-local Work executor
+
+`Session::{create_work, advance_work}` compose the retained WorkRouter request
+with actor-session admission. `WorkEntry::authenticated` is an unsafe embedding
+boundary: authenticate the local consumer independently, pin the approved guest,
+protect the Store/root, and provide trusted current peering authority and clocks.
+No request JSON authenticates a Witness. No transport driver uses this API.
+
+The sole Store Immediate writer commits the unique Work attempt, exact immutable
+request/link/private-class/Witness/intent/session binding, all actor writes,
+command capsule/runtime reservation, assignment and audits together. Only a new
+admission returns `MemoryAttempt` (neither Clone nor serializable); installation
+consumes it before preparation or WAL creation. Identical retries cannot mint a
+new capability, and legacy atomic admission/reopen cannot adopt Work custody.
+A durable unresolved begin precedes the guest; a second writer transaction holds
+current route/Query/Write authority across the one local guest step and completion.
+Failure or process death leaves pending custody, never a resumable attempt.
+
+`recover_work` requires the exact original ID/request and current original-live
+Query authority, full completed Store custody and a matching read-only completed
+WAL (snapshot and trace). It never creates an engine, replays, repairs a WAL or
+completes a missing Store runtime transition. Matching completed evidence can
+finish missing Work completion metadata after a lost reply. Only a static local
+completion summary is retained; private records are returned locally, not queued
+for a peer/provider. Existing private transport/provider guards remain closed.
+
+Focused controls are `work_memory_executor.rs` in the hub tests and
+`work_executor::compiled_work_new_attempt_completed_original_id_read_only_recovery`
+in the runner. The latter seeds already-received synthetic Work custody; it does
+not qualify remote private admission, a daemon or the complete fault matrix.
