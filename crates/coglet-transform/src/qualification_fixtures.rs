@@ -185,7 +185,9 @@ mod tests {
                     [ ("unknown", "present"), ("http-404", "present"), ("http-403", "present"),
                       ("unknown", "empty"), ("unknown", "present"), ("unknown", "truncated"),
                       ("unknown", "present"), ("unknown", "present"), ("unknown", "present"),
-                      ("unknown", "present"), ("unknown", "truncated") ]
+                      ("unknown", "present"), ("unknown", "truncated"),
+                      ("http-503", "present"), ("unexpected-eof", "present"),
+                      ("tls-handshake-timeout", "present") ]
                     .iter().map(|(class, state)| format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state}\n")).collect()
                 };
                 assert_eq!(actual, expected, "fixed-label output only");
@@ -214,6 +216,9 @@ mod tests {
             "printf 'gh: malformed (HTTP 99999)\\n' >&2",
             "printf 'gh: unterminated (HTTP 404' >&2",
             "i=0; while [ $i -lt 64 ]; do head -c 4096 /dev/zero >&2; head -c 4096 /dev/zero; i=$((i+1)); done",
+            "printf 'gh: HTTP 503\\n' >&2",
+            "printf 'unexpected EOF\\n' >&2",
+            "printf 'Get \"https://private/?X-Amz-Signature=PRIVATE\": net/http: TLS handshake timeout\\n' >&2",
         ];
         let count = if operation == "success" {
             1
@@ -319,6 +324,60 @@ cat "$file"
             assert_eq!(
                 std::fs::read_to_string(dir.0.join("calls")).unwrap(),
                 expected
+            );
+        }
+    }
+
+    #[test]
+    fn client_stderr_classifier_exposes_bare_http_and_transport_causes_without_client_text() {
+        // gh api uses the bare status form for non-JSON error bodies (e.g. an
+        // artifact redirect returning HTML). No URL or response text is safe to log.
+        for (message, class) in [
+            ("gh: HTTP 503\n", "http-503"),
+            ("gh: HTTP 429\r\n", "http-429"),
+            ("gh: HTTP 403\n", "http-403"),
+            ("unexpected EOF\n", "unexpected-eof"),
+            (
+                "Get \"https://private/?token=ghp_PRIVATE_TOKEN\": EOF\n",
+                "eof",
+            ),
+            (
+                "Get \"https://private/?X-Amz-Signature=PRIVATE\": net/http: TLS handshake timeout\n",
+                "tls-handshake-timeout",
+            ),
+            (
+                "Get \"https://private/\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)\n",
+                "response-header-timeout",
+            ),
+            (
+                "Get \"https://private/\": dial tcp: lookup private: no such host\n",
+                "dns-not-found",
+            ),
+            (
+                "Get \"https://private/\": read tcp private: connection reset by peer\n",
+                "connection-reset",
+            ),
+            (
+                "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n",
+                "escape-sequence-refused",
+            ),
+        ] {
+            let capture = drain_stderr(Cursor::new(message.as_bytes()));
+            assert_eq!(stderr_labels(&capture), (class, "present"), "{class}");
+        }
+        for message in [
+            "gh: HTTP 999\n",
+            "gh: HTTP 503 PRIVATE\n",
+            "private HTTP 503\n",
+            "gh: HTTP 503\ngh: HTTP 429\n",
+            "gh: HTTP 503\nunexpected EOF\n",
+            "gh: HTTP 503\ngh: PRIVATE (HTTP 403)\n",
+            "private unexpected EOF\n",
+            "Get private: EOF\n",
+        ] {
+            assert_eq!(
+                stderr_labels(&drain_stderr(Cursor::new(message.as_bytes()))),
+                ("unknown", "present")
             );
         }
     }

@@ -271,46 +271,77 @@ fn stderr_labels(capture: &ClientStderr) -> (&'static str, &'static str) {
     if !matches!(capture.state, "empty" | "present") {
         return ("unknown", capture.state);
     }
-    let mut code = None;
+    let mut class = None;
     for line in capture.bytes.split(|b| *b == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if !line.starts_with(b"gh: ") {
-            continue;
+        if let Some(label) = client_error_label(line) {
+            // Multiple recognized errors are ambiguous, even if identical.
+            if class.replace(label).is_some() {
+                return ("unknown", capture.state);
+            }
         }
-        let Some(tail) = line.strip_suffix(b")") else {
-            continue;
-        };
-        if tail.len() < 10 {
-            continue;
-        }
-        let (prefix, digits) = tail.split_at(tail.len() - 3);
-        if !prefix.ends_with(b" (HTTP ") || !digits.iter().all(u8::is_ascii_digit) {
-            continue;
+    }
+    (class.unwrap_or("unknown"), capture.state)
+}
+
+// Diagnostic labels only: these strings never affect admission or retry policy.
+// gh api emits either `gh: <message> (HTTP NNN)` for JSON errors or
+// `gh: HTTP NNN` for non-JSON errors. Transport errors come from Go's client.
+// Never interpolate any client text: URLs can contain signed artifact credentials.
+fn client_error_label(line: &[u8]) -> Option<&'static str> {
+    let digits = line.strip_prefix(b"gh: HTTP ").or_else(|| {
+        let tail = line.strip_prefix(b"gh: ")?.strip_suffix(b")")?;
+        let split = tail.len().checked_sub(3)?;
+        let (prefix, digits) = tail.split_at(split);
+        prefix.ends_with(b" (HTTP ").then_some(digits)
+    });
+    if let Some(digits) = digits {
+        if digits.len() != 3 || !digits.iter().all(u8::is_ascii_digit) {
+            return None;
         }
         let number = (digits[0] - b'0') as u16 * 100
             + (digits[1] - b'0') as u16 * 10
             + (digits[2] - b'0') as u16;
-        if !(100..=599).contains(&number) {
-            continue;
-        }
-        if code.replace(number).is_some() {
-            return ("unknown", capture.state);
-        }
+        return match number {
+            401 => Some("http-401"),
+            403 => Some("http-403"),
+            404 => Some("http-404"),
+            410 => Some("http-410"),
+            429 => Some("http-429"),
+            500 => Some("http-500"),
+            502 => Some("http-502"),
+            503 => Some("http-503"),
+            504 => Some("http-504"),
+            100..=599 => Some("http-other"),
+            _ => None,
+        };
     }
-    let class = match code {
-        Some(401) => "http-401",
-        Some(403) => "http-403",
-        Some(404) => "http-404",
-        Some(410) => "http-410",
-        Some(429) => "http-429",
-        Some(500) => "http-500",
-        Some(502) => "http-502",
-        Some(503) => "http-503",
-        Some(504) => "http-504",
-        Some(_) => "http-other",
-        None => "unknown",
-    };
-    (class, capture.state)
+    match line {
+        b"unexpected EOF" => return Some("unexpected-eof"),
+        b"EOF" => return Some("eof"),
+        b"the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway" => return Some("escape-sequence-refused"),
+        _ => {}
+    }
+    // Only recognize fixed terminal causes of the standard Go URL error shape.
+    // The URL and any peer/address text are discarded, not redacted heuristically.
+    let tail = line.strip_prefix(b"Get \"")?;
+    let quote = tail.iter().position(|byte| *byte == b'"')?;
+    let cause = tail[quote..].strip_prefix(b"\": ")?;
+    match cause {
+        b"EOF" => Some("eof"),
+        b"unexpected EOF" => Some("unexpected-eof"),
+        b"net/http: TLS handshake timeout" => Some("tls-handshake-timeout"),
+        b"context deadline exceeded (Client.Timeout exceeded while awaiting headers)" => {
+            Some("response-header-timeout")
+        }
+        _ if cause.starts_with(b"dial tcp: lookup ") && cause.ends_with(b": no such host") => {
+            Some("dns-not-found")
+        }
+        _ if cause.starts_with(b"read tcp ") && cause.ends_with(b": connection reset by peer") => {
+            Some("connection-reset")
+        }
+        _ => None,
+    }
 }
 fn collect_stderr(
     receiver: &std::sync::mpsc::Receiver<ClientStderr>,
