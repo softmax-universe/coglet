@@ -398,6 +398,74 @@ fn session_requires_query_and_write_full_union_and_exact_authority() {
     }
 }
 #[test]
+fn session_managed_target_refuses_legacy_reservation_without_stranding_head() {
+    for with_writes in [false, true] {
+        let (mut f, i, s, writes) = setup();
+        f.store
+            .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+            .unwrap();
+        complete(&mut f, &i, &s);
+        let mut j = i.clone();
+        j.id = "ac".repeat(16);
+        f.store.memory_admit(&f.witness, &j, Some(12)).unwrap();
+        let before = counts(&f);
+        let audit = f.store.audit().unwrap();
+        let result = if with_writes {
+            f.store
+                .memory_actor_epoch_admit(&f.witness, &j, 1, &s.runtime, &s.runtime, &[], Some(13))
+                .map(|_| ())
+        } else {
+            f.store
+                .memory_epoch_reserve(&f.witness, &j, 1, &s.runtime, &s.runtime, Some(13))
+        };
+        assert!(
+            result.is_err(),
+            "legacy reservation must not strand a session-managed target"
+        );
+        assert_eq!(before, counts(&f));
+        assert_eq!(audit, f.store.audit().unwrap());
+        assert_eq!(
+            db(&f)
+                .query_row("SELECT high FROM scoped_memory_clock", [], |r| r
+                    .get::<_, String>(0))
+                .unwrap(),
+            "12"
+        );
+        // Original admission and the ordinary runtime transitions remain usable.
+        f.second()
+            .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(13))
+            .unwrap();
+        let mut k = i.clone();
+        k.id = "ad".repeat(16);
+        let mut next = s.clone();
+        next.epoch = 1;
+        next.parent = Some(s.runtime.clone());
+        f.store
+            .memory_actor_session_admit(&f.witness, &k, &next, COMMAND, &[], Some(13))
+            .unwrap();
+        f.store
+            .memory_epoch_installed(&f.witness, &k, 1, &s.runtime, &next.runtime, Some(13))
+            .unwrap();
+        f.store
+            .memory_epoch_begin(&f.witness, &k, 1, &s.runtime, &next.runtime, Some(13))
+            .unwrap();
+        f.store
+            .memory_epoch_complete(
+                &f.witness,
+                &k,
+                1,
+                &s.runtime,
+                &next.runtime,
+                &next.runtime,
+                Some(13),
+            )
+            .unwrap();
+        f.second()
+            .memory_actor_session_admit(&f.witness, &k, &next, COMMAND, &[], Some(13))
+            .unwrap();
+    }
+}
+#[test]
 fn session_retry_refuses_incomplete_ancestor_without_advancing_audit_or_clock() {
     let (mut f, i, s, writes) = setup();
     f.store
