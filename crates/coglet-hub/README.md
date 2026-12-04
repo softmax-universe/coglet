@@ -163,6 +163,15 @@ scopes against the Store, with no hub audit from attestation itself. This proof
 covers retained install evidence. Health and lease observations are separate
 from attestation, and promotion, probation and rollback remain outside this API.
 
+`kernel::promotion::local_health::HealthClient` uses that authenticated attestation
+to pin health reads to the same ordinary socket, request scope, daemon and applied
+activation. The first accepted sample fixes the producer and clock domain. Each
+client retains sequence, cumulative counters and clock high-water marks in
+memory and refuses changes of domain. The explicit native operator saga checks
+two idle samples for applied code identity, activation and ordering. It exercises
+zero-attempt cumulative accounting. Durable sole-Store probation and lifecycle
+decisions remain separate.
+
 Named `promotion_admission` proofs cover:
 - `proposal_receipt_is_exact_and_survives_restart_without_new_audit`,
   `same_actor_and_id_on_other_target_does_not_alias_receipt`,

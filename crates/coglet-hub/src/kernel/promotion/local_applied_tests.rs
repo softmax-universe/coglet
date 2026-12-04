@@ -108,7 +108,7 @@ fn signed_patch(key: &SigningKey, b: &AppliedBinding, mut value: Value) -> Value
     value
 }
 
-fn current(code_boundary: bool) -> (AppliedBinding, Value) {
+pub(in crate::kernel::promotion) fn current(code_boundary: bool) -> (AppliedBinding, Value) {
     let key = SigningKey::from_bytes(&[19; 32]);
     let vectors = archived();
     let installed = &vectors["vectors"][1];

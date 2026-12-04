@@ -308,7 +308,7 @@ where
 
 // Serde's derived struct readers also accept positional arrays. Restrict
 // closed wire objects to JSON maps before dispatching to their derived readers.
-#[derive(serde::Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub(super) struct Object<T>(pub T);
 
@@ -388,7 +388,7 @@ enum ClosedGate {
 }
 // Serde's externally tagged unit enums otherwise also accept {"closed":null}.
 // The normative JSON contract requires a STRING, not that equivalent Rust enum.
-fn string_enum<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+pub(super) fn string_enum<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned,

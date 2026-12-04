@@ -11,6 +11,8 @@ mod installation;
 pub mod local_applied;
 #[cfg(unix)]
 pub mod local_emergency;
+#[cfg(unix)]
+pub mod local_health;
 mod reservation;
 mod supervisor_clock;
 pub use admission::{
