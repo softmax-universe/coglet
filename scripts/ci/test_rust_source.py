@@ -487,5 +487,78 @@ class MemoryGeneration(GitFixture):
         self.assertEqual(workflow.count("needs.source.outputs.memory-required == 'true'"), 2)
 
 
+class PrivateFoundationGeneration(GitFixture):
+    def setUp(self):
+        super().setUp()
+        for name in selector.PRIVATE_FOUNDATION_INPUTS:
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic input")
+        self.boundary = self.commit("private foundation generation", "private-marker", "introduced")
+
+    def required(self, selected):
+        return selector.private_foundation_required(self.repo, selected, boundary=self.boundary)
+
+    def test_old_exact_head_is_not_relabelled_from_a_new_merge_tree(self):
+        self.assertFalse(self.required(self.modern))
+        self.git("switch", "-c", "pre-private", self.modern)
+        head = self.commit("old head", "head-marker", "old")
+        self.git("switch", "modern")
+        self.git("merge", "--no-ff", "-m", "merge old head", head)
+        selected, scope = self.choose("pull_request", self.git("rev-parse", "HEAD"), head)
+        self.assertEqual((selected, scope), (head, "exact-head"))
+        self.assertFalse(self.required(selected))
+        for event in ("push", "merge_group"):
+            selected, _ = self.choose(event, self.boundary)
+            self.assertTrue(self.required(selected))
+
+    def test_every_missing_input_refuses_instead_of_skipping(self):
+        for name in selector.PRIVATE_FOUNDATION_INPUTS:
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.boundary)
+                self.git("rm", name)
+                self.git("commit", "-qm", "delete input")
+                with self.assertRaises(ValueError):
+                    self.required(self.git("rev-parse", "HEAD"))
+
+    def test_symlinks_shallow_history_and_unknown_boundary_refuse(self):
+        path = self.repo / selector.PRIVATE_FOUNDATION_INPUTS[0]
+        path.unlink()
+        path.symlink_to("../../private-marker")
+        self.git("add", ".")
+        self.git("commit", "-qm", "symlink input")
+        with self.assertRaises(ValueError):
+            self.required(self.git("rev-parse", "HEAD"))
+        shallow = self.repo / "shallow"
+        self.git("clone", "--depth", "1", self.repo.as_uri(), str(shallow))
+        with self.assertRaises(ValueError):
+            selector.private_foundation_required(shallow, self.git("rev-parse", "HEAD"), boundary=self.git("rev-parse", "HEAD"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            selector.private_foundation_required(self.repo, self.boundary, boundary="f" * 40)
+
+    def test_workflow_execution_upload_and_reporting_fail_closed(self):
+        import os
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text()
+        self.assertIn("private-foundation-required: ${{ steps.select.outputs.private-foundation-required }}", workflow)
+        self.assertEqual(workflow.count("needs.source.outputs.private-foundation-required == 'true'"), 2)
+        self.assertIn("if: always() && needs.source.outputs.private-foundation-required == 'true'", workflow)
+        report = workflow.split("      - name: Report private foundation generation\n", 1)[1]
+        block = report.split("        run: |\n", 1)[1].split("      - ", 1)[0]
+        script = "\n".join(line[10:] for line in block.splitlines())
+        for value in ("true", "false", "", "TRUE", "unknown"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory(prefix="private-report-") as temp:
+                summary = Path(temp) / "summary"
+                result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True,
+                    env={**os.environ, "PRIVATE_REQUIRED": value, "PRIVATE_SHA": "a" * 40,
+                         "PRIVATE_BOUNDARY": self.boundary, "GITHUB_STEP_SUMMARY": str(summary)})
+                if value in ("true", "false"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual("NOT EXECUTED/QUALIFIED" in result.stdout, value == "false")
+                    self.assertIn("H-private withheld" if value == "true" else self.boundary, summary.read_text())
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(summary.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

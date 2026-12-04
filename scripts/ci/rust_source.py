@@ -55,6 +55,21 @@ MEMORY_INPUTS = (
 )
 
 
+# PR305 incremental default-off privacy foundation, not H-private qualification.
+# The boundary retains the checker, named receiver regressions and feature source.
+PRIVATE_FOUNDATION_BOUNDARY = "42047d2c587c538f30cb07725d2f9a218945de93"
+PRIVATE_FOUNDATION_INPUTS = (
+    "scripts/ci/check_private_foundation.py",
+    "scripts/ci/test_private_foundation.py",
+    "crates/coglet-runtime/Cargo.toml",
+    "crates/coglet-hub/Cargo.toml",
+    "crates/coglet-runtime/src/private_read.rs",
+    "crates/coglet-runtime/src/private_publication.rs",
+    "crates/coglet-runtime/src/private_read_component_tests.rs",
+    "crates/coglet-runtime/src/private_publication_tests.rs",
+)
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, text=True, capture_output=True).stdout.strip()
 
@@ -120,6 +135,10 @@ def memory_required(repo, selected, *, boundary=MEMORY_BOUNDARY):
     return generation_required(repo, selected, boundary, MEMORY_INPUTS, "memory")
 
 
+def private_foundation_required(repo, selected, *, boundary=PRIVATE_FOUNDATION_BOUNDARY):
+    return generation_required(repo, selected, boundary, PRIVATE_FOUNDATION_INPUTS, "private-foundation")
+
+
 if __name__ == "__main__":
     import importlib.util
 
@@ -127,6 +146,7 @@ if __name__ == "__main__":
     required = profile_required(Path.cwd(), sha)
     r3 = r3_required(Path.cwd(), sha)
     memory = memory_required(Path.cwd(), sha)
+    private = private_foundation_required(Path.cwd(), sha)
     paths_spec = importlib.util.spec_from_file_location("ci_paths", Path(__file__).with_name("ci_paths.py"))
     assert paths_spec is not None and paths_spec.loader is not None
     ci_paths = importlib.util.module_from_spec(paths_spec)
@@ -147,9 +167,13 @@ if __name__ == "__main__":
     print(f"R3 publication/runtime qualification: {r3_status}")
     memory_status = "required" if memory else f"NOT EXECUTED/QUALIFIED (selected source predates {MEMORY_BOUNDARY})"
     print(f"Standalone memory qualification: {memory_status}")
+    private_status = "required (foundation only; H-private withheld)" if private else f"NOT EXECUTED/QUALIFIED (selected source predates {PRIVATE_FOUNDATION_BOUNDARY})"
+    print(f"Private foundation: {private_status}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"private-foundation-required={str(private).lower()}\nprivate-foundation-boundary={PRIVATE_FOUNDATION_BOUNDARY}\n")
         output.write(f"memory-required={str(memory).lower()}\nmemory-boundary={MEMORY_BOUNDARY}\n")
         output.write(f"sha={sha}\nscope={scope}\nrun-rust={str(run_rust).lower()}\nprofile-required={str(required).lower()}\nprofile-boundary={PROFILE_BOUNDARY}\nr3-required={str(r3).lower()}\nr3-boundary={R3_BOUNDARY}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        summary.write(f"## Private foundation\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{PRIVATE_FOUNDATION_BOUNDARY}`\n- Scope: **{private_status}**\n\n")
         summary.write(f"## Standalone memory\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{MEMORY_BOUNDARY}`\n- Qualification: **{memory_status}**\n\n")
         summary.write(f"## Required Rust source\n\n- Event SHA: `{os.environ['SOURCE_RUN_SHA']}`\n- PR head: `{os.environ.get('SOURCE_PR_HEAD', '')}`\n- Actual selected checkout: `{sha}`\n- Scope: **{scope}**\n- Rust legs required by changed paths: **{str(run_rust).lower()}**\n- Selected-profile generation boundary: `{PROFILE_BOUNDARY}`\n- Selected-profile qualification: **{profile_status}**\n- R3 generation boundary: `{R3_BOUNDARY}`\n- R3 publication/runtime qualification: **{r3_status}**\n\nBoth native architectures and the Rust aggregate use this SHA. Merge-integration-only artifacts do **not** qualify the PR head for transform publication. Manifest checkout identities and the publication verifier remain authoritative.\n")
