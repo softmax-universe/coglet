@@ -394,6 +394,13 @@ fn memory_store_death_child() {
 
 #[tokio::test]
 async fn memory_process_death_never_reconstructs_pending_at_each_boundary() {
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
     for (boundary, consumed, sequence) in [
         ("admitted", 0, 0),
         ("consumed", 1, 0),
@@ -411,23 +418,23 @@ async fn memory_process_death_never_reconstructs_pending_at_each_boundary() {
             .unwrap(),
         )
         .unwrap();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "memory_executor::qualification::memory_store_death_child",
-                "--nocapture",
-            ])
-            .env(CHILD_INPUT, &input)
-            .spawn()
-            .unwrap();
+        let mut child = ChildGuard(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "memory_executor::qualification::memory_store_death_child",
+                    "--nocapture",
+                ])
+                .env(CHILD_INPUT, &input)
+                .spawn()
+                .unwrap(),
+        );
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
+            if let Some(status) = child.0.try_wait().unwrap() {
                 break status;
             }
             if std::time::Instant::now() >= deadline {
-                child.kill().unwrap();
-                let _ = child.wait();
                 panic!("{boundary}: child exceeded bounded wait");
             }
             std::thread::sleep(Duration::from_millis(10));
