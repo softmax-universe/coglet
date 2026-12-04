@@ -1,4 +1,6 @@
 //! Fixture authorities prove local storage admission, never native qualification.
+#[path = "promotion/dispatch_check.rs"]
+mod dispatch_check;
 #[path = "promotion/signing_reservations.rs"]
 mod signing_reservations;
 use coglet_hub::kernel::promotion::BoundaryIntent;
@@ -1146,9 +1148,15 @@ impl PromotionAuthority for FixtureAuthority {
     }
 }
 async fn setup(root: &std::path::Path) -> (Kernel, EndpointId, String) {
+    setup_with_coglet_key(root, &SecretKey::generate()).await
+}
+
+async fn setup_with_coglet_key(
+    root: &std::path::Path,
+    key: &SecretKey,
+) -> (Kernel, EndpointId, String) {
     let hub = SecretKey::from_bytes(&[42; 32]).public();
     let device = SecretKey::generate().public();
-    let key = SecretKey::generate();
     let target = format!("coglet:{}", key.public());
     let k = Kernel::open(root, hub, Arc::new(|| Some(1))).unwrap();
     k.open_window(Duration::from_secs(60)).await.unwrap();

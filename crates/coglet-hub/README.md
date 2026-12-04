@@ -124,11 +124,11 @@ Propose does not move live state. Before calling the signing adapter for a fresh
 well-shaped promote request, the kernel commits a separate signing reservation,
 operation ID, high-water mark and reservation audit in this same Store. Only then
 may `PromotionBoundary::prepare` return a signed ADR-0031 patch. The later
-admission transaction atomically retains receipt, audit, state and exact signed
-patch bytes. Savepoint rollback, adapter error and post-sign storage/audit failure
-never unburn a generation. Rejected requests may leave legal generation gaps;
-`expected_generation` still compares against promotion state, not the signing
-allocator. Both generation values are decimal TEXT to preserve the full u64 range.
+admission transaction atomically retains receipt, audit, state, exact signed
+patch bytes and the original bounded code-only base snapshot. Savepoint rollback,
+adapter error and post-sign storage/audit failure never unburn a generation. Rejected requests may leave legal generation gaps.
+`expected_generation` compares against promotion state. Both generation values
+are decimal TEXT to preserve the full u64 range.
 
 If a reservation survives without a final receipt (for example a crash during
 signing), an identical retry returns unavailable and never reenters the signer.
@@ -140,15 +140,31 @@ watermark tombstones survive policy replacement and process restart.
 
 Outbox metadata includes the reserved common-grammar operation ID, full original
 propose and promote contexts, binding, signature reference and device identity.
-The exact signed Patch is a separate BLOB (at most 64 MiB), not a CBOR integer
-array. The local schema is unreleased; incompatible experimental outbox layouts
-fail closed instead of silently rewriting retained commands. The lifecycle driver
-must extend this same outbox, reconcile an authoritative staged tip separately
-from live code, revalidate all authorities before I/O, reconcile the original
-`manage.patch`/`hub.receipt` scope, and independently attest applied generation and
-executable before changing live state. Preparation currently signs at admission;
-ADR-0019's dispatch-time signing and native lifecycle qualification remain open.
-Nothing here sends, activates code, starts probation or qualifies a native runtime.
+The exact signed Patch is a separate BLOB (at most 64 MiB). An immutable
+commitment pins the original metadata and patch digest. The Store retains
+the original base as a bounded JSON map (at most 64 MiB), including an empty map
+for initial staging. Historical commands without retained base custody fail
+closed. Incompatible experimental outbox layouts fail closed on open.
+
+`Kernel::check_promotion_dispatch` is a trusted-local observational check. It
+matches the original receipts, signing reservation and current activating state,
+reauthorizes both original actor and ticket scopes, checks fresh artifacts and
+current device grants, and re-prepares the exact signed patch against its retained
+base to verify the resulting executable. The State and boundary locks and an
+IMMEDIATE Store transaction pin the SQL state through the final checks, including
+current enrollment and the exact signed delegation. External artifact and actor
+checks are fresh observations. Their callbacks must avoid shared Authority locks,
+Store writes and Kernel reentry while that transaction is held. The check returns
+only success or failure, without command bytes, a send/sign/activation lease, or
+changes to state, receipts or audit. Verifying the retained base establishes the
+original patch input. Reconciliation with the authoritative runtime staged tip
+and currently applied code remains open.
+
+Preparation still signs at admission. ADR-0019's dispatch-time signing remains
+open, along with transport dispatch, per-poll fencing, receiving-side
+revalidation, original `manage.patch`/`hub.receipt` scope reconciliation,
+applied-generation and executable attestation, probation, rollback, emergency
+fencing and native lifecycle qualification. This check does not qualify M3 or the policy freeze.
 
 `kernel::promotion::local_applied::AppliedClient` reads retained applied
 evidence from the operator-pinned ordinary cogletd Unix socket. It checks socket

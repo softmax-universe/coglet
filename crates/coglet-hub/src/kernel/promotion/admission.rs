@@ -1,4 +1,4 @@
-//! Trusted-local admission only. No wire endpoint, signing or runtime activation.
+//! Trusted-local admission and preparation-time signing. No wire endpoint or runtime activation.
 use super::{GateAuthority, GateBinding, Policy};
 use crate::{Error, Result, audit, kernel::Kernel};
 use coglet_proto::{
@@ -45,6 +45,9 @@ pub struct BuiltCandidate {
 /// now_ms is the trusted supervisor observation clock, not caller timestamps.
 pub trait PromotionAuthority: GateAuthority + Send + Sync {
     fn now_ms(&self) -> Result<u64>;
+    /// Check the actor and any caller ticket for this operation. For promote,
+    /// this owns the promoter's ticket restrictions. The artifact ticket check
+    /// below binds the factory result to the original proposal.
     fn authorize(&self, caller: &PromotionCaller, target: &str, operation: &str) -> Result<String>;
     fn built_candidate(&self, binding: &GateBinding) -> Result<BuiltCandidate>;
     /// Bind approval to the ORIGINAL propose correlation ID, including at promote.
@@ -105,19 +108,33 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
       CREATE UNIQUE INDEX IF NOT EXISTS promotion_one_pending ON promotion_proposals(target) WHERE state IN ('proposed','activating');
       CREATE TABLE IF NOT EXISTS promotion_state(target TEXT PRIMARY KEY,generation TEXT NOT NULL,live_commit TEXT,proposal TEXT,state TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS promotion_outbox(operation_id TEXT PRIMARY KEY,target TEXT NOT NULL,proposal TEXT NOT NULL,generation TEXT NOT NULL,actor TEXT NOT NULL,context TEXT NOT NULL,intent BLOB NOT NULL,bundle BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS promotion_outbox_bases(operation_id TEXT PRIMARY KEY,files BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS promotion_outbox_commitments(operation_id TEXT PRIMARY KEY,intent_sha256 BLOB NOT NULL);
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_commitments_no_replace BEFORE INSERT ON promotion_outbox_commitments WHEN EXISTS(SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'retained command commitment'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_no_replace BEFORE INSERT ON promotion_outbox WHEN EXISTS(SELECT 1 FROM promotion_outbox WHERE operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'retained command'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_bases_no_replace BEFORE INSERT ON promotion_outbox_bases WHEN EXISTS(SELECT 1 FROM promotion_outbox_bases WHERE operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'retained command base'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_commitments_no_update BEFORE UPDATE ON promotion_outbox_commitments BEGIN SELECT RAISE(ABORT,'immutable command commitment'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_commitments_no_delete BEFORE DELETE ON promotion_outbox_commitments BEGIN SELECT RAISE(ABORT,'retained command commitment'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_no_update BEFORE UPDATE ON promotion_outbox BEGIN SELECT RAISE(ABORT,'immutable command'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_no_delete BEFORE DELETE ON promotion_outbox BEGIN SELECT RAISE(ABORT,'retained command'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_bases_no_update BEFORE UPDATE ON promotion_outbox_bases BEGIN SELECT RAISE(ABORT,'immutable command base'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_outbox_bases_no_delete BEFORE DELETE ON promotion_outbox_bases BEGIN SELECT RAISE(ABORT,'retained command base'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_proposals_immutable_input BEFORE UPDATE OF id,target,actor,context,input,wasm,signature_ref ON promotion_proposals BEGIN SELECT RAISE(ABORT,'immutable proposal'); END;
       CREATE TRIGGER IF NOT EXISTS promotion_receipts_no_update BEFORE UPDATE ON promotion_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
       CREATE TRIGGER IF NOT EXISTS promotion_receipts_no_delete BEFORE DELETE ON promotion_receipts BEGIN SELECT RAISE(ABORT,'retained receipt'); END;")?;
     db.prepare("SELECT operation_id,intent,bundle FROM promotion_outbox LIMIT 0")?;
+    db.prepare("SELECT operation_id,files FROM promotion_outbox_bases LIMIT 0")?;
+    db.prepare("SELECT operation_id,intent_sha256 FROM promotion_outbox_commitments LIMIT 0")?;
     Ok(())
 }
 pub(super) fn id() -> String {
     // OS-random key material used only as a common-grammar random opaque ID.
     hex::encode(&iroh::SecretKey::generate().to_bytes()[..16])
 }
-fn text<'a>(v: &'a Value, field: &str) -> Result<&'a str> {
+pub(super) fn text<'a>(v: &'a Value, field: &str) -> Result<&'a str> {
     v[field].as_str().ok_or(Error::Invalid)
 }
-fn response(v: &Value, result: std::result::Result<Value, &'static str>) -> Value {
+pub(super) fn response(v: &Value, result: std::result::Result<Value, &'static str>) -> Value {
     let mut out = json!({"version":"0.1","correlation_id":v["correlation_id"],"op":v["op"],"ok":result.is_ok()});
     match result {
         Ok(value) => out["result"] = value,
@@ -140,7 +157,7 @@ fn reason(error: &Error) -> &'static str {
         _ => "unavailable",
     }
 }
-fn validate(v: &Value) -> Result<()> {
+pub(super) fn validate(v: &Value) -> Result<()> {
     let op = text(v, "op")?;
     let fields: &[&str] = match op {
         "propose" => &[
@@ -185,7 +202,7 @@ fn validate(v: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn check_artifacts(
+pub(super) fn check_artifacts(
     policy: &Policy,
     v: &Value,
     caller: &PromotionCaller,
@@ -426,6 +443,7 @@ impl Kernel {
                         || patch.value().get("base").and_then(Value::as_str) != live.as_deref() {
                         return Err(Error::Invalid);
                     }
+                    let base_files = super::dispatch_check::encode_base(&intent.base_files)?;
                     let candidate = patch.prepare(&s.hub.to_string(), target, &intent.base_files,
                         live.as_deref(), generation, |files| {
                             let wasm = files.get("bin/step.wasm").and_then(|v|hex::decode(v).ok())
@@ -449,8 +467,13 @@ impl Kernel {
                         "coglet":binding.coglet,"repo":binding.repo,"candidate":binding.candidate,"base":binding.base,
                         "policy_revision":binding.policy_revision,"wasm_sha256":binding.wasm_sha256},
                         "proposal_request":original,"proposal_context":origin,"promote_request":v,"promote_context":caller,
-                        "signature_ref":signature,"device":r.device})).map_err(|_|Error::Full)?;
+                        "signature_ref":signature,"device":r.device,"role":role,"policy_sha256":hex::encode(Sha256::digest(&document))})).map_err(|_|Error::Full)?;
+                    if retained.len() > super::dispatch_check::MAX_INTENT { return Err(Error::Full); }
                     tx.execute("INSERT INTO promotion_outbox(operation_id,target,proposal,generation,actor,context,intent,bundle) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![operation_id,target,proposal,next.to_string(),caller.actor,context,retained,intent.patch])?;
+                    tx.execute("INSERT INTO promotion_outbox_bases(operation_id,files) VALUES(?1,?2)",params![operation_id,base_files])?;
+                    // Independent immutable pin for exact metadata and, via
+                    // its digest, the exact signed bytes originally admitted.
+                    tx.execute("INSERT INTO promotion_outbox_commitments VALUES(?1,?2)",params![operation_id,&Sha256::digest(&retained)[..]])?;
                     if tx.execute("UPDATE promotion_state SET generation=?1,state='activating' WHERE target=?2 AND generation=?3 AND state='proposed' AND proposal=?4",params![next.to_string(),target,generation.to_string(),proposal])?!=1 { return Err(Error::Conflict(generation)); }
                     tx.execute("UPDATE promotion_proposals SET state='activating' WHERE id=?1 AND state='proposed'",[proposal])?;
                     if authority.authorize(&origin,target,"propose")? != origin_witness { return Err(Error::Conflict(generation)); }
