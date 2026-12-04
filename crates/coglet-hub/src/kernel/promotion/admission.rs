@@ -1,5 +1,5 @@
 //! Trusted-local admission and preparation-time signing. No wire endpoint or runtime activation.
-use super::{GateAuthority, GateBinding, Policy};
+use super::{GateAuthority, GateBinding, Policy, registration};
 use crate::{Error, Result, audit, kernel::Kernel};
 use coglet_proto::{
     manage_patch::{Patch, PatchError},
@@ -38,7 +38,8 @@ pub struct BuiltCandidate {
     pub signature_ref: String,
 }
 /// Operator-pinned services, not an implementation chosen by a factory. Calls
-/// are bounded/local and must not reenter Kernel or perform network I/O. There
+/// are bounded/local and must avoid shared Authority locks, Store writers,
+/// Kernel reentry and network I/O while the admission transaction is held. There
 /// is no permissive default. The returned authorization revision is rechecked
 /// as a CAS witness; it must change on revoke/regrant, including A→B→A.
 /// Gate/build/approval/ticket methods authenticate their own immutable artifacts.
@@ -86,6 +87,8 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
 /// Explicit qualified adapter is required for promote admission. Preparation
 /// supplies exact signed manage.patch bytes, never an applied receipt. Dispatch
 /// must independently reauthorize and use the retained original scope (card C).
+/// Preparation runs under the admission writer and must avoid shared Authority
+/// locks, Store writers and Kernel reentry.
 pub trait PromotionBoundary: Send + Sync {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
 }
@@ -381,19 +384,17 @@ impl Kernel {
             let mut audit_revision: Option<String> = tx.query_row("SELECT revision FROM policy_current WHERE target=?1",[target],|r|r.get(0)).optional()?;
             let mut evidence_refs: Vec<String> = Vec::new();
             tx.execute_batch("SAVEPOINT promotion_admission")?;
-            let admission = (|| -> Result<Value> {
+            let admission = (|| -> Result<_> {
                 validate(&v)?;
+                let r = registration::load(&tx,target)?;
+                let initial_now = (s.clock)().ok_or(Error::Denied)?;
+                registration::check(&tx,s.hub,&r,initial_now)?;
                 let witness = authority.authorize(&caller,target,op)?;
                 if witness.is_empty() { return Err(Error::Denied); }
                 if let Some(t) = &caller.ticket {
                     let ended: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM ended_tickets WHERE actor=?1 AND ticket=?2)",params![caller.actor,t.ticket_id],|r|r.get(0))?;
                     if ended { return Err(Error::Denied); }
                 }
-                let registration: String = tx.query_row("SELECT config FROM registry WHERE target=?1",[target],|r|r.get(0)).optional()?.ok_or(Error::Denied)?;
-                let r: crate::Registration = serde_json::from_str(&registration)?;
-                let device = r.device.parse().map_err(|_|Error::Denied)?;
-                s.authority.authorize(device,"manage.patch",Some(target),(s.clock)(),r.grant_generation)?;
-                s.authority.authorize_delegation(s.hub,device,target,"manage.patch",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
                 let (role, repo, revision, document): (String,String,String,Vec<u8>) = tx.query_row(
                     "SELECT b.role,b.repo,c.revision,p.document FROM policy_registry b JOIN policy_current c ON c.target=b.target JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision WHERE b.target=?1",[target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?.ok_or(Error::Denied)?;
                 let policy = Policy::parse(&wire::decode(&document).map_err(|_|Error::Invalid)?,&role)?;
@@ -481,14 +482,21 @@ impl Kernel {
                     audit_generation=next;
                     json!({"proposal_id":proposal,"state":"activating"})
                 };
-                // SQL snapshot is locked through commit. Shared Authority has its
-                // own DB: revalidate, do not pretend this is a revocation lease.
-                s.authority.authorize_delegation(s.hub,device,target,"manage.patch",|| (s.clock)(),r.delegation["statement"]["generation"].as_u64().ok_or(Error::Denied)?)?;
-                s.authority.authorize(device,"manage.patch",Some(target),(s.clock)(),r.grant_generation)?;
                 if authority.authorize(&caller,target,op)? != witness { return Err(Error::Conflict(generation)); }
-                audit_revision=Some(revision);
-                Ok(result)
+                Ok((result,r,initial_now,revision))
             })();
+            // Sample after the last callback, including audit time observation.
+            // An audit clock error aborts the outer transaction as before.
+            let (admission, observed_at) = match admission {
+                Ok((result,r,initial_now,revision)) => {
+                    let observed_at = authority.now_ms()?;
+                    let eligibility = (s.clock)().filter(|now| *now >= initial_now).ok_or(Error::Denied)
+                        .and_then(|now| registration::check(&tx,s.hub,&r,now));
+                    if eligibility.is_ok() { audit_revision=Some(revision); }
+                    (eligibility.map(|()| result), Some(observed_at))
+                },
+                Err(e) => (Err(e), None),
+            };
             // Semantic refusals retain an audited receipt but no partial state.
             if admission.is_err() { tx.execute_batch("ROLLBACK TO promotion_admission")?; }
             tx.execute_batch("RELEASE promotion_admission")?;
@@ -504,9 +512,13 @@ impl Kernel {
                     (response(&v,Err(reason(&e))),"rejected")
                 },
             };
+            let observed_at = match observed_at {
+                Some(now) => now,
+                None => authority.now_ms()?,
+            };
             audit(&tx,json!({"version":"0.1","audit_id":id(),"correlation_id":v["correlation_id"],"coglet":target,
                 "actor":caller.actor,"operation":op,"phase":phase,"generation":audit_generation,
-                "observed_at_ms":authority.now_ms()?,"proposal_id":audit_proposal,"before_commit":before_commit,"after_commit":before_commit,
+                "observed_at_ms":observed_at,"proposal_id":audit_proposal,"before_commit":before_commit,"after_commit":before_commit,
                 "policy_revision":audit_revision,"reason":if phase=="admitted" {"admitted"} else {reply["error"]["code"].as_str().unwrap_or("unavailable")},
                 "evidence_refs":evidence_refs}))?;
             let encoded = receipt(&tx,&caller,&v,&bytes,&context,&reply)?;
