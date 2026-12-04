@@ -218,10 +218,13 @@ async fn step(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ownership_joined_native_guest_step_receipt_owner_only_transfer_and_reopen() {
+    owner_trace(71).await;
+}
+pub(super) async fn owner_trace(seed: u8) {
     let mut fx = Fx::new();
-    fx.hub = key(71);
-    fx.dev_a = key(72);
-    fx.dev_b = key(73);
+    fx.hub = key(seed);
+    fx.dev_a = key(seed + 1);
+    fx.dev_b = key(seed + 2);
     let kernel = fx.open();
     let mut a = fx.reg_a();
     a.delegation = delegation_methods(&fx, &fx.a, &fx.dev_a, METHODS);

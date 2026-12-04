@@ -54,6 +54,11 @@ REQUIRED = {
     "coglet-hub": {
         "kernel::private_ownership_tests::saga::acceptance::private_owner_transfer_cas_and_audit_atomic",
         "kernel::private_ownership_tests::saga::purge_acceptance::private_owner_transfer_purges_and_fences",
+        "kernel::private_ownership_tests::wire_saga::read_acceptance::private_read_owner_only",
+        "kernel::private_ownership_tests::wire_saga::aggregates::private_manage_owner_only",
+        "kernel::private_ownership_tests::wire_saga::aggregates::private_owner_transfer_reconnect_restart",
+        "kernel::private_ownership_tests::wire_saga::relay_acceptance::relay_private_owner_only",
+        "kernel::private_ownership_tests::wire_saga::relay_acceptance::relay_subscription_not_authority",
         "kernel::private_ownership_tests::ownership_ack_cannot_consume_uncaptured_same_epoch_delivery",
         "kernel::private_ownership_tests::delivery::ownership_ack_token_binds_store_target_source_epoch_and_original_correlation",
         "kernel::private_ownership_tests::delivery::ownership_ack_token_delete_and_audit_failures_preserve_delivery",

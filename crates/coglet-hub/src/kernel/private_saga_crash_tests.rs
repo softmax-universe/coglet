@@ -121,6 +121,9 @@ fn ownership_joined_sigkill_incomplete_phases_authenticated_restart() {
         });
         return;
     }
+    run_all_phases();
+}
+pub(super) fn run_all_phases() {
     for (phase, name) in PHASES.iter().enumerate() {
         let root = tempfile::tempdir().unwrap();
         let mut child = spawn(root.path(), phase, "crash");

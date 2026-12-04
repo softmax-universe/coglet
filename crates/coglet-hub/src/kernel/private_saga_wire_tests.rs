@@ -30,6 +30,8 @@ const METHODS: &[&str] = &["manage.read", "hub.status", "manage.tail_log"];
 const PRIVATE_PATH: &str = "/data/private-derived";
 const PRIVATE_LOG: &str = "joined-private-log";
 
+#[path = "private_wire_aggregates.rs"]
+mod aggregates;
 #[path = "private_saga_wire_control_tests.rs"]
 mod control;
 #[cfg(unix)]
@@ -37,6 +39,10 @@ mod control;
 mod crash;
 #[path = "private_saga_native_tests.rs"]
 mod native;
+#[path = "private_read_acceptance.rs"]
+mod read_acceptance;
+#[path = "private_relay_acceptance.rs"]
+mod relay_acceptance;
 
 #[derive(Default)]
 struct Gate {
@@ -315,6 +321,16 @@ impl Host {
         actors: &[String],
         native: bool,
     ) -> Self {
+        Self::fixture(fx, target, device, actors, native, &["speech.start"])
+    }
+    fn fixture(
+        fx: &Fx,
+        target: &SecretKey,
+        device: &SecretKey,
+        actors: &[String],
+        native: bool,
+        subscriptions: &[&str],
+    ) -> Self {
         let methods = if native { native::METHODS } else { METHODS };
         let root = HostRoot::fresh();
         let target_id = cog(target);
@@ -328,7 +344,7 @@ impl Host {
             .unwrap()["steps"][0]["send"]
             .clone();
         setup["manifest"]["id"] = json!(target_id);
-        setup["manifest"]["subscriptions"] = json!(["speech.start"]);
+        setup["manifest"]["subscriptions"] = json!(subscriptions);
         setup["initial_files"]
             .as_object_mut()
             .unwrap()
@@ -497,6 +513,9 @@ impl Host {
     // RuntimeService commit. No WAL editing or fabricated provenance. A fresh
     // local adapter grant is explicit; transfer itself does not install one.
     fn admit_private(&self, fx: &Fx) -> SurfaceSession {
+        self.admit_private_event(fx, None)
+    }
+    fn admit_private_event(&self, fx: &Fx, event: Option<&Value>) -> SurfaceSession {
         let service = self.handler.share_service(&self.target).unwrap();
         let mut adapter = SurfaceSession::with_service(
             SurfaceBinding::new(fx.source.clone(), vec![self.target.clone()]).unwrap(),
@@ -518,7 +537,7 @@ impl Host {
             ),
             (
                 "event",
-                json!({"source":fx.source,"seq":1,"logical_time":1201,"kind":"speech.start","payload":{"utterance":id(913),"position_ms":0},"correlation_id":id(914)}),
+                event.cloned().unwrap_or_else(|| json!({"source":fx.source,"seq":1,"logical_time":1201,"kind":"speech.start","payload":{"utterance":id(913),"position_ms":0},"correlation_id":id(914)})),
             ),
         ];
         for (kind, body) in frames {
@@ -534,7 +553,10 @@ impl Host {
         adapter
     }
     fn commit_private(&self, fx: &Fx) -> u64 {
-        let _adapter = self.admit_private(fx);
+        self.commit_private_event(fx, None)
+    }
+    fn commit_private_event(&self, fx: &Fx, event: Option<&Value>) -> u64 {
+        let _adapter = self.admit_private_event(fx, event);
         let service = self.handler.share_service(&self.target).unwrap();
         let mut inputs = self.setup["inputs"].clone();
         inputs["logical_time"] = json!(1300);
@@ -652,15 +674,18 @@ async fn ownership_joined_authenticated_tail_cursor_transfer_drains_before_ack()
     joined("manage.tail_log", 950).await;
 }
 async fn joined(method: &str, op: u64) {
-    // Scheduler admission is process-global by endpoint pair. Parallel cases
-    // need distinct deterministic pairs; reconnect within a case retains them.
-    let mut fx = Fx::new();
     let seed = match method {
         "manage.read" => 31,
         "hub.status" => 32,
         "manage.tail_log" => 33,
         _ => unreachable!(),
     };
+    joined_seeded(method, op, seed).await;
+}
+async fn joined_seeded(method: &str, op: u64, seed: u8) {
+    // Aggregate invocations use separate endpoint pairs, but reconnect within
+    // each trace retains its exact authenticated identities.
+    let mut fx = Fx::new();
     fx.hub = key(seed);
     fx.dev_a = key(seed + 10);
     fx.dev_b = key(seed + 20);
