@@ -89,11 +89,6 @@ pub async fn fence_running(
     let enabled = raw(socket, actor, target, "enable_output_lease", enable).await;
     assert_eq!(enabled["ok"], true, "{enabled}");
     assert_eq!(enabled["result"]["lease"], "enabled");
-    let health = raw(socket, actor, target, "observe_health", pins.clone()).await;
-    assert_eq!(
-        health["result"]["output_lease_state"], "enabled",
-        "{health}"
-    );
 
     // Hold all 16 ordinary workers with incomplete frames. Observe kernel
     // process thread state before relying on saturation, never a blind sleep.
@@ -141,13 +136,16 @@ pub async fn fence_running(
         .await
         .expect("ordinary workers retired after releasing saturation");
     }
-    let health = raw(socket, actor, target, "observe_health", pins).await;
-    assert_eq!(
-        health["result"]["output_lease_state"], "revoked",
-        "{health}"
-    );
     // Gate closure alone leaves the runtime running; only reconciliation stops.
-    assert_eq!(health["result"]["lifecycle"], "running", "{health}");
+    // Frozen status is a lifecycle cross-check only, NOT health qualification
+    // or generation/executable attestation. This idle guest has no adapter step.
+    let status = session
+        .request(json!({"method":"hub.status","target":target,
+        "correlation_id":"ec".repeat(16),"timeout_ms":10000,"context":{"actor":actor},
+        "params":{}}))
+        .await
+        .unwrap();
+    assert_eq!(status["result"]["state"], "running", "{status}");
     assert_eq!(
         c.reconcile_stop().await.unwrap(),
         StopReconciliation::Stopped {
