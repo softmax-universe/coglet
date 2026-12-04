@@ -1,7 +1,8 @@
 //! Incremental joined ADR-0038 saga over current authenticated 2.0 Sessions.
 //! Real router artifacts, receiver acknowledgments, independent Authority DBs,
-//! adapter-admitted private events and committed MockEngine history. Not a
-//! native-guest, subprocess crash, paired reference/mock or aggregate proof.
+//! adapter-admitted private events and committed MockEngine history. The crash
+//! child adds SIGKILL/reopen of these libraries, not a production daemon binding.
+//! Not a native-guest, paired reference/mock or aggregate proof.
 use super::*;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
@@ -31,6 +32,9 @@ const PRIVATE_LOG: &str = "joined-private-log";
 
 #[path = "private_saga_wire_control_tests.rs"]
 mod control;
+#[cfg(unix)]
+#[path = "private_saga_crash_tests.rs"]
+mod crash;
 
 #[derive(Default)]
 struct Gate {
@@ -229,8 +233,26 @@ impl Link {
         self.device.close().await;
     }
 }
+// Test roots are normally RAII-owned. A crash child reopens an existing root
+// owned by the parent test instead; it must neither copy nor delete that state.
+struct HostRoot {
+    path: std::path::PathBuf,
+    _guard: Option<tempfile::TempDir>,
+}
+impl HostRoot {
+    fn fresh() -> Self {
+        let guard = tempfile::tempdir().unwrap();
+        Self {
+            path: guard.path().into(),
+            _guard: Some(guard),
+        }
+    }
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
 struct Host {
-    root: tempfile::TempDir,
+    root: HostRoot,
     key: SecretKey,
     target: String,
     setup: Value,
@@ -244,8 +266,42 @@ fn delegation(fx: &Fx, target: &SecretKey, device: &SecretKey) -> Value {
     json!({"statement":statement,"signer":target.public().to_string(),"signature":hex::encode(sig.to_bytes())})
 }
 impl Host {
+    fn config(
+        fx: &Fx,
+        target_id: &str,
+        device: &SecretKey,
+        root: &std::path::Path,
+    ) -> DeviceConfig {
+        DeviceConfig {
+            hub: fx.hub.public(),
+            device: device.public(),
+            wal_root: root.join("wal"),
+            quarantine: root.join("quarantine"),
+            catalog: json!([]),
+            grants: json!({"coglet":target_id,"operations":[],"resources":[]}),
+            kill_switch: None,
+            targets: BTreeMap::from([(
+                target_id.to_owned(),
+                TargetPin {
+                    contract_profile: Default::default(),
+                    gateway_origin: None,
+                    trusted_extension_catalog: None,
+                    trace_archive: None,
+                    manage: ManageLimits {
+                        read_paths: vec!["/data/".into(), "@step/".into(), "/logs/".into()],
+                        write_paths: vec![],
+                    },
+                    grant_generation: 0,
+                    delegation_generation: 1,
+                    native_schedule: None,
+                },
+            )]),
+            adapter: None,
+            profile: None,
+        }
+    }
     fn new(fx: &Fx, target: &SecretKey, device: &SecretKey, actors: &[String]) -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let root = HostRoot::fresh();
         let target_id = cog(target);
         let cases: Value =
             serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
@@ -333,33 +389,7 @@ impl Host {
                 Some(1)
             })
             .unwrap();
-        let config = DeviceConfig {
-            hub: fx.hub.public(),
-            device: device.public(),
-            wal_root,
-            quarantine: root.path().join("quarantine"),
-            catalog: json!([]),
-            grants: json!({"coglet":target_id,"operations":[],"resources":[]}),
-            kill_switch: None,
-            targets: BTreeMap::from([(
-                target_id.clone(),
-                TargetPin {
-                    contract_profile: Default::default(),
-                    gateway_origin: None,
-                    trusted_extension_catalog: None,
-                    trace_archive: None,
-                    manage: ManageLimits {
-                        read_paths: vec!["/data/".into(), "@step/".into(), "/logs/".into()],
-                        write_paths: vec![],
-                    },
-                    grant_generation: 0,
-                    delegation_generation: 1,
-                    native_schedule: None,
-                },
-            )]),
-            adapter: None,
-            profile: None,
-        };
+        let config = Self::config(fx, &target_id, device, root.path());
         let handler = Arc::new(
             DeviceHandler::new(
                 config.clone(),
