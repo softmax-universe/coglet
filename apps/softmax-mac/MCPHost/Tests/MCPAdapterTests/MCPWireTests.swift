@@ -40,7 +40,7 @@ final class MCPAdapterWireTests: MCPHostTestCase {
     final class Link {
         let transport: SurfaceSocketTransport
         let fd: Int32
-        init() throws {
+        init(sendBuffer: Int32? = nil) throws {
             var pair: [Int32] = [-1, -1]
             #if canImport(Darwin)
             let result = socketpair(AF_UNIX, SOCK_STREAM, 0, &pair)
@@ -48,6 +48,11 @@ final class MCPAdapterWireTests: MCPHostTestCase {
             let result = socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &pair)
             #endif
             guard result == 0 else { throw MCPFailure("unavailable") }
+            if var size = sendBuffer {
+                guard setsockopt(pair[0], SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                    close(pair[0]); close(pair[1]); throw MCPFailure("unavailable")
+                }
+            }
             do {
                 transport = try SurfaceSocketTransport(authenticatedDescriptor: pair[0], runtimeUID: getuid(), contractProfile: .surface02)
                 guard fcntl(pair[1], F_SETFL, O_NONBLOCK) == 0 else { throw MCPFailure("unavailable") }
@@ -132,7 +137,10 @@ final class MCPAdapterWireTests: MCPHostTestCase {
     }
     private func makeRig(directory: URL, new: Bool = true, server: Server = Server(),
                          native: (any MCPServerBackend)? = nil, sharedScrubber: SecretScrubber? = nil,
-                         writes: Bool = false, consent: @escaping MCPAdapterBackend.Confirm = { _, _, _ in true }) throws -> Rig {
+                         writes: Bool = false, grantExpires: UInt64 = 100_000_000,
+                         testUptime: Latch<TimeInterval>? = nil,
+                         testClock: Latch<UInt64>? = nil, sendBuffer: Int32? = nil,
+                         consent: @escaping MCPAdapterBackend.Confirm = { _, _, _ in true }) throws -> Rig {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
         let raw = try Data(contentsOf: root.appendingPathComponent("mcp.catalog.v1.json"))
@@ -144,15 +152,74 @@ final class MCPAdapterWireTests: MCPHostTestCase {
         }
         let policy = try MCPPolicy(pins: pins, scrubber: scrubber)
         _ = try policy.refresh(server: "test", tools: server.discovered.value)
-        let backend = try MCPAdapterBackend(policy: policy, servers: [native ?? server], confirm: consent)
+        let backend = try MCPAdapterBackend(policy: policy, servers: [native ?? server], uptime: { testUptime?.value ?? ProcessInfo.processInfo.systemUptime }, confirm: consent)
         let store = try FileSurfaceLedger(directory: directory, newIdentity: new)
         let allowed: Set<String> = writes ? Set(catalog.operations.map(\.name)) : ["mcp.catalog", "mcp.accounts", "mcp.call", "mcp.catalog_changed"]
         let session = try SurfaceSession(identity: "surface:" + String(repeating: "a", count: 64), boundCoglets: [owner], operations: catalog.operations,
             store: store, backend: backend, contractProfile: .surface02, trustedCatalog: catalog,
-            initialGrants: [.init(coglet: owner, operations: allowed, resources: [], expires: 100_000_000)], clock: { 10 }, correlation: { self.id })
-        let link = try Link(); try link.negotiate(session)
+            initialGrants: [.init(coglet: owner, operations: allowed, resources: [], expires: grantExpires)], clock: { testClock?.value ?? 10 }, correlation: { self.id })
+        let link = try Link(sendBuffer: sendBuffer); try link.negotiate(session)
         return Rig(session: session, backend: backend, server: server, link: link)
     }
+    func testConsentCannotOutliveGrantWithoutControlTick() throws {
+        let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let time = Latch<TimeInterval>(0)
+        let rig = try makeRig(directory: directory, writes: true, grantExpires: 1_000_010,
+            testUptime: time, consent: { _, budget, _ in
+                XCTAssertEqual(budget, 1, accuracy: 0.001)
+                time.value = 1 // grant's exclusive expiry; deliberately NO session.tick()
+                return true
+            })
+        try rig.link.incoming(rig.session, action(rig, operation: "mcp.write_call", tool: "send"))
+        _ = try rig.link.outgoing(rig.session)
+        let result = try outcome(rig)
+        XCTAssertEqual(result["body"]?["payload"]?["status"], .text("failed"))
+        XCTAssertEqual(result["body"]?["payload"]?["error"]?["code"], .text("deadline_exceeded"))
+        XCTAssertEqual(rig.server.calls.value, 0)
+    }
+
+    func testGrantExpiryReachesConcreteBackendAdmissionAfterWaitWithoutTick() throws {
+        let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let time = Latch<TimeInterval>(0), server = Server()
+        let rig = try makeRig(directory: directory, server: server, writes: true, grantExpires: 1_000_010, testUptime: time)
+        // SurfaceSession construction stops every backend once; consume that
+        // fixture wake so this wait really brackets concrete effect admission.
+        XCTAssertEqual(server.gate.wait(timeout: .now()), .success)
+        server.gated.value = true
+        try rig.link.incoming(rig.session, action(rig, operation: "mcp.write_call", tool: "send"))
+        _ = try rig.link.outgoing(rig.session)
+        XCTAssertEqual(server.entered.wait(timeout: .now() + 5), .success)
+        time.value = 1; server.gate.signal() // expiry after adapter checks, before effect
+        _ = try outcome(rig)
+        XCTAssertEqual(server.calls.value, 0)
+    }
+
+    func testBackpressuredCatalogOutputClosesBeforeGrantExpiryCanFlushAgain() throws {
+        let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Latch<UInt64>(10)
+        let rig = try makeRig(directory: directory, grantExpires: 1_000_010, testClock: now, sendBuffer: 1024)
+        rig.server.discovered.value = [.init(name: "new", schemaJSON: schema)]
+        let done = DispatchSemaphore(value: 0)
+        rig.backend.refresh { done.signal() }; XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
+        try rig.backend.reconcile(rig.session, owner: owner)
+        let event = try XCTUnwrap(rig.session.drain().first { frame in
+            (try? SurfaceWire.decode(frame, from: .surface, contractProfile: .surface02))?["body"]?["kind"] == .text("mcp.catalog_changed")
+        })
+        for _ in 0..<32 { try rig.link.transport.enqueue(event) }
+        XCTAssertThrowsError(try MCPControlBatch.flush(rig.link.transport))
+        now.value = 1_000_010; try rig.session.tick()
+        XCTAssertThrowsError(try rig.link.transport.flush()) // pending bytes cannot resume
+        var buffer = [UInt8](repeating: 0, count: 4096), received = 0
+        while true {
+            let n = recv(rig.link.fd, &buffer, buffer.count, 0)
+            if n == 0 { break }
+            XCTAssertGreaterThan(n, 0)
+            guard n > 0 else { break }
+            received += n
+        }
+        XCTAssertLessThan(received, 32 * (event.count + 4))
+    }
+
     private func temporaryDirectory() throws -> URL {
         let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mcp-wire-" + UUID().uuidString)
         return url

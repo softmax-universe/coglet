@@ -86,8 +86,16 @@ public struct ExtensionObservationToken: Equatable, Sendable {
 public protocol SurfaceNativeBackend: AnyObject {
     func preflight(action: CBORValue, now: UInt64) throws
     func begin(action: CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult?
+    /// Trusted local expiry, not the guest deadline; carry to async effect admission.
+    func begin(action: CBORValue, epoch: UInt64, now: UInt64, authorityExpires: UInt64) throws -> NativeSurfaceResult?
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue
     func stop(owner: String?)
+}
+
+public extension SurfaceNativeBackend {
+    func begin(action: CBORValue, epoch: UInt64, now: UInt64, authorityExpires: UInt64) throws -> NativeSurfaceResult? {
+        try begin(action: action, epoch: epoch, now: now)
+    }
 }
 
 /// Control-queue state machine shared by socket and embedded transports. The
@@ -702,7 +710,8 @@ public final class SurfaceSession {
             // to start a provider or physical effect after expiry.
             try authorize(owner: owner, operation: operations[name]!, epoch: body["grant_epoch"]!.uintValue!,
                           deadline: action["deadline"]!.uintValue!, now: effectNow)
-            result = try backend.begin(action: action, epoch: ledger.epoch, now: effectNow)
+            guard let grant = grants.first(where: { $0.coglet == owner }) else { throw NativeSurfaceError("permission_denied") }
+            result = try backend.begin(action: action, epoch: ledger.epoch, now: effectNow, authorityExpires: grant.expires)
         } catch {
             backend.stop(owner: owner)
             let failure = error as? NativeSurfaceError ?? NativeSurfaceError("unavailable")

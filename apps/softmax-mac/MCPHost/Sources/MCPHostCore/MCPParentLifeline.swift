@@ -1,4 +1,5 @@
 import Foundation
+import CogletSurface
 #if canImport(Darwin)
 import Darwin
 #else
@@ -53,6 +54,17 @@ public final class MCPParentLifeline {
 /// Continuous authenticated ingress must not starve owner loss, signals or
 /// AppKit consent. Check custody between frames, not only between idle batches.
 public enum MCPControlBatch {
+    /// Never retain a drained event/partial frame across a later grant tick.
+    /// Backpressure is a terminal connection failure, not permission to finish
+    /// publishing those bytes after their session custody has been revoked.
+    public static func flush(_ connection: SurfaceSocketTransport) throws {
+        do {
+            guard try connection.flush() else { throw MCPFailure("unavailable", "MCP output backpressure") }
+        } catch {
+            connection.close()
+            throw error
+        }
+    }
     /// `receiveOne` returns false when no complete frame is ready. A false
     /// result from this method tells the caller to leave its OUTER control loop
     /// and run cleanup, rather than merely finishing the current frame batch.

@@ -25,13 +25,21 @@ public final class MCPCancellationToken: @unchecked Sendable {
     private var revoked = false
     private var nextID: UInt64 = 0
     private var hooks: [UInt64: @Sendable () -> Void] = [:]
+    private let admissionCheck: @Sendable () throws -> Void
 
-    public init() {}
+    public init(admissionCheck: @escaping @Sendable () throws -> Void = {}) { self.admissionCheck = admissionCheck }
     /// A token that is never revoked, for callers with no owning generation.
     public static let unrevocable = MCPCancellationToken()
 
-    public var isRevoked: Bool { lock.lock(); defer { lock.unlock() }; return revoked }
-    public func check() throws { if isRevoked { throw MCPFailure("cancelled") } }
+    public var isRevoked: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return revoked || (try? admissionCheck()) == nil
+    }
+    public func check() throws {
+        lock.lock(); defer { lock.unlock() }
+        guard !revoked else { throw MCPFailure("cancelled") }
+        try admissionCheck()
+    }
 
     /// Revoke exactly once; every registered hook runs once, outside the lock.
     public func revoke() {
@@ -47,6 +55,7 @@ public final class MCPCancellationToken: @unchecked Sendable {
     public func register(_ cancel: @escaping @Sendable () -> Void) throws -> Registration {
         lock.lock(); defer { lock.unlock() }
         guard !revoked else { throw MCPFailure("cancelled") }
+        try admissionCheck()
         nextID += 1; hooks[nextID] = cancel
         return Registration(id: nextID, owner: self)
     }
@@ -57,6 +66,7 @@ public final class MCPCancellationToken: @unchecked Sendable {
     public func admit<T>(_ effect: () throws -> (value: T, cancel: @Sendable () -> Void)) throws -> (value: T, registration: Registration) {
         lock.lock(); defer { lock.unlock() }
         guard !revoked else { throw MCPFailure("cancelled") }
+        try admissionCheck()
         let made = try effect()
         nextID += 1; hooks[nextID] = made.cancel
         return (made.value, Registration(id: nextID, owner: self))

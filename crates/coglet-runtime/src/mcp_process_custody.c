@@ -3,7 +3,17 @@
 // retroactively fence a syscall that already passed its MAC policy check.
 #include <libproc.h>
 #include <pthread.h>
+#include <stdint.h>
+#if __has_include(<sandbox.h>)
 #include <sandbox.h>
+#else
+// Zig's Darwin cross-check headers omit sandbox.h. These are the public Apple
+// SDK declarations, not replacement implementations: native builds include the
+// SDK header above and still link/execute the real Seatbelt functions. Keep the
+// full runtime in apple-check rather than excluding it for this missing header.
+extern int sandbox_init(const char *profile, uint64_t flags, char **errorbuf);
+extern void sandbox_free_error(char *errorbuf);
+#endif
 #include <sys/proc_info.h>
 #include <unistd.h>
 #include <string.h>

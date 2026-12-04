@@ -274,7 +274,7 @@ func run() throws {
             if !ownerLive { break }
             try backend.reconcile(session, owner: config.owner); try session.tick()
             for frame in session.drain() { try connection.enqueue(frame) }
-            _ = try connection.flush()
+            try MCPControlBatch.flush(connection)
         } catch { connection.close(); session.disconnect(); break }
         if ProcessInfo.processInfo.systemUptime - refreshed >= 30 { backend.refresh(); refreshed = ProcessInfo.processInfo.systemUptime }
     }

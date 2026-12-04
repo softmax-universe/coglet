@@ -184,6 +184,23 @@ struct Parsed {
     leftover: Vec<u8>,
 }
 
+fn ingress_budget(stream: &TcpStream, deadline: Instant) -> Result<(), GatewayError> {
+    let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or(GatewayError::BadRequest("ingress timeout"))?;
+    stream
+        .set_read_timeout(Some(remaining.min(Duration::from_secs(5))))
+        .map_err(|_| GatewayError::BadRequest("ingress timeout"))
+}
+
+fn ingress_live(deadline: Instant) -> Result<(), GatewayError> {
+    if Instant::now() >= deadline {
+        return Err(GatewayError::BadRequest("ingress timeout"));
+    }
+    Ok(())
+}
+
 fn read_head(
     stream: &mut TcpStream,
     max: usize,
@@ -193,16 +210,16 @@ fn read_head(
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 2048];
     let end = loop {
+        ingress_live(deadline)?;
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             break i;
         }
         if buf.len() > max {
             return Err(GatewayError::BadRequest("headers too large"));
         }
-        if Instant::now() > deadline {
-            return Err(bad);
-        }
+        ingress_budget(stream, deadline)?;
         let n = stream.read(&mut chunk).map_err(|_| bad.clone())?;
+        ingress_live(deadline)?;
         if n == 0 {
             return Err(bad);
         }
@@ -288,23 +305,24 @@ fn read_body(
         return Err(GatewayError::TooLarge);
     }
     let mut body = std::mem::take(&mut p.leftover);
+    ingress_live(deadline)?;
     if body.len() > len {
         return Err(GatewayError::BadRequest("trailing bytes")); // pipelining/smuggling
     }
     let mut chunk = [0u8; 4096];
     while body.len() < len {
-        if Instant::now() > deadline {
-            return Err(GatewayError::BadRequest("body timeout"));
-        }
+        ingress_budget(stream, deadline)?;
         let want = (len - body.len()).min(chunk.len());
         let n = stream
             .read(&mut chunk[..want])
             .map_err(|_| GatewayError::BadRequest("body"))?;
+        ingress_live(deadline)?;
         if n == 0 {
             return Err(GatewayError::BadRequest("body"));
         }
         body.extend_from_slice(&chunk[..n]);
     }
+    ingress_live(deadline)?;
     Ok(body)
 }
 
@@ -353,6 +371,9 @@ fn serve(mut stream: TcpStream, gateway: &Gateway, cfg: &ServerConfig) -> std::i
             return respond_error(&mut stream, &e);
         }
     };
+    if let Err(error) = ingress_live(deadline) {
+        return respond_error(&mut stream, &error);
+    }
     if route == GATEWAY_PATH {
         return match gateway.handle_gateway(GatewayRequest {
             method: parsed.method,
@@ -399,6 +420,7 @@ fn serve(mut stream: TcpStream, gateway: &Gateway, cfg: &ServerConfig) -> std::i
         }
         let token = bearer(auth).ok_or(GatewayError::Unauthenticated)?;
         if route == REVOKE_PATH {
+            ingress_live(deadline)?;
             gateway.revoke_by_token(&token)?;
             return Ok(Vec::new());
         }
@@ -416,6 +438,7 @@ fn serve(mut stream: TcpStream, gateway: &Gateway, cfg: &ServerConfig) -> std::i
         }
         let request: LeaseRequest =
             serde_json::from_slice(&body).map_err(|_| GatewayError::BadRequest("lease request"))?;
+        ingress_live(deadline)?;
         let grant = gateway.issue_lease(&token, &request)?;
         serde_json::to_vec(&grant).map_err(|_| GatewayError::Unavailable)
     })();
@@ -423,5 +446,82 @@ fn serve(mut stream: TcpStream, gateway: &Gateway, cfg: &ServerConfig) -> std::i
         Ok(b) if route == REVOKE_PATH => respond(&mut stream, 204, None, b, &[]),
         Ok(b) => respond(&mut stream, 200, Some("application/json"), b, &[]),
         Err(e) => respond_error(&mut stream, &e),
+    }
+}
+
+#[cfg(test)]
+mod ingress_deadline_tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let server = listener.accept().unwrap().0;
+        server
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        (client, server)
+    }
+
+    #[test]
+    fn final_header_fragment_after_ingress_cutoff_is_refused() {
+        let (mut client, mut server) = pair();
+        client
+            .write_all(b"POST /mcp HTTP/1.1\r\nContent-Length: 0\r\n")
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_millis(20);
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = client.write_all(b"\r\n");
+        });
+        assert!(read_head(&mut server, 4096, deadline).is_err());
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn final_body_fragment_after_ingress_cutoff_is_refused() {
+        let (mut client, mut server) = pair();
+        let mut parsed = Parsed {
+            method: "POST".into(),
+            path: "/mcp".into(),
+            headers: Vec::new(),
+            content_length: Some(2),
+            leftover: vec![b'{'],
+        };
+        let deadline = Instant::now() + Duration::from_millis(20);
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = client.write_all(b"}");
+        });
+        assert!(read_body(&mut server, &mut parsed, 4096, deadline).is_err());
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn already_buffered_body_is_not_admitted_after_deadline() {
+        let (_client, mut server) = pair();
+        let mut parsed = Parsed {
+            method: "POST".into(),
+            path: "/mcp".into(),
+            headers: Vec::new(),
+            content_length: Some(2),
+            leftover: b"{}".to_vec(),
+        };
+        assert!(read_body(&mut server, &mut parsed, 4096, Instant::now()).is_err());
+    }
+
+    #[test]
+    fn complete_live_request_still_parses() {
+        let (mut client, mut server) = pair();
+        client
+            .write_all(b"POST /mcp HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}")
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut parsed = read_head(&mut server, 4096, deadline).unwrap();
+        assert_eq!(
+            read_body(&mut server, &mut parsed, 4096, deadline).unwrap(),
+            b"{}"
+        );
     }
 }

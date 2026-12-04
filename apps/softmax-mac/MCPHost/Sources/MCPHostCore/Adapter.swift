@@ -11,6 +11,7 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
     private let policy: MCPPolicy
     private let servers: [String: any MCPServerBackend]
     private let confirm: Confirm
+    private let uptime: @Sendable () -> TimeInterval
     private var completions: [Completion] = []
     private var changes: [MCPCatalogChange] = []
     // Owned exclusively by reconcile's serialized SurfaceSession control queue.
@@ -22,9 +23,12 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
     private var token = MCPCancellationToken()
     private var pending = 0
     private var refreshing = false
-    public init(policy: MCPPolicy, servers: [any MCPServerBackend], confirm: @escaping Confirm) throws {
+    public convenience init(policy: MCPPolicy, servers: [any MCPServerBackend], confirm: @escaping Confirm) throws {
+        try self.init(policy: policy, servers: servers, uptime: { ProcessInfo.processInfo.systemUptime }, confirm: confirm)
+    }
+    public init(policy: MCPPolicy, servers: [any MCPServerBackend], uptime: @escaping @Sendable () -> TimeInterval, confirm: @escaping Confirm) throws {
         guard servers.count <= 64, Set(servers.map(\.id)).count == servers.count else { throw MCPFailure("invalid_argument") }
-        self.policy = policy; self.servers = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0) }); self.confirm = confirm
+        self.policy = policy; self.servers = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0) }); self.confirm = confirm; self.uptime = uptime
     }
     private func accountsByServer() -> [String: [MCPAccount]] { servers.mapValues { $0.accounts().1 } }
     private func actionParts(_ action: CBORValue) throws -> (String, String, String, String?, String, String?) {
@@ -46,27 +50,37 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
         } catch { throw native(error) }
     }
     public func begin(action: CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult? {
+        guard case .unsigned(let deadline)? = action["deadline"] else { throw NativeSurfaceError("invalid_argument") }
+        return try begin(action: action, epoch: epoch, now: now, authorityExpires: deadline)
+    }
+    public func begin(action: CBORValue, epoch: UInt64, now: UInt64, authorityExpires: UInt64) throws -> NativeSurfaceResult? {
         let (op, server, tool, account, json, summary) = try actionParts(action)
         guard let backend = servers[server], case .text(let owner)? = action["coglet"],
               case .text(let id)? = action["id"], case .unsigned(let deadline)? = action["deadline"], deadline > now else {
             throw NativeSurfaceError("invalid_argument")
         }
+        let bound = min(deadline, authorityExpires)
+        guard bound > now else { throw NativeSurfaceError("deadline_exceeded") }
         lock.lock(); let captured = token; pending += 1; lock.unlock()
-        let started = ProcessInfo.processInfo.systemUptime
-        let remaining = Double(deadline - now) / 1_000_000
+        let started = uptime()
+        let remaining = Double(bound - now) / 1_000_000
+        let expires = started + remaining
+        let timed = MCPCancellationToken { [uptime] in
+            guard uptime() < expires else { throw MCPFailure("deadline_exceeded") }
+        }
         queue.async { [self] in
             let result: NativeSurfaceResult
             do {
                 let (pin, selected) = try policy.authorize(operation: op, server: server, tool: tool, account: account,
                     accounts: backend.accounts().1, argsJSON: json, summary: summary, permittedOperations: [op])
-                let scope = try MCPLinkedCancellation([captured, policy.authority(for: pin)])
+                let scope = try MCPLinkedCancellation([captured, timed, policy.authority(for: pin)])
                 defer { scope.close() }
                 let authority = scope.token
                 if pin.effect == .write {
                     let consent = try policy.consent(pin: pin, account: selected, argsJSON: json, summary: summary!)
                     guard try confirm(consent, remaining, authority) else { throw MCPFailure("permission_denied", "person declined") }
                 }
-                let timeout = remaining - (ProcessInfo.processInfo.systemUptime - started)
+                let timeout = remaining - (uptime() - started)
                 guard timeout > 0 else { throw MCPFailure("deadline_exceeded") }
                 try captured.check() // early exit only; the backend re-checks at the effect boundary
                 // Re-check schema pin after a potentially long confirmation. Discovery
